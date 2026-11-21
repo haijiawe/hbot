@@ -91,6 +91,36 @@ describe('tryRunStore.loadBots', () => {
     expect(useTryRunStore.getState().selectedBotId).toBe('bot-1')
   })
 
+  it('选中项变化时清掉上一份会话（换项目不该继续往旧 bot 发）', async () => {
+    useTryRunStore.setState({
+      selectedBotId: 'bot-2',
+      conversationId: '11111111-1111-4111-8111-111111111111',
+      notice: '会话已就绪',
+    })
+    dispatchMock.mockResolvedValueOnce([BOT])
+
+    await useTryRunStore.getState().loadBots()
+
+    const state = useTryRunStore.getState()
+    expect(state.selectedBotId).toBe('bot-1')
+    expect(state.conversationId).toBeNull()
+    expect(state.notice).toBeNull()
+  })
+
+  it('选中项没变时保留会话（同一台 bot 的重读不该把会话清掉）', async () => {
+    useTryRunStore.setState({
+      selectedBotId: 'bot-1',
+      conversationId: '11111111-1111-4111-8111-111111111111',
+    })
+    dispatchMock.mockResolvedValueOnce([BOT])
+
+    await useTryRunStore.getState().loadBots()
+
+    expect(useTryRunStore.getState().conversationId).toBe(
+      '11111111-1111-4111-8111-111111111111',
+    )
+  })
+
   it('读取失败写进 error（不吞）', async () => {
     dispatchMock.mockRejectedValueOnce(new Error('core 没起来'))
 

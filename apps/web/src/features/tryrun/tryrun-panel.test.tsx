@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BotSummary, Command, ConversationSummary } from '../../lib/ipc'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
+import { useWorkspaceStore } from '../../stores/workspace-store'
 import { useTryRunStore } from '../../stores/tryrun-store'
 import { TryRunPanel } from './tryrun-panel'
 
@@ -73,6 +74,7 @@ function pushRunLog(botId: string, line: string, at: number): void {
 
 beforeEach(() => {
   botsResponse = [BOT_LOCAL, BOT_SECOND]
+  useWorkspaceStore.getState().setProjectRoot(null)
   useRunStore.setState({ botId: '', status: 'stopped', logs: [], busy: false, error: null })
   useTryRunStore.setState({
     bots: [],
@@ -185,5 +187,20 @@ describe('TryRunPanel', () => {
 
     expect(await screen.findByText('还没有可试跑的 bot：先打开一个带 bot 的项目。')).toBeTruthy()
     expect(screen.queryByLabelText('选择 bot')).toBeNull()
+  })
+
+  it('面板先挂载、后开项目时，项目一变就重读 bot 列表', async () => {
+    // 真机顺序：用户先点过「试跑」页签（面板已挂载），之后才打开项目。
+    // 只在挂载时读一次 bot.list 会让这里永远停在空态。
+    botsResponse = []
+    render(<TryRunPanel />)
+    expect(await screen.findByText('还没有可试跑的 bot：先打开一个带 bot 的项目。')).toBeTruthy()
+
+    botsResponse = [BOT_LOCAL]
+    act(() => {
+      useWorkspaceStore.getState().setProjectRoot('C:/work/demo')
+    })
+
+    expect(await screen.findByLabelText('选择 bot')).toBeTruthy()
   })
 })

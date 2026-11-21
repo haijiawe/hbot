@@ -144,11 +144,21 @@ export const useTryRunStore = create<TryRunState>()((set, get) => ({
       const bots = await dispatch({ type: 'bot.list' })
       const current = get().selectedBotId
       const keep = current !== null && bots.some((bot) => bot.botId === current)
-      set({
-        bots,
-        botsLoaded: true,
-        selectedBotId: keep ? current : (bots[0]?.botId ?? null),
-      })
+      const next = keep ? current : (bots[0]?.botId ?? null)
+      // 选中项变了（换项目 / 旧的 bot 不在了）就把上一份会话一起清掉：conversationId
+      // 属于那一台 bot 的那一次试跑，留着它会让「发送」打到已经不在的项目上。
+      set(
+        next === current
+          ? { bots, botsLoaded: true, selectedBotId: next }
+          : {
+              bots,
+              botsLoaded: true,
+              selectedBotId: next,
+              conversationId: null,
+              notice: null,
+              lastInjected: null,
+            },
+      )
     } catch (error) {
       set({ botsLoaded: true, error: `读取 bot 列表失败：${errorMessage(error)}` })
     }

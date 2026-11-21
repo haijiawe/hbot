@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useRunStore } from '../../stores/run-store'
 import { useTryRunStore } from '../../stores/tryrun-store'
+import { useWorkspaceStore } from '../../stores/workspace-store'
 import { repliesOfBot } from './replies'
 
 /** 输入框的 id：`<label htmlFor>` 与 `aria-label` 都指向它，读屏与测试都稳。 */
@@ -37,9 +38,12 @@ export function TryRunPanel() {
 
   const [text, setText] = useState('')
 
+  // 面板可能早于项目打开就挂载（底部面板会留着访问过的页签）。只在挂载时读一次
+  // bot.list，用户先点试跑、后开项目就会永久停在「还没有可试跑的 bot」。
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   useEffect(() => {
     void loadBots()
-  }, [loadBots])
+  }, [loadBots, projectRoot])
 
   const canSend = conversationId !== null && text.trim().length > 0 && !sending
 
