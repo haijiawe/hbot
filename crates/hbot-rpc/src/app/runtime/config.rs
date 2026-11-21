@@ -177,7 +177,7 @@ pub fn declared_bots(root: &Path) -> Vec<DeclaredBot> {
         Ok(raw) => raw,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
         Err(error) => {
-            tracing::warn!(path = %path.display(), %error, "读不到 bots.json，按「没有声明 bot」处理");
+            tracing::warn!(path = %file_label(&path), %error, "读不到 bots.json，按「没有声明 bot」处理");
             return Vec::new();
         }
     };
@@ -185,7 +185,7 @@ pub fn declared_bots(root: &Path) -> Vec<DeclaredBot> {
         Ok(parsed) => parsed,
         Err(error) => {
             tracing::warn!(
-                path = %path.display(),
+                path = %file_label(&path),
                 %error,
                 "bots.json 解析失败，按「没有声明 bot」处理（bot_start 仍会报出具体错误）"
             );
@@ -200,7 +200,7 @@ pub fn declared_bots(root: &Path) -> Vec<DeclaredBot> {
             Ok(uuid) => BotId::from_uuid(uuid),
             Err(error) => {
                 tracing::warn!(
-                    path = %path.display(),
+                    path = %file_label(&path),
                     id = %raw_id,
                     %error,
                     "bots.json 里这条 id 不是 UUID，跳过"
@@ -260,6 +260,15 @@ impl std::fmt::Debug for BotConfig {
     }
 }
 
+/// 错误文案里只给**文件名**：`path.display()` 会带项目根的绝对路径（Windows 上还是
+/// `\\?\` 前缀），而这条 message 会进状态栏、RPC 响应与日志 —— 泄漏用户目录结构
+/// （AGENTS.md 坑 47），而且那条带前缀的路径用户根本没法照着找。
+fn file_label(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || "bots.json".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
 /// 从项目根的 `bots.json` 读出某个 bot 的配置。
 ///
 /// 失败一律是 [`HbotError::invalid`]（wire 码 -32002）：这是**用户配置**问题，
@@ -284,7 +293,7 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
              {{\"bots\":[{{\"id\":\"{bot_id}\",\"url\":\"ws://127.0.0.1:3001\"}}]}}（OneBot 11）\
              或 {{\"bots\":[{{\"id\":\"{bot_id}\",\"platform\":\"qq_official\",\
              \"appId\":\"...\",\"clientSecret\":\"...\"}}]}}（QQ 官方机器人）",
-            path.display()
+            file_label(&path)
         ))
     })?;
 
@@ -294,7 +303,7 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
         deserialize_with_warnings(&path, &raw, bots_known_fields).map_err(|error| {
             HbotError::invalid(format!(
                 "bot {bot_id} 的配置无法解析：{} 不是合法的 bots.json（{error}）",
-                path.display()
+                file_label(&path)
             ))
         })?;
 
@@ -305,7 +314,7 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
         .ok_or_else(|| {
             HbotError::invalid(format!(
                 "bot {bot_id} 没有可用配置：{} 里没有 id 等于 {bot_id} 的条目",
-                path.display()
+                file_label(&path)
             ))
         })?;
 
@@ -340,7 +349,7 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
             return Err(HbotError::invalid(format!(
                 "bot {bot_id} 没有可用配置：{} 里该条目的 platform = `{other}` 不认识；\
                  允许的取值是 {}（不写这个字段等价于 `{}`）",
-                path.display(),
+                file_label(&path),
                 platform_list(),
                 onebot::PLATFORM
             )));
@@ -354,7 +363,7 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
             return Err(HbotError::invalid(format!(
                 "bot {bot_id} 没有可用配置：{} 里该条目缺 appId（platform = `{}` 时必须同时给 \
                  appId 与 clientSecret：QQ 开放平台机器人后台的 AppID / AppSecret）",
-                path.display(),
+                file_label(&path),
                 qq::PLATFORM
             )));
         }
@@ -363,7 +372,7 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
                 "bot {bot_id} 没有可用配置：{} 里该条目缺 clientSecret（platform = `{}` 时 \
                  appId 与 clientSecret 都是必填；clientSecret 就是 QQ 开放平台机器人后台的 \
                  AppSecret，只在后台重置时显示）",
-                path.display(),
+                file_label(&path),
                 qq::PLATFORM
             )));
         }
@@ -417,13 +426,13 @@ fn require_onebot_url(
         Some(_) => Err(HbotError::invalid(format!(
             "bot {bot_id} 没有可用配置：{} 里该条目的 url 为空（platform = `{}` 时必须给 \
              OneBot 11 正向 WebSocket 地址，如 \"ws://127.0.0.1:3001\"）",
-            path.display(),
+            file_label(path),
             onebot::PLATFORM
         ))),
         None => Err(HbotError::invalid(format!(
             "bot {bot_id} 没有可用配置：{} 里该条目缺 url（platform = `{}` 时必须给 \
              OneBot 11 正向 WebSocket 地址，如 \"ws://127.0.0.1:3001\"）",
-            path.display(),
+            file_label(path),
             onebot::PLATFORM
         ))),
     }
