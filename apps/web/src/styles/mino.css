@@ -15,7 +15,6 @@
   background: var(--bg);
 }
 
-
 .activity-bar {
   gap: 4px;
   padding: 10px 0 8px;
@@ -30,21 +29,22 @@
   margin-bottom: 8px;
   display: grid;
   place-items: center;
-  border-radius: 11px;
+  border-radius: var(--radius-control);
   background: linear-gradient(145deg, var(--accent-bright), var(--accent-fill));
   box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--accent-bright) 80%, transparent);
   /* 浅色下就是白字；深色渐变是浅橙，白字只有 2.0，--accent-fg 在那里是深墨 8.40。 */
   color: var(--accent-fg);
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.02em;
   user-select: none;
 }
 
+/* 圆角只由 app.css 的同名规则给（`--radius-control`）。同一个属性两处各写一份时，
+ * 改了一处看着没生效（坑 151）；这里只负责活动栏里的尺寸与字号。 */
 .activity-bar__button {
   width: 34px;
   height: 34px;
-  border-radius: 11px;
   font-size: 15px;
 }
 
@@ -101,10 +101,9 @@
 
 .wb-eyebrow {
   font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
 }
 
 .wb-title {
@@ -118,7 +117,7 @@
 .wb-pill {
   align-self: flex-start;
   padding: 2px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-hover);
   color: var(--fg-muted);
   font-size: 11px;
@@ -146,9 +145,8 @@
 
 .wb-card__title {
   font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 
@@ -187,7 +185,7 @@
   width: 100%;
   padding: 9px 11px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--bg-hover);
   text-align: left;
 }
@@ -229,7 +227,7 @@
   flex: 0 0 auto;
   padding: 1px 7px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--fg-dim);
   font-size: 10px;
@@ -313,6 +311,11 @@
   color: var(--fg);
 }
 
+/* 「还没做到」的判据（home-view 的 checklist 直接用了这个修饰符，样式表里一直没有规则）。 */
+.wb-check--muted {
+  color: var(--fg-dim);
+}
+
 .wb-check__mark {
   flex: 0 0 auto;
   color: var(--fg-dim);
@@ -351,17 +354,6 @@
   font-size: 11px;
   color: var(--fg-dim);
   overflow-wrap: anywhere;
-}
-
-/* 窄窗口（<1100px）下卡片单列，避免 84px 的格子里塞 24px 数字。 */
-@media (max-width: 1100px) {
-  .wb-cards {
-    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-  }
-
-  .wb-stat__num {
-    font-size: 20px;
-  }
 }
 
 /* ---------- 空状态（Mino 的 topbar + content 形态） ---------- */
@@ -431,7 +423,7 @@
 .panel-tab {
   padding: 6px 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--fg-muted);
   font-size: 12px;
   letter-spacing: 0;
@@ -451,7 +443,7 @@
 }
 
 .panel-tab__count {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-active);
   font-size: 10px;
 }
@@ -533,16 +525,15 @@
   gap: 8px;
   margin: 0;
   font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 
 .wb-column__count {
   min-width: 20px;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-active);
   color: var(--fg-muted);
   font-size: 10px;
@@ -565,7 +556,7 @@
   gap: 6px;
   padding: 10px 11px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-card);
 }
@@ -589,7 +580,7 @@
 .wb-task__error {
   margin: 0;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-row);
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: var(--danger-text);
   font-family: var(--font-mono);
@@ -615,7 +606,6 @@
   background: var(--bg-active);
   color: var(--fg-muted);
 }
-
 
 /* ---------- 首页（2026-11-21 改造：bot 的身份 / 能不能跑 / 现在怎么样） ----------
  *
@@ -648,7 +638,7 @@
 
 .wb-home__name {
   font-size: 26px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
@@ -684,7 +674,7 @@
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-row);
 }
 
 .wb-health__row:hover {
@@ -697,9 +687,9 @@
   justify-content: center;
   width: 16px;
   height: 16px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--accent-fg);
   background: var(--fg-dim);
 }
@@ -755,17 +745,16 @@
  * 字号来自这里、accent 色来自那里，改一处永远只改到一半）。 */
 .wb-stat__num {
   font-size: 22px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.1;
-  color: var(--accent);
+  color: var(--fg);
   font-variant-numeric: tabular-nums;
 }
 
 .wb-stat__label {
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 
@@ -808,14 +797,13 @@
 }
 
 .wb-home__log--info {
-  border-left-color: var(--accent);
+  border-left-color: var(--fg-dim);
 }
 
 .wb-home__log-level {
   color: var(--fg-dim);
-  text-transform: uppercase;
   font-size: 10px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
 }
 
 .wb-home__log-text {
@@ -840,7 +828,7 @@
 .status-bar__bot-action {
   margin-left: 6px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, currentColor 16%, transparent);
   font-size: 10px;
   font-weight: 700;
@@ -860,15 +848,14 @@
 
 .agent__context-label {
   font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--fg-dim);
 }
 
 .agent__context-item {
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-active);
   font-weight: 600;
 }
@@ -891,7 +878,7 @@
 .agent__chip {
   padding: 4px 10px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-elevated);
   font-size: 11px;
   font-weight: 600;
@@ -912,4 +899,17 @@
 .wb-home__facts .wb-kv {
   display: inline-flex;
   gap: 6px;
+}
+
+/* 窄窗口（<1100px）下卡片单列，避免 84px 的格子里塞 24px 数字。
+ * 这段必须在 `.wb-stat__num` 的基础规则（文首）之后：同权重下后写者赢，
+ * 早先它写在基础规则前面，于是窄屏的 20px 从来没生效过（坑 151）。 */
+@media (max-width: 1100px) {
+  .wb-cards {
+    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  }
+
+  .wb-stat__num {
+    font-size: 20px;
+  }
 }

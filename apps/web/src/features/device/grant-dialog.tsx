@@ -7,9 +7,14 @@
  *
  * 那句必须读的话（`MUST_READ`）不是装饰：只读沙箱与设备控制是两套闸门，用户很容易以为
  * "我把文件设成只读了，Agent 就动不了我的电脑"（docs/09 §1）。
+ *
+ * 焦点（批次 8 ④）：交给 `lib/focus-trap.ts` 的 `useFocusTrap` —— 打开时聚焦第一个勾选框、
+ * Tab/Shift+Tab 在本对话框内循环、Esc 关闭、关闭后把焦点还给「开始会话 / 允许…」按钮。
+ * 此前这里是"手写 focus 一次 + 表单自己的 Esc"，Tab 会跑到对话框外。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useFocusTrap } from '../../lib/focus-trap'
 import { useDeviceStore } from '../../stores/device-store'
 
 /** 子能力清单（`sub` 是开放字符串：不在这张表里的值照样显示，只是没有中文说明）。 */
@@ -66,7 +71,10 @@ export function GrantDialog({ initialSub = [], onClose }: GrantDialogProps) {
   const [appsText, setAppsText] = useState('')
   const [minutes, setMinutes] = useState<number>(DEVICE_DEFAULT_MINUTES)
   const [error, setError] = useState<string | null>(null)
-  const firstBox = useRef<HTMLInputElement | null>(null)
+  const formRef = useRef<HTMLFormElement | null>(null)
+
+  // 打开即激活（这个组件只在对话框打开时挂载）；关闭/卸载时陷阱把焦点还给入口按钮。
+  useFocusTrap(formRef, { onClose })
 
   // 未知的子能力（比如后端新加的 `audio`）也要出现在清单里：请求里带了它，
   // 用户就得能看见自己正在授权什么；藏起来再提交等于悄悄丢掉一项。
@@ -76,10 +84,6 @@ export function GrantDialog({ initialSub = [], onClose }: GrantDialogProps) {
       options.push({ id: sub, label: '未知能力（按原样显示）', hint: '这次请求里出现的新能力，界面还不认识它' })
     }
   }
-
-  useEffect(() => {
-    firstBox.current?.focus()
-  }, [])
 
   function toggle(id: string): void {
     setSelected((current) =>
@@ -107,6 +111,7 @@ export function GrantDialog({ initialSub = [], onClose }: GrantDialogProps) {
   return (
     <div className="palette-backdrop">
       <form
+        ref={formRef}
         className="palette device-dialog"
         role="dialog"
         aria-modal="true"
@@ -114,12 +119,6 @@ export function GrantDialog({ initialSub = [], onClose }: GrantDialogProps) {
         onSubmit={(event) => {
           event.preventDefault()
           void submit()
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation()
-            onClose()
-          }
         }}
       >
         <h2 className="device-dialog__title" id="device-dialog-title">
@@ -133,10 +132,9 @@ export function GrantDialog({ initialSub = [], onClose }: GrantDialogProps) {
 
         <fieldset className="device-dialog__group">
           <legend className="device-dialog__label">允许哪些设备能力（默认一个都不勾）</legend>
-          {options.map((option, index) => (
+          {options.map((option) => (
             <label className="device-dialog__option" key={option.id}>
               <input
-                ref={index === 0 ? firstBox : undefined}
                 type="checkbox"
                 checked={selected.includes(option.id)}
                 onChange={() => toggle(option.id)}

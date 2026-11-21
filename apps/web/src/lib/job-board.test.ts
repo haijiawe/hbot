@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { JobView } from '../generated'
 import {
   BOARD_COLUMNS,
-  clockOf,
   groupJobs,
   inFlightCount,
   jobOutcome,
@@ -107,15 +106,4 @@ describe('jobOutcome', () => {
   })
 })
 
-describe('clockOf', () => {
-  it('0 与非有限值给空串（不显示 1970 年）', () => {
-    expect(clockOf(0)).toBe('')
-    expect(clockOf(Number.NaN)).toBe('')
-    expect(clockOf(-1)).toBe('')
-  })
-
-  it('给本地时分秒，两位补零', () => {
-    const at = new Date(2026, 10, 21, 9, 5, 7).getTime()
-    expect(clockOf(at)).toBe('09:05:07')
-  })
-})
+// `formatClock` 的用例在 `lib/format.test.ts`（原来这里有一份 `clockOf` 的重复用例）。

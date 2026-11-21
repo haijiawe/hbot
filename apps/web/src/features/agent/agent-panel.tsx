@@ -9,18 +9,45 @@
  * ② **上下文条**（当前文件 + 清单名），让用户知道 Agent 这次看的是哪个项目；
  * ③ 会话刚开始时的**建议 chips** —— 由 `lib/agent-suggestions.ts` 按清单健康项生成，
  *    点一下只填进输入框、不自动发送（发不发是用户的决定，钱和副作用都算他的）。
+ *
+ * 2026-11-22 行为打磨（批次 8，**只改行为不改视觉**）：
+ * ① 「新会话」在会被拒绝的状态下**直接禁用**（sending / 有待答复审批 / 有待审阅改动），
+ *    理由进 `title`；`agentStore.newSession` 里的拒绝分支**保留**作兜底 ——
+ *    点击与渲染之间状态可能变化（例如审批恰好在那一帧落地）。
+ * ② 消息流跟随：贴底时新消息自动滚到底；用户上滚后暂停跟随并出现「跳到最新」，
+ *    点它回到底部并恢复跟随。判据与 `features/run/run-log.tsx` **同一份**
+ *    （`lib/log-window.ts` 的 `isAtBottom`），只是包成 `shouldFollow` 以便直接单测。
+ * ③ 删掉恒不可达的**空态分支**：`agentStore.messages` 永远至少有一条开场白
+ *    （`welcomeMessage()`），没有路径能把它清成空数组（详见消息列表里的注释）。
  */
 
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { agentSuggestions } from '../../lib/agent-suggestions'
 import { basename } from '../../lib/paths'
 import { formatClock } from '../../lib/format'
+import { isAtBottom } from '../../lib/log-window'
 import { useBotHealth } from '../../lib/use-bot-health'
 import { useAgentStore } from '../../stores/agent-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { acceptEditInEditor, undoEditInEditor } from './accept-edit'
 import { ApprovalCard } from './approval-card'
 import { DiffCard } from './diff-card'
+
+/**
+ * 是否继续跟随（"用户还停在底部吗"）。
+ *
+ * 这是 `features/run/run-log.tsx` 用的**同一份判据**（`lib/log-window.ts` 的 `isAtBottom`：
+ * 距底部 `LOG_FOLLOW_THRESHOLD`（4px）以内都算贴底，给亚像素与 `scrollHeight` 取整留余量），
+ * 这里只把入参顺序改成 DOM 读数的自然顺序 `scrollTop / clientHeight / scrollHeight`，
+ * 好处是组件里可以直接把三个读数原样喂进来，测试也不必构造 DOM。
+ */
+export function shouldFollow(
+  scrollTop: number,
+  clientHeight: number,
+  scrollHeight: number,
+): boolean {
+  return isAtBottom(scrollTop, scrollHeight, clientHeight)
+}
 
 export function AgentPanel() {
   const sessionId = useAgentStore((state) => state.sessionId)
@@ -52,11 +79,32 @@ export function AgentPanel() {
     : []
 
   const listRef = useRef<HTMLDivElement | null>(null)
+  /** 是否跟随（贴底）。用户上滚 → false，出现「跳到最新」；回到底部或点它 → true。 */
+  const [follow, setFollow] = useState(true)
 
-  useEffect(() => {
+  const scrollToLatest = useCallback(() => {
     const list = listRef.current
-    if (list) list.scrollTop = list.scrollHeight
-  }, [messages, sending, approval, edit])
+    if (list === null) return
+    list.scrollTop = Math.max(0, list.scrollHeight - list.clientHeight)
+  }, [])
+
+  // 新消息 / 进度 / 卡片到达：**只在跟随态**贴底。用户上滚之后就别再把他拽下去
+  // （他正往回读东西，自动滚动等于抢走阅读位置）。
+  useEffect(() => {
+    if (follow) scrollToLatest()
+  }, [messages, sending, approval, edit, follow, scrollToLatest])
+
+  const handleScroll = useCallback(() => {
+    const list = listRef.current
+    if (list === null) return
+    // 滚回底部就自动恢复跟随（不必再点按钮）——与 run-log 的判据一致。
+    setFollow(shouldFollow(list.scrollTop, list.clientHeight, list.scrollHeight))
+  }, [])
+
+  const jumpToLatest = useCallback(() => {
+    setFollow(true)
+    scrollToLatest()
+  }, [scrollToLatest])
 
   // 建议只在"这一轮还没开始"时出现：已经聊起来之后，建议条只会占地方。
   // 判据用"有没有用户消息"而不是 `sessionId === null` —— 会话建立后用户清空了草稿依然不该再被推荐。
@@ -78,6 +126,18 @@ export function AgentPanel() {
   const contextFile = activePath !== null ? basename(activePath) : null
   const hasContext = projectRoot !== null && (contextName !== null || contextFile !== null)
 
+  // 「新会话」在会被拒绝的状态下**直接禁用**：一轮还在跑、有审批等着答复、或有待审阅改动。
+  // 理由进 title —— 禁用而不说为什么，用户只会以为界面坏了。
+  // ⚠️ 这里只是提前拦截；`newSession` 内部同名判据必须留着（点击与渲染之间状态会变）。
+  const newSessionBlocked = sending || approval !== null || edit?.status === 'pending'
+  const newSessionReason = sending
+    ? '这一轮还没结束，结束才能开新会话'
+    : approval !== null
+      ? '还有待答复的审批：先批准或拒绝，才能开新会话'
+      : edit?.status === 'pending'
+        ? '还有待审阅的改动：先接受或拒绝，才能开新会话'
+        : '开始新会话（当前对话会从界面上清掉，核心那边的会话仍保留）'
+
   return (
     <section className="agent" aria-label="Agent">
       <header className="panel-header">
@@ -89,13 +149,9 @@ export function AgentPanel() {
           type="button"
           className="icon-button"
           onClick={newSession}
-          disabled={sending}
+          disabled={newSessionBlocked}
           aria-label="开始新会话"
-          title={
-            sending
-              ? '这一轮还没结束，结束才能开新会话'
-              : '开始新会话（当前对话会从界面上清掉，核心那边的会话仍保留）'
-          }
+          title={newSessionReason}
         >
           ＋
         </button>
@@ -122,32 +178,51 @@ export function AgentPanel() {
         </p>
       ) : null}
 
-      <div className="agent__messages" ref={listRef} aria-live="polite" aria-label="Agent 消息">
-        {messages.length === 0 ? (
-          <p className="panel-empty">还没有对话。输入一句话开始。</p>
-        ) : (
-          <ul className="messages">
-            {messages.map((message) => (
-              <li key={message.id} className={`message message--${message.role}`}>
-                <header className="message__meta">
-                  <span className="message__role">
-                    {message.role === 'user' ? '你' : message.role === 'agent' ? 'Agent' : '系统'}
-                  </span>
-                  <time className="message__time" dateTime={new Date(message.at).toISOString()}>
-                    {formatClock(message.at)}
-                  </time>
-                </header>
-                <p className="message__text">{message.text}</p>
-              </li>
-            ))}
-            {sending ? (
-              <li className="message message--agent message--pending" role="status">
-                <p className="message__text">Agent 正在处理…</p>
-              </li>
-            ) : null}
-          </ul>
-        )}
+      <div
+        className="agent__messages"
+        ref={listRef}
+        aria-live="polite"
+        aria-label="Agent 消息"
+        onScroll={handleScroll}
+      >
+        {/* 没有"空态"分支：`agentStore.messages` 初始就是 `[welcomeMessage()]`，`newSession`
+            也重置成一条开场白，`send` / `agent.delta` 只追加或改写 —— 没有任何路径把它清成
+            空数组。此前那个"还没有对话。输入一句话开始。"的条件恒为 false，已删除（批次 8 ③）。 */}
+        <ul className="messages">
+          {messages.map((message) => (
+            <li key={message.id} className={`message message--${message.role}`}>
+              <header className="message__meta">
+                <span className="message__role">
+                  {message.role === 'user' ? '你' : message.role === 'agent' ? 'Agent' : '系统'}
+                </span>
+                <time className="message__time" dateTime={new Date(message.at).toISOString()}>
+                  {formatClock(message.at)}
+                </time>
+              </header>
+              <p className="message__text">{message.text}</p>
+            </li>
+          ))}
+          {sending ? (
+            <li className="message message--agent message--pending" role="status">
+              <p className="message__text">Agent 正在处理…</p>
+            </li>
+          ) : null}
+        </ul>
       </div>
+
+      {/* 「跳到最新」浮标：只在暂停跟随时出现。样式沿用 icon-button（Agent 栏视觉不动，
+          不新增样式表规则）；位置就在消息流下方，点一下回到底部并恢复跟随。 */}
+      {follow ? null : (
+        <button
+          type="button"
+          className="icon-button agent__jump"
+          onClick={jumpToLatest}
+          aria-label="跳到最新消息"
+          title="跳到最新消息并恢复跟随"
+        >
+          ↓ 跳到最新
+        </button>
+      )}
 
       {error ? (
         <div className="inline-error" role="alert">

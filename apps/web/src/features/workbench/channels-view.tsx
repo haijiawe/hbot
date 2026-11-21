@@ -10,9 +10,13 @@
  * - 未知字段只告警（`_` 开头连告警都没有），所以它们只进备注，不当错误。
  *
  * 凭据（token / clientSecret）不显示、也不读值：`lib/bots-file.ts` 只判"在不在"。
+ *
+ * 条数三态（docs/pitfalls.md 153）：`botsFile === null` 有三层含义 —— 还没读、
+ * 读失败、项目没打开。把"还没读"当成空文件数出来就是"0 条声明"这句假话，
+ * 所以只有这一轮 `fs.read` 落地（`settled`）之后才敢数。
  */
 
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { channelCounts, parseChannels } from '../../lib/bots-file'
 import type { ChannelRow } from '../../lib/bots-file'
 import { useWorkspaceStore } from '../../stores/workspace-store'
@@ -36,45 +40,137 @@ export function ChannelsView() {
   const botsFile = useWorkspaceStore((state) => state.botsFile)
   const botsFileError = useWorkspaceStore((state) => state.botsFileError)
   const refreshBotsFile = useWorkspaceStore((state) => state.refreshBotsFile)
+  const openFile = useWorkspaceStore((state) => state.openFile)
+  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  // 这一轮 `fs.read` 是给哪个项目读的：与 `projectRoot` 相等才算「读完了」。
+  const [settledRoot, setSettledRoot] = useState<string | null>(null)
+  // 换项目时旧请求可能比新的晚回来：只让最后一次收尾（否则会把旧项目的"读完"贴到新项目上）。
+  const seq = useRef(0)
 
-  useEffect(() => {
-    if (projectRoot === null) return
-    void refreshBotsFile()
+  const load = useCallback(async () => {
+    if (projectRoot === null) {
+      setSettledRoot(null)
+      return
+    }
+    const mine = ++seq.current
+    setSettledRoot(null)
+    // `refreshBotsFile` 自己 catch 并写 `botsFileError`，不会抛出（store 内已兜住）。
+    try {
+      await refreshBotsFile()
+    } finally {
+      if (seq.current === mine) setSettledRoot(projectRoot)
+    }
   }, [projectRoot, refreshBotsFile])
 
-  const parsed = botsFile === null ? { ok: true as const, rows: [] as ChannelRow[] } : parseChannels(botsFile)
-  const rows = parsed.ok ? parsed.rows : []
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const settled = projectRoot !== null && settledRoot === projectRoot
+  const parsed = botsFile === null ? null : parseChannels(botsFile)
+  const rows = parsed !== null && parsed.ok ? parsed.rows : []
   const counts = channelCounts(rows)
+  const readFailed = botsFileError !== null || (settled && parsed === null) || (parsed !== null && !parsed.ok)
+
+  const pill =
+    projectRoot === null
+      ? '未打开项目'
+      : !settled
+        ? '—'
+        : readFailed
+          ? '读不出'
+          : counts.total + ' 条声明' + (counts.problem > 0 ? '（' + counts.problem + ' 条起不来）' : '')
 
   return (
     <div className="wb-page">
       <header className="wb-head">
         <div className="wb-eyebrow">CHANNELS</div>
         <h2 className="wb-title">渠道</h2>
-        <span className="wb-pill">
-          {parsed.ok
-            ? counts.total + ' 条声明' + (counts.problem > 0 ? '（' + counts.problem + ' 条起不来）' : '')
-            : '读不出'}
-        </span>
+        <span className="wb-pill">{pill}</span>
         <div className="wb-actions">
-          <button className="wb-btn" type="button" onClick={() => void refreshBotsFile()} disabled={projectRoot === null}>
+          <button
+            className="wb-btn"
+            type="button"
+            onClick={() => void load()}
+            disabled={projectRoot === null || !settled}
+          >
             重读 bots.json
           </button>
         </div>
       </header>
       {projectRoot === null ? (
-        <p className="wb-empty">先打开一个项目。</p>
-      ) : botsFileError !== null ? (
-        <p className="wb-error">{botsFileError}</p>
-      ) : !parsed.ok ? (
-        <p className="wb-error">{parsed.reason}</p>
-      ) : rows.length === 0 ? (
-        <p className="wb-empty">
-          bots.json 里没有 bot 声明。新建项目会自动写一条 local 平台条目；接真平台时把 platform 改成 onebot11
-          并填 url（wss:// 或 ws://），或改成 qq_official 并填 appId / clientSecret。
+        <>
+          <p className="wb-empty">先打开一个项目。</p>
+          <div className="wb-actions">
+            <button className="wb-btn" type="button" onClick={() => showProjectDialog('open')}>
+              打开项目…
+            </button>
+          </div>
+        </>
+      ) : !settled ? (
+        <p className="wb-empty" role="status">
+          正在读 bots.json…
         </p>
+      ) : botsFileError !== null ? (
+        <>
+          <p className="wb-error" role="alert">
+            {botsFileError}
+          </p>
+          <div className="wb-actions">
+            <button className="wb-btn" type="button" onClick={() => void load()}>
+              重试
+            </button>
+          </div>
+        </>
+      ) : parsed === null ? (
+        <>
+          <p className="wb-error" role="alert">
+            bots.json 读完了但没有内容：文件可能是空的，也可能刚被别处改掉。
+          </p>
+          <div className="wb-actions">
+            <button className="wb-btn" type="button" onClick={() => void load()}>
+              重试
+            </button>
+          </div>
+        </>
+      ) : !parsed.ok ? (
+        <>
+          <p className="wb-error" role="alert">
+            {parsed.reason}
+          </p>
+          <div className="wb-actions">
+            <button className="wb-btn" type="button" onClick={() => void load()}>
+              重试
+            </button>
+          </div>
+        </>
+      ) : rows.length === 0 ? (
+        <>
+          <p className="wb-empty">
+            bots.json 里没有 bot 声明。新建项目会自动写一条 local 平台条目；接真平台时把 platform 改成
+            onebot11 并填 url（wss:// 或 ws://），或改成 qq_official 并填 appId / clientSecret。
+          </p>
+          <div className="wb-actions">
+            <button className="wb-btn" type="button" onClick={() => void openFile('bots.json')}>
+              打开 bots.json
+            </button>
+          </div>
+        </>
       ) : (
         <>
+          {counts.problem === rows.length ? (
+            <>
+              <p className="wb-error" role="alert">
+                这 {rows.length} 条声明都起不来：核心启动时会逐条报 -32002，一个 bot 都连不上。按下面每行的
+                「怎么改」改完，再点「重读 bots.json」。
+              </p>
+              <div className="wb-actions">
+                <button className="wb-btn" type="button" onClick={() => void openFile('bots.json')}>
+                  打开 bots.json
+                </button>
+              </div>
+            </>
+          ) : null}
           <ul className="wb-list">
             {rows.map((row) => {
               const tag = stateTag(row)

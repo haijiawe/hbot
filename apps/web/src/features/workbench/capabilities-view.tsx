@@ -11,6 +11,9 @@
  *    不能显示成已就绪。
  *
  * 每一行都带上"这条声明来自哪个字段"，用户才能拿着它去改 `hbot.json`。
+ *
+ * `manifest === null` 是"还没读/读失败"，不是"一条都没声明"（docs/pitfalls.md 153）：
+ * 后者是清单读到了、但 `capabilities` 全空，两者给的下一步完全不同，不能合并。
  */
 
 import { useEffect } from 'react'
@@ -30,6 +33,8 @@ export function CapabilitiesView() {
   const manifest = useWorkspaceStore((state) => state.manifest)
   const manifestError = useWorkspaceStore((state) => state.manifestError)
   const refreshManifest = useWorkspaceStore((state) => state.refreshManifest)
+  const openFile = useWorkspaceStore((state) => state.openFile)
+  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
 
   useEffect(() => {
     if (projectRoot === null) return
@@ -38,15 +43,21 @@ export function CapabilitiesView() {
 
   const declared = manifest === null ? [] : manifest.capabilities.filter((row) => row.declared)
   const granted = manifest === null ? null : manifest.device
+  const pill =
+    projectRoot === null
+      ? '未打开项目'
+      : manifest === null
+        ? manifestError !== null
+          ? '读不出'
+          : '—'
+        : declared.length + ' / ' + manifest.capabilities.length + ' 已声明'
 
   return (
     <div className="wb-page">
       <header className="wb-head">
         <div className="wb-eyebrow">MANIFEST</div>
         <h2 className="wb-title">能力</h2>
-        <span className="wb-pill">
-          {manifest === null ? '清单未读' : declared.length + ' / ' + manifest.capabilities.length + ' 已声明'}
-        </span>
+        <span className="wb-pill">{pill}</span>
         <div className="wb-actions">
           <button className="wb-btn" type="button" onClick={() => void refreshManifest()} disabled={projectRoot === null}>
             重读清单
@@ -54,14 +65,51 @@ export function CapabilitiesView() {
         </div>
       </header>
       {projectRoot === null ? (
-        <p className="wb-empty">先打开一个项目。</p>
-      ) : manifestError !== null ? (
+        <>
+          <p className="wb-empty">先打开一个项目。</p>
+          <div className="wb-actions">
+            <button className="wb-btn" type="button" onClick={() => showProjectDialog('open')}>
+              打开项目…
+            </button>
+          </div>
+        </>
+      ) : manifest === null && manifestError !== null ? (
         // 核心对坏清单是整体拒绝加载（deny_unknown_fields / 超限），这里必须报原因而不是显示"未声明"。
-        <p className="wb-error">{manifestError}</p>
+        <>
+          <p className="wb-error" role="alert">
+            {manifestError}
+          </p>
+          <div className="wb-actions">
+            <button className="wb-btn" type="button" onClick={() => void refreshManifest()}>
+              重试
+            </button>
+          </div>
+        </>
       ) : manifest === null ? (
-        <p className="wb-empty">正在读 hbot.json…</p>
+        <p className="wb-empty" role="status">
+          正在读 hbot.json…
+        </p>
       ) : (
         <>
+          {manifestError !== null ? (
+            <p className="wb-error" role="alert">
+              {manifestError}
+            </p>
+          ) : null}
+          {declared.length === 0 ? (
+            <>
+              <p className="wb-empty">
+                hbot.json 里一条能力都没声明：ctx.state.kv / ctx.ai / ctx.sql / ctx.jobs / ctx.timer /
+                ctx.session 调了都会命中 HBOT_*_NOT_DECLARED。下面逐行给出字段名（设备能力在
+                permissions.device），想用哪一项就照那一行补上，再点「重读清单」。
+              </p>
+              <div className="wb-actions">
+                <button className="wb-btn" type="button" onClick={() => void openFile('hbot.json')}>
+                  打开 hbot.json
+                </button>
+              </div>
+            </>
+          ) : null}
           <section className="wb-card" aria-label="能力声明">
             <div className="wb-card__title">声明（capabilities）</div>
             {manifest.capabilities.map((row) => (
@@ -95,8 +143,8 @@ export function CapabilitiesView() {
             </div>
             <div className="wb-cap">
               <span className="wb-cap__name">设备子能力</span>
-              <span className={(granted !== null && granted.sub.length > 0) ? 'wb-tag wb-tag--on' : 'wb-tag'}>
-                {(granted !== null && granted.sub.length > 0) ? '已授权' : '未授权'}
+              <span className={granted !== null && granted.sub.length > 0 ? 'wb-tag wb-tag--on' : 'wb-tag'}>
+                {granted !== null && granted.sub.length > 0 ? '已授权' : '未授权'}
               </span>
               <span className="wb-cap__detail">
                 {granted === null || granted.sub.length === 0
@@ -106,8 +154,8 @@ export function CapabilitiesView() {
             </div>
             <div className="wb-cap">
               <span className="wb-cap__name">设备可操作的应用</span>
-              <span className={(granted !== null && granted.apps.length > 0) ? 'wb-tag wb-tag--on' : 'wb-tag'}>
-                {(granted !== null && granted.apps.length > 0) ? '已授权' : '未授权'}
+              <span className={granted !== null && granted.apps.length > 0 ? 'wb-tag wb-tag--on' : 'wb-tag'}>
+                {granted !== null && granted.apps.length > 0 ? '已授权' : '未授权'}
               </span>
               <span className="wb-cap__detail">
                 {granted === null || granted.apps.length === 0

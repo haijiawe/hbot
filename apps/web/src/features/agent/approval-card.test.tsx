@@ -173,3 +173,76 @@ describe('ApprovalCard', () => {
     expect(screen.getByLabelText('工具参数').textContent).toContain('"path": "src/a.ts"')
   })
 })
+describe('ApprovalCard：焦点管理（批次 8 ④）', () => {
+  /** 一个"审批出现之前用户所在位置"的替身：真实场景里是他刚点的某个工具栏按钮。 */
+  function openerButton(): HTMLButtonElement {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = '入口'
+    document.body.append(button)
+    button.focus()
+    return button
+  }
+
+  it('新审批出现时焦点进卡片（role=alertdialog），且卡片带 aria-label', () => {
+    const opener = openerButton()
+    render(<AgentPanel />)
+
+    ingest(approvalRequest('focus-1', 'write_file'))
+
+    const card = screen.getByRole('alertdialog')
+    expect(card.getAttribute('aria-label')).toBe('审批请求：write_file')
+    expect(document.activeElement).toBe(card)
+    expect(document.activeElement).not.toBe(opener)
+  })
+
+  it('用户正在草稿框里打字时审批异步到达：不抢焦点，只播报', () => {
+    render(<AgentPanel />)
+    const draft = screen.getByLabelText('给 Agent 的消息') as HTMLTextAreaElement
+    draft.focus()
+    draft.value = '我正在写一半的指令'
+    // 焦点是这次断言的主角：必须先确认它在框里，否则下一条断言是假的。
+    expect(document.activeElement).toBe(draft)
+
+    ingest(approvalRequest('focus-2', 'run_shell'))
+
+    expect(document.activeElement).toBe(draft)
+    // 卡片仍然出现（用户能看见），只是不收焦点；播报文案说明去哪答复。
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    const status = screen.getByRole('status')
+    expect(status.textContent).toContain('收到审批请求：run_shell')
+    expect(status.textContent).toContain('高风险')
+  })
+
+  it('答复之后焦点回到打开它之前的元素（不把用户丢在 body 上）', async () => {
+    const user = userEvent.setup()
+    const opener = openerButton()
+    render(<AgentPanel />)
+
+    ingest(approvalRequest('focus-3', 'write_file'))
+    expect(document.activeElement).toBe(screen.getByRole('alertdialog'))
+
+    await user.click(screen.getByLabelText('批准 write_file'))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(opener))
+  })
+
+  it('卡片在焦点已经不在它里面时消失：不把焦点抢回 opener', () => {
+    // 点击卡片里的按钮天然会把焦点放到按钮上（于是"还留在卡片里"，该回焦）。
+    // 真正需要保护的是另一条路径：审批被别处处理掉（超时 / 另一个入口答复），
+    // 此刻用户正在草稿框里打字 —— 这时候把光标拽走纯属添乱。
+    const opener = openerButton()
+    render(<AgentPanel />)
+
+    ingest(approvalRequest('focus-4', 'write_file'))
+    const draft = screen.getByLabelText('给 Agent 的消息') as HTMLTextAreaElement
+    draft.focus()
+
+    act(() => useAgentStore.setState({ approval: null }))
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(document.activeElement).toBe(draft)
+    expect(document.activeElement).not.toBe(opener)
+  })
+})

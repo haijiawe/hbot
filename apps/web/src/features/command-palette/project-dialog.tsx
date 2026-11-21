@@ -7,9 +7,15 @@
  *
  * 状态在 `stores/workspace-store.ts` 的 `projectDialog`（命令面板只负责"发起"，
  * 面板执行完命令就卸载了，真正的渲染在 `app/App.tsx`）。
+ *
+ * 焦点（批次 8 ④）：交给 `lib/focus-trap.ts` 的 `useFocusTrap` —— 打开时焦点进第一个
+ * 可聚焦元素（项目路径输入框）、Tab/Shift+Tab 在对话框内循环、Esc 关闭、关闭后把焦点
+ * 还给打开它的元素。此前这里手写了一个 `pathRef.current?.focus()`，Esc 由表单自己的
+ * `onKeyDown` 处理：两处各做一半，Tab 仍会跑到对话框外。
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { useFocusTrap } from '../../lib/focus-trap'
 import { errorMessage } from '../../lib/format'
 import { createProject, openProject } from '../../lib/project-actions'
 import { useWorkspaceStore } from '../../stores/workspace-store'
@@ -26,7 +32,7 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const pathRef = useRef<HTMLInputElement | null>(null)
+  const formRef = useRef<HTMLFormElement | null>(null)
 
   // 每次换模式重新开始（对话框也可能在打开状态下被另一条命令改成另一种模式）。
   useEffect(() => {
@@ -36,9 +42,8 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
     setBusy(false)
   }, [mode])
 
-  useEffect(() => {
-    pathRef.current?.focus()
-  }, [mode])
+  // 打开/关闭由 `mode` 驱动：关闭时 active=false，陷阱只做清理（把焦点还回去）。
+  useFocusTrap(formRef, { active: mode !== null, onClose: close })
 
   if (mode === null) return null
 
@@ -73,6 +78,7 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   return (
     <div className="palette-backdrop">
       <form
+        ref={formRef}
         className="palette project-dialog"
         role="dialog"
         aria-modal="true"
@@ -81,19 +87,12 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
           event.preventDefault()
           void submit()
         }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation()
-            close()
-          }
-        }}
       >
         <h2 className="project-dialog__title">{title}</h2>
 
         <label className="project-dialog__field">
           <span className="project-dialog__label">项目路径</span>
           <input
-            ref={pathRef}
             className="project-dialog__input"
             value={path}
             spellCheck={false}

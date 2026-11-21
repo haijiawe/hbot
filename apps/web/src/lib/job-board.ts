@@ -96,10 +96,5 @@ export function jobOutcome(state: string): 'ok' | 'bad' | 'neutral' {
   return 'neutral'
 }
 
-/** 毫秒时间戳转本地 `HH:MM:SS`；0 或非法值给空串（面板不显示 1970 年）。 */
-export function clockOf(at: number): string {
-  if (!Number.isFinite(at) || at <= 0) return ''
-  const date = new Date(at)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds())
-}
+// 时间戳格式化不在这里：`formatClock`（`lib/format.ts`）是唯一实现，
+// 作业看板与日志/设备面共用它。原先这里有一份 `clockOf`，两份实现漂移过。

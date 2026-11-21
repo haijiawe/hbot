@@ -9,7 +9,7 @@
  * 只 mock 最外层的 `lib/ipc`（wire 协议已在 `ipc-tauri.project-open.test.ts` 里钉住）。
  */
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Command, FileNode } from '../../lib/ipc'
@@ -155,5 +155,80 @@ describe('命令面板 → 项目对话框', () => {
     expect(useWorkspaceStore.getState().projectDialog).toBeNull()
     expect(screen.queryByRole('dialog', { name: '打开项目' })).toBeNull()
     expect(commandsOf('project.open')).toEqual([])
+  })
+})
+describe('项目对话框：焦点陷阱（批次 8 ④）', () => {
+  /** 只挂对话框、不挂命令面板：焦点测试关心的是对话框自己的键盘行为。 */
+  function renderDialog() {
+    const onNotice = vi.fn()
+    render(<ProjectDialog onNotice={onNotice} />)
+    return { onNotice }
+  }
+
+  it('打开时焦点进项目路径输入框；Tab / Shift+Tab 在对话框内循环', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+
+    act(() => useWorkspaceStore.setState({ projectDialog: 'open' }))
+
+    const pathInput = screen.getByLabelText('项目路径')
+    expect(document.activeElement).toBe(pathInput)
+
+    // 打开模式下三个可聚焦控件：路径框 → 取消 → 打开 → 回到路径框。
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '取消' }))
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '打开' }))
+    await user.tab()
+    expect(document.activeElement).toBe(pathInput)
+
+    // 反向：从第一个 Shift+Tab 去最后一个，不跑到对话框外面的 body 上。
+    await user.keyboard('{Shift>}{Tab}{/Shift}')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '打开' }))
+  })
+
+  it('Esc 关闭对话框，并把焦点还给打开它的元素', async () => {
+    const user = userEvent.setup()
+    const opener = document.createElement('button')
+    opener.type = 'button'
+    opener.textContent = '打开项目的入口'
+    document.body.append(opener)
+    opener.focus()
+
+    renderDialog()
+    act(() => useWorkspaceStore.setState({ projectDialog: 'open' }))
+    expect(document.activeElement).toBe(screen.getByLabelText('项目路径'))
+
+    await user.keyboard('{Escape}')
+
+    expect(useWorkspaceStore.getState().projectDialog).toBeNull()
+    expect(screen.queryByRole('dialog', { name: '打开项目' })).toBeNull()
+    expect(document.activeElement).toBe(opener)
+    expect(commandsOf('project.open')).toEqual([])
+  })
+
+  it('Tab 不会把焦点送出对话框（外面还有一个按钮也不会被走到）', async () => {
+    const user = userEvent.setup()
+    const outside = document.createElement('button')
+    outside.type = 'button'
+    outside.textContent = '对话框外'
+    document.body.append(outside)
+
+    renderDialog()
+    act(() => useWorkspaceStore.setState({ projectDialog: 'create' }))
+
+    // 新建模式四个控件（路径、名称、取消、创建）：连按 8 次 Tab，焦点必须一直在这四个里。
+    const inside = new Set<Element>([
+      screen.getByLabelText('项目路径'),
+      screen.getByLabelText('项目名称'),
+      screen.getByRole('button', { name: '取消' }),
+      screen.getByRole('button', { name: '创建' }),
+    ])
+    for (let index = 0; index < 8; index += 1) {
+      await user.tab()
+      if (document.activeElement === null) throw new Error('焦点落到 null')
+      expect(inside.has(document.activeElement)).toBe(true)
+    }
+    expect(document.activeElement).not.toBe(outside)
   })
 })

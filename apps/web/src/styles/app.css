@@ -42,7 +42,7 @@ body.is-resizing {
   justify-content: center;
   width: 36px;
   height: 34px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--fg-muted);
   font-size: 16px;
   position: relative;
@@ -167,8 +167,7 @@ body.is-resizing {
 .panel-header__title {
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--fg-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -205,13 +204,17 @@ body.is-resizing {
   font-size: 12px;
 }
 
+/* 几何与 `.wb-btn`（mino.css）同一套：padding / 字号 / 字重 / 圆角 / 底色只有一份定义，
+ * 变体（`--primary` / `--danger`）只换颜色。此前 `padding: 4px 10px` 且没有字重，
+ * 工作台的按钮和 IDE 面板的按钮在同一屏里像两个产品。 */
 .button {
-  padding: 4px 10px;
+  padding: 6px 11px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--bg-hover);
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
   color: var(--fg);
   font-size: 12px;
+  font-weight: 600;
 }
 
 .button:hover:not(:disabled) {
@@ -254,9 +257,16 @@ body.is-resizing {
   box-shadow: inset 0 0 0 1px var(--danger);
 }
 
+/* 图标按钮：点击目标下限 24×24。用 min-width/min-height 而不是 padding ——
+ * padding 撑大的是盒子，图标会被挤到角落，可点区域反而没变多少。 */
 .icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   color: var(--fg-muted);
   font-size: 13px;
   line-height: 1.4;
@@ -282,7 +292,7 @@ body.is-resizing {
   margin: 8px;
   padding: 12px;
   border: 1px dashed var(--danger);
-  border-radius: 6px;
+  border-radius: var(--radius-card);
 }
 
 .boundary__title {
@@ -414,7 +424,7 @@ body.is-resizing {
   flex: 0 0 auto;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--accent);
 }
 
@@ -498,7 +508,6 @@ body.is-resizing {
   color: var(--fg-muted);
   font-size: 11px;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   border-bottom: 2px solid transparent;
 }
 
@@ -513,7 +522,7 @@ body.is-resizing {
 
 .panel-tab__count {
   padding: 0 5px;
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   background: var(--bg-active);
   color: var(--fg-muted);
   font-size: 10px;
@@ -572,7 +581,8 @@ body.is-resizing {
 }
 
 .problem__severity--info {
-  color: var(--accent);
+  /* info 是默认严重度，用正文色；强调色留给可交互的东西。 */
+  color: var(--fg);
 }
 
 .problem__severity--hint {
@@ -609,7 +619,10 @@ body.is-resizing {
 
 .log {
   display: grid;
-  grid-template-columns: 62px 44px 96px minmax(0, 1fr);
+  /* 级别列必须容得下最长的形状前缀：`■ERROR` / `▲WARN` / `▸INFO` / `·DEBUG`
+   * （lib/log-filter.ts 的 LOG_LEVEL_MARKS）。12px 等宽下 6 个字符约 43px，
+   * 原来给 44px 是贴边——任何一个字符宽一点就会被裁掉，格子会挤到源码列上。 */
+  grid-template-columns: 62px 52px 96px minmax(0, 1fr);
   gap: 8px;
   padding: 1px 0;
 }
@@ -637,9 +650,9 @@ body.is-resizing {
   color: var(--fg-dim);
 }
 
-.log--info .log__level {
-  color: var(--accent);
-}
+/* INFO 是默认级别，不再染强调色：--accent 只表示「可交互 / 选中」，把某一级日志染成
+ * 品牌橙等于在说「这条能点」。级别之间的强弱改由中性色做梯度：
+ * debug 更暗（--fg-dim）< info 正文色 < warn 黄 < error 红。 */
 
 .log--warn .log__level {
   color: var(--warn);
@@ -668,6 +681,25 @@ body.is-resizing {
   overflow: auto;
 }
 
+/* 「跳到最新」：跟在消息流下方而不是悬浮在上面。用 pill 而不是方块，避免和 header 的
+   图标按钮混成一种东西 —— 它是**动作**（回到底部），不是开关。 */
+.agent__jump {
+  align-self: flex-end;
+  min-width: 0;
+  margin: 0 8px 8px;
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.agent__jump:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+
 .messages {
   display: flex;
   flex-direction: column;
@@ -678,7 +710,7 @@ body.is-resizing {
 .message {
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-row);
   background: var(--bg-elevated);
 }
 
@@ -749,7 +781,7 @@ body.is-resizing {
   margin: 8px;
   padding: 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-row);
   background: var(--bg-elevated);
 }
 
@@ -841,7 +873,7 @@ body.is-resizing {
   margin: 8px;
   padding: 8px;
   border: 1px solid var(--warn);
-  border-radius: 6px;
+  border-radius: var(--radius-row);
   background: var(--bg-elevated);
 }
 
@@ -868,7 +900,7 @@ body.is-resizing {
   max-height: 120px;
   overflow: auto;
   padding: 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -915,7 +947,7 @@ body.is-resizing {
   resize: vertical;
   padding: 6px 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg);
 }
 
@@ -988,7 +1020,7 @@ body.is-resizing {
 }
 
 .status-bar__notice {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 .status-bar__error {
@@ -1004,7 +1036,7 @@ body.is-resizing {
 .status-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--fg-dim);
   flex: 0 0 auto;
 }
@@ -1054,7 +1086,7 @@ body.is-resizing {
   overflow: hidden;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
 }
 
@@ -1091,7 +1123,7 @@ body.is-resizing {
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-row);
   cursor: pointer;
 }
 
@@ -1121,7 +1153,7 @@ body.is-resizing {
   flex: 0 0 auto;
   padding: 1px 5px;
   border: 1px solid var(--border-strong);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   color: var(--fg-muted);
 }
 
@@ -1165,7 +1197,7 @@ body.is-resizing {
 .project-dialog__input {
   padding: 5px 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-mono);
@@ -1223,15 +1255,14 @@ body.is-resizing {
 .search-form__label {
   color: var(--fg-dim);
   font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .search-form__input {
   width: 100%;
   padding: 4px 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--fg);
   font-size: 12px;
@@ -1339,7 +1370,7 @@ body.is-resizing {
   width: 100%;
   padding: 2px 6px;
   border: none;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--fg-muted);
   font-family: var(--font-mono);
@@ -1415,7 +1446,7 @@ body.is-resizing {
   align-items: stretch;
   min-height: 0;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-row);
   overflow: auto;
 }
 
@@ -1487,7 +1518,6 @@ body.is-resizing {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .debug__vars {
@@ -1530,7 +1560,7 @@ body.is-resizing {
   width: 6px;
   height: 6px;
   margin-left: 4px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--warn);
 }
 
@@ -1596,7 +1626,7 @@ body.is-resizing {
   max-width: 320px;
   padding: 4px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-card);
   background: var(--bg-panel);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
@@ -1611,7 +1641,7 @@ body.is-resizing {
 .breakpoint-menu__item {
   padding: 5px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-row);
   background: transparent;
   color: var(--fg);
   font-size: 12px;
@@ -1644,7 +1674,7 @@ body.is-resizing {
   width: 100%;
   padding: 4px 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg-elevated);
   color: var(--fg);
   font-family: var(--font-mono);
@@ -1704,7 +1734,6 @@ body.is-resizing {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .debug__bp-file {
@@ -1739,7 +1768,7 @@ body.is-resizing {
   width: 100%;
   padding: 1px 4px;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: transparent;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -1770,7 +1799,7 @@ body.is-resizing {
 
 /* 日志点条目：模板用等宽 + 强调色的小标签区分（它不会停，别和断点混同）。 */
 .debug__bp-condition--log {
-  color: var(--accent);
+  color: var(--fg);
 }
 
 /* ---------- 日志点输出 ---------- */
@@ -1815,7 +1844,7 @@ body.is-resizing {
   width: 100%;
   padding: 1px 4px;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: transparent;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -1873,7 +1902,7 @@ body.is-resizing {
   max-width: 240px;
   padding: 3px 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--fg);
   font-size: 12px;
@@ -1912,8 +1941,7 @@ body.is-resizing {
   padding-bottom: 5px;
   color: var(--fg-dim);
   font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .tryrun__input {
@@ -1921,7 +1949,7 @@ body.is-resizing {
   min-width: 0;
   padding: 4px 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--fg);
   font-size: 12px;
@@ -1945,7 +1973,6 @@ body.is-resizing {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .tryrun__reply-list {
@@ -1959,10 +1986,12 @@ body.is-resizing {
 }
 
 /* 回复按行读（bot 的 `ctx.reply` 长文本就是多行），所以保留换行与空白。 */
+/* 回复按行读（bot 的 `ctx.reply` 长文本就是多行），所以保留换行与空白。
+ * 左缘用 --border-strong 而不是 --accent：这是「引用的语气」，不是可点的东西。 */
 .tryrun__reply {
   padding: 4px 8px;
-  border-left: 2px solid var(--accent);
-  border-radius: 0 4px 4px 0;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--radius-row) var(--radius-row) 0;
   background: var(--bg-hover);
   font-size: 12px;
   overflow-wrap: anywhere;
@@ -1992,7 +2021,7 @@ body.is-resizing {
   padding: 8px 10px;
   border: 1px solid var(--warn);
   border-left-width: 3px;
-  border-radius: 4px;
+  border-radius: var(--radius-row);
   background: color-mix(in srgb, var(--warn) 8%, transparent);
 }
 
@@ -2010,7 +2039,7 @@ body.is-resizing {
 .device-panel__request-reason {
   margin: 0 0 6px;
   padding: 6px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--fg);
   font-size: 12px;
@@ -2051,7 +2080,7 @@ body.is-resizing {
 .device-panel__countdown--urgent {
   padding: 1px 6px;
   border: 1px solid var(--danger);
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: var(--danger-text);
   font-weight: 700;
@@ -2103,7 +2132,7 @@ body.is-resizing {
 
 .device-panel__code {
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--fg-muted);
   font-family: var(--font-mono);
@@ -2122,7 +2151,7 @@ body.is-resizing {
   margin: 0;
   padding: 6px 8px;
   border: 1px solid var(--danger);
-  border-radius: 4px;
+  border-radius: var(--radius-row);
   background: color-mix(in srgb, var(--danger) 8%, transparent);
   color: var(--danger-text);
   font-size: 12px;
@@ -2167,7 +2196,7 @@ body.is-resizing {
   padding: 8px 10px;
   border: 1px solid var(--warn);
   border-left-width: 3px;
-  border-radius: 4px;
+  border-radius: var(--radius-row);
   background: color-mix(in srgb, var(--warn) 8%, transparent);
   color: var(--fg);
   font-size: 12px;
@@ -2228,7 +2257,7 @@ body.is-resizing {
 .device-dialog__select {
   padding: 6px 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-ui);
@@ -2330,7 +2359,7 @@ body.is-resizing {
 .device-settings__number {
   padding: 6px 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-ui);
@@ -2392,15 +2421,14 @@ body.is-resizing {
 .replay__label {
   color: var(--fg-dim);
   font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .replay__select,
 .replay__input {
   padding: 3px 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--fg);
   font-size: 12px;
@@ -2451,7 +2479,7 @@ body.is-resizing {
 .replay__summary-item {
   padding: 2px 8px;
   border-left: 3px solid var(--border-strong);
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--radius-row) var(--radius-row) 0;
   background: var(--bg-hover);
 }
 
@@ -2485,7 +2513,7 @@ body.is-resizing {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-left-width: 3px;
-  border-radius: 4px;
+  border-radius: var(--radius-row);
   background: var(--bg-elevated);
 }
 
@@ -2518,7 +2546,7 @@ body.is-resizing {
 .replay-entry__status {
   padding: 1px 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10px;
   letter-spacing: 0.04em;
 }
@@ -2589,7 +2617,7 @@ body.is-resizing {
 .replay-entry__reply {
   padding: 3px 6px;
   border-left: 2px solid var(--border-strong);
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 var(--radius-row) var(--radius-row) 0;
   background: var(--bg-hover);
   font-size: 12px;
   overflow-wrap: anywhere;
@@ -2752,7 +2780,7 @@ body.is-resizing {
 .problem__action {
   padding: 1px 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--fg-muted);
   font-family: var(--font-ui);
@@ -2784,7 +2812,7 @@ body.is-resizing {
   margin: 6px 8px 0;
   padding: 4px 6px;
   border-left: 2px solid var(--warn);
-  border-radius: 3px;
+  border-radius: var(--radius-row);
   background: var(--bg-elevated);
   color: var(--fg-muted);
   font-size: 11px;
@@ -2796,7 +2824,7 @@ body.is-resizing {
   margin: 6px 8px 0;
   padding: 3px 6px;
   border-left: 2px solid var(--ok);
-  border-radius: 3px;
+  border-radius: var(--radius-row);
   color: var(--fg-muted);
   font-size: 11px;
   line-height: 1.5;
@@ -2819,7 +2847,7 @@ body.is-resizing {
   width: 360px;
   padding: 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-card);
   background: var(--bg-panel);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   box-sizing: border-box;
@@ -2852,7 +2880,7 @@ body.is-resizing {
   width: 100%;
   padding: 4px 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg-elevated);
   color: var(--fg);
   font-family: var(--font-ui);
@@ -2923,11 +2951,13 @@ body.is-resizing {
 
 .logs-toolbar__level {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 4px;
+  min-width: 24px;
+  min-height: 24px;
   padding: 1px 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--fg-muted);
   font-size: 11px;
@@ -2950,9 +2980,14 @@ body.is-resizing {
 .logs-toolbar__level--debug.is-on { border-color: var(--fg-muted); }
 
 .logs-toolbar__reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   padding: 1px 6px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--fg-muted);
   font-size: 11px;
@@ -2983,4 +3018,3 @@ body.is-resizing {
   color: var(--fg-dim);
   font-size: 12px;
 }
-

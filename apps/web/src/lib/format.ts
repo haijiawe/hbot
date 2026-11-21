@@ -2,7 +2,16 @@
 
 import type { LogLevel } from './ipc'
 
+/**
+ * 毫秒时间戳 → 本地 `HH:MM:SS`（时分秒两位补零，只给钟点不给日期）。
+ *
+ * `0` 与非有限值给空串：契约里它们表示"没有这个时间"（`WaitView.deadline: 0`、
+ * `JobView.createdAt: 0` 都是未设置的哨兵），渲染成 `00:00:00` 会被读成"1970 年零点"。
+ * 作业看板原先抄了一份带这个 guard 的 `clockOf`（`lib/job-board.ts`，已删）：两份实现
+ * 漂移过一次（一个给空串、一个给 1970），现在这里是唯一实现，改行为只改这里。
+ */
 export function formatClock(at: number): string {
+  if (!Number.isFinite(at) || at <= 0) return ''
   const date = new Date(at)
   const hours = String(date.getHours()).padStart(2, '0')
   const minutes = String(date.getMinutes()).padStart(2, '0')

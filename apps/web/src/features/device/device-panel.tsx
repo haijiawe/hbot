@@ -250,8 +250,12 @@ export function DevicePanel() {
           <h3 className="device-panel__section-title">会话信息</h3>
           <p className="panel-hint">
             会话 <code className="device-panel__code">{status.sessionId}</code>
-            {status.grantedAt === null ? null : ` · 授权于 ${formatClock(status.grantedAt)}`}
-            {status.deadline === null ? null : ` · 到期于 ${formatClock(status.deadline)}`}
+            {status.grantedAt === null || status.grantedAt <= 0
+              ? null
+              : ` · 授权于 ${formatClock(status.grantedAt)}`}
+            {status.deadline === null || status.deadline <= 0
+              ? null
+              : ` · 到期于 ${formatClock(status.deadline)}`}
           </p>
         </section>
       ) : null}

@@ -9,7 +9,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PendingEdit } from '../../stores/agent-store'
-import { DiffCard } from './diff-card'
+import { DIFF_PREVIEW_LINES, DiffCard } from './diff-card'
 
 afterEach(cleanup)
 
@@ -154,5 +154,131 @@ describe('DiffCard：撤销这次应用', () => {
       const button = screen.getByRole('button', { name }) as HTMLButtonElement
       expect(button.disabled).toBe(true)
     }
+  })
+})
+describe('DiffCard：折叠预览（批次 8 ④）', () => {
+  /** 一张只有单个文件、单块、指定行数的卡片（行内容带序号，便于断言顺序）。 */
+  function makeLongEdit(lineCount: number, editId = 'edit-1'): PendingEdit {
+    return {
+      editId,
+      status: 'pending',
+      files: [
+        {
+          path: 'src/a.ts',
+          hunks: [
+            {
+              index: 0,
+              oldStart: 1,
+              oldLines: lineCount,
+              newStart: 1,
+              newLines: lineCount,
+              lines: Array.from({ length: lineCount }, (_, index) => `+第 ${index + 1} 行`),
+            },
+          ],
+        },
+      ],
+    }
+  }
+
+  function previewLines(): string[] {
+    return Array.from(screen.getByLabelText('改动预览').querySelectorAll('li')).map(
+      (item) => item.textContent ?? '',
+    )
+  }
+
+  it('超过上限的卡片默认只显示前 DIFF_PREVIEW_LINES 行，按钮说清还有多少行', () => {
+    const total = DIFF_PREVIEW_LINES + 6
+    render(
+      <DiffCard
+        edit={makeLongEdit(total)}
+        dirtyPaths={[]}
+        onAccept={noop}
+        onReject={noop}
+        onUndo={noop}
+      />,
+    )
+
+    const shown = previewLines()
+    expect(shown).toHaveLength(DIFF_PREVIEW_LINES)
+    expect(shown[0]).toBe('+第 1 行')
+    expect(shown[DIFF_PREVIEW_LINES - 1]).toBe(`+第 ${DIFF_PREVIEW_LINES} 行`)
+
+    const button = screen.getByRole('button', { name: `展开全部 ${total} 行` })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(button.textContent).toContain('还有 6 行')
+  })
+
+  it('点「展开全部」显示全部行，再点「收起」回到折叠态', () => {
+    const total = DIFF_PREVIEW_LINES + 2
+    render(
+      <DiffCard
+        edit={makeLongEdit(total)}
+        dirtyPaths={[]}
+        onAccept={noop}
+        onReject={noop}
+        onUndo={noop}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: `展开全部 ${total} 行` }))
+    expect(previewLines()).toHaveLength(total)
+    expect(previewLines()[total - 1]).toBe(`+第 ${total} 行`)
+
+    const collapse = screen.getByRole('button', { name: `收起预览（共 ${total} 行）` })
+    expect(collapse.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(collapse)
+    expect(previewLines()).toHaveLength(DIFF_PREVIEW_LINES)
+  })
+
+  it('行数没超过上限时不渲染展开按钮；只有空行集合时连预览区都不渲染', () => {
+    render(
+      <DiffCard
+        edit={makeLongEdit(DIFF_PREVIEW_LINES)}
+        dirtyPaths={[]}
+        onAccept={noop}
+        onReject={noop}
+        onUndo={noop}
+      />,
+    )
+    expect(previewLines()).toHaveLength(DIFF_PREVIEW_LINES)
+    expect(screen.queryByRole('button', { name: /展开全部/ })).toBeNull()
+
+    const empty: PendingEdit = {
+      editId: 'edit-empty',
+      status: 'pending',
+      files: [{ path: 'src/b.ts', hunks: [] }],
+    }
+    cleanup()
+    render(
+      <DiffCard edit={empty} dirtyPaths={[]} onAccept={noop} onReject={noop} onUndo={noop} />,
+    )
+    expect(screen.queryByLabelText('改动预览')).toBeNull()
+  })
+
+  it('换一张卡片时展开态不泄漏（按 editId 存）', () => {
+    const total = DIFF_PREVIEW_LINES + 3
+    const view = render(
+      <DiffCard
+        edit={makeLongEdit(total, 'edit-a')}
+        dirtyPaths={[]}
+        onAccept={noop}
+        onReject={noop}
+        onUndo={noop}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: `展开全部 ${total} 行` }))
+    expect(previewLines()).toHaveLength(total)
+
+    // 同一组件实例换成另一张卡片（父组件没给 key）：新卡片必须回到折叠态。
+    view.rerender(
+      <DiffCard
+        edit={makeLongEdit(total, 'edit-b')}
+        dirtyPaths={[]}
+        onAccept={noop}
+        onReject={noop}
+        onUndo={noop}
+      />,
+    )
+    expect(previewLines()).toHaveLength(DIFF_PREVIEW_LINES)
   })
 })

@@ -1,5 +1,6 @@
 /** Diff 卡片：逐文件展示待审阅编辑；接受/拒绝都由核心执行（AGENTS.md §0.10）。 */
 
+import { useState } from 'react'
 import type { PendingEdit } from '../../stores/agent-store'
 import { editStats } from '../../stores/agent-store'
 
@@ -8,6 +9,22 @@ const STATUS_LABEL: Record<PendingEdit['status'], string> = {
   accepted: '已接受',
   rejected: '已拒绝',
   undone: '已撤销',
+}
+
+/**
+ * 折叠预览默认显示多少行。
+ *
+ * 取 24：这张卡片贴在 Agent 栏底部（输入框上面），一次能看见十来行；24 行足够判断
+ * "这是不是我要的改动"，又不至于把输入框顶出屏幕。行号不做窗口化 —— 预览只渲染前 N 行
+ * 或全部（展开后由用户自己决定看多久），没有 10k 行那种规模。
+ */
+export const DIFF_PREVIEW_LINES = 24
+
+/** 行首的 `+` / `-` 决定颜色；其余（上下文行、`\ No newline` 之类）按上下文处理。 */
+function lineKind(line: string): 'add' | 'del' | 'context' {
+  if (line.startsWith('+')) return 'add'
+  if (line.startsWith('-')) return 'del'
+  return 'context'
 }
 
 interface DiffCardProps {
@@ -40,6 +57,15 @@ export function DiffCard({ edit, dirtyPaths, onAccept, onReject, onUndo }: DiffC
   // 卡片点掉（那正是本条不变量要防的"以为字丢了"）。只列这张卡片里的文件。
   const dirtyFiles = edit.files.filter((file) => dirty.has(file.path)).map((file) => file.path)
 
+  // 预览按"全部文件、全部块"的顺序摊平 —— 用户关心的是"加起来改了什么"，不是按文件翻。
+  const lines = edit.files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines))
+  // 展开态按 editId 存：父组件换了一张卡片可能复用同一个组件实例（没给 key），
+  // 裸布尔会让上一张的"展开"漏到下一张 —— 与 approval-card 的 always 同一个坑。
+  const [expandedFor, setExpandedFor] = useState<string | null>(null)
+  const expanded = expandedFor === edit.editId
+  const visible = expanded ? lines : lines.slice(0, DIFF_PREVIEW_LINES)
+  const hidden = lines.length - visible.length
+
   return (
     <article className={`diff-card diff-card--${edit.status}`} aria-label={`改动待审阅：${title}`}>
       <header className="diff-card__header">
@@ -68,6 +94,41 @@ export function DiffCard({ edit, dirtyPaths, onAccept, onReject, onUndo }: DiffC
           </li>
         ))}
       </ul>
+
+      {/* 预览：默认只到 DIFF_PREVIEW_LINES 行，多的收在"展开全部"后面。
+          行的首字符（+ / - / 空格）原样保留：屏幕阅读器与复制粘贴都要能看见它，
+          颜色只是第二重编码。 */}
+      {lines.length > 0 ? (
+        <div className="diff-card__preview-wrap">
+          <ol className="diff-card__preview" aria-label="改动预览">
+            {visible.map((line, index) => (
+              <li
+                // 预览是静态切片（同一个 edit 内顺序不会变），下标当 key 安全；
+                // 不用行内容当 key：重复行（例如两个空上下文行）会撞键。
+                key={index}
+                className={`diff-card__line diff-card__line--${lineKind(line)}`}
+              >
+                {line}
+              </li>
+            ))}
+          </ol>
+          {lines.length > DIFF_PREVIEW_LINES ? (
+            <button
+              type="button"
+              className="button"
+              aria-expanded={expanded}
+              aria-label={
+                expanded
+                  ? `收起预览（共 ${lines.length} 行）`
+                  : `展开全部 ${lines.length} 行`
+              }
+              onClick={() => setExpandedFor(expanded ? null : edit.editId)}
+            >
+              {expanded ? '收起' : `展开全部（还有 ${hidden} 行）`}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <p className="diff-card__stats">
         <span className="diff-card__added">+{stats.added}</span>{' '}
