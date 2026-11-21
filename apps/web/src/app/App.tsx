@@ -130,8 +130,21 @@ export function App() {
   const [paletteMode, setPaletteMode] = useState<PaletteMode | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const noticeTimer = useRef<number | null>(null)
+  // 视口宽度是布局钳制的输入（P1-9）：窗口变窄时先把 Agent 栏压到下限、再折叠，
+  // 保证编辑区不会被两块面板挤到 320px 以下。只有这个数字从 window 来，宽度本身
+  // 仍然全部由 `resolveLayout` 算。
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
 
-  const resolved = resolveLayout(layout)
+  // 拖窗口 / 最大化 / 显示器切换都只发 resize；卸载时必须摘掉，否则热重载会叠监听。
+  useEffect(() => {
+    function handleResize(): void {
+      setViewportWidth(window.innerWidth)
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  const resolved = resolveLayout(layout, viewportWidth)
   const page = renderPage(sidebarView)
   const styleVars = layoutStyleVars(resolved)
 

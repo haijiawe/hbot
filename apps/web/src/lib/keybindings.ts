@@ -16,6 +16,9 @@ export type KeybindingId =
   | 'toggle-agent'
   | 'toggle-bottom-panel'
   | 'problems-panel'
+  | 'next-problem'
+  | 'previous-problem'
+  | 'format-document'
   | 'debug-continue'
   | 'debug-step-over'
   | 'debug-step-into'
@@ -40,6 +43,15 @@ export interface Keybinding {
   title: string
   category: KeybindingCategory
   chord: KeyChord
+  /**
+   * 谁执行这条键位。
+   *
+   * - `'global'`（默认）：全局快捷键层拦截并执行；
+   * - `'editor'`：只登记键位，实际由获得焦点的编辑器自己执行（`Shift+Alt+F` 是 Monaco
+   *   内置的格式化命令）。全局层**不拦截**，因为拦下来就没有第二处能执行它；命令面板
+   *   也不列它，否则会多出一条点了没反应的命令。
+   */
+  scope?: 'editor'
 }
 
 export const KEYBINDINGS: readonly Keybinding[] = [
@@ -55,6 +67,17 @@ export const KEYBINDINGS: readonly Keybinding[] = [
   { id: 'toggle-agent', title: '切换 Agent 栏', category: '查看', chord: { key: 'a', primary: true, shift: true } },
   { id: 'toggle-bottom-panel', title: '切换底部面板', category: '查看', chord: { key: 'j', primary: true } },
   { id: 'problems-panel', title: '问题面板', category: '查看', chord: { key: 'm', primary: true, shift: true } },
+  // 问题导航（docs/06-ide.md §10）：与 VS Code 一致，F8 在问题之间跳，不加修饰键。
+  { id: 'next-problem', title: '下一个问题', category: '查看', chord: { key: 'F8' } },
+  { id: 'previous-problem', title: '上一个问题', category: '查看', chord: { key: 'F8', shift: true } },
+  // 格式化是 Monaco 的内置命令（Shift+Option+F / Shift+Alt+F）：全局层登记但不拦截。
+  {
+    id: 'format-document',
+    title: '格式化文档',
+    category: '文件',
+    chord: { key: 'F', alt: true, shift: true },
+    scope: 'editor',
+  },
   // 调试（docs/06-ide.md §6.2）：F5/F10/F11/Shift+F11 与 VS Code 一致，不加 primary 修饰键。
   { id: 'debug-continue', title: '继续', category: '调试', chord: { key: 'F5' } },
   { id: 'debug-step-over', title: '单步跳过', category: '调试', chord: { key: 'F10' } },

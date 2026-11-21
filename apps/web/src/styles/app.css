@@ -2965,3 +2965,22 @@ body.is-resizing {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- 设置：主题三选一 ---------- */
+
+/* 三个按钮不塞进 `dl`：设置列表是 grid，放进 `dd` 会被 1fr 列拉满，
+ * 点"跟随系统"和点空白区一样宽。这里自己一行，左右与列表对齐。 */
+.settings__theme {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 12px;
+}
+
+/* 本地存储写不进去时的提示：与面板提示同色，单独一行，紧跟按钮。 */
+.settings__theme-note {
+  padding: 0 12px 12px;
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+

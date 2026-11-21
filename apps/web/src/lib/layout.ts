@@ -70,6 +70,28 @@ export type SidebarView =
   | 'settings'
 
 /**
+ * 面的显示名（命令面板的「打开 X」命令从这份枚举派生）。
+ *
+ * 放在这里而不是组件里：面是布局的一部分，命令面板只允许从枚举生成命令，
+ * 面的名字必须和面的枚举同生共死 —— 加一个面时漏改这里会编译不过（Record 穷尽）。
+ */
+export const SIDEBAR_VIEW_TITLES: Record<SidebarView, string> = {
+  home: '首页',
+  capabilities: '能力',
+  conversations: '会话',
+  channels: '渠道',
+  board: '看板',
+  docs: '文档',
+  explorer: '资源管理器',
+  settings: '设置',
+}
+
+/** 面的全量清单（顺序即命令面板里的顺序），由 `SIDEBAR_VIEW_TITLES` 派生。 */
+export const SIDEBAR_VIEWS: readonly SidebarView[] = Object.keys(
+  SIDEBAR_VIEW_TITLES,
+) as SidebarView[]
+
+/**
  * 底部面板当前页签（同样随布局一起持久化）。
  * `tryrun` 是「本地试跑」面板，`device` 是「设备能力」面板（docs/09-device-capability.md），
  * `replay` 是「事件回放」面板（用当前代码重跑历史入站事件并逐条对账）。
@@ -138,17 +160,60 @@ export interface ResolvedLayout {
   bottomPanelVisible: boolean
 }
 
-/** 唯一的布局解析入口：组件只能消费它的输出。 */
-export function resolveLayout(state: LayoutState): ResolvedLayout {
+/**
+ * 编辑区的最小宽度（px）：窗口再小也不能把代码挤没（P1-9 最小窗口）。
+ *
+ * 960×600 的 7 英寸窗口是验收线。没有它时侧栏 + Agent 栏会把编辑区压到
+ * 200px 出头，Monaco 里一行代码要横向滚三次，等于没有编辑区。
+ */
+export const EDITOR_MIN_WIDTH = 320
+
+/**
+ * 侧栏 + Agent 栏能占的最大宽度：视口扣掉活动栏、两条分隔线和编辑区下限。
+ *
+ * 分隔线按「显示了几块」逐条减（折叠的面不画分隔线），调用方不必自己算。
+ */
+export function freeWidthForPanels(viewportWidth: number, sidebarVisible = true): number {
+  const sidebarDivider = sidebarVisible ? DIVIDER_SIZE : 0
+  return viewportWidth - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH - sidebarDivider - DIVIDER_SIZE
+}
+
+/**
+ * 唯一的布局解析入口：组件只能消费它的输出。
+ *
+ * `viewportWidth` 省略（或非有限数）时不做窗口宽度钳制 —— 那是「还没量到视口」的
+ * 首帧与 node 测试环境，保持旧行为，不能把整块面板算成 NaN 或 0。
+ *
+ * 钳制规则（P1-9）：侧栏 + Agent 栏不得超过 `freeWidthForPanels()`。先压 Agent 栏
+ * 宽度（不低于 `AGENT_MIN_WIDTH`）；压到下限仍放不下就自动折叠 Agent 栏，把空间
+ * 还给编辑区。侧栏保持用户设定的宽度（有下限），因为它是导航，先砍它用户就找不到文件。
+ */
+export function resolveLayout(state: LayoutState, viewportWidth?: number): ResolvedLayout {
+  const sidebarVisible = !state.sidebarCollapsed
+  const sidebarWidth = sidebarVisible ? clampSidebarWidth(state.sidebarWidth) : 0
+  let agentVisible = !state.agentCollapsed
+  let agentWidth = agentVisible ? clampAgentWidth(state.agentWidth) : 0
+
+  if (agentVisible && typeof viewportWidth === 'number' && Number.isFinite(viewportWidth)) {
+    const freeForAgent = freeWidthForPanels(viewportWidth, sidebarVisible) - sidebarWidth
+    if (freeForAgent < AGENT_MIN_WIDTH) {
+      // 连 Agent 栏的宽度下限都放不下：自动折叠，比把它裁到 200px 更像是「还能用」。
+      agentVisible = false
+      agentWidth = 0
+    } else {
+      agentWidth = Math.min(agentWidth, Math.floor(freeForAgent))
+    }
+  }
+
   return {
     activityBarWidth: ACTIVITY_BAR_WIDTH,
     statusBarHeight: STATUS_BAR_HEIGHT,
     dividerSize: DIVIDER_SIZE,
-    sidebarWidth: state.sidebarCollapsed ? 0 : clampSidebarWidth(state.sidebarWidth),
-    agentWidth: state.agentCollapsed ? 0 : clampAgentWidth(state.agentWidth),
+    sidebarWidth,
+    agentWidth,
     bottomPanelHeight: state.bottomPanelCollapsed ? 0 : clampBottomPanelHeight(state.bottomPanelHeight),
-    sidebarVisible: !state.sidebarCollapsed,
-    agentVisible: !state.agentCollapsed,
+    sidebarVisible,
+    agentVisible,
     bottomPanelVisible: !state.bottomPanelCollapsed,
   }
 }

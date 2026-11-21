@@ -105,9 +105,11 @@ describe('CommandPalette（命令模式）', () => {
     renderPalette()
 
     await user.type(screen.getByLabelText('输入命令'), '问题')
-    const options = screen.getAllByRole('option')
-    expect(options).toHaveLength(1)
-    expect(options[0]?.textContent).toContain('打开问题面板')
+    // 命令表是派生的：F8/Shift+F8 的「下一个问题 / 上一个问题」也含"问题"两个字。
+    const titles = screen
+      .getAllByRole('option')
+      .map((item) => item.querySelector('.palette__title')?.textContent)
+    expect(titles).toEqual(['打开问题面板', '下一个问题', '上一个问题'])
 
     await user.type(screen.getByLabelText('输入命令'), 'zzzz')
     expect(screen.getByRole('status').textContent).toBe('没有匹配项。')
