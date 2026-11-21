@@ -15,31 +15,19 @@
  * bot 列表与日志走 runStore，作业/等待走 `bot_jobs` / `bot_waits` 只读快照。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import type { JobView, WaitView } from '../../generated'
 import type { HealthItem } from '../../lib/bot-health'
 import { limitsSummary } from '../../lib/bot-manifest'
-import { errorMessage } from '../../lib/format'
-import { dispatch } from '../../lib/ipc'
+import { invalidateJobSnapshot, useJobSnapshot } from '../../lib/job-snapshot'
 import { LOG_LEVEL_LABELS, logLevelBadge } from '../../lib/log-filter'
 import { useBotHealth } from '../../lib/use-bot-health'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 
-/** 首页一次取多少作业/等待：只是四个数字，不需要一屏看板。 */
-const HOME_JOB_LIMIT = 60
-const HOME_WAIT_LIMIT = 64
 /** 最近日志显示几行：够看出"刚才是成功还是报错"，再多就该去底部面板。 */
 const HOME_LOG_TAIL = 6
-/**
- * 作业/等待快照的重读间隔。
- *
- * 首页是用户等结果时停着的那一页：只读一次的话，跑完的作业会一直算「在途」，
- * 看起来像卡死。5 秒跟得上人的节奏，又不至于把 `bot_jobs` 打成热路径 ——
- * 它只是只读快照，不是事件流。
- */
-const HOME_SNAPSHOT_POLL_MS = 5_000
 
 /**
  * 按钮 title 里显示绝对路径（用户要一眼认出是哪个文件），
@@ -155,16 +143,14 @@ export function HomeView() {
   const start = useRunStore((state) => state.start)
   const stop = useRunStore((state) => state.stop)
 
-  const [jobs, setJobs] = useState<JobView[]>([])
-  const [waits, setWaits] = useState<WaitView[]>([])
-  const [snapshotError, setSnapshotError] = useState<string | null>(null)
   /**
-   * 上一次**成功读到**快照的 bot。
+   * 作业/等待快照来自**共享缓存**（`lib/job-snapshot.ts`），不再每个挂载点各开一条定时器。
    *
-   * 为什么不能只看 `jobs.length === 0`：还没读到与真的没有作业是两件事，前者显示 0 是撒谎。
-   * 拿它和当前 `botId` 比，才知道「—」该不该换成真数字。
+   * 缓存自己管订阅者计数、单拍去重与 `invalidate()`；首页只负责把数字摆出来。
+   * 为什么不能只看 `jobs.length === 0`：还没读到与真的没有作业是两件事，前者显示 0 是撒谎 ——
+   * 所以判据是「这份快照属于当前这台 bot 且已经成功读到过」（`loaded`）。
    */
-  const [loadedBotId, setLoadedBotId] = useState<string | null>(null)
+  const snapshot = useJobSnapshot(botId)
   const { health, counts, worst, manifest, manifestError, entryPath } = useBotHealth()
 
   useEffect(() => {
@@ -173,52 +159,17 @@ export function HomeView() {
   }, [projectRoot, refresh])
 
   // 作业/等待是只读快照：失败了只在首页留一行提示，不挡住启停（那是两件事）。
+  // 轮询搬进 `lib/job-snapshot.ts`（那里只有一个定时器）：这里再开一条就回到「多面各读一轮」的老问题。
   //
-  // 轮询而不是只取一次：用户往往就停在首页等这条作业跑完。`status` 也进依赖，
-  // 是为了「状态一变就立刻重读」—— 启动/停止之后看到的数字不该还是上一次的。
-  // 依赖变化会先清掉旧定时器（cleanup）再建新的，不会叠出多条轮询。
+  // 状态变化仍然要在这里失效一次：`botId`/`status` 是首页**看到的**那两份状态，
+  // 换 bot 或启停之后，屏幕上那四个数字不该还是上一次的（缓存自己不知道 UI 换了主体）。
   useEffect(() => {
-    if (projectRoot === null || botId.length === 0) {
-      setJobs([])
-      setWaits([])
-      setLoadedBotId(null)
-      return
-    }
-    let alive = true
-    // 上一次还没回来就跳过这一拍：核心慢的时候请求会越堆越多，而且先发后到会把
-    // 新数字盖成旧数字。跳过比并发更安全 —— 下一拍还在。
-    let busy = false
-    const load = async () => {
-      if (busy) return
-      busy = true
-      try {
-        const [nextJobs, nextWaits] = await Promise.all([
-          dispatch({ type: 'bot_jobs', botId, limit: HOME_JOB_LIMIT }),
-          dispatch({ type: 'bot_waits', botId, limit: HOME_WAIT_LIMIT }),
-        ])
-        if (!alive) return
-        setJobs(nextJobs)
-        setWaits(nextWaits)
-        setSnapshotError(null)
-        setLoadedBotId(botId)
-      } catch (cause) {
-        // 失败保留上一批数字（还是刚才那份真实快照），只在旁边挂一行错。
-        if (alive) setSnapshotError('读取作业快照失败：' + errorMessage(cause))
-      } finally {
-        busy = false
-      }
-    }
-    void load()
-    const timer = window.setInterval(() => void load(), HOME_SNAPSHOT_POLL_MS)
-    return () => {
-      alive = false
-      window.clearInterval(timer)
-    }
-  }, [projectRoot, botId, status])
+    invalidateJobSnapshot()
+  }, [botId, status])
 
-  const { inFlight, failed, pendingWaits } = summarize(jobs, waits)
+  const { inFlight, failed, pendingWaits } = summarize(snapshot.jobs, snapshot.waits)
   /** 快照读到了没有：没读到就显示「—」，不拿 0 冒充「现在什么都没在跑」。 */
-  const snapshotReady = botId.length > 0 && loadedBotId === botId
+  const snapshotReady = botId.length > 0 && snapshot.botId === botId && snapshot.loaded
 
   /**
    * 「去修」：优先直接打开要改的那个文件，没有文件才退回切面。
@@ -405,8 +356,8 @@ export function HomeView() {
               <div className="wb-stat__label">失败作业</div>
             </div>
           </div>
-          {snapshotError !== null ? (
-            <p className="wb-error">{snapshotError}</p>
+          {snapshot.error !== null ? (
+            <p className="wb-error">{snapshot.error}</p>
           ) : snapshotReady ? null : (
             // 空的两种情形要分开说：「还没读到」不是「一个都没有」。
             <p className="wb-empty" role="status">

@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JobView } from '../../generated'
 import type { BotStatus, BotSummary, Command } from '../../lib/ipc'
+import { resetJobSnapshotForTests } from '../../lib/job-snapshot'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { HomeView } from './home-view'
@@ -112,6 +113,8 @@ beforeEach(() => {
   jobsGate = null
   jobReads = 0
   fsReadFails = false
+  // 快照缓存在模块级：上一个用例留下的「已读到」会让「还没读到」那条假绿。
+  resetJobSnapshotForTests()
   vi.mocked(useRunStore.setState)({})
   useWorkspaceStore.setState({
     projectRoot: '/proj',
