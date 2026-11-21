@@ -124,7 +124,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 
 字体族**不变**（`--font-ui` 系统字体栈 / `--font-mono` JetBrains Mono→Cascadia→Consolas）。不引入 Geist Variable 或任何 webfont：
 
-> 实测：`apps/web` 首屏预算被钉在 258 kB / gzip 81 kB（AGENTS.md §6），Monaco 已经是 lazy chunk。一个中英混排 webfont 子集 ≥40 kB，换来的「品牌感」在每天 8 小时的界面里不可见，而 `--font-ui` 里已经有 `Microsoft YaHei` 覆盖中文（Q1：字体是全局最高频元素，任何全局换字体都要按性能预算审）。
+> 实测：`apps/web` 首屏入口 2026-11-22 已是 381.60 kB / gzip 119.21 kB（2026-11-21 写作时为 258 kB / 81 kB，见 AGENTS.md §6），Monaco 已经是 lazy chunk；基线越大，webfont 的 +40 kB 越难接受。一个中英混排 webfont 子集 ≥40 kB，换来的「品牌感」在每天 8 小时的界面里不可见，而 `--font-ui` 里已经有 `Microsoft YaHei` 覆盖中文（Q1：字体是全局最高频元素，任何全局换字体都要按性能预算审）。
 
 **七档字号（新增为令牌，现在散在 421 条规则里）**：
 
@@ -343,7 +343,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 1. **三个页面都放编辑区**，不占侧栏（侧栏最大 420px，装不下多列表格），也不占右侧 Agent 栏（不动）。
 2. **布局数值全部进 `apps/web/src/lib/layout.ts`**（现有 12 个常量之外新增，不许在组件里写死 px，AGENTS.md §6）：
    `OVERVIEW_MAX_WIDTH=960`、`OVERVIEW_SIDE_WIDTH=280`、`ENTITY_ROW_HEIGHT=28`、`CAP_ROW_HEIGHT=24`、`SECTION_HEADER_HEIGHT=24`、`RUN_LEFT_WIDTH=240`、`RUN_RIGHT_WIDTH=280`、`LOG_ROW_HEIGHT=20`。
-3. **三个页面都 lazy**（首屏预算 258 kB / 81 kB，与 `bottom-panel.tsx` 的试跑/设备/回放/作业同一处理方式）。
+3. **三个页面都 lazy**（首屏入口 2026-11-22 实测 381.60 kB / gzip 119.21 kB，与 `bottom-panel.tsx` 的试跑/设备/回放/作业同一处理方式）。
 
 ### 3.1 蓝图 1：项目总览
 
@@ -479,7 +479,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 | 6 | `.card-img{aspect-ratio:16/10}` + hover `img{transform:scale}` 过渡 .6s | 图片 + 缩放 = 体积 + 重绘；IDE 里没有「卡片配图」的语义 | 删除（§2.2 第 3 条） |
 | 7 | `.empty{padding:64px 24px;max-width:560px}` + `.empty-icon{60×60;radius 18px;5s 循环动画}` + `.empty-title{19px}` | 每天看 200 次的空态，64px 留白 + 循环动画都是噪音；5s 循环还违反 reduced-motion | `.empty-state`：24px/20px 图标/13px 标题，无动画（§1.7） |
 | 8 | `.btn{height:36px;radius:10px}` / `.chip{32px;radius:16px}` / `.tag{23px;radius:12px}` / `.btn.primary{渐变 + glow;hover translateY(-1px)}` | 36px 按钮在 22px 行高的列表里放不下；渐变+glow 让「主按钮」变成视觉焦点，而 IDE 的主操作通常是回车键 | 高 20/24/28px，radius 4px，实底无渐变；hover 只换底色 |
-| 9 | `--font:"Geist Variable",…`；`body{15px/1.55}` | 15px 在 12px 树行旁边会显得两套系统；webfont ≥40 kB 与首屏预算（258 kB/81 kB）冲突 | 系统字体栈 + 13px/1.5；七档字号令牌（§1.3） |
+| 9 | `--font:"Geist Variable",…`；`body{15px/1.55}` | 15px 在 12px 树行旁边会显得两套系统；webfont ≥40 kB 与首屏预算（2026-11-22 实测 381.60 kB/119.21 kB gzip）冲突 | 系统字体栈 + 13px/1.5；七档字号令牌（§1.3） |
 | 10 | 圆角 `--r-sm:7 / --r:10 / --r-lg:14 / --r-xl:18` | >8px 圆角吃掉 4–6px 有效宽度；同一屏里 7/10/14 三档并存会让「哪层更高」变得不可读 | 3/4/6/8 四档，按元件大小唯一映射（§1.5） |
 | 11 | 阴影 `--shadow-xs/sm/shadow/lg` + `--hi` inset 高光 | 深色底上黑色阴影几乎不可见，只剩开销；inset 高光在密排里是噪声 | 只留 `--shadow-pop`（浮层：8/24 + 1px 描边），其余一律 1px 边框 |
 | 12 | `.page-body>*` 逐条 `rise` 入场（delay 40/80/120/160/200ms） | 每次切换页面重播 → 用户要等 200ms 才读全；Q1 | 无入场动画；页签切换 ≤120ms opacity |
@@ -505,7 +505,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 |---|---|
 | `apps/web/src/lib/layout.ts` 是布局唯一真源（AGENTS.md §6） | 新增 8 个常量（§3.0），组件里不许出现 px 字面量 |
 | CSS 每条都要写中文「为什么这样而不是那样」注释（现状密度） | 新样式必须同密度；否则 review 时无法判断是设计还是随手 |
-| 首屏预算 258 kB / gzip 81 kB，重依赖 lazy | 总览/能力/运行三个页面**全部 lazy** |
+| 首屏入口 381.60 kB / gzip 119.21 kB（2026-11-22 实测），重依赖 lazy | 总览/能力/运行三个页面**全部 lazy** |
 | 硬规则 11：只有 `workspace` / `agent` / `run` 三个 store，不许互相改 | 总览页读 `run-store`（bot 状态）+ `workspace-store`（项目/文件），**只读**；动作一律走 `lib/ipc.ts` 的 `dispatch` |
 | 契约改动：`dto` → `cargo xtask gen` → `apps/web` 消费点，三处同批（硬规则 4 / 坑 30） | §3.2 的「装配/授权」两列要么等新命令，要么显示 `—`，**不许手写 TS 类型** |
 | 每个 feature 有错误边界与空态（§6） | 三个新页面各一个 `ErrorBoundary` + `.empty-state` |

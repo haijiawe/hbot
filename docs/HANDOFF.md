@@ -42,6 +42,14 @@
 > - 判据：`pnpm --dir apps/web run check` 绿（**55 文件 / 491 用例**）；headless Edge 实测状态栏药丸两次点击 `已停止 → 运行中 → 已停止`、hero 按钮同步变「停止 bot」、chips 点击填满 draft、新会话 hint 变「新会话」；截图 `_recovery/face3-home.png` / `face3-home-lower.png` / `face3-home-running.png`。落地口径见 [06-ide.md](06-ide.md) §2.1（含更新后的 UI 预算表），新坑 [pitfalls 149](pitfalls.md)。
 
 
+> **2026-11-22 01:30 补充：UI 一致性第一轮（执行计划八批中的 1/2/3/5）。** 按 [plans/2026-11-22-ui-ux-audit.md](plans/2026-11-22-ui-ux-audit.md) 派四路子代理并行改 `apps/web`，lead 合流：
+> - **启停单一真源**（P0-2）：新增 `apps/web/src/lib/bot-action.ts`（`BOT_STATUS_LABEL` / `isRunning`（含 `degraded`）/ `isBusy` / `canStart` / `canStop` / `primaryAction` / `statusDotClass` + 13 例），首页大按钮与状态栏药丸都从它取；删 `features/run/run-controls.tsx` 及其样式与 README 行。
+> - **试跑幂等 + 整页跳转**（P0-1/3）：`stores/tryrun-store.ts` 的 `start()` 先查 `bot.list`，已在跑就不再发 `bot.start`（`-32003` 只当「已在跑」，不再是永久禁用输入的死锁）；`stores/workspace-store.ts` 加 `FULL_PAGE_VIEWS`/`isFullPageView()`，`openFile` **打开成功后**才切回 `explorer`，`refreshAfterSave()` 统一在保存后刷清单与诊断。
+> - **消灭假绿灯**（P0-6/4/5）：`lib/bot-manifest.ts` 170 → 1077 行，`validateManifest()` 逐条镜像核心（`deny_unknown_fields`、`limits` 四条上界、timer/jobs/webhook 规则），返回 `ManifestIssue{path,message,suggestion}`；`lib/bots-file.ts` 62 → 371 行，按核心读 `url`（不再是 `ws`）；能力面拆「声明 / 授权 / 装配」三层，设备授权改读 `permissions.device`。
+> - **可达性**（P1-4/5/6/7）：`theme.css` 调 `--border-strong` / `--fg-dim`、新增 `--ok-text`/`--danger-text`/`--accent-on-soft`（浅深各 23 项对比度 0 失败）；`app.css` 删 6 处 `outline:none`、彩色 `rgba` 改 `color-mix`；`status-dot` 的 `starting` 改成空心环；`activity-bar.tsx` 五个入口换成 16×16 内联 SVG 图标。
+> - **顺带修的真 bug**：`docs-view.tsx` 的 `pickDocs` 每渲染新建对象导致反复读文件；`lib/use-bot-health.ts` 没传 `channelsRaw` 让首页渠道项恒 warn；删死文件 `features/workbench/bot-status.ts`。
+> - 判据：`pnpm --dir apps/web run check` 绿（**60 文件 / 662 用例**，基线 55/491）；首屏入口实测 **381.60 kB / gzip 119.21 kB**（2026-11-21 为 258 kB/81 kB，涨在清单校验与体检判据上，已写进 AGENTS §6）。新坑 [pitfalls 150–152](pitfalls.md)。
+> - 剩余：批次 6 的 P1-2 首页轮询与 P1-10 尾部、批次 7（layout 钳制 / 快捷键守卫 / 命令面板兜底 / 文件选择器 / 设置面诚实）、批次 8（P2 打磨）。
 
 ---
 
@@ -103,7 +111,7 @@ cargo test -j 2 --workspace              # 当前 2053 passed / 0 failed / 128 t
 pnpm --dir apps/web run check            # 当前 49 文件 / 438 用例
 ```
 
-现状：**六道全绿**（2026-11-21 23:45 实测，`rustc 1.100.0`，2053 passed / 128 target / web 55 文件 491 用例）。
+现状：**六道全绿**（2026-11-22 实测，`rustc 1.100.0`，2053 passed / 128 target / web 60 文件 662 用例）。
 **Rust 版本已钉死**：`rust-toolchain.toml` 的 `channel = "1.100.0"` 与 `ci.yml` 四处 `dtolnay/rust-toolchain@1.100.0`
 必须一起改（原来两处都写 `stable`，导致 CI 的 clippy 比本地新、只报在 CI，见 `docs/pitfalls.md` 坑 115）。
 `apps/web/src/generated/*.ts` **要入库**；
@@ -344,7 +352,7 @@ JS 数字绑定 SQLite 时整数/浮点要分开（坑 92），写超 10000 行�
 cd E:\HBot-Next
 git log --oneline -5                                     # 确认 HEAD 是 shutdown 那一批或更新
 $env:CARGO_TARGET_DIR='E:\hbot-target\gate'
-cargo test -j 2 --workspace                              # 基线：2053 passed / 128 target（web：55 文件 491 用例）
+cargo test -j 2 --workspace                              # 基线：2053 passed / 128 target（web：60 文件 662 用例）
 ```
 
 1. 读 `docs/07-bot-runtime-blueprint.md` 的 **§3 能力表 + §3.4 send/notify + §3.5 webhook + §4.5 jobs + §4.6 lifecycle + §5.2 session + §5.3 sql + §11 落地顺序**（这是本轮的施工图）。
