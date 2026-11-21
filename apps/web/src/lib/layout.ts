@@ -46,20 +46,24 @@ export const DEBUG_STACK_WIDTH = 240
 /**
  * 侧栏当前显示哪个视图。
  *
- * 前六个是 bot 工作台的面（概览 / Bot / 能力 / 会话 / 运行态 / 渠道），后两个是
- * 原来的 IDE 视图。面只是"看什么"，不改变编辑区：文件仍然在编辑区的标签里。
+ * 八个面按"bot 的生命周期"排（2026-11-21 首页改造）：
+ * - `home` 首页：这个 bot 是谁、能不能跑、现在在做什么（**整页面**）；
+ * - 编写：`capabilities`（hbot.json）/ `docs`（整页面）/ `explorer`（代码）；
+ * - 运行：`channels`（真实渠道）；
+ * - 观察：`conversations` / `board`（整页面，作业与等待的唯一完整面）；
+ * - 工具：`settings`。
+ *
+ * 面只是"看什么"，不改变编辑区：文件仍然在编辑区的标签里。
  *
  * 放在 layout.ts 而不是 store 里：它和布局一起被持久化（见 `lib/layout-prefs.ts`），
  * 而且组件只从这里取类型，避免"布局真源"和"页签类型"分成两处分头维护。
  */
 export type SidebarView =
-  | 'overview'
-  | 'bots'
+  | 'home'
   | 'capabilities'
   | 'conversations'
-  | 'runtime'
   | 'channels'
-  // 看板与文档是"要整页宽度"的面：它们的正文渲染在主区域，侧栏只放清单/统计。
+  // 首页 / 看板 / 文档是要整页宽度的面：它们的正文渲染在主区域，侧栏只放清单/统计。
   | 'board'
   | 'docs'
   | 'explorer'

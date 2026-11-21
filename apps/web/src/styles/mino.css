@@ -625,3 +625,301 @@
   color: var(--fg-muted);
 }
 
+
+/* ---------- 首页（2026-11-21 改造：bot 的身份 / 能不能跑 / 现在怎么样） ----------
+ *
+ * 首页是第一屏，判据只有一条：**用户从上往下读完，就知道下一步该点哪儿**。
+ * 所以四段严格按"这是谁 → 能不能跑 → 现在什么样 → 该做什么"排，没有任何并列卡片。
+ */
+.wb-home {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  max-width: 900px;
+}
+
+/* 身份段：名字最大，其余是次要键值。这里不放按钮（按钮在下一段，紧挨着"为什么能跑"）。 */
+.wb-home__hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wb-home__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px 16px;
+}
+
+.wb-home__name {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.wb-home__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.wb-btn--lg {
+  padding: 9px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: var(--radius-control);
+}
+
+/* 健康检查：每行 = 一项能不能跑的判据。颜色只在左侧记号上，文字保持纸面。 */
+.wb-health {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+}
+
+.wb-health__row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+}
+
+.wb-health__row:hover {
+  background: var(--bg-hover);
+}
+
+.wb-health__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--accent-fg);
+  background: var(--fg-dim);
+}
+
+.wb-health__row--ok .wb-health__mark {
+  background: var(--ok);
+}
+
+.wb-health__row--warn .wb-health__mark {
+  background: var(--warn);
+}
+
+.wb-health__row--todo .wb-health__mark {
+  background: var(--danger);
+}
+
+.wb-health__main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wb-health__label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.wb-health__detail {
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+/* 数字段：四个数并列，失败数染红。 */
+.wb-home__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wb-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+}
+
+.wb-stat__num {
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.wb-stat__label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.wb-stat--bad {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+
+.wb-stat--bad .wb-stat__num {
+  color: var(--danger);
+}
+
+/* 日志尾部：等宽、单行截断，全文在 title 上。 */
+.wb-home__logs {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.wb-home__log {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  gap: 8px;
+  padding: 1px 0;
+  border-left: 2px solid transparent;
+  padding-left: 6px;
+}
+
+.wb-home__log--error {
+  border-left-color: var(--danger);
+}
+
+.wb-home__log--warn {
+  border-left-color: var(--warn);
+}
+
+.wb-home__log--info {
+  border-left-color: var(--accent);
+}
+
+.wb-home__log-level {
+  color: var(--fg-dim);
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.wb-home__log-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态栏的 bot 药丸是 `<button>`（第二启停入口），需要抹掉浏览器默认外观。 */
+.status-bar__bot--action {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-bar__bot--action:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.status-bar__bot-action {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Agent 栏新增：上下文条与建议 chips。 */
+.agent__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.agent__context-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+
+.agent__context-item {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-active);
+  font-weight: 600;
+}
+
+.agent__context-item--muted {
+  background: transparent;
+  border: 1px solid var(--border);
+  font-weight: 400;
+  color: var(--fg-dim);
+}
+
+.agent__suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.agent__chip {
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.agent__chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 身份段：名字一行、事实一行。此前四样挤在同一行 baseline 上，读起来像一句话。 */
+.wb-home__identity {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.wb-home__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.wb-home__facts .wb-kv {
+  display: inline-flex;
+  gap: 6px;
+}

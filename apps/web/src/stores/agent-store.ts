@@ -67,6 +67,13 @@ export interface AgentState {
   streamId: string | null
 
   setDraft: (draft: string) => void
+  /**
+   * 开一个新会话：`sessionId` 置回 null，下一条消息由核心新建。
+   *
+   * 有未处理完的审批或待审阅 Diff 时**拒绝**并写 `error`：那些卡片背后是核心正在等的
+   * 一次真实动作，清掉界面等于让用户再也点不到它们（核心那边还挂着）。
+   */
+  newSession: () => void
   send: (text: string) => Promise<void>
   ingestEvent: (event: CoreEvent) => void
   answerApproval: (decision: ApprovalDecisionInput, always: boolean) => Promise<void>
@@ -106,16 +113,21 @@ function allHunkIndices(files: EditFile[]): number[] {
   return files.flatMap((file) => file.hunks.map((hunk) => hunk.index))
 }
 
+/**
+ * 新会话的开场白。做成函数而不是常量：`at` 必须是**当下**，
+ * 否则用户开了第二个会话，第一条消息的时间还停在上次启动那一刻。
+ */
+function welcomeMessage(): AgentMessage {
+  return {
+    id: 'welcome',
+    role: 'system',
+    text: 'Agent 循环跑在核心（crates/hbot-agent）：这里显示它的流式输出，它的写入会以 Diff 卡片让你逐块审阅。',
+    at: Date.now(),
+  }
+}
 export const useAgentStore = create<AgentState>()((set, get) => ({
   sessionId: null,
-  messages: [
-    {
-      id: 'welcome',
-      role: 'system',
-      text: 'Agent 循环跑在核心（crates/hbot-agent）：这里显示它的流式输出，它的写入会以 Diff 卡片让你逐块审阅。',
-      at: Date.now(),
-    },
-  ],
+  messages: [welcomeMessage()],
   draft: '',
   sending: false,
   step: 0,
@@ -127,6 +139,26 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
 
   setDraft(draft) {
     set({ draft })
+  },
+  newSession() {
+    const state = get()
+    // 在途回合不清：清掉会让那一刻正在写的流式输出落到一条已经不在列表里的消息上。
+    if (state.sending) return
+    if (state.approval !== null || (state.edit !== null && state.edit.status === 'pending')) {
+      set({ error: '还有待答复的审批或待审阅的改动，先处理完再开新会话。' })
+      return
+    }
+    set({
+      sessionId: null,
+      messages: [welcomeMessage()],
+      draft: '',
+      step: 0,
+      tool: null,
+      edit: null,
+      approval: null,
+      error: null,
+      streamId: null,
+    })
   },
 
   async send(text) {

@@ -25,14 +25,12 @@ import { openSearch } from '../features/search/open-search'
 // 行内编辑的桥：编辑器挂载时注册，快捷键这边只问一句"现在能不能开浮层"。
 import { requestInlineEdit } from '../lib/inline-edit'
 import { SettingsView } from '../features/settings/settings-view'
-import { BotsView } from '../features/workbench/bots-view'
 import { CapabilitiesView } from '../features/workbench/capabilities-view'
 import { ChannelsView } from '../features/workbench/channels-view'
 import { ConversationsView } from '../features/workbench/conversations-view'
 import { DocsSide, DocsView } from '../features/workbench/docs-view'
+import { HomeSide, HomeView } from '../features/workbench/home-view'
 import { JobsBoardSide, JobsBoardView } from '../features/workbench/jobs-board-view'
-import { OverviewView } from '../features/workbench/overview-view'
-import { RuntimeView } from '../features/workbench/runtime-view'
 import { restoreSessionIfSameProject, startSessionPersistence } from '../lib/session-persistence'
 import { useRunStore } from '../stores/run-store'
 import { useDebugStore } from '../stores/debug-store'
@@ -56,16 +54,12 @@ const NOTICE_DURATION_MS = 4000
 // 新增一个面时，layout.ts 的 SidebarView、活动栏的条目、这里的三处要同批改。
 function renderSidebar(view: SidebarView) {
   switch (view) {
-    case 'overview':
-      return <OverviewView />
-    case 'bots':
-      return <BotsView />
+    case 'home':
+      return <HomeSide />
     case 'capabilities':
       return <CapabilitiesView />
     case 'conversations':
       return <ConversationsView />
-    case 'runtime':
-      return <RuntimeView />
     case 'channels':
       return <ChannelsView />
     case 'board':
@@ -80,13 +74,17 @@ function renderSidebar(view: SidebarView) {
 }
 
 /**
- * 两个"要整页宽度"的面（看板 / 文档）。返回 null 表示主区域还是编辑器。
+ * 三个"要整页宽度"的面（首页 / 看板 / 文档）。返回 null 表示主区域还是编辑器。
  *
  * 为什么不分两套导航：侧栏放清单、主区域放正文是同一个面的两半（与 VSCode 的
  * "视图 + 编辑区"一致）。面一旦确定，主区域就不该再猜——所以这里只认 `SidebarView`。
+ * 首页放在这里而不是侧栏，是因为它要回答四件事（身份 / 能不能跑 / 在做什么 / 下一步），
+ * 280px 宽的侧栏塞不下，而塞不下就会被砍成"只看一半"。
  */
 function renderPage(view: SidebarView) {
   switch (view) {
+    case 'home':
+      return <HomeView />
     case 'board':
       return <JobsBoardView />
     case 'docs':
@@ -254,7 +252,7 @@ export function App() {
                     </li>
                   </ul>
                 </div>
-                <p className="wb-note">打开项目后，侧栏会显示这个 bot 的清单、能力、会话与运行态；作业看板与设计文档两面在编辑区整页打开，日志在底部面板（Ctrl+J）。</p>
+                <p className="wb-note">打开项目后，首页与活动栏其余各面在侧栏与编辑区回答「这台 bot 是什么、能不能跑、现在在做什么」；日志在底部面板（Ctrl+J）。</p>
               </div>
             </div>
           ) : (

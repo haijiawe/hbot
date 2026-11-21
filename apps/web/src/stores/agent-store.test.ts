@@ -151,3 +151,46 @@ describe('agentStore 用户动作', () => {
     expect(state.messages[0]?.text).toBe('看看 AGENTS.md')
   })
 })
+describe('agentStore.newSession', () => {
+  it('清空会话与消息，回到还没开始的状态', async () => {
+    await useAgentStore.getState().send('看看 AGENTS.md')
+    expect(useAgentStore.getState().messages.length).toBeGreaterThan(0)
+
+    useAgentStore.getState().newSession()
+
+    const state = useAgentStore.getState()
+    expect(state.sessionId).toBeNull()
+    expect(state.messages).toHaveLength(1)
+    expect(state.messages[0]?.role).toBe('system')
+    expect(state.error).toBeNull()
+    expect(state.edit).toBeNull()
+    expect(state.approval).toBeNull()
+  })
+
+  it('有待答复的审批时拒绝开新会话，并把原因写进 error', () => {
+    ingest({
+      type: 'approval.request',
+      approvalId: 'approval-1',
+      tool: 'write_file',
+      args: {},
+      risk: 'high',
+    })
+
+    useAgentStore.getState().newSession()
+
+    const state = useAgentStore.getState()
+    expect(state.approval?.approvalId).toBe('approval-1')
+    expect(state.error).toContain('审批')
+  })
+
+  it('有在途请求时不动消息（不许把正在跑的那轮丢掉）', () => {
+    useAgentStore.setState({ sending: true })
+    ingest(delta('正在输出'))
+
+    useAgentStore.getState().newSession()
+
+    const state = useAgentStore.getState()
+    expect(state.sending).toBe(true)
+    expect(state.messages.some((m) => m.text === '正在输出')).toBe(true)
+  })
+})

@@ -27,7 +27,7 @@ describe('prefs version migration', () => {
       bottomPanelTab: 'replay',
     })
     expect(prefs.version).toBe(PREFS_VERSION)
-    expect(prefs.sidebarView).toBe('overview')
+    expect(prefs.sidebarView).toBe('home')
     expect(prefs.layout.sidebarWidth).toBe(300)
     expect(prefs.layout.agentWidth).toBe(420)
     expect(prefs.layout.bottomPanelHeight).toBe(260)
@@ -49,7 +49,7 @@ describe('prefs version migration', () => {
     const prefs = readPrefs(
       storageWith({ layout: {}, sidebarView: 'settings', bottomPanelTab: 'device' }),
     )
-    expect(prefs.sidebarView).toBe('overview')
+    expect(prefs.sidebarView).toBe('home')
     expect(prefs.bottomPanelTab).toBe('device')
   })
 

@@ -1,15 +1,21 @@
 /**
- * 活动栏：切换侧栏视图、开关 Agent 栏。
+ * 活动栏：切换侧栏的面、开关 Agent 栏。
  *
  * **只有「面」才在这里**（一个面 = 一块能独立回答问题的界面）。底部面板的页签不在这里
- * 再放一份镜像按钮 —— 那会让 16 个图标里有一半点下去只是换底部页签，与页签本身重复
+ * 再放一份镜像按钮 —— 那会让一堆图标点下去只是换底部页签，与页签本身重复
  * （2026-11-21 UI 收敛）。底部页签用 Ctrl+J 展开后直接点，命令面板里也都有。
+ *
+ * 顺序不是按重要性排的，是按 **bot 的生命周期**：首页（是谁 / 能不能跑 / 在做什么）→
+ * 编写（清单、文档、代码）→ 运行（真实渠道）→ 观察（会话、作业）→ 工具（Agent、设置）。
+ * 分组用分隔线表达，`title` 里带上组名，这样 48px 的图标列也能看出"这一排是干什么的"。
  */
 
 import { useWorkspaceStore } from '../stores/workspace-store'
 
 interface ActivityItem {
   id: string
+  /** 组名（只进 title / aria-label，活动栏放不下文字）。 */
+  group: string
   label: string
   icon: string
   active: boolean
@@ -27,60 +33,27 @@ export function ActivityBar() {
   const theme = useWorkspaceStore((state) => state.theme)
   const setTheme = useWorkspaceStore((state) => state.setTheme)
 
-  // 上半是 bot 工作台的面（这个 bot 是什么、在做什么），下半是工具面。
-  // 面的顺序与 Mino 侧栏一致：概览在最上，其余按「从身份到运行」排列。
   const items: ActivityItem[] = [
     {
-      id: 'overview',
-      label: '概览',
+      id: 'home',
+      group: '首页',
+      label: '首页',
       icon: '◱',
-      active: sidebarView === 'overview' && !sidebarCollapsed,
-      onClick: () => setSidebarView('overview'),
-    },
-    {
-      id: 'bots',
-      label: 'Bot',
-      icon: '▣',
-      active: sidebarView === 'bots' && !sidebarCollapsed,
-      onClick: () => setSidebarView('bots'),
+      active: sidebarView === 'home' && !sidebarCollapsed,
+      onClick: () => setSidebarView('home'),
     },
     {
       id: 'capabilities',
-      label: '能力',
+      group: '编写',
+      label: '能力（hbot.json）',
       icon: '⊞',
+      separatorBefore: true,
       active: sidebarView === 'capabilities' && !sidebarCollapsed,
       onClick: () => setSidebarView('capabilities'),
     },
     {
-      id: 'conversations',
-      label: '会话',
-      icon: '✉',
-      active: sidebarView === 'conversations' && !sidebarCollapsed,
-      onClick: () => setSidebarView('conversations'),
-    },
-    {
-      id: 'runtime',
-      label: '运行态',
-      icon: '◷',
-      active: sidebarView === 'runtime' && !sidebarCollapsed,
-      onClick: () => setSidebarView('runtime'),
-    },
-    {
-      id: 'channels',
-      label: '渠道',
-      icon: '⇄',
-      active: sidebarView === 'channels' && !sidebarCollapsed,
-      onClick: () => setSidebarView('channels'),
-    },
-    {
-      id: 'board',
-      label: '作业看板',
-      icon: '▦',
-      active: sidebarView === 'board' && !sidebarCollapsed,
-      onClick: () => setSidebarView('board'),
-    },
-    {
       id: 'docs',
+      group: '编写',
       label: '设计文档',
       icon: '▧',
       active: sidebarView === 'docs' && !sidebarCollapsed,
@@ -88,24 +61,52 @@ export function ActivityBar() {
     },
     {
       id: 'explorer',
-      label: '资源管理器',
+      group: '编写',
+      label: '资源管理器（代码）',
       icon: '▤',
-      separatorBefore: true,
       active: sidebarView === 'explorer' && !sidebarCollapsed,
       onClick: () => setSidebarView('explorer'),
     },
     {
+      id: 'channels',
+      group: '运行',
+      label: '渠道',
+      icon: '⇄',
+      separatorBefore: true,
+      active: sidebarView === 'channels' && !sidebarCollapsed,
+      onClick: () => setSidebarView('channels'),
+    },
+    {
+      id: 'conversations',
+      group: '观察',
+      label: '会话',
+      icon: '✉',
+      separatorBefore: true,
+      active: sidebarView === 'conversations' && !sidebarCollapsed,
+      onClick: () => setSidebarView('conversations'),
+    },
+    {
+      id: 'board',
+      group: '观察',
+      label: '作业看板',
+      icon: '▦',
+      active: sidebarView === 'board' && !sidebarCollapsed,
+      onClick: () => setSidebarView('board'),
+    },
+    {
       id: 'agent',
-      label: agentCollapsed ? '显示 Agent 栏（Ctrl+Shift+A）' : '隐藏 Agent 栏（Ctrl+Shift+A）',
+      group: '工具',
+      label: 'Agent 栏（Ctrl+Shift+A）',
       icon: '✧',
+      separatorBefore: true,
       active: !agentCollapsed,
       onClick: () => toggleAgent(),
     },
     {
       id: 'settings',
+      group: '工具',
       label: '设置',
       icon: '⚙',
-      separatorBefore: true,
       active: sidebarView === 'settings' && !sidebarCollapsed,
       onClick: () => setSidebarView('settings'),
     },
@@ -125,9 +126,9 @@ export function ActivityBar() {
           <button
             type='button'
             className={'activity-bar__button' + (item.active ? ' activity-bar__button--active' : '')}
-            aria-label={item.label}
+            aria-label={item.group + ' · ' + item.label}
             aria-pressed={item.active}
-            title={item.label}
+            title={item.group + ' · ' + item.label}
             onClick={() => item.onClick()}
           >
             <span aria-hidden='true'>{item.icon}</span>

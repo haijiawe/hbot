@@ -23,12 +23,13 @@ export const LAYOUT_STORAGE_KEY = 'hbot.ide.workspace-prefs'
 /**
  * 偏好存档的版本。
  *
- * 侧栏在 v2 从「两层（资源管理器 / 设置）」变成「八个面（六个 bot 视角 + 两个旧视图）」，
- * 默认面也从资源管理器改成概览。老存档里的 `explorer` 是**旧界面下唯一的选择**，不是用户挑过的面，
- * 照搬会让升级后第一眼还是旧界面；因此 v1 存档只保留布局尺寸与底部页签，侧栏回落新默认值。
- * 之后的存档带 `version: 2`，用户再选什么就一直是那个。
+ * 版本只在"面的语义变了"时才升 —— 升版本等于把用户的侧栏选择作废一次，
+ * 换来的是不把旧 ID 解释成新面（那会让用户以为界面坏了）。
+ * - v1（两层：资源管理器 / 设置）→ v2：六个 bot 视角 + 两个旧视图，默认改成概览；
+ * - v2 → v3（2026-11-21 首页改造）：`overview` 并入 `home`，`bots` 与 `runtime` 两个面撤销
+ *   （启停与数字都进了首页）。旧 ID 在 v3 里不存在，照搬会落到"没有这个面"。
  */
-export const PREFS_VERSION = 2
+export const PREFS_VERSION = 3
 
 /** 可持久化的工作区偏好（标签页与未保存缓冲区不在这里，见 journal）。 */
 export interface WorkspacePrefs {
@@ -44,16 +45,14 @@ export const DEFAULT_WORKSPACE_PREFS: WorkspacePrefs = {
   version: PREFS_VERSION,
   theme: DEFAULT_THEME,
   layout: DEFAULT_LAYOUT,
-  sidebarView: 'overview',
+  sidebarView: 'home',
   bottomPanelTab: 'logs',
 }
 
 const SIDEBAR_VIEWS: readonly SidebarView[] = [
-  'overview',
-  'bots',
+  'home',
   'capabilities',
   'conversations',
-  'runtime',
   'channels',
   'board',
   'docs',
