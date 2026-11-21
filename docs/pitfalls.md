@@ -936,3 +936,32 @@ runStore 的环形缓冲是 10000 行，于是打开日志面就是一万个节�
 同族的小账：`SidebarView` 的改动要同批改四处（`lib/layout.ts` 的联合类型、`lib/layout-prefs.ts` 的
 `SIDEBAR_VIEWS`、`app/activity-bar.tsx`、`app/App.tsx` 的 `renderSidebar`/`renderPage`），
 `BottomPanelTab` 同理（`bottom-panel.tsx` 的 `TABS`/`TAB_LABEL`/`TAB_ID` 三处 + `tabCount` + `panelBody`）。
+
+## 149. 首页合并了三面：判据是「同一问题只在一处回答」，而不是「少一个页面」
+
+2026-11-21。P0 删完重复入口后，用户仍问「首页显示什么？不同界面应该有哪些 UI 和哪些互动？」
+—— 说明问题不在入口数量，而在**每个面到底在回答哪个问题**没有写下来。当时 `overview`（能不能跑）、
+`bots`（启停）、`runtime`（作业几个）三个面各说一半，用户在三个地方拼答案。
+
+做法：合成一个**首页 `home`（整页面）**，四段按 bot 的生命周期排：
+
+1. **身份 + 启停** —— 我在做哪台 bot、跑没跑、一键启停；
+2. **能不能跑** —— 六项体检（清单 / 入口文件 / 钩子 / 有可启动的 bot / 能力 / 渠道），每项只有三种状态且都能「去修」；
+3. **现在** —— 4 个数字 + 最近 6 行日志，不列明细（明细有专门的面）；
+4. **下一步** —— 未通过项该点哪里，**跑起来之后这一段自己消失**。
+
+三条判据（写代码时反复用到）：
+
+- **同一问题只在一处回答**。六项体检只有一个实现（`apps/web/src/lib/bot-health.ts`），首页与 Agent 的建议
+  chips 都调 `lib/use-bot-health.ts` —— 两处各写一份判断，迟早给出互相矛盾的结论（「首页说能跑、chips 说不行」）。
+- **读不到 ≠ 不合格**。入口文件读失败时 `entrySource === null`，这一项是 `warn`（「还读不到入口」）而不是 `todo`。
+  界面没拿到证据就没资格判死；把 `null` 当失败会让人去改一个其实没错的文件。同族：声明 ≠ 装配（坑 59），
+  但这里多一层 —— 「连声明都没读到」要单独一档。
+- **一个动作只留两个入口，且两个入口必须同源**。启停只有首页大按钮 + 状态栏药丸，两者都调同一个
+  `bot_start`/`bot_stop` 分支、读同一份 `bot_list` 状态；侧栏的 bot 列表只负责「选」，不许再放按钮。
+  状态机三个过渡态（`starting` / `stopping` / `restarting`）时**按钮必须禁用**，否则连点两下会做两个相反动作。
+
+配套的两笔小账：① `SidebarView` 减项要同批改 `lib/layout.ts` / `lib/layout-prefs.ts` / `activity-bar.tsx` /
+`App.tsx`，并有 `PREFS_VERSION` 迁移（这次 2 → 3，旧存档里的 `overview`/`bots`/`runtime` 回落 `home`）；
+② 活动栏按生命周期分组（首页｜编写｜运行｜观察｜工具），组名进 `title` 与 `aria-label` —— 48px 放不下文字，
+但「这一排是干什么的」必须能读出来，否则又是坑 148 里的「导航语法混用」。

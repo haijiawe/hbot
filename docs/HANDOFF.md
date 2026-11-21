@@ -33,6 +33,14 @@
 > - 概览不再重复渲染「能力 / HTTP」两张卡（明细留在能力面，概览只报一个数并指路）；运行态面只留三个数字 + 「打开看板」，不再列最近作业与等待。
 > - 结果：`SidebarView` 11 → 10 项（8 个 bot 面 + 资源管理器 + 设置），`BottomPanelTab` 8 → 7 项，活动栏 12 个按钮（11 面 + 主题）。`docs/06-ide.md` §2.1 新增**UI 预算表**（每个面的唯一职责 / 数据来源 / 允许入口数）—— 以后加面先过这张表。
 > - 判据：`pnpm --dir apps/web run check` 绿（**53 文件 / 472 用例**；净删 2 个测试文件、新增 `lib/log-filter.test.ts` 9 例与 `run-log.test.tsx` 3 例）；headless Edge 实机确认七个页签、看板等待区、日志筛选工具栏（`_recovery/face2-{board,docs,logs-toolbar}.png`）。提交 `7d6463c`（24 files, +536 −1436）。新坑 [pitfalls 148](pitfalls.md)。
+> **2026-11-21 23:45 补充：首页收口（IA 重排 + bot 体检 + Agent 栏）。** 用户问「首页显示什么？不同界面应该有哪些 UI 和哪些互动？别忘了我们搞的是 bot 开发，然后就是 bot 启动……我感觉架构没做好」，于是按「bot 开发 → bot 启动 → 观察」重排：
+> - `SidebarView` 10 → **8 项**：`home`（新，整页面）/ `capabilities` / `docs`（整页面）/ `explorer` / `channels` / `conversations` / `board`（整页面）/ `settings`。删掉 `overview` / `bots` / `runtime` —— 它们分别在回答「能不能跑」「启停」「作业几个」，而新首页的四段正是这四个问题，留着就是同一问题三处回答（坑 149）。
+> - **首页四段**：身份 + 启停（大按钮）→ 能不能跑（六项体检，每项带「去修」直路）→ 现在（4 个数字 + 最近 6 行日志）→ 下一步（跑起来后自己消失）。健康判据只有一份：`apps/web/src/lib/bot-health.ts`（声明≠装配、**读不到≠不合格**、每项必须能指路），首页与 Agent 建议 chips 共用 `lib/use-bot-health.ts`。
+> - **启停只有两个入口**：首页大按钮 + 状态栏药丸（`app/status-bar.tsx` 的 bot 项改成 `<button>`，`starting`/`stopping`/`restarting` 三个过渡态禁用）；首页侧栏的 bot 列表只负责「选」。
+> - 活动栏按生命周期分五组（首页｜编写｜运行｜观察｜工具），分隔线 + `title` 里的组名；`PREFS_VERSION` 2 → 3（旧存档的 `overview`/`bots`/`runtime` 回落 `home`）。
+> - **Agent 栏**：header 加「＋ 新会话」（`agentStore.newSession()`，有 pending 审批或待审阅改动时拒绝并给文案）、上下文条（清单名 + 当前文件名）、建议 chips（`lib/agent-suggestions.ts`，点了只填不发，`started` 后消失）。
+> - 判据：`pnpm --dir apps/web run check` 绿（**55 文件 / 491 用例**）；headless Edge 实测状态栏药丸两次点击 `已停止 → 运行中 → 已停止`、hero 按钮同步变「停止 bot」、chips 点击填满 draft、新会话 hint 变「新会话」；截图 `_recovery/face3-home.png` / `face3-home-lower.png` / `face3-home-running.png`。落地口径见 [06-ide.md](06-ide.md) §2.1（含更新后的 UI 预算表），新坑 [pitfalls 149](pitfalls.md)。
+
 
 
 ---
@@ -95,7 +103,7 @@ cargo test -j 2 --workspace              # 当前 2053 passed / 0 failed / 128 t
 pnpm --dir apps/web run check            # 当前 49 文件 / 438 用例
 ```
 
-现状：**六道全绿**（2026-11-21 23:00 实测，`rustc 1.100.0`，2053 passed / 128 target / web 53 文件 472 用例）。
+现状：**六道全绿**（2026-11-21 23:45 实测，`rustc 1.100.0`，2053 passed / 128 target / web 55 文件 491 用例）。
 **Rust 版本已钉死**：`rust-toolchain.toml` 的 `channel = "1.100.0"` 与 `ci.yml` 四处 `dtolnay/rust-toolchain@1.100.0`
 必须一起改（原来两处都写 `stable`，导致 CI 的 clippy 比本地新、只报在 CI，见 `docs/pitfalls.md` 坑 115）。
 `apps/web/src/generated/*.ts` **要入库**；
@@ -205,7 +213,7 @@ pnpm --dir apps/web run check            # 当前 49 文件 / 438 用例
 | M7 第 5 步 | 完成 | `C3.send` / `C3.notify`（2026-11-19）+ `C1.webhook`（2026-11-19，`WebhookServer` 手写 HTTP/1.1 / 三种鉴权失败统一 401 / 返回值即应答） |
 | M7 第 5.5 步 | 完成 | `C3.file`（2026-11-20，`docs/07` §3.6，项目内文件读写 / 路径钉根 / 只删空目录）+ `onStart`/`onStop`（2026-11-19，`docs/07` §4.6，含 2026-11-20 接上的 `shutdown` 触发点）+ `C2.sql`（2026-11-20，`docs/07` §5.3，每 bot 一个 `<data_dir>/bot_sql/<bot_id>.db` / 运行时禁 DDL / 迁移不阻断启动）；同日补 `C3.file` 的递归删除 / `readBytes` / 按行写、webhook 路由级超时 `timeoutMs`、作业池上限 `limits.maxPendingJobs` |
 | M7 出口标准（示例项目） | 自动化那一半完成 | `examples/chat` / `examples/game` / `examples/support`（无平台凭据，`platform.kind = local`）；`crates/hbot-cli/tests/examples.rs` 逐个跑 `check_project`（清单 → 编译 → `hbot.d.ts` 未漂移）并钉死名字；`cargo xtask gen` 刷新它们的 `hbot.d.ts`、`gen --check` 拦漂移。**整体 e2e 2026-11-20 补齐**：`crates/hbot-rpc/tests/examples_e2e.rs` 把 chat / game / support 三个示例复制进临时项目，走「启动 bot → 发消息 → 断言回复」（chat `/count` 只走 kv、game `/score`+`/top` 真跑 `migrations/0001_init.sql`、support `/ticket` 走 `ctx.session.prompt` → `onResume` → `ctx.sql`）；整条 `M7` 仍不标完成，因为 V10/V11/V15 归 M9/M10 |
-| UI（bot 工作台） | 八面完成 + P0 收敛 | 侧栏六面（概览/Bot/能力/会话/运行态/渠道）+ 两个整页面（作业看板含等待、设计文档）；日志只在底部一个渲染器（筛选工具栏 2026-11-21 搬入）；外观按 Mino 整套搬（浅色暖调默认、深色可切）；右侧 Agent 栏未动；`docs/06-ide.md` §2.1 有 UI 预算表 |
+| UI（bot 工作台） | 八面完成 + P0 收敛 + 首页收口 | 三个整页面（首页含体检与启停、作业看板含等待、设计文档）+ 五个侧栏面（能力/渠道/会话/资源管理器/设置）；日志只在底部一个渲染器（筛选工具栏 2026-11-21 搬入）；外观按 Mino 整套搬（浅色暖调默认、深色可切）；右侧 Agent 栏未动；`docs/06-ide.md` §2.1 有 UI 预算表 |
 
 ---
 
@@ -336,7 +344,7 @@ JS 数字绑定 SQLite 时整数/浮点要分开（坑 92），写超 10000 行�
 cd E:\HBot-Next
 git log --oneline -5                                     # 确认 HEAD 是 shutdown 那一批或更新
 $env:CARGO_TARGET_DIR='E:\hbot-target\gate'
-cargo test -j 2 --workspace                              # 基线：2053 passed / 128 target（web：53 文件 472 用例）
+cargo test -j 2 --workspace                              # 基线：2053 passed / 128 target（web：55 文件 491 用例）
 ```
 
 1. 读 `docs/07-bot-runtime-blueprint.md` 的 **§3 能力表 + §3.4 send/notify + §3.5 webhook + §4.5 jobs + §4.6 lifecycle + §5.2 session + §5.3 sql + §11 落地顺序**（这是本轮的施工图）。

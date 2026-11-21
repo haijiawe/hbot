@@ -40,57 +40,65 @@
 
 | 区域 | 内容 | 默认 | 可关闭 |
 |---|---|---|---|
-| 活动栏 | Bot 工作台八个面（概览 / Bot / 能力 / 会话 / 运行态 / 渠道 / 作业看板 / 设计文档）+ 资源管理器 / Agent / 设置 + 主题切换 | 左，48px | 否 |
-| 侧栏 | 工作台八面、文件树、设置页 | 左，240–420px | 是 |
+| 活动栏 | Bot 工作台的八个面（首页 / 能力 / 设计文档 / 资源管理器 / 渠道 / 会话 / 作业看板 / 设置）+ Agent 开关 + 主题切换；按 bot 生命周期分五组 | 左，48px | 否 |
+| 侧栏 | 五个侧栏面（能力 / 渠道 / 会话 / 资源管理器 / 设置）、整页面的清单、文件树 | 左，240–420px | 是 |
 | 编辑区 | 标签页、面包屑、Monaco、分栏、Diff 编辑器 | 中，自适应 | 否 |
 | Agent 栏 | 对话、计划、工具卡、审批、Diff 审查 | 右，320–560px | 是 |
 | 底部面板 | 日志 / 问题 / 搜索 / 调试 / 试跑 / 设备 / 回放（七个页签） | 下，160–400px | 是 |
-| 状态栏 | 项目、分支（P1）、沙箱档、模型、队列、行列 | 底，24px | 否 |
+| 状态栏 | bot 药丸（状态 + 启停，`bot_stop`/`bot_start` 的第二个入口）、项目、分支（P1）、沙箱档、模型、队列、行列 | 底，24px | 否 |
 
 **布局只有一个真源**：`apps/web/src/lib/layout.ts` 的 `resolveLayout()`。侧栏与 Agent 栏的宽度、折叠阈值、分隔条宽度都从它来；组件不得各自写死宽度。旧项目踩过的坑：两套布局档位、CSS Grid 与内联宽度叠加 —— 新项目不重复。
 
-### 2.1 Bot 工作台的八个面（2026-11-21 落地，同日收敛）
+### 2.1 Bot 工作台的八个面（2026-11-21 首页收口）
 
-活动栏上半段是 **bot 视角**的八个面，下半段是 IDE 视图（资源管理器）、Agent 开关、设置与主题。前六个是**侧栏面**（改的只是侧栏「看什么」），后两个（作业看板 / 设计文档）是**整页面**：它们要三列看板或整页编辑器的宽度，侧栏最大 420px 装不下，所以正文渲染在编辑区位置（`App.tsx` 的 `renderPage()`），侧栏只放清单与统计。八个面都不动右侧 Agent 栏 —— Agent 始终是同一个循环。
+活动栏是 **8 个面 + 主题切换**，按 bot 的生命周期分五组（分隔线 + `title` 里的组名）：首页 ｜ 编写（能力 / 设计文档 / 资源管理器）｜ 运行（渠道）｜ 观察（会话 / 作业看板）｜ 工具（Agent 开关 / 设置）。其中 **3 个是整页面**（首页、设计文档、作业看板）：它们要整页宽度，侧栏最大 420px 装不下，所以正文渲染在编辑区位置（`App.tsx` 的 `renderPage()`），侧栏只放清单与统计。八个面都不动右侧 Agent 栏 —— Agent 始终是同一个循环。
 
-**2026-11-21 的减法**（用户问「为什么我的项目看起来乱」后的 P0）：删掉了第四个「作业」入口（底部页签，作业与等待现在只在看板出现一次）、删掉了「开发日志」整页面（日志只剩底部一个渲染器，原页面的级别/关键词筛选搬进底部工具栏）、删掉了活动栏搜索 / 运行与日志 / 问题 / 调试四个按钮（它们的唯一作用是把底部页签再镜像一次，命令面板与 Ctrl+Shift+F/M/J 已覆盖）。判据见本节末的「UI 预算表」。
+**首页四段**（`apps/web/src/features/workbench/home-view.tsx`，从上到下）：
+
+| 段 | 回答 | 数据来源 |
+|---|---|---|
+| 身份 + 启停 | 我在做哪台 bot、它现在跑没跑、一键启停 | `bot_list` / `bot_start` / `bot_stop` + `hbot.json` |
+| 能不能跑 | 六项体检：清单可用 / 入口文件 / 钩子 / 有可启动的 bot / 能力 / 渠道，每项带「去修」直路 | `lib/bot-health.ts`（清单 + `bot_list` + 入口文件源文本） |
+| 现在 | 4 个数字（在跑的 bot / 在途作业 / 待回应 / 失败作业）+ 最近 6 行日志 | `bot_list` / `bot_jobs` / `bot_waits` / `runStore.logs` |
+| 下一步 | 未通过项该点哪里；跑起来之后这一段自己消失 | 上两段的推导，无新请求 |
+
+**2026-11-21 的两次减法**（用户问「为什么我的项目看起来乱」）：第一次删掉了第四个「作业」入口（底部页签）、整页日志面（筛选搬进底部工具栏）、活动栏四个镜像底部页签的按钮；第二次把 `overview` / `bots` / `runtime` 三面并进首页 —— 它们分别在回答「能不能跑」「启停」「作业几个」，而首页四段正是按这个顺序排列的，留着就是同一问题三处回答。判据见本节末的「UI 预算表」。
 
 | 面 | 侧栏值 | 回答的问题 | 数据来源 |
 |---|---|---|---|
-| 概览 | `overview` | 这个项目是什么、bot 跑没跑、清单里声明的限额、四步上手 | `hbot.json`（`fs.read`）+ `bot_list` |
-| Bot | `bots` | 有几台 bot、各自什么状态、启停 | `bot_list` / `bot_start` / `bot_stop` |
+| 首页 | `home`（整页面） | 这台 bot 是什么、能不能跑、现在在做什么、下一步点哪 | `hbot.json` + `bot_list` + `bot_jobs` + `bot_waits` + `runStore.logs` + `lib/bot-health.ts` |
 | 能力 | `capabilities` | 清单声明了哪 12 项能力、HTTP 源、限额 | `hbot.json`（纯函数解析，见 `lib/bot-manifest.ts`） |
+| 设计文档 | `docs`（整页面） | 项目里的 Markdown / 文本 / JSON 写的是什么、改完存哪 | `workspace.tree` 挑扩展名（`lib/doc-list.ts`）+ `fs.read` / `fs.write` |
+| 渠道 | `channels` | `bots.json` 里登记了哪些平台与地址 | `fs.read` 读 `bots.json`（**不显示 token / clientSecret**） |
 | 会话 | `conversations` | 已登记哪些会话、各自形态 | `bot_conversations` |
-| 运行态 | `runtime` | 作业在途 / 等待待回应 / 失败各几个（只报数，明细去作业看板） | `bot_jobs` / `bot_waits`（`COUNT_LIMIT=200`） |
-| 渠道 | `channels` | `bots.json` 里登记了哪些平台与地址 | `fs.read('bots.json')`（**不显示 token / clientSecret**） |
-| 作业看板 | `board` | 排队 / 运行中 / 已结束各有几条、失败的那条错在哪、谁在等回应 | `bot_jobs`（`BOARD_LIMIT=60`）+ `bot_waits`（`WAIT_LIMIT=64`），只读快照 |
-| 设计文档 | `docs` | 项目里的 Markdown / 文本 / JSON 写的是什么、改完存哪 | `workspace.tree` 挑扩展名（`lib/doc-list.ts`）+ `fs.read` / `fs.write` |
+| 作业看板 | `board`（整页面） | 排队 / 运行中 / 已结束各有几条、失败的那条错在哪、谁在等回应 | `bot_jobs`（`BOARD_LIMIT=60`）+ `bot_waits`（`WAIT_LIMIT=64`），只读快照 |
 
-六条硬约定：
+七条硬约定：
 
 1. **只显示声明层**。能力面的 ✓ 只代表 `hbot.json` 写了；装配（宿主有没有接上模型 / 设备）与授权（用户批没批）要到运行时才成立（ADR-0005 三层求交）。面板底部把这句话写出来，不让 ✓ 冒充「可以用」。
 2. **凭据不上界面**。渠道面解析 `bots.json` 时压根不读 `token` / `clientSecret` 字段（`lib/bots-file.ts`），不是读到再打码。
 3. **没有项目不发命令**。所有面在 `projectRoot === null` 时直接渲染提示，不发请求 —— 否则首屏状态栏会挂一条 `-32002` 红字（这正是 2026-11-21 修掉的一个真瑕疵）。
 4. **不新增命令**。八面只用现有 `Command`；清单与渠道走 `fs.read`，因为核心没有「返回清单」的命令，而纯函数解析在 Web 侧能直接喂字符串测试。
-5. **整页面不建第二个真相**。作业看板读 `bot_jobs` / `bot_waits` 快照（只读，不改状态）；设计文档走 `fs.read`/`fs.write`（不建文档库，因为「代码是唯一真源」，AGENTS §0.9）。浏览器 mock 里 `bot_jobs` / `bot_waits` 是演示行 —— 面板在 mock 下显示的是演示数据而不是假装连上了核心。
-6. **一个能力只有一个入口**。「作业与等待」只在作业看板出现（运行态面只报数并指路，底部没有作业页签）；日志只在底部面板出现（没有整页日志面）；活动栏不镜像底部页签。同一件事也不许有两个名字（曾经的「运行与日志 / 运行 / 试跑」三词混用已清理：底部页签叫「日志」，bot 启停叫「启动 / 停止」，模拟入站叫「试跑」）。
+5. **整页面不建第二个真相**。作业看板读 `bot_jobs` / `bot_waits` 快照（只读，不改状态）；设计文档走 `fs.read`/`fs.write`（不建文档库，因为「代码是唯一真源」，AGENTS §0.9）；首页不另存一份健康结论，只调 `lib/bot-health.ts`。浏览器 mock 里 `bot_jobs` / `bot_waits` 是演示行 —— 面板在 mock 下显示的是演示数据而不是假装连上了核心。
+6. **一个能力只有一个入口**。「作业与等待」只在作业看板出现；日志只在底部面板出现；活动栏不镜像底部页签；**启停只有两个入口**（首页大按钮 + 状态栏药丸），首页侧栏的 bot 列表只负责「选」。同一件事也不许有两个名字（曾经的「运行与日志 / 运行 / 试跑」三词混用已清理：底部页签叫「日志」，bot 启停叫「启动 / 停止」，模拟入站叫「试跑」）。
+7. **读不到 ≠ 不合格**。健康项里 `entrySource` 为 `null`（文件读不到）时是 `warn` 而不是 `todo`，文案写「还读不到入口」—— 界面没拿到证据就没资格判死，用户不该为了红叉去改一个其实没错的文件。
 
-**UI 预算表**（加面/加按钮前先过这张表；这也是「P2」的落地形态）：
+**UI 预算表**（加面/加按钮前先过这张表）：
 
 | 面 / 区域 | 唯一职责 | 数据来源 | 允许入口数 |
 |---|---|---|---|
-| 概览 `overview` | 项目是什么、能不能跑 | `hbot.json` + `bot_list` | 1（侧栏） |
-| Bot `bots` | 启停与状态 | `bot_list` / `bot_start` / `bot_stop` | 1 |
+| 首页 `home` | 这台 bot 能不能跑、现在在做什么 | `hbot.json` + `bot_list` + `bot_jobs` + `bot_waits` + 日志尾 | 1（启停另有状态栏药丸，共 2） |
 | 能力 `capabilities` | 清单声明了什么 | `hbot.json` | 1 |
-| 会话 `conversations` | 登记了哪些会话 | `bot_conversations` | 1 |
-| 运行态 `runtime` | 三个数字 + 指路 | `bot_jobs` / `bot_waits` | 1（不许再列明细） |
-| 渠道 `channels` | 平台与地址 | `bots.json` | 1 |
-| 作业看板 `board` | 作业与等待的**唯一**明细视图 | `bot_jobs` / `bot_waits` | 1（底部不许有作业页签） |
 | 设计文档 `docs` | 项目里的 md/txt/json | `workspace.tree` + `fs.read`/`fs.write` | 1 |
+| 渠道 `channels` | 平台与地址 | `bots.json` | 1 |
+| 会话 `conversations` | 登记了哪些会话 | `bot_conversations` | 1 |
+| 作业看板 `board` | 作业与等待的**唯一**明细视图 | `bot_jobs` / `bot_waits` | 1（底部不许有作业页签、首页不许列明细） |
 | 日志（底部页签） | 运行输出 + 级别/关键词筛选 | `runStore.logs` | 1（不许有整页日志面、活动栏不许有镜像按钮） |
 | 资源管理器 / Agent / 设置 | IDE 原有职责 | — | 各 1 |
 
-判据：**任何一行写不下「唯一职责」，就说明这一面还不该存在**；两个行指向同一数据来源且角色相同 = 重复入口，必须合并。
+判据：**任何一行写不下「唯一职责」，就说明这一面还不该存在**；两个行指向同一数据来源且角色相同 = 重复入口，必须合并。首页曾经同时存在 `overview`（能不能跑）、`bots`（启停）、`runtime`（作业数字）三面，正是被这一条合并掉的。
+
+视觉语言与设计令牌（配色、对比度、17 条不可借用项）见 [11-ui-language-bot-workbench.md](11-ui-language-bot-workbench.md)；面本身没有组件测试，理由写在 `apps/web/src/features/workbench/README.md`。
 
 视觉语言与设计令牌（配色、对比度、17 条不可借用项）见 [11-ui-language-bot-workbench.md](11-ui-language-bot-workbench.md)；面本身没有组件测试，理由写在 `apps/web/src/features/workbench/README.md`。
 
@@ -111,7 +119,7 @@
 
 **刻意没有搬**：侧栏宽度过渡（420ms 会拖 Monaco 重排）、径向渐变光晕、`rise` 入场动画、webfont、大封面图与插画空态、`backdrop-filter` 模糊、按页面 40–200ms 逐条延迟的入场。理由仍是 [11](11-ui-language-bot-workbench.md) §4.2 的三条预算（装饰 / 动效 / 意义），这三条用户没有要求改。
 
-判据：`pnpm --dir apps/web run check` 绿（53 文件 / 472 用例）；浅深两套都能在 headless Edge 里截到（`_recovery/mino-{1,2,3}-*.png`），实测 `documentElement.dataset.theme` 随按钮切换、卡片 `border-radius:18px`、`body` 14px。两个整页面另有截图 `_recovery/face2-{board,docs}.png`，底部日志筛选工具栏为 `_recovery/face2-logs-toolbar.png`（走真流程：试跑注入 → 日志落地 → 关键词筛选）。
+判据：`pnpm --dir apps/web run check` 绿（55 文件 / 491 用例）；浅深两套都能在 headless Edge 里截到（`_recovery/mino-{1,2,3}-*.png`），实测 `documentElement.dataset.theme` 随按钮切换、卡片 `border-radius:18px`、`body` 14px。首页重排后的截图是 `_recovery/face3-home.png`（上半：身份 + 六项体检）与 `_recovery/face3-home-lower.png`（下半：四个数字 + 最近日志 + 下一步），启动态是 `_recovery/face3-home-running.png`；两个整页面为 `_recovery/face2-{board,docs}.png`，底部日志筛选工具栏为 `_recovery/face2-logs-toolbar.png`（走真流程：试跑注入 → 日志落地 → 关键词筛选）。
 
 
 ---
