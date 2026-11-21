@@ -1214,6 +1214,92 @@ body.is-resizing {
   color: var(--fg-dim);
 }
 
+.project-dialog__path-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* 输入框吃掉剩余宽度，「浏览…」按内容宽度 —— 两者同一行，省掉一层纵向空间。 */
+.project-dialog__path-row .project-dialog__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.directory-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+
+.directory-browser__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 路径可能很长：单行省略，完整值在 title 里（悬停可见）。 */
+.directory-browser__path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.directory-browser__nav {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* 固定高度 + 滚动：目录很长时对话框不跟着长，按钮位置也就不会跳。 */
+.directory-browser__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.directory-browser__entry {
+  display: block;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.directory-browser__entry:hover {
+  background: var(--bg-hover);
+}
+
+/* 文件不可选（项目根必须是目录），灰着显示只为了让人确认"东西在这儿"。 */
+.directory-browser__entry--file {
+  color: var(--fg-dim);
+  cursor: default;
+}
+
+.directory-browser__actions {
+  display: flex;
+  justify-content: flex-end;
+}
 .project-dialog__actions {
   display: flex;
   justify-content: flex-end;

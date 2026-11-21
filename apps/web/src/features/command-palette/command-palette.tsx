@@ -195,13 +195,13 @@ export function CommandPalette({ mode: initialMode, onClose, onNotice }: Command
       {
         id: 'project.open',
         title: '打开项目…',
-        hint: '粘贴绝对路径',
+        hint: '浏览或粘贴路径',
         run: () => showProjectDialog('open'),
       },
       {
         id: 'project.create',
         title: '新建项目…',
-        hint: '粘贴绝对路径',
+        hint: '浏览或粘贴路径',
         run: () => showProjectDialog('create'),
       },
     ]

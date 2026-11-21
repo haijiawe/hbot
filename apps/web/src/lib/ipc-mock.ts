@@ -19,6 +19,8 @@
 import type {
   DebugBreakpoint,
   DeviceSettings,
+  DirEntry,
+  DirListing,
   DeviceStatus,
   Event as CoreEvent,
   FixtureRunReport,
@@ -212,6 +214,46 @@ function normalizeMockProjectPath(path: string): string {
   const trimmed = path.trim().replace(/\\/g, '/')
   if (trimmed.length === 0) throw new Error('project_open: path 不能为空')
   return trimmed.replace(/\/+$/, '')
+}
+
+/**
+ * mock 的「宿主目录」：`dir_list` 用。故意只有三层，够走通「起点 → 选一个 → 进入 → 上一级」。
+ *
+ * 与 `FILES` / `TREE` 的关系：`C:/work/demo` 就是那个演示项目根，所以「浏览到这里再选它」
+ * 得到的路径与 `MOCK_PROJECT_PATH` 一致 —— 浏览器里手点一遍与粘贴路径是同一个结果。
+ */
+const MOCK_DIRS: Record<string, { parent: string | null; entries: DirEntry[] }> = {
+  'C:/work': {
+    parent: null,
+    entries: [
+      { name: 'demo', path: 'C:/work/demo', isDir: true },
+      { name: 'notes.txt', path: 'C:/work/notes.txt', isDir: false },
+    ],
+  },
+  'C:/work/demo': {
+    parent: 'C:/work',
+    entries: [
+      { name: 'src', path: 'C:/work/demo/src', isDir: true },
+      { name: 'hbot.json', path: 'C:/work/demo/hbot.json', isDir: false },
+      { name: 'README.md', path: 'C:/work/demo/README.md', isDir: false },
+    ],
+  },
+  'C:/work/demo/src': {
+    parent: 'C:/work/demo',
+    entries: [{ name: 'main.ts', path: 'C:/work/demo/src/main.ts', isDir: false }],
+  },
+}
+
+/** `dir_list` 的实现：起点 / 一层目录 / 不认识的路径 → -32001（与核心同样的拒绝）。 */
+function mockDirListing(path: string | null): DirListing {
+  const requested = (path ?? '').trim().replace(/\\/g, '/')
+  if (requested.length === 0) {
+    // 核心的起点列表给家目录/工作目录；mock 给一条能走到演示项目的根。
+    return { path: '', parent: null, entries: [{ name: 'C:/work', path: 'C:/work', isDir: true }] }
+  }
+  const listing = MOCK_DIRS[requested.replace(/\/+$/, '')]
+  if (listing === undefined) throw new Error(`dir_list: 目录不存在（${requested}，-32001）`)
+  return { path: requested.replace(/\/+$/, ''), parent: listing.parent, entries: listing.entries }
 }
 
 /** 从项目路径取末段当项目名（核心用 `hbot.json` 的 name，mock 没有清单文件）。 */
@@ -1109,6 +1151,10 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
       mockProjects.set(path, { path, name, entry: 'src/main.ts' })
       return { path, name, entry: 'src/main.ts' }
     }
+
+    // 目录浏览：宿主级、不碰 `mockProjects`（选项目的时候还没有项目）。
+    case 'dir.list':
+      return mockDirListing(command.path)
 
     // 回放：不联网、不写库，一次回整份对账报告（没有事件可等）。
     // botId 照 device 系列同样校验：拿空串/别的 bot 去回放，等于对着不存在的 bot 跑一遍历史。

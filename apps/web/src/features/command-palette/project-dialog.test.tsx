@@ -32,6 +32,20 @@ vi.mock('../../lib/ipc', async (importOriginal) => {
         return { path: command.path.replace(/\\/g, '/') }
       case 'project.create':
         return { path: command.path.replace(/\\/g, '/'), name: command.name, entry: 'src/main.ts' }
+      case 'dir.list': {
+        // 一层假目录：`C:/work` 下有演示项目，演示项目下有 src。
+        if (command.path === null) {
+          return { path: '', parent: null, entries: [{ name: 'C:/work', path: 'C:/work', isDir: true }] }
+        }
+        if (command.path === 'C:/work') {
+          return {
+            path: 'C:/work',
+            parent: null,
+            entries: [{ name: 'demo', path: 'C:/work/demo', isDir: true }],
+          }
+        }
+        return { path: command.path, parent: 'C:/work', entries: [] }
+      }
       case 'workspace.tree':
         return tree
       default:
@@ -156,6 +170,49 @@ describe('命令面板 → 项目对话框', () => {
     expect(screen.queryByRole('dialog', { name: '打开项目' })).toBeNull()
     expect(commandsOf('project.open')).toEqual([])
   })
+
+  it('「浏览…」展开目录列表，逐层进到演示项目后「选择此目录」把路径填上', async () => {
+    const user = userEvent.setup()
+    renderShell()
+
+    act(() => useWorkspaceStore.setState({ projectDialog: 'open' }))
+
+    await user.click(screen.getByRole('button', { name: '浏览…' }))
+    // 起点列表：核心给家目录 / 当前工作目录，这里 mock 成一条 `C:/work`。
+    const start = await screen.findByRole('button', { name: 'C:/work' })
+    await user.click(start)
+
+    // 进入 `C:/work` 之后才有的「上一级」是真能用的（此时 parent 为 null 才禁用）。
+    await user.click(await screen.findByRole('button', { name: 'demo' }))
+
+    await user.click(screen.getByRole('button', { name: '选择此目录' }))
+
+    const pathInput = screen.getByLabelText('项目路径') as HTMLInputElement
+    expect(pathInput.value).toBe('C:/work/demo')
+    // 选完自动收起，路径留在输入框里等用户点「打开」。
+    expect(screen.queryByRole('group', { name: '选择目录' })).toBeNull()
+    expect(commandsOf('project.open')).toEqual([])
+  })
+
+  it('Esc 在浏览器展开时只收起它，对话框与已填路径都还在', async () => {
+    const user = userEvent.setup()
+    renderShell()
+
+    act(() => useWorkspaceStore.setState({ projectDialog: 'open' }))
+    await user.type(screen.getByLabelText('项目路径'), 'C:\\work\\typed')
+    await user.click(screen.getByRole('button', { name: '浏览…' }))
+    await screen.findByRole('button', { name: 'C:/work' })
+
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('group', { name: '选择目录' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: '打开项目' })).toBeTruthy()
+    expect((screen.getByLabelText('项目路径') as HTMLInputElement).value).toBe('C:\\work\\typed')
+
+    // 再按一次才关对话框。
+    await user.keyboard('{Escape}')
+    expect(useWorkspaceStore.getState().projectDialog).toBeNull()
+  })
 })
 describe('项目对话框：焦点陷阱（批次 8 ④）', () => {
   /** 只挂对话框、不挂命令面板：焦点测试关心的是对话框自己的键盘行为。 */
@@ -174,7 +231,9 @@ describe('项目对话框：焦点陷阱（批次 8 ④）', () => {
     const pathInput = screen.getByLabelText('项目路径')
     expect(document.activeElement).toBe(pathInput)
 
-    // 打开模式下三个可聚焦控件：路径框 → 取消 → 打开 → 回到路径框。
+    // 打开模式下四个可聚焦控件：路径框 → 浏览… → 取消 → 打开 → 回到路径框。
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '浏览…' }))
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '取消' }))
     await user.tab()
@@ -217,9 +276,10 @@ describe('项目对话框：焦点陷阱（批次 8 ④）', () => {
     renderDialog()
     act(() => useWorkspaceStore.setState({ projectDialog: 'create' }))
 
-    // 新建模式四个控件（路径、名称、取消、创建）：连按 8 次 Tab，焦点必须一直在这四个里。
+    // 新建模式五个控件（路径、浏览…、名称、取消、创建）：连按 8 次 Tab，焦点必须一直在这五个里。
     const inside = new Set<Element>([
       screen.getByLabelText('项目路径'),
+      screen.getByRole('button', { name: '浏览…' }),
       screen.getByLabelText('项目名称'),
       screen.getByRole('button', { name: '取消' }),
       screen.getByRole('button', { name: '创建' }),

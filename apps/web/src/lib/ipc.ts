@@ -23,6 +23,7 @@ import type {
   DeviceSettings as DeviceSettingsDto,
   DeviceStatus as DeviceStatusDto,
   Diagnostic as DiagnosticDto,
+  DirListing as DirListingDto,
   Event as CoreEventDto,
   FixtureRunReport as FixtureRunReportDto,
   JobView as JobViewDto,
@@ -257,6 +258,14 @@ export interface CommandInputs {
    */
   'project.create': { path: string; name: string }
   /**
+   * 列宿主目录（wire `dir_list`）：「打开项目 / 新建项目」的目录选择器用。
+   *
+   * 与 `workspace.tree` 的区别是**不挂在项目上** —— 选项目的时候还没有项目。所以
+   * `path` 是绝对路径、`null` / 空串表示「起点列表」（家目录 / 当前工作目录）；
+   * 只读一层、不递归、不读文件内容。`parent` 为 `null` 表示已经在根上。
+   */
+  'dir.list': { path: string | null }
+  /**
    * 读设备会话状态（wire `device_status`，docs/09-device-capability.md §8.1）。
    *
    * `botId` 是设备会话的归属单位；读到的是核心的快照，之后以 `device.status` 事件为准。
@@ -366,6 +375,8 @@ export interface CommandOutputs {
   'project.open': ProjectOpenResult
   /** 新建出来的项目摘要（`path` 是规范化根，`entry` 形如 `src/main.ts`）。 */
   'project.create': ProjectSummaryDto
+  /** 一层目录 + 往上走的路（`path` 空串 = 起点列表，此时 `parent` 为 `null`）。 */
+  'dir.list': DirListingDto
   /**
    * 当前会话状态。`state: 'none'`（从未开始）是**正常返回值**，不是错误；
    * `remainingMs` 是倒计时的唯一起点（别用 `deadline` 减本机时钟）。

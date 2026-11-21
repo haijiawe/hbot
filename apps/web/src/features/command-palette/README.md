@@ -11,7 +11,8 @@
 | 文件 | 做什么 |
 |---|---|
 | `command-palette.tsx` | 面板本体：过滤、键盘导航、执行 |
-| `project-dialog.tsx` | 新建 / 打开项目（路径是文本输入，没有文件选择器） |
+| `project-dialog.tsx` | 新建 / 打开项目（路径可粘贴，也可点「浏览…」） |
+| `directory-browser.tsx` | 内联目录浏览（契约命令 `dir_list`：宿主级、只读一层、只认绝对路径） |
 
 ## 数据来源
 

@@ -238,7 +238,7 @@
 - **P1-9 最小窗口**（计算+推测，需 960×600 实测）：~lib/layout.ts:142~ ~resolveLayout~ 增 ~EDITOR_MIN_WIDTH=320~ + 接收 viewportWidth，钳制 ~sidebar+agent ≤ vw−activityBar−dividers−EDITOR_MIN~，超出优先压 Agent 或自动折叠；底部页签溢出加渐隐/细滚动条（删 RunControls 已释放 ~200px）。
 - **快捷键输入守卫**（~use-global-keybindings.ts~）：焦点在 input/textarea/contenteditable 时不触发全局启停（打字 Ctrl+Enter 意外启停）。
 - **命令面板兜底**（~command-palette.tsx:63-175~ 手写 17 条）：从键位表 + 面枚举派生，补全 F8/Shift+F8/Shift+Alt+F（~keybindings.ts:45-63~ 无 F8，文档漂移）；search/problems/debug 收进快捷键后首页加「工具入口」行保发现性。
-- **打开项目文件选择器**（~project-dialog.tsx~）：Tauri .dialog 选目录，替代 paste 绝对路径。
+- **打开项目文件选择器**（~project-dialog.tsx~）：~~Tauri .dialog 选目录~~ → **已换方案**：不引 `tauri-plugin-dialog`、不写 COM，新增宿主级只读契约命令 `dir_list`（`crates/hbot-rpc/src/app/commands/dirs.rs`）+ Web 侧内联目录浏览器（`features/command-palette/directory-browser.tsx`）。粘贴路径仍保留（打盘符根比点进去快）。
 - **设置面诚实**（~settings-view.tsx:27-30~，lead 证实撒谎）：删「M0 只读/主题 M1」假文案（主题切换已工作）；加跟随系统（~theme.ts:11-13~ DEFAULT light）。
 - **体检 goto 带路径**（~bot-health.ts:31~）：「去修」直接打开对应文件而非只换到只读面。
 

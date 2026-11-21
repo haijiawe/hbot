@@ -1,17 +1,17 @@
 /**
- * 「打开项目…」/「新建项目…」的极简对话框（命令面板的两条命令弹它）。
+ * 「打开项目…」/「新建项目…」的对话框（命令面板的两条命令弹它）。
  *
- * 为什么是**路径文本输入**而不是文件选择器：web 侧还没有 Tauri 的 dialog 插件
- * （那是另一批），先把"能打开/新建项目"这条链路接通比画一个假的选择器重要。
- * 输入框里明写了"粘贴绝对路径"，避免用户以为可以点选。
+ * 路径可以**粘贴**，也可以点「浏览…」用 `directory-browser.tsx` 选 —— 后者走宿主级
+ * 只读命令 `dir_list`（不挂在项目上，因为选项目的时候还没有项目）。不接原生文件
+ * 选择器的理由见那个文件头：桌面壳没有 dialog 插件，自己写 COM 要 unsafe。
  *
  * 状态在 `stores/workspace-store.ts` 的 `projectDialog`（命令面板只负责"发起"，
  * 面板执行完命令就卸载了，真正的渲染在 `app/App.tsx`）。
  *
  * 焦点（批次 8 ④）：交给 `lib/focus-trap.ts` 的 `useFocusTrap` —— 打开时焦点进第一个
  * 可聚焦元素（项目路径输入框）、Tab/Shift+Tab 在对话框内循环、Esc 关闭、关闭后把焦点
- * 还给打开它的元素。此前这里手写了一个 `pathRef.current?.focus()`，Esc 由表单自己的
- * `onKeyDown` 处理：两处各做一半，Tab 仍会跑到对话框外。
+ * 还给打开它的元素。Esc 在目录浏览器展开时**先收起浏览器**、再按一次才关对话框：
+ * 否则用户按 Esc 想退出浏览，结果整个对话框连同已填路径一起没了。
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -19,6 +19,7 @@ import { useFocusTrap } from '../../lib/focus-trap'
 import { errorMessage } from '../../lib/format'
 import { createProject, openProject } from '../../lib/project-actions'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+import { DirectoryBrowser } from './directory-browser'
 
 interface ProjectDialogProps {
   /** 成功后的提示（状态栏的 `notice` 行）；不传就只在状态栏留错误。 */
@@ -32,6 +33,7 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [browsing, setBrowsing] = useState(false)
   const formRef = useRef<HTMLFormElement | null>(null)
 
   // 每次换模式重新开始（对话框也可能在打开状态下被另一条命令改成另一种模式）。
@@ -40,10 +42,18 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
     setName('')
     setError(null)
     setBusy(false)
+    setBrowsing(false)
   }, [mode])
 
   // 打开/关闭由 `mode` 驱动：关闭时 active=false，陷阱只做清理（把焦点还回去）。
-  useFocusTrap(formRef, { active: mode !== null, onClose: close })
+  // Esc 两级：浏览器展开时先收起（对话框与已填路径都留着）。
+  useFocusTrap(formRef, {
+    active: mode !== null,
+    onClose: () => {
+      if (browsing) setBrowsing(false)
+      else close()
+    },
+  })
 
   if (mode === null) return null
 
@@ -54,7 +64,7 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   async function submit(): Promise<void> {
     if (busy) return
     if (path.trim().length === 0) {
-      setError('请粘贴项目绝对路径（例如 C:\\work\\my-bot）。')
+      setError('请粘贴项目绝对路径，或点「浏览…」选一个目录。')
       return
     }
     if (creating && name.trim().length === 0) {
@@ -92,19 +102,39 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
 
         <label className="project-dialog__field">
           <span className="project-dialog__label">项目路径</span>
-          <input
-            className="project-dialog__input"
-            value={path}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="C:\\work\\my-bot"
-            aria-label="项目路径"
-            onChange={(event) => setPath(event.target.value)}
-          />
+          <div className="project-dialog__path-row">
+            <input
+              className="project-dialog__input"
+              value={path}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="C:\\work\\my-bot"
+              aria-label="项目路径"
+              onChange={(event) => setPath(event.target.value)}
+            />
+            <button
+              type="button"
+              className="button"
+              aria-expanded={browsing}
+              onClick={() => setBrowsing((open) => !open)}
+            >
+              浏览…
+            </button>
+          </div>
           <span className="project-dialog__hint">
-            当前没有原生文件选择器：请粘贴项目根的绝对路径（例如 C:\work\my-bot）。
+            可以点「浏览…」选目录，也可以直接粘贴项目根的绝对路径（例如 C:\work\my-bot）。
           </span>
         </label>
+
+        {browsing ? (
+          <DirectoryBrowser
+            onPick={(dir) => {
+              setPath(dir)
+              setBrowsing(false)
+            }}
+            onCancel={() => setBrowsing(false)}
+          />
+        ) : null}
 
         {creating ? (
           <label className="project-dialog__field">

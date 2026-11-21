@@ -4,7 +4,7 @@
 > `AGENTS.md`（坑与"改 X 去哪"）、`docs/04-implementation-plan.md`（里程碑与出口标准）、
 > `docs/02-architecture.md`（架构与契约）。每次交接时更新本文件，冲突时以真源为准。
 >
-> 本快照时间：**2026-11-21 21:25**。`C4.jobs`、`C2.session`、`C3.send`/`C3.notify`（含附件 `ctx.sendImage` / `ctx.sendFile`）、`C1.webhook`、`onStart`/`onStop`（含 `shutdown` 触发点）、`C2.sql`、`C3.file`（含每 bot 磁盘配额）、`onSchedule`（= `onTimer` 的正式名）全部落地，另加 **`C6.device` 的按窗口截图**（`ctx.device.screen({ window })`）、`ctx.session.prompt` 的**超时重发提示**（`reminders`，2026-11-20）、`ctx.files.read` 的**按行范围读**（`startLine`/`endLine`，2026-11-20）、**作业与等待的只读面板**（底部面板「作业」页签 + `bot_jobs`/`bot_waits`，2026-11-20）—— **M7 第 1–5.5 步完成，能力面已无缺口**；`examples/` 三个无凭据示例 2026-11-20 入库，M7 出口标准里「三类示例项目」那一半变成可自动验证的；同日又补齐 **`C3.file` 的递归删除 / 二进制读 / 按行写**、**webhook 路由级超时 `timeoutMs`**、**作业池上限 `limits.maxPendingJobs`** 与 **三个示例的整体 e2e**（`crates/hbot-rpc/tests/examples_e2e.rs`）。同日又接上 **`onStop(crash)` 的触发点**：supervisor 的读循环意外结束（订阅被关 / 入队失败）会经 `ReadLoopExit` + `ReadExitSlot` 传出，rpc 侧按 `StopReason::Crash` 停机并跑 `onStop`（`crates/hbot-rpc/tests/crash_capability.rs`）—— `docs/07` §4.6 里「枚举与渲染就位、但没有可靠检测」的那个缺口已关闭。 同轮又收掉 `docs/07` 里最后两件原本记「还没做」的本地能力：**`ctx.sql` 的读走独立只读连接**（`PRAGMA query_only = ON`，长 SELECT 不再占写锁，`hbot-store/src/bot_sql.rs`）与 **`jobs` 的宿主级预算上限**（`bots.json` 的 `limits.jobBudgetMs`，判据只有 `hbot_core::effective_job_budget_ms` 一份）。 同轮开始做**桌面端的端到端验收（A）/ 长时稳定性压测（B）/ 五分钟上手指南（C）**：`scripts/verify-*.ps1` 五支全过、安装包冒烟 11 项 PASS（`docs/spikes/S14-desktop-acceptance.md`）；压测首轮抓到真 bug——`hbot serve` 少一条事件桥（业务 emit 到 `EventBus`，WS 只认 `event_sink()`，桌面壳靠 `spawn_event_pump` 所以只有无头宿主坏），已补 `forward_events` 并加回归测试；零配置上手也补了两处——`project_create` 现在自带一条 `local` 的 `bots.json` 条目、`bot_list` 合并 `bots.json` 的声明（否则「新建项目 → 点启动」必 -32002、「试跑」页签永远是空的），`docs/quickstart-desktop.md` 是配套的九节指南。压测的**长时轮也已经跑完**：`scripts/soak-serve.ps1 -Minutes 120` 九条判据全 PASS（内存斜率 0.17 MB/10 min、峰值 7.2 MB、p95 41 ms、max 136 ms、回复 1438/1438、error 行 0、db 1.6 MB、WAL 峰值 4.0 MB、强杀后 10 ms 消失），写进 `docs/spikes/S15-soak.md`；五个 commit 之后 CI 在 head `e5fdfad` 上**连续第九次全绿**（run `44808915396`，workflow 级 `success`）。 同轮还按 DSH 的形态补了**可读性基础设施**：17 个 crate、12 个 web feature 目录与 `apps/web/src` 各有一份 `README.md`（职责 / 关键文件 / 边界 / 上下游 / 测试），新增 [`docs/10-plugin-model.md`](10-plugin-model.md) 讲清编译期 seam 与组合根、以及为什么不做运行时 `dlopen`；`AGENTS.md` §2 的目录地图因此扩成四列（多一列「说明书」）。此外把 `docs/07` 里记成「未实测」的 Windows DPI 虚拟化补成了实测（150% 缩放下 Unaware 报 96/逻辑像素、PMv2 报 144/物理像素），并修掉了一条只在 100% 缩放下成立的假断言（坑 141）。
+> 本快照时间：**2026-11-22 03:05**。`C4.jobs`、`C2.session`、`C3.send`/`C3.notify`（含附件 `ctx.sendImage` / `ctx.sendFile`）、`C1.webhook`、`onStart`/`onStop`（含 `shutdown` 触发点）、`C2.sql`、`C3.file`（含每 bot 磁盘配额）、`onSchedule`（= `onTimer` 的正式名）全部落地，另加 **`C6.device` 的按窗口截图**（`ctx.device.screen({ window })`）、`ctx.session.prompt` 的**超时重发提示**（`reminders`，2026-11-20）、`ctx.files.read` 的**按行范围读**（`startLine`/`endLine`，2026-11-20）、**作业与等待的只读面板**（底部面板「作业」页签 + `bot_jobs`/`bot_waits`，2026-11-20）—— **M7 第 1–5.5 步完成，能力面已无缺口**；`examples/` 三个无凭据示例 2026-11-20 入库，M7 出口标准里「三类示例项目」那一半变成可自动验证的；同日又补齐 **`C3.file` 的递归删除 / 二进制读 / 按行写**、**webhook 路由级超时 `timeoutMs`**、**作业池上限 `limits.maxPendingJobs`** 与 **三个示例的整体 e2e**（`crates/hbot-rpc/tests/examples_e2e.rs`）。同日又接上 **`onStop(crash)` 的触发点**：supervisor 的读循环意外结束（订阅被关 / 入队失败）会经 `ReadLoopExit` + `ReadExitSlot` 传出，rpc 侧按 `StopReason::Crash` 停机并跑 `onStop`（`crates/hbot-rpc/tests/crash_capability.rs`）—— `docs/07` §4.6 里「枚举与渲染就位、但没有可靠检测」的那个缺口已关闭。 同轮又收掉 `docs/07` 里最后两件原本记「还没做」的本地能力：**`ctx.sql` 的读走独立只读连接**（`PRAGMA query_only = ON`，长 SELECT 不再占写锁，`hbot-store/src/bot_sql.rs`）与 **`jobs` 的宿主级预算上限**（`bots.json` 的 `limits.jobBudgetMs`，判据只有 `hbot_core::effective_job_budget_ms` 一份）。 同轮开始做**桌面端的端到端验收（A）/ 长时稳定性压测（B）/ 五分钟上手指南（C）**：`scripts/verify-*.ps1` 五支全过、安装包冒烟 11 项 PASS（`docs/spikes/S14-desktop-acceptance.md`）；压测首轮抓到真 bug——`hbot serve` 少一条事件桥（业务 emit 到 `EventBus`，WS 只认 `event_sink()`，桌面壳靠 `spawn_event_pump` 所以只有无头宿主坏），已补 `forward_events` 并加回归测试；零配置上手也补了两处——`project_create` 现在自带一条 `local` 的 `bots.json` 条目、`bot_list` 合并 `bots.json` 的声明（否则「新建项目 → 点启动」必 -32002、「试跑」页签永远是空的），`docs/quickstart-desktop.md` 是配套的九节指南。压测的**长时轮也已经跑完**：`scripts/soak-serve.ps1 -Minutes 120` 九条判据全 PASS（内存斜率 0.17 MB/10 min、峰值 7.2 MB、p95 41 ms、max 136 ms、回复 1438/1438、error 行 0、db 1.6 MB、WAL 峰值 4.0 MB、强杀后 10 ms 消失），写进 `docs/spikes/S15-soak.md`；五个 commit 之后 CI 在 head `e5fdfad` 上**连续第九次全绿**（run `44808915396`，workflow 级 `success`）。 同轮还按 DSH 的形态补了**可读性基础设施**：17 个 crate、12 个 web feature 目录与 `apps/web/src` 各有一份 `README.md`（职责 / 关键文件 / 边界 / 上下游 / 测试），新增 [`docs/10-plugin-model.md`](10-plugin-model.md) 讲清编译期 seam 与组合根、以及为什么不做运行时 `dlopen`；`AGENTS.md` §2 的目录地图因此扩成四列（多一列「说明书」）。此外把 `docs/07` 里记成「未实测」的 Windows DPI 虚拟化补成了实测（150% 缩放下 Unaware 报 96/逻辑像素、PMv2 报 144/物理像素），并修掉了一条只在 100% 缩放下成立的假断言（坑 141）。
 
 
 > **2026-11-21 20:40 补充：界面改成 bot 工作台。** 用户要求按参考实现 Mino 的形态改，**右侧 Agent 栏不动**。活动栏上半段换成六个 bot 视角的面（概览 / Bot / 能力 / 会话 / 运行态 / 渠道，`apps/web/src/features/workbench/`），下半段保留原 IDE 视图；`SidebarView` 从 2 值扩成 8 值（`apps/web/src/lib/layout.ts`），默认面改成 `overview`。设计语言由 [11-ui-language-bot-workbench.md](11-ui-language-bot-workbench.md) 给判据（Q1–Q5 + 17 条不可借用项），顺手修掉它指出的三个可达性缺陷：主按钮白字压 accent 只有 3.22 → 拆成 `--accent`（文字 5.50）/ `--accent-fill`（白字 4.74）；`--fg-dim` 当正文 3.68/3.37 → 4.91/4.50；`.status-dot--stopping` 与 `--degraded` 同色同形 → 降级改成空心环。四个面只读，渠道面**压根不读** `bots.json` 的 `token` / `clientSecret`。同轮修掉一个真瑕疵：没打开项目时底部面板与文件树常驻挂载各发一条命令，首屏状态栏必须挂两条 `-32002` 红字 —— 现在 `projectRoot === null` 时一律不发。落地口径见 [06-ide.md](06-ide.md) §2.1；web 测试 47 文件 427 → **50 文件 443 用例**。老存档里的侧栏值来自只有两个面的 v1（那时 `explorer` 是唯一选项，不是用户挑的面），所以偏好存档加了版本号 `PREFS_VERSION = 2`：v1 只保留布局尺寸与底部页签，侧栏回落新默认的「概览」；之后用户再选什么就一直是那个（`apps/web/src/lib/layout-prefs.test.ts` 钉住这条迁移）。
@@ -60,7 +60,7 @@
 > - **命令面板兜底**：`features/command-palette/command-palette.tsx` 的 15 条键位全部从 `lib/keybindings.ts` 派生（`PaletteBoundId` 排除自身与格式化），补 F8 / Shift+F8；侧栏面清单由 `SIDEBAR_VIEWS` 生成。
 > - **设置面诚实 + 三态主题**：删「M0 只读 / 主题 M1 接入 / 深色（固定）」三句假文案，改成浅色 / 深色 / **跟随系统**三选一（`lib/theme.ts` 的 `setThemePreference` 返回 `{preference, resolved, persisted}`，`onSystemThemeChange` 监听 `prefers-color-scheme`；偏好独立存 `hbot.ide.theme-preference`，老存档零迁移）；面板里如实写出「编辑器配色要等下一次主题切换」。
 > - 判据：`pnpm --dir apps/web run check` 绿（**65 文件 / 756 用例**，基线 60/662），首屏入口 **388.18 kB / gzip 121.64 kB**（比批次 1/2/3/5 那次 381.60 kB 涨 6.58 kB，来自首页轮询、命令面板派生与设置面）。新增测试文件 `lib/layout.test.ts`(12) / `lib/keybindings.test.ts`(15) / `lib/theme.test.ts`(19) / `features/settings/settings-view.test.tsx`(9) / `features/workbench/jobs-board-view.test.tsx`(2)。
-> - 剩余：批次 8（P2 打磨）。**文件选择器刻意不做**：`crates/hbot-desktop` 没有 `tauri-plugin-dialog`，`src/lib.rs:409` 明确写过「不为失败路径多背一个插件依赖」，做它等于新增插件依赖或自己写 `IFileOpenDialog` 的 COM 代码，属「新依赖 / 新 unsafe」，等决定。
+> - 剩余：批次 8（P2 打磨）。**文件选择器当时刻意不做**（后于 2026-11-22 03:05 以 `dir_list` + Web 目录浏览器落地，不用 `tauri-plugin-dialog`、不写 COM）：`crates/hbot-desktop` 没有 `tauri-plugin-dialog`，`src/lib.rs:409` 明确写过「不为失败路径多背一个插件依赖」，做它等于新增插件依赖或自己写 `IFileOpenDialog` 的 COM 代码，属「新依赖 / 新 unsafe」，等决定。
 > - 已知风险（子代理自报，未修）：① `applyTheme` 的「回声 vs 明确选择」靠已渲染值判定，会话中途系统换色后点切换可能像没反应；② 行内级别列宽写死 44px（`app.css`），`·DEBUG` 在 10px 下可能贴边（批次 8 已改 52px）；③ 首页轮询只在首页挂载时跑，多面同时读作业不去重。
 
 > **2026-11-22 02:17 补充：批次 8 落地 —— UI 审计八批全部完成。** 三路子代理并行（样式 / Agent 行为 / 空态），lead 合流复跑闸门。
@@ -70,8 +70,15 @@
 > - **空态与去重**：会话 / 渠道 / 看板 / 能力四面的空态都补「下一步动作」（去首页启动、打开 `hbot.json` / `bots.json`）；读取状态改成三态（未就绪 `—` + `role="status"` / 就绪 / 失败 `role="alert"` + 重试），渠道面还区分「读到 0 条」与「全是 problem」；`lib/bot-board.ts` 的 `clockOf` 删除，统一用 `lib/format.ts` 的 `formatClock`（并把 `0` 当「未设置」哨兵处理）；`lib/log-window.ts` 顶部写明「窗口数学必须脱离 DOM 才能在 node 里测」的豁免理由（`LOG_LIST_GUTTER` 实际在 `features/run/run-log-virtual.ts`）。
 > - 判据：`pnpm --dir apps/web run check` **EXIT=0**（**69 文件 / 843 用例**，基线 65/756），首屏入口 **399.48 kB / gzip 124.25 kB**（+11.30 kB，来自 54 例对比度测试随 import 图进不了首屏的部分为零，主要涨在焦点陷阱与 agent 面板逻辑）。三路子代理自跑合计 54 + 45 + 31 例。
 > - 新坑：[pitfalls 155–157](pitfalls.md)（媒体查询写在基础规则之前等于没写；守卫测试必须证明「改坏会红」；样式与行为分家时，行为侧引用的新类名没有样式落点）。
-> - 八批至此全完成。**仍未做的两件**：① 打开项目的文件选择器（要新增 `tauri-plugin-dialog` 或自写 `IFileOpenDialog`，属新依赖/新 unsafe，等决定）；② 圆角从 3/4 提到 11/12 会明显改变密度观感，**没有真机截图证据**，视觉验收仍待看。
-
+> - 八批至此全完成。① 打开项目的文件选择器已于 2026-11-22 03:05 落地（`dir_list` + Web 浏览器，见下方快照）；② 圆角从 3/4 提到 11/12 已在 headless Edge 真机截图复核（`_recovery/r8-{light,dark}-{home,capabilities,board}.png`，6 张），**结论：11/12/18 的观感成立，不回退到 6/8**。
+> **2026-11-22 03:05 补充：打开/新建项目的目录选择器落地（`dir_list` + Web 浏览器）。** 八批之外追加的一项，起因是「新建项目只能粘贴绝对路径」这条硬门槛。
+> - **不改桌面壳**：`crates/hbot-desktop/src/lib.rs:409` 明确写过「不为失败路径多背一个插件依赖」，所以不加 `tauri-plugin-dialog`；自己写 `IFileOpenDialog` 的 COM 要 unsafe，也不做。改成**新增一条宿主级只读契约命令** `dir_list` + Web 侧内联目录浏览器。
+> - **不能用现成的 `file_list`**：`crates/hbot-rpc/src/app/commands/files.rs:129-149` 的 `list()` 第一句是 `state.workspace()?`，范围被钉在**已打开项目根内**；而选项目时恰恰还没有项目。这条差别写进 [pitfalls](pitfalls.md) 158。
+> - **Rust**：`crates/hbot-rpc/src/app/commands/dirs.rs`（新建）的 `listing()` —— 空串给起点列表（`USERPROFILE` → `HOME` → `current_dir`），非绝对路径 `-32002`，不存在 `-32001`，末尾不是目录也是 `-32002`，`DirListing{path,parent,entries}`；**不枚举盘符**（逐个 `is_dir()` 在断连的网络盘上会把界面卡住），往上走靠 `parent`。`dto/command.rs` 加 `DirList { path: Option<String> }`、`dto/common.rs` 加 `DirListing`、`dto/mod.rs` 表加行、`dispatch.rs` 加路由、`tests/commands.rs` 加两条往返、新 e2e `crates/hbot-rpc/tests/dir_list.rs` 3 条。命令总数 **34→38**（`kind()` 臂数），三处早就漂移的计数（`dto/mod.rs` 34 / `dispatch.rs` 37 / `tests/commands.rs` 35）一次对齐。
+> - **Web**：`features/command-palette/directory-browser.tsx`（新建，`requestSeq` ref 只认最后一次响应，连点不串目录；目录可点、文件灰显不可选）+ `project-dialog.tsx` 路径行加「浏览…」（`aria-expanded`），Esc **两级**先用例收起浏览器、再按才关对话框，已填路径不丢；`lib/ipc.ts` / `ipc-tauri.ts` / `ipc-mock.ts`（三层假目录）三处同步。粘贴路径仍然保留 —— 打盘符根比一层层点进去快。
+> - 判据：六道闸门全绿（fmt / gen --check / deps / clippy 各 0，`cargo test --workspace` **129 target / 2061 passed / 0 failed**，基线 2053/128）；`pnpm --dir apps/web run check` 绿（**69 文件 / 845 用例**，基线 843）；首屏入口 **402.33 kB / gzip 124.93 kB**（+2.85 kB / +0.68 kB）。
+> - 新坑：[pitfalls 158](pitfalls.md)（选项目要用宿主级只读命令）、[159](pitfalls.md)（Windows 上 `ReplaceFileW` 的 EIO/Win32 32 是别人占着文件，不是权限问题 —— 改 `apps/web` 时被 vite watcher 的锁咬过一次，停掉持有者立刻好）。
+> - 仍未验证：「选盘符根 → 逐层点进项目」这条路径只在 mock 与单测里走过，**没有对真实文件系统点过一次**（`dir_list` 的 e2e 用的是临时目录，形态不同）。
 ---
 
 ## 0. 决策权在父代理（最重要的一条）
@@ -128,11 +135,11 @@ cargo fmt --all -- --check
 cargo run -q -p xtask -- gen --check     # 生成物一致；注意是 run -p xtask --，没有 cargo xtask 别名
 cargo run -q -p xtask -- deps            # 依赖方向；当前 17 crate / 57 边 / 0 违规
 cargo clippy -j 2 --workspace --all-targets -- -D warnings
-cargo test -j 2 --workspace              # 当前 2053 passed / 0 failed / 128 target
-pnpm --dir apps/web run check            # 当前 49 文件 / 438 用例
+cargo test -j 2 --workspace              # 当前 2061 passed / 0 failed / 129 target
+pnpm --dir apps/web run check            # 当前 69 文件 / 845 用例
 ```
 
-现状：**六道全绿**（2026-11-22 实测，`rustc 1.100.0`，2053 passed / 128 target / web 69 文件 843 用例）。
+现状：**六道全绿**（2026-11-22 实测，`rustc 1.100.0`，2061 passed / 129 target / web 69 文件 845 用例）。
 **Rust 版本已钉死**：`rust-toolchain.toml` 的 `channel = "1.100.0"` 与 `ci.yml` 四处 `dtolnay/rust-toolchain@1.100.0`
 必须一起改（原来两处都写 `stable`，导致 CI 的 clippy 比本地新、只报在 CI，见 `docs/pitfalls.md` 坑 115）。
 `apps/web/src/generated/*.ts` **要入库**；
@@ -157,7 +164,7 @@ pnpm --dir apps/web run check            # 当前 49 文件 / 438 用例
 | `hbot-device` | 截屏 / 多显示器 / 按窗口截图 / OCR（含中文）/ 输入 / 剪贴板 / 每屏 DPI（Windows 实现，其它平台 fail-closed） |
 | `hbot-agent` | `ToolGateway`（八步，`Capability` 是第一步）+ 9 个工具 + 审批 |
 | `hbot-replay` | 回放内核 + 夹具导出/不查库重跑 |
-| `hbot-rpc` | DTO、`dispatch`（45 个分派臂）、`AppState` 装配、TS 生成、各能力的 `*Source` |
+| `hbot-rpc` | DTO、`dispatch`（46 个分派臂）、`AppState` 装配、TS 生成、各能力的 `*Source`、宿主级只读 `commands/dirs.rs`（`dir_list`） |
 | `hbot-parity` / `hbot-redteam` / `hbot-bench` | 行为对照 / 红队 / 基准 |
 | `hbot-cli` / `hbot-desktop` | `hbot serve` / `replay` / `fixture` 等子命令 / Tauri 壳 |
 
@@ -373,7 +380,7 @@ JS 数字绑定 SQLite 时整数/浮点要分开（坑 92），写超 10000 行�
 cd E:\HBot-Next
 git log --oneline -5                                     # 确认 HEAD 是 shutdown 那一批或更新
 $env:CARGO_TARGET_DIR='E:\hbot-target\gate'
-cargo test -j 2 --workspace                              # 基线：2053 passed / 128 target（web：65 文件 756 用例）
+cargo test -j 2 --workspace                              # 基线：2061 passed / 129 target（web：69 文件 845 用例）
 ```
 
 1. 读 `docs/07-bot-runtime-blueprint.md` 的 **§3 能力表 + §3.4 send/notify + §3.5 webhook + §4.5 jobs + §4.6 lifecycle + §5.2 session + §5.3 sql + §11 落地顺序**（这是本轮的施工图）。

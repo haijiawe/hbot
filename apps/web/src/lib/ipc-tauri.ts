@@ -50,6 +50,7 @@ import type {
   DeviceStatus,
   Diagnostic,
   DirEntry,
+  DirListing,
   Event as CoreEvent,
   FileContent,
   FixtureRunReport,
@@ -607,6 +608,13 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         type: 'project_create',
         path: command.path,
         name: command.name,
+      })
+    case 'dir.list':
+      // 宿主级目录浏览：`path` 为 `null` 时核心给「起点列表」（家目录 / 当前工作目录），
+      // 回来的 `parent` 为 `null` 表示已经在根上（盘符根），此时「上一级」要禁用。
+      return callWire<DirListing>('dir_list', {
+        type: 'dir_list',
+        path: command.path,
       })
   }
 }

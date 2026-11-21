@@ -600,6 +600,7 @@ pub enum Command {
     FileRead { path: String },
     FileWrite { path: String, content: String, base_hash: Option<String> },
     FileList { path: String },
+    DirList { path: Option<String> }, // 宿主级目录浏览：None = 起点
     FileCreate { path: String, content: String },
     FileRename { from: String, to: String },
     FileDelete { path: String, to_trash: bool },
@@ -633,6 +634,7 @@ pub enum Command {
 | `file_read` | `{content,hash}` | `hash` 是 blake3 十六进制，写回时当 `baseHash` |
 | `search_start` | `null` | 结果走 `file.search` 事件；取消后不发假结果 |
 | `project_open` | `ProjectOpenResult{path}` | 返回核心规范化后的绝对路径；**只返回路径不返回 `name`/`entry`**，因为打开一个目录不要求它已经有 `hbot.json`（`project_create` 才会 scaffold） |
+| `dir_list` | `DirListing{path,parent,entries[]}` | **宿主级只读**：不挂在项目上（选项目时还没有项目），所以路径是**绝对路径**、`path: null` 给起点列表（家目录/工作目录）、`parent: null` 表示已在根上。只读一层、不递归、不枚举盘符（逐个 `is_dir()` 会在断连的网络盘上卡住界面）。相对路径与「不是目录」是 -32002，不存在是 -32001 |
 | `project_create` | `ProjectSummary{path,name,entry}` | 新建成功后的项目摘要；`-32003` 表示目录非空或同路径已登记 |
 | `replay_run` | `ReplayReport{project,bot,from,limit,events,matchedEvents,differingEvents,failedEvents,same,extra,missing,reordered,entries[]}` | **只读、不联网**：用 `store.list_inbound_history_for_bot` 取历史事件，`dispatch_collecting` 收集回复，不写库也不调平台。`limit:0` 是 -32002；bot 或历史不存在是 -32001；编译/isolate 失败是 -32006。wire 里**没有** `database` 字段（IDE 不需要知道读的是哪份库） |
 | `replay_save_fixture` | `SavedFixture{path,events}` | **只读库、只写一个文件**：把历史入站导出成 JSON 数组夹具。`limit:0` 或路径为空/解析后落项目外是 -32002；没有历史/没有该 bot 是 -32001；写盘失败 -32006。**父目录可以不存在**（连同父目录一起建，原子写）。 |
@@ -648,7 +650,7 @@ pub enum Command {
 ### 9.1.1 命令分发层（已落地）
 
 `crates/hbot-rpc/src/dispatch.rs` 的 `Dispatcher` 只做**路由**，实现按域放在
-`crates/hbot-rpc/src/app/commands/{system,files,bots,agent,debug}.rs`：
+`crates/hbot-rpc/src/app/commands/{system,files,dirs,bots,agent,debug}.rs`：
 
 ```text
 WsServer (后台) ─┐
