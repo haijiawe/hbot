@@ -35,6 +35,8 @@ export function useBotHealth(): BotHealthState {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const manifest = useWorkspaceStore((state) => state.manifest)
   const manifestError = useWorkspaceStore((state) => state.manifestError)
+  const botsFile = useWorkspaceStore((state) => state.botsFile)
+  const refreshBotsFile = useWorkspaceStore((state) => state.refreshBotsFile)
   const refreshManifest = useWorkspaceStore((state) => state.refreshManifest)
   const bots = useRunStore((state) => state.bots)
   const [entrySource, setEntrySource] = useState<string | null>(null)
@@ -42,7 +44,8 @@ export function useBotHealth(): BotHealthState {
   useEffect(() => {
     if (projectRoot === null) return
     void refreshManifest()
-  }, [projectRoot, refreshManifest])
+    void refreshBotsFile()
+  }, [projectRoot, refreshManifest, refreshBotsFile])
 
   const entryPath = manifest !== null ? manifest.entry : ''
 
@@ -66,8 +69,8 @@ export function useBotHealth(): BotHealthState {
   }, [projectRoot, entryPath])
 
   const health = useMemo(
-    () => botHealth({ manifest, manifestError, bots, entrySource }),
-    [manifest, manifestError, bots, entrySource],
+    () => botHealth({ manifest, manifestError, bots, entrySource, channelsRaw: botsFile }),
+    [manifest, manifestError, bots, entrySource, botsFile],
   )
 
   return {

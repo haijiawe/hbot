@@ -2,12 +2,25 @@
  * 「能不能跑」判据的回归测试。
  *
  * 六项判据各自有"通过 / 有隐患 / 未完成"三档，测试逐项钉住 —— 这些结论会直接显示在首页
- * 第一屏，判错就是给用户指错方向（说能跑、点下去报 HBOT_* 是最糟的一种）。
+ * 第一屏，判错就是给用户指错方向（说能跑、点下去报 HBOT_* 或 -32002 是最糟的一种）。
+ *
+ * 本文件重点守三条曾经的假绿灯：
+ * 1. 清单校验不过（manifestIssues 非空）时不能再打对勾 —— 核心会整份拒载；
+ * 2. 入口注释里写 onMessage 不算导出（原来用正则在全文里找标识符）；
+ * 3. 渠道不能只看平台名 —— 平台写对、url 写错照样起不来。
  */
 
 import { describe, expect, it } from 'vitest'
-import { parseManifest, type ManifestView } from './bot-manifest'
-import { botHealth, healthCounts, worstState, type HealthItem } from './bot-health'
+import { parseManifest, type ManifestIssue, type ManifestView } from './bot-manifest'
+import {
+  botHealth,
+  exportsHook,
+  hasDefaultExport,
+  healthCounts,
+  worstState,
+  type HealthInput,
+  type HealthItem,
+} from './bot-health'
 
 /** 用真清单构造视图：手写 ManifestView 字面量会在加了字段之后悄悄失真。 */
 function manifestOf(raw: Record<string, unknown>): ManifestView {
@@ -16,14 +29,19 @@ function manifestOf(raw: Record<string, unknown>): ManifestView {
   return parsed.view
 }
 
+const ID = '2f3a4b5c-6d7e-4f80-9a1b-2c3d4e5f6a7b'
+
 const READY = {
   name: '客服助手',
   entry: 'src/main.ts',
-  platform: { kind: 'qq' },
+  platform: { kind: 'local' },
   capabilities: { state: { kv: true } },
 }
 
 const SOURCE = 'export function onMessage(ctx) { ctx.reply(1) }'
+
+/** 一份能被核心读起来的 bots.json（onebot11 + ws 地址 + 规范 id）。 */
+const CHANNELS = JSON.stringify({ bots: [{ id: ID, url: 'ws://127.0.0.1:3001' }] })
 
 function find(items: readonly HealthItem[], id: string): HealthItem {
   const item = items.find((candidate) => candidate.id === id)
@@ -31,14 +49,22 @@ function find(items: readonly HealthItem[], id: string): HealthItem {
   return item
 }
 
+/** 齐全的项目：六项都该通过。 */
+function readyInput(overrides: Partial<HealthInput> = {}): HealthInput {
+  return {
+    manifest: manifestOf(READY),
+    manifestError: null,
+    manifestIssues: [] as readonly ManifestIssue[],
+    bots: [{ name: '客服一号', platform: 'onebot11' }],
+    entrySource: SOURCE,
+    channelsRaw: CHANNELS,
+    ...overrides,
+  }
+}
+
 describe('botHealth', function () {
   it('齐全的项目六项全通过', function () {
-    const items = botHealth({
-      manifest: manifestOf(READY),
-      manifestError: null,
-      bots: [{ name: '客服一号', platform: 'qq' }],
-      entrySource: SOURCE,
-    })
+    const items = botHealth(readyInput())
     expect(items).toHaveLength(6)
     expect(items.map((item) => item.id)).toEqual(['manifest', 'entry', 'hooks', 'bots', 'capabilities', 'channels'])
     expect(healthCounts(items)).toEqual({ ok: 6, warn: 0, todo: 0, total: 6 })
@@ -61,107 +87,148 @@ describe('botHealth', function () {
     expect(worstState(items)).toBe('todo')
   })
 
+  it('清单校验不过时不允许打对勾：核心会整份拒载（HBOT_MANIFEST_INVALID）', function () {
+    const issue: ManifestIssue = { path: 'capabilities.device', message: '未知字段', suggestion: '' }
+    const items = botHealth(readyInput({ manifestIssues: [issue] }))
+    const manifest = find(items, 'manifest')
+    expect(manifest.state).toBe('todo')
+    expect(manifest.label).toContain('1 处')
+    expect(manifest.detail).toContain('capabilities.device')
+    expect(manifest.goto).toBe('capabilities')
+  })
+
   it('入口读不到只给有隐患，不算失败', function () {
     // 清单可以先写、文件后建；判成失败会让新建项目一进来就是红的。
-    const hooks = find(
-      botHealth({
-        manifest: manifestOf(READY),
-        manifestError: null,
-        bots: [{ name: 'a', platform: 'qq' }],
-        entrySource: null,
-      }),
-      'hooks',
-    )
+    const hooks = find(botHealth(readyInput({ entrySource: null })), 'hooks')
     expect(hooks.state).toBe('warn')
     expect(hooks.detail).toContain('src/main.ts')
   })
 
   it('没有 onMessage 但有 export default 时点名缺钩子', function () {
-    const hooks = find(
-      botHealth({
-        manifest: manifestOf(READY),
-        manifestError: null,
-        bots: [{ name: 'a', platform: 'qq' }],
-        entrySource: 'export default { onStart() {} }',
-      }),
-      'hooks',
-    )
+    const hooks = find(botHealth(readyInput({ entrySource: 'export default { onStart() {} }' })), 'hooks')
     expect(hooks.state).toBe('warn')
     expect(hooks.detail).toContain('没有 onMessage')
   })
 
   it('连 export default 都没有时说的是另一件事', function () {
-    const hooks = find(
-      botHealth({
-        manifest: manifestOf(READY),
-        manifestError: null,
-        bots: [{ name: 'a', platform: 'qq' }],
-        entrySource: 'const a = 1',
-      }),
-      'hooks',
-    )
+    const hooks = find(botHealth(readyInput({ entrySource: 'const a = 1' })), 'hooks')
     expect(hooks.detail).toContain('没看到 export default')
   })
 
   it('没有 bot 声明是未完成（那才是真正启动不了的原因）', function () {
-    const items = botHealth({
-      manifest: manifestOf(READY),
-      manifestError: null,
-      bots: [],
-      entrySource: SOURCE,
-    })
+    const items = botHealth(readyInput({ bots: [], channelsRaw: null }))
     const bots = find(items, 'bots')
     expect(bots.state).toBe('todo')
     expect(bots.detail).toContain('bots.json')
     expect(worstState(items)).toBe('todo')
   })
 
-  it('只有 local 平台是有隐患，接了真渠道才通过', function () {
-    const local = find(
-      botHealth({
-        manifest: manifestOf(READY),
-        manifestError: null,
-        bots: [{ name: 'a', platform: 'local' }],
-        entrySource: SOURCE,
-      }),
-      'channels',
-    )
-    expect(local.state).toBe('warn')
-
-    const real = find(
-      botHealth({
-        manifest: manifestOf(READY),
-        manifestError: null,
-        bots: [{ name: 'a', platform: 'local' }, { name: 'b', platform: 'telegram' }],
-        entrySource: SOURCE,
-      }),
-      'channels',
-    )
-    expect(real.state).toBe('ok')
-    expect(real.detail).toContain('telegram')
-  })
-
   it('没声明能力只是有隐患：只用 reply 与 log 也能跑', function () {
-    const items = botHealth({
-      manifest: manifestOf({ ...READY, capabilities: {} }),
-      manifestError: null,
-      bots: [{ name: 'a', platform: 'qq' }],
-      entrySource: SOURCE,
-    })
+    const items = botHealth(readyInput({ manifest: manifestOf({ ...READY, capabilities: {} }) }))
     expect(find(items, 'capabilities').state).toBe('warn')
   })
 
   it('能力与清单的修复入口指向能力面', function () {
-    const items = botHealth({
-      manifest: manifestOf(READY),
-      manifestError: null,
-      bots: [{ name: 'a', platform: 'qq' }],
-      entrySource: SOURCE,
-    })
+    const items = botHealth(readyInput())
     expect(find(items, 'manifest').goto).toBe('capabilities')
     expect(find(items, 'capabilities').goto).toBe('capabilities')
     // 有可启动的 bot 时没有"去哪修"——没有专面，要在资源管理器里改 bots.json。
     expect(find(items, 'bots').goto).toBeNull()
+  })
+})
+
+describe('exportsHook：只认导出，不认注释与字符串', function () {
+  it('四种导出写法都认', function () {
+    expect(exportsHook('export function onMessage(ctx) {}', 'onMessage')).toBe(true)
+    expect(exportsHook('export async function onMessage(ctx) {}', 'onMessage')).toBe(true)
+    expect(exportsHook('export const onMessage = (ctx) => {}', 'onMessage')).toBe(true)
+    expect(exportsHook('const onMessage = 1\nexport { onMessage }', 'onMessage')).toBe(true)
+  })
+
+  it('默认导出的对象字面量里的键算导出', function () {
+    expect(exportsHook('export default { onMessage() {} }', 'onMessage')).toBe(true)
+    expect(exportsHook('export default { onMessage }', 'onMessage')).toBe(true)
+  })
+
+  it('注释里的 onMessage 不算（旧实现用正则在全文里找，就是这条假绿）', function () {
+    expect(exportsHook('// 处理 onMessage\nexport default { onStart() {} }', 'onMessage')).toBe(false)
+    expect(exportsHook('/* onMessage 以后再说 */\nconst a = 1', 'onMessage')).toBe(false)
+  })
+
+  it('字符串字面量里的 onMessage 不算', function () {
+    expect(exportsHook('const hint = "export function onMessage"' + String.fromCharCode(10) + 'const a = 1', 'onMessage')).toBe(false)
+    expect(exportsHook('const t = ' + String.fromCharCode(96) + 'onMessage' + String.fromCharCode(96) + '\nconst a = 1', 'onMessage')).toBe(false)
+  })
+
+  it('只是把 onMessage 当参数传进工厂不算导出', function () {
+    expect(exportsHook('function onMessage(ctx) {}\nexport default makeBot(onMessage)', 'onMessage')).toBe(false)
+  })
+
+  it('没有这个名字的导出不算', function () {
+    expect(exportsHook('export function onStart() {}', 'onMessage')).toBe(false)
+  })
+
+  it('hasDefaultExport 同样先剥注释', function () {
+    expect(hasDefaultExport('export default {}')).toBe(true)
+    expect(hasDefaultExport('// export default {}\nconst a = 1')).toBe(false)
+  })
+})
+
+describe('channels：只有真解析过 bots.json 才可能给 ok', function () {
+  it('拿不到 bots.json 时给有隐患并指向渠道面（不是默认通过）', function () {
+    const channels = find(botHealth(readyInput({ channelsRaw: null })), 'channels')
+    expect(channels.state).toBe('warn')
+    expect(channels.label).toContain('没核对')
+    expect(channels.goto).toBe('channels')
+  })
+
+  it('bots.json 读不出来是未完成，并把原因带出来', function () {
+    const channels = find(botHealth(readyInput({ channelsRaw: '{ oops' })), 'channels')
+    expect(channels.state).toBe('todo')
+    expect(channels.detail).toContain('不是合法 JSON')
+  })
+
+  it('平台写对但缺 url 是未完成：这正是"界面 ✓、点启动 -32002"的那种假绿', function () {
+    const raw = JSON.stringify({ bots: [{ id: ID }] })
+    const channels = find(botHealth(readyInput({ channelsRaw: raw })), 'channels')
+    expect(channels.state).toBe('todo')
+    expect(channels.label).toContain('起不来')
+    expect(channels.detail).toContain('bots[0]')
+    expect(channels.detail).toContain('缺 url')
+  })
+
+  it('地址写在 ws 上同样判未完成', function () {
+    const raw = JSON.stringify({ bots: [{ id: ID, ws: 'ws://127.0.0.1:3001' }] })
+    const channels = find(botHealth(readyInput({ channelsRaw: raw })), 'channels')
+    expect(channels.state).toBe('todo')
+    expect(channels.detail).toContain('ws')
+  })
+
+  it('不认识的平台名是未完成（核心枚举里没有 telegram）', function () {
+    const raw = JSON.stringify({ bots: [{ id: ID, platform: 'telegram', url: 'ws://x:1' }] })
+    const channels = find(botHealth(readyInput({ channelsRaw: raw })), 'channels')
+    expect(channels.state).toBe('todo')
+    expect(channels.detail).toContain('telegram')
+  })
+
+  it('只有 local 是有隐患：能试跑，接不了真渠道', function () {
+    const raw = JSON.stringify({ bots: [{ id: ID, platform: 'local' }] })
+    const channels = find(botHealth(readyInput({ channelsRaw: raw })), 'channels')
+    expect(channels.state).toBe('warn')
+    expect(channels.label).toContain('本地')
+  })
+
+  it('真渠道配好时通过，并把地址显示出来', function () {
+    const channels = find(botHealth(readyInput()), 'channels')
+    expect(channels.state).toBe('ok')
+    expect(channels.detail).toContain('onebot11')
+    expect(channels.detail).toContain('ws://127.0.0.1:3001')
+  })
+
+  it('bots.json 里一条都没有时是有隐患而不是通过', function () {
+    const channels = find(botHealth(readyInput({ channelsRaw: '{"bots": []}' })), 'channels')
+    expect(channels.state).toBe('warn')
+    expect(channels.detail).toContain('bots.json')
   })
 })
 

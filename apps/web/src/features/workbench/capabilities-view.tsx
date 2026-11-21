@@ -1,12 +1,29 @@
 /**
- * 能力面：清单里声明了什么能力、限额多少。
+ * 能力面：清单里声明了什么、授权了什么、以及"还没到装配"这件事。
  *
- * 只显示**声明层**。装配（宿主有没有配模型/设备）与授权（用户批没批）在运行时
- * 才成立，面板底部明确写出这一点 —— 声明了不等于能用（ADR-0005）。
+ * 三层必须分开写，混在一起就是假绿灯（ADR-0005）：
+ *
+ * 1. **声明**（`capabilities`）：`hbot.json` 里写了"我要哪类能力"。这一层是可以离线判的。
+ * 2. **授权**（`permissions`）：能碰哪些对外的东西（HTTP 主机、设备子能力）。
+ *    设备**不在** `capabilities` 里 —— `crates/hbot-code/src/manifest.rs` 的 Capabilities
+ *    是 `deny_unknown_fields` 的，把 device 写进 capabilities 会让整个项目加载失败。
+ * 3. **装配**（运行时）：宿主有没有真的接上模型/设备。界面拿不到，所以只能写"不知道"，
+ *    不能显示成已就绪。
+ *
+ * 每一行都带上"这条声明来自哪个字段"，用户才能拿着它去改 `hbot.json`。
  */
 
 import { useEffect } from 'react'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+
+/** 设备子能力的展示名（核心的 5 个 snake_case 值，`crates/hbot-core/src/device.rs:35-48`）。 */
+const DEVICE_LABELS: Record<string, string> = {
+  screen: '截图',
+  ocr: '读屏文字',
+  input: '键鼠注入',
+  window: '窗口操作',
+  clipboard: '剪贴板',
+}
 
 export function CapabilitiesView() {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
@@ -19,13 +36,16 @@ export function CapabilitiesView() {
     void refreshManifest()
   }, [projectRoot, refreshManifest])
 
+  const declared = manifest === null ? [] : manifest.capabilities.filter((row) => row.declared)
+  const granted = manifest === null ? null : manifest.device
+
   return (
     <div className="wb-page">
       <header className="wb-head">
         <div className="wb-eyebrow">MANIFEST</div>
         <h2 className="wb-title">能力</h2>
         <span className="wb-pill">
-          {manifest === null ? '清单未读' : manifest.declaredCount + ' / ' + manifest.capabilities.length + ' 已声明'}
+          {manifest === null ? '清单未读' : declared.length + ' / ' + manifest.capabilities.length + ' 已声明'}
         </span>
         <div className="wb-actions">
           <button className="wb-btn" type="button" onClick={() => void refreshManifest()} disabled={projectRoot === null}>
@@ -36,30 +56,77 @@ export function CapabilitiesView() {
       {projectRoot === null ? (
         <p className="wb-empty">先打开一个项目。</p>
       ) : manifestError !== null ? (
+        // 核心对坏清单是整体拒绝加载（deny_unknown_fields / 超限），这里必须报原因而不是显示"未声明"。
         <p className="wb-error">{manifestError}</p>
       ) : manifest === null ? (
         <p className="wb-empty">正在读 hbot.json…</p>
       ) : (
         <>
           <section className="wb-card" aria-label="能力声明">
+            <div className="wb-card__title">声明（capabilities）</div>
             {manifest.capabilities.map((row) => (
               <div key={row.id} className={row.declared ? 'wb-cap wb-cap--on' : 'wb-cap'}>
                 <span className="wb-cap__name">{row.label}</span>
                 <span className={row.declared ? 'wb-tag wb-tag--on' : 'wb-tag'}>
                   {row.declared ? '声明' : '未声明'}
                 </span>
-                <span className="wb-cap__detail">{row.declared ? row.detail : 'hbot.json 里没有这一项'}</span>
+                <span className="wb-cap__detail">
+                  {row.declared
+                    ? row.source.length > 0
+                      ? row.source + '：' + row.detail
+                      : row.detail
+                    : 'hbot.json 里没有 ' + (row.source.length > 0 ? row.source : row.id)}
+                </span>
               </div>
             ))}
           </section>
-          <section className="wb-card" aria-label="授权源">
-            <div className="wb-card__title">HTTP 源</div>
+          <section className="wb-card" aria-label="授权">
+            <div className="wb-card__title">授权（permissions）</div>
+            <div className="wb-cap">
+              <span className="wb-cap__name">HTTP 主机</span>
+              <span className={manifest.httpHosts.length > 0 ? 'wb-tag wb-tag--on' : 'wb-tag'}>
+                {manifest.httpHosts.length > 0 ? '已授权' : '未授权'}
+              </span>
+              <span className="wb-cap__detail">
+                {manifest.httpHosts.length === 0
+                  ? 'permissions.http 是空数组：fetch 只能打这个列表里的主机'
+                  : manifest.httpHosts.join('、')}
+              </span>
+            </div>
+            <div className="wb-cap">
+              <span className="wb-cap__name">设备子能力</span>
+              <span className={(granted !== null && granted.sub.length > 0) ? 'wb-tag wb-tag--on' : 'wb-tag'}>
+                {(granted !== null && granted.sub.length > 0) ? '已授权' : '未授权'}
+              </span>
+              <span className="wb-cap__detail">
+                {granted === null || granted.sub.length === 0
+                  ? 'permissions.device.sub 为空或没写：ctx.device.* 一律 HBOT_DEVICE_NOT_DECLARED'
+                  : granted.sub.map((sub) => DEVICE_LABELS[sub] ?? sub).join('、')}
+              </span>
+            </div>
+            <div className="wb-cap">
+              <span className="wb-cap__name">设备可操作的应用</span>
+              <span className={(granted !== null && granted.apps.length > 0) ? 'wb-tag wb-tag--on' : 'wb-tag'}>
+                {(granted !== null && granted.apps.length > 0) ? '已授权' : '未授权'}
+              </span>
+              <span className="wb-cap__detail">
+                {granted === null || granted.apps.length === 0
+                  ? 'permissions.device.apps 为空：设备能力只对列表里的进程生效'
+                  : granted.apps.join('、')}
+              </span>
+            </div>
+          </section>
+          <section className="wb-card" aria-label="装配">
+            <div className="wb-card__title">装配（运行时）</div>
             <p className="wb-note">
-              {manifest.httpHosts.length === 0 ? '没有授权任何 HTTP 源' : manifest.httpHosts.join('、')}
+              这一层界面看不到：宿主有没有接上模型、设备驱动装没装、你有没有在弹窗里批过，都要到运行时才有答案。
+              上面两层的"已声明/已授权"只说明清单写了什么 —— 声明不等于可用。
             </p>
           </section>
           <p className="wb-note">
-            这里只读 hbot.json 的声明。装配（宿主有没有接上模型/设备）与授权（你有没有批）要到运行时才成立；声明不等于可用。
+            每条能力的错误码写在 hbot.d.ts 里（例如
+            HBOT_STATE_NOT_DECLARED / HBOT_AI_UNAVAILABLE / HBOT_DEVICE_NOT_DECLARED / HBOT_TIMER_NO_TARGET）。
+            清单写错时核心是整体拒绝加载（HBOT_MANIFEST_INVALID），不会降级成"少一项能力"。
           </p>
         </>
       )}

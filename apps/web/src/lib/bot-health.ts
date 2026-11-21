@@ -5,16 +5,19 @@
  * 和侧栏计数。写在组件里就变成第二份真相 —— 三处口径一旦漂移，用户看到首页说"可以跑"
  * 而点击启动报 `HBOT_JOBS_*`，排障方向立刻被带偏。
  *
- * 三条硬口径：
+ * 四条硬口径：
  * 1. **声明不等于装配**（ADR-0005）：这里只判"清单写了没有、入口导出了没有"，
  *    宿主有没有装配（模型凭据、设备授权）运行时才知道，所以那类不在这里判。
  * 2. **读不到 ≠ 不合格**：入口文件还没读到（`entrySource === null`）只给 `warn`，
  *    因为清单可以先写、文件后建，把它判成失败会让新建项目一进来就是红的。
- * 3. **每一项都要能指路**：`goto` 是"去哪个面修"，`null` 表示界面上没有专门的修复入口
- *    （例如 bots.json 要在资源管理器里改）。
+ * 3. **不知道 ≠ 通过**：渠道能不能被核心读起来，要看 `bots.json` 的 `url`/凭据。
+ *    拿不到那些信息时给 `warn` 并指向「渠道」面 —— 原来这里只要平台名不是 `local`
+ *    就打对勾，于是"平台名对、url 写错"在首页是全绿的，点启动才报 -32002（假绿灯）。
+ * 4. **每一项都要能指路**：`goto` 是"去哪个面修"，`null` 表示界面上没有专门的修复入口。
  */
 
-import type { ManifestView } from './bot-manifest'
+import type { ManifestIssue, ManifestView } from './bot-manifest'
+import { channelCounts, parseChannels } from './bots-file'
 import type { SidebarView } from './layout'
 
 /** 三项状态：`ok` 通过、`warn` 能跑但有隐患、`todo` 缺了就跑不起来。 */
@@ -34,15 +37,127 @@ export interface HealthItem {
 export interface HealthInput {
   manifest: ManifestView | null
   manifestError: string | null
+  /** 清单的逐条校验问题；非空时不允许把清单判成 `ok`（与核心同口径）。 */
+  manifestIssues?: readonly ManifestIssue[]
   /** 这个项目声明的 bot（只用到名字与平台）。 */
   bots: readonly { name: string; platform: string }[]
   /** 入口文件源码；`null` = 还没读到（不是"没有"）。 */
   entrySource: string | null
+  /**
+   * `bots.json` 的原文；`undefined` / `null` = 没拿到（渠道项只能给 `warn`）。
+   *
+   * 为什么不用 `bots` 里的平台名推断：`bot.list` 的条目**不带 url**（见
+   * `generated/BotSummary.ts`），平台名对不代表地址对；只有本地把文件解析了才知道。
+   */
+  channelsRaw?: string | null
 }
 
-/** 入口里有没有导出某个钩子。宽匹配：`onMessage` / `default { onMessage }` 都算。 */
-function exportsHook(source: string, hook: string): boolean {
-  return new RegExp('\\b' + hook + '\\b').test(source)
+/**
+ * 把注释与字符串字面量抹成空格，只留代码。
+ *
+ * 为什么必须抹：入口里写着 `// 处理 onMessage` 或 `'onMessage'` 时，原来的
+ * `new RegExp('\\b' + hook + '\\b')` 会命中注释/字符串 —— 于是"根本没导出"的入口
+ * 在首页显示"收到消息时有处理函数"（假绿灯）。
+ */
+function stripSource(source: string): string {
+  const out: string[] = []
+  let index = 0
+  while (index < source.length) {
+    const ch = source[index]
+    const next = source[index + 1]
+    if (ch === undefined) break
+    if (ch === '/' && next === '/') {
+      while (index < source.length && source[index] !== '\n') {
+        index += 1
+      }
+      continue
+    }
+    if (ch === '/' && next === '*') {
+      index += 2
+      while (index < source.length && !(source[index] === '*' && source[index + 1] === '/')) {
+        if (source[index] === '\n') out.push('\n')
+        index += 1
+      }
+      index += 2
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === String.fromCharCode(96)) {
+      const quote = ch
+      out.push(' ')
+      index += 1
+      while (index < source.length) {
+        const inner = source[index]
+        if (inner === '\\') {
+          index += 2
+          continue
+        }
+        if (inner === quote) {
+          index += 1
+          break
+        }
+        if (inner === '\n') out.push('\n')
+        index += 1
+      }
+      continue
+    }
+    out.push(ch)
+    index += 1
+  }
+  return out.join('')
+}
+
+/** 从 `{` 起找到配对的 `}`（字符串已抹掉，所以数括号是安全的）；找不到就给 -1。 */
+function matchBrace(code: string, openIndex: number): number {
+  let depth = 0
+  for (let index = openIndex; index < code.length; index += 1) {
+    const ch = code[index]
+    if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) return index
+    }
+  }
+  return -1
+}
+
+/**
+ * 入口有没有**真的导出**某个钩子。只认导出语句，不认任意标识符出现：
+ *
+ * - `export function onMessage` / `export const onMessage` / `export async function onMessage`
+ * - `export { onMessage }` / `export { onMessage as default }`
+ * - `export default { onMessage }`（默认导出的对象字面量里作为键）
+ *
+ * `export default makeBot(onMessage)` 这种"传值不算导出"，所以不认 —— 入口契约要求的是导出。
+ */
+export function exportsHook(source: string, hook: string): boolean {
+  const code = stripSource(source)
+  const name = hook.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (new RegExp('export\\s+(?:async\\s+)?(?:function|const|let|var|class)\\s+' + name + '\\b').test(code)) {
+    return true
+  }
+  const lists = code.match(new RegExp('export\\s*\\{[^}]*\\}', 'g'))
+  if (lists !== null) {
+    for (const list of lists) {
+      if (new RegExp('\\b' + name + '\\b').test(list)) return true
+    }
+  }
+  const defaultObject = new RegExp('export\\s+default\\s*\\{').exec(code)
+  if (defaultObject !== null) {
+    const open = defaultObject.index + defaultObject[0].length - 1
+    const close = matchBrace(code, open)
+    if (close > open) {
+      const body = code.slice(open + 1, close)
+      if (new RegExp('(?:^|[,{\\s])' + name + '\\s*(?::|,|}|$)').test(body)) return true
+      // 简写属性：{ onMessage } —— 上面那条已经覆盖（前面是 { 或 , 或空白）。
+      if (new RegExp('\\b' + name + '\\b').test(body)) return true
+    }
+  }
+  return false
+}
+
+/** 入口有没有 `export default`（决定"有 default 但没 onMessage"的措辞）。 */
+export function hasDefaultExport(source: string): boolean {
+  return /export\s+default\b/.test(stripSource(source))
 }
 
 /**
@@ -50,7 +165,8 @@ function exportsHook(source: string, hook: string): boolean {
  * 再"有没有代码"、"代码有没有钩子"、"有没有可启动的 bot"，最后才是能力与渠道。
  */
 export function botHealth(input: HealthInput): HealthItem[] {
-  const { manifest, manifestError, bots, entrySource } = input
+  const { manifest, manifestError, bots, entrySource, channelsRaw } = input
+  const issues = input.manifestIssues ?? []
   const items: HealthItem[] = []
 
   items.push(
@@ -62,13 +178,25 @@ export function botHealth(input: HealthInput): HealthItem[] {
           detail: manifestError ?? '还没读到清单文件',
           goto: 'explorer',
         }
-      : {
-          id: 'manifest',
-          label: '清单可用',
-          state: 'ok',
-          detail: manifest.platform.length > 0 ? manifest.name + ' · ' + manifest.platform : manifest.name + ' · 未声明平台',
-          goto: 'capabilities',
-        },
+      : issues.length > 0
+        ? {
+            // 清单被解析出来了、但校验有错：核心会拒绝加载，界面不能打对勾。
+            id: 'manifest',
+            label: 'hbot.json 有 ' + issues.length + ' 处会被核心拒绝',
+            state: 'todo',
+            detail: issues[0] === undefined ? manifestError ?? '' : issues[0].path + ' ' + issues[0].message,
+            goto: 'capabilities',
+          }
+        : {
+            id: 'manifest',
+            label: '清单可用',
+            state: 'ok',
+            detail:
+              manifest.platform.length > 0
+                ? manifest.name + ' · ' + manifest.platform
+                : manifest.name + ' · 未声明平台',
+            goto: 'capabilities',
+          },
   )
 
   const entry = manifest !== null ? manifest.entry : ''
@@ -100,7 +228,7 @@ export function botHealth(input: HealthInput): HealthItem[] {
       detail: entry + ' 导出了 onMessage',
       goto: 'explorer',
     })
-  } else if (/export\s+default/.test(entrySource)) {
+  } else if (hasDefaultExport(entrySource)) {
     items.push({
       id: 'hooks',
       label: '没有 onMessage',
@@ -140,7 +268,13 @@ export function botHealth(input: HealthInput): HealthItem[] {
   const declared = manifest === null ? 0 : manifest.declaredCount
   items.push(
     declared > 0
-      ? { id: 'capabilities', label: '声明了能力', state: 'ok', detail: declared + ' 项（明细见「能力」面）', goto: 'capabilities' }
+      ? {
+          id: 'capabilities',
+          label: '声明了能力',
+          state: 'ok',
+          detail: declared + ' 项（明细见「能力」面）',
+          goto: 'capabilities',
+        }
       : {
           id: 'capabilities',
           label: '没有声明能力',
@@ -150,21 +284,73 @@ export function botHealth(input: HealthInput): HealthItem[] {
         },
   )
 
-  const platforms = Array.from(new Set(bots.map((bot) => bot.platform).filter((platform) => platform.length > 0)))
-  const real = platforms.filter((platform) => platform !== 'local')
-  items.push(
-    real.length > 0
-      ? { id: 'channels', label: '接了真实渠道', state: 'ok', detail: real.join('、'), goto: 'channels' }
-      : {
-          id: 'channels',
-          label: '只有本地平台',
-          state: 'warn',
-          detail: '能用「试跑」发模拟消息，接不了真实渠道；要接就在 bots.json 里配置平台凭据',
-          goto: 'channels',
-        },
-  )
+  items.push(channelItem(channelsRaw))
 
   return items
+}
+
+/**
+ * 渠道项：**只有真的解析过 bots.json 才可能给 ok**。
+ *
+ * 假绿灯的两个来源都在这条判据里：
+ * 1. 只看平台名不看地址 —— 平台写 onebot11、url 写错/没写，核心照样 -32002；
+ * 2. bot.list 根本不返回 url —— 拿不到就别打勾（给 warn 指路），而不是默认通过。
+ */
+function channelItem(channelsRaw: string | null | undefined): HealthItem {
+  if (channelsRaw === undefined || channelsRaw === null) {
+    return {
+      id: 'channels',
+      label: '渠道没核对',
+      state: 'warn',
+      detail: '看不到 bots.json 的解析结果：地址与凭据对不对要按启动路径判（去「渠道」面）',
+      goto: 'channels',
+    }
+  }
+  const parsed = parseChannels(channelsRaw)
+  if (!parsed.ok) {
+    return { id: 'channels', label: 'bots.json 读不出来', state: 'todo', detail: parsed.reason, goto: 'channels' }
+  }
+  const counts = channelCounts(parsed.rows)
+  const broken = parsed.rows.filter((row) => row.state === 'problem')
+  const brokenDetail = broken[0]
+  if (counts.problem > 0) {
+    return {
+      id: 'channels',
+      label: counts.problem + ' 条渠道起不来',
+      state: 'todo',
+      detail:
+        brokenDetail === undefined
+          ? '有渠道会被核心拒绝（-32002）'
+          : 'bots[' + brokenDetail.index + '] ' + brokenDetail.issue,
+      goto: 'channels',
+    }
+  }
+  if (counts.ready > 0) {
+    const ready = parsed.rows.filter((row) => row.state === 'ready')
+    return {
+      id: 'channels',
+      label: '接了真实渠道',
+      state: 'ok',
+      detail: ready.map((row) => row.platform + (row.url.length > 0 ? '(' + row.url + ')' : '')).join('、'),
+      goto: 'channels',
+    }
+  }
+  if (counts.local > 0) {
+    return {
+      id: 'channels',
+      label: '只有本地平台',
+      state: 'warn',
+      detail: '能用「试跑」发模拟消息，接不了真实渠道；要接就把 platform 改成 onebot11 并填 url',
+      goto: 'channels',
+    }
+  }
+  return {
+    id: 'channels',
+    label: '没有渠道',
+    state: 'warn',
+    detail: 'bots.json 里没有 bot 条目：先加一条（local 可以先本地试跑）',
+    goto: 'channels',
+  }
 }
 
 /** 三个计数（侧栏徽标与首页标题用）。 */
