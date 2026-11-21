@@ -100,6 +100,17 @@ GUI 的点击路径没法在 CI 里点，但「点完之后真的会发生什么
 
 两者的退出码都是 0。**它们证明的是核心链路，不是 Tauri 窗口里的按钮**（见下一节）。
 
+## 9.1 2026-11-22 补验：事件通道（冒烟 11 项漏了这一环）
+
+用 CDP（`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`）驱动真桌面壳走了一遍
+「新建项目 → 启动 bot → 试跑一条消息 → 看到回复」，期间发现**打包出来的桌面端一条核心事件都没收到过**：
+`crates/hbot-desktop` 从来没有 `capabilities/` 目录，`plugin:event|listen` 被 ACL 拒（原文
+`event.listen not allowed. Permissions associated with this command: core:event:allow-listen`），
+而界面上一切看起来正常 —— 那是 `run-store.refresh()` 主动 `bot.list` 的快照顶着的。
+
+修复：新增 `crates/hbot-desktop/capabilities/default.json`（`permissions: ["core:default"]`、`windows: ["main"]`）。
+复验：同一页面里 `plugin:event|listen` 返回成功，随后真收到 `{type:'run.log', …}` 与 `{type:'bot.status', …}`。
+判据与教训记在 `docs/pitfalls.md` 坑 162。**这条说明：冒烟脚本全 PASS 不等于链路都通了 —— 事件通道当时没有任何断言。**
 ## 10 没验到的部分（务必写清，别让读者以为都验了）
 
 1. **GUI 点击路径**：新建项目、打开设置、点托盘图标这些没有任何自动化证据。需要 UI 自动化或真人操作。

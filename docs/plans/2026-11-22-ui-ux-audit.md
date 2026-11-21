@@ -5,6 +5,8 @@
 > 决策权在 lead；子代理只在被指派批次内做决定，跨界必须先问。
 >
 > **执行状态（2026-11-22 02:17）：八个批次全部完成并合流**（九次子代理 + lead 合流，`pnpm --dir apps/web run check` 绿：**69 文件 / 843 用例**，首屏入口 399.48 kB / gzip 124.25 kB）。逐批落地记录见 `docs/HANDOFF.md` 顶部的 2026-11-22 快照与 [pitfalls 150–157](../pitfalls.md)。本轮**刻意不做**两件：① 批次 7 的「打开项目文件选择器」—— `crates/hbot-desktop` 没有 `tauri-plugin-dialog`，`src/lib.rs:409` 写过「不为失败路径多背一个插件依赖」，做它等于新增插件依赖或自己写 `IFileOpenDialog` 的 COM 代码，属「新依赖 / 新 unsafe」，需先决定（当前粘贴路径流程已被 `docs/quickstart-desktop.md` 覆盖）；② 圆角从 3/4 px 提到 11/12 px 会明显改变密度观感，**没有真机截图证据**，视觉验收仍待看（见 §11）。
+>
+> **执行状态补充（2026-11-22 04:30）**：上面两条「刻意不做」都已解决 —— ① 文件选择器改成**不引依赖、不写 unsafe** 的新契约命令 `dir_list` + Web 内联目录浏览器（`apps/web/src/features/command-palette/directory-browser.tsx`），粘贴路径仍然保留；② 圆角真机复核已做（浅/深 6 张截图，结论是 11/12/18 px 成立，不回退）。另外补做三件：批次 6 的 P1-2 改为 `apps/web/src/lib/job-snapshot.ts` 共享快照缓存（详见 §8 的 P1-2 条目）；批次 2 / 4 的 CDP 真机走查**真的在 Tauri 壳里点了一遍**（并因此抓到两个真 bug，见 §3.3 与 §5.3 的标注）；`AGENTS.md` §6 的 TanStack Query 假描述已改。当前 web 基线 **70 文件 / 854 用例**，首屏入口 403.00 kB / gzip 125.21 kB。
 
 ## 0. 评估结论与批次总览
 
@@ -120,6 +122,7 @@
 ### 3.3 验收判据
 
 - CDP 走查：首页启动 bot → 点「试跑一条消息」→ 输入框可用 → 注入消息 → 出现回复（主线打通）。
+  **2026-11-22 已真机验证**：桌面壳（`--remote-debugging-port=9333`）里点完这一串，`.tryrun` 回复区真的出现「收到：你好，走查」。这一步同时抓到「试跑面板的 bot 列表只在挂载时读一次」的 bug（面板早于项目打开就挂载 → 永远空态），已修 + 两条 jsdom 用例钉住。
 - jsdom：整页面态 ~openAt~ 后侧栏切回 explorer、目标文件打开。
 - 试跑停止按钮 gating 改 ~conversationId===null~（批次 8 P2 顺带）。
 
@@ -169,7 +172,9 @@
 ### 5.3 验收判据
 
 - jsdom：docs dirty 切换弹确认；save 失败后 textarea 仍在、内容保留。
+  **2026-11-22 已真机验证**（前半）：在桌面壳里改一个字再点另一份文档，出现「这份文档有未保存的修改」确认条，按钮为 取消 / 丢弃 / 保存并切换。save 失败那条仍只有 jsdom 证据。
 - jsdom/CDP：底部收起时从首页启动失败 → 状态栏出现 run 错误（role=alert）+ 可 dismiss。
+  **2026-11-22 已真机验证**：把 `bots.json` 的 `platform` 改成不存在的 `telegram` 后启动，状态栏出现 `role=alert`：「启动失败：[-32002] … platform = telegram 不认识；允许的取值是 …」。同一轮发现这条文案里带着项目根的绝对路径（违反坑 47），`crates/hbot-rpc/src/app/runtime/config.rs` 的 11 处 `path.display()` 已改成只给文件名的 `file_label()`。
 
 ### 5.4 禁止
 
@@ -221,7 +226,7 @@
 ### 7.1 背景与步骤
 
 - **P1-1 切 bot 错位**（~run-store.ts:82-85/192~）：~selectBot~ 不调 ~loadLogs~、丢非当前 bot 行；tryrun 独立 ~selectedBotId~。→ 当前 bot 提升全局单一真源（~runStore.botId~ 外壳注入）；~selectBot~ 清缓冲 + ~loadLogs~；tryrun 复用 ~runStore.botId~。
-- **P1-2 数字/看板陈旧**（~home-view.tsx:142-166~ 仅挂载取一次）：→ 共享 TanStack Query 同 key + 事件驱动失效；loading 与真空分离（~wb-empty role=status~「正在读取…」）。
+- **P1-2 数字/看板陈旧**（~home-view.tsx:142-166~ 仅挂载取一次）：→ **已落地，未按原方案引 TanStack Query**（`apps/web/package.json` 里没有这个依赖，为 4 个数字背一整套缓存库不划算）：改为 `apps/web/src/lib/job-snapshot.ts` 的共享快照缓存 —— 模块级单一定时器 + 订阅者计数（最后一个退订即停表）+ `invalidate()`（首页在 `botId`/`status` 变化时调用）。loading 与真空分离（~wb-empty role=status~「正在读取…」）保留。2026-11-22 补齐。
 - **P1-3 保存不失效**（~workspace-store.ts:624-642~ ~saveActive~ 无刷新）：→ 成功后触发 ~refreshManifest~ + 诊断（核心坑 60 已热重载，Web 要跟上）。
 - **P1-10 术语/指路漂移**：状态文案收敛 ~bot-action.ts~（批次 1）；日志级别统一（工具栏中文 vs 行内英文 INFO，实测截图）→ 行内英文 + 形状前缀 ·DEBUG ▸INFO ▲WARN ■ERROR，中文留 aria-label；~jobs-board-view.tsx:136~ 空态「Bot」→「首页」（lead 证实死指引）；~exportsHook~ 正则 ~\bonMessage\b~ 把注释当导出（~bot-health.ts:44-46~）→ 改只扫 export 语句；wait.state/scope 英文原值 → ~waitStateLabel/waitScopeLabel~（沿用 ~jobStateLabel~ 模式）。
 

@@ -1105,3 +1105,51 @@ runStore 的环形缓冲是 10000 行，于是打开日志面就是一万个节�
 - `Win32 32`（`ERROR_SHARING_VIOLATION`）= 共享冲突。**不要**去查目录权限、也不要加提权。
 - 最省事的修法是**停掉持有者**（本例：停 dev server 后台作业），写完再起。
 - 别用「同参数重试 5 次」硬扛：会撞上重复调用检测，而且掩盖真正的原因（谁占着）。
+
+## 160. 计划文档里写的技术选型，不等于仓库里真的装了那个依赖
+
+2026-11-22。`AGENTS.md` §6 写「服务端状态用 TanStack Query」，UI/UX 审计计划 §7.1 的 P1-2 也照着写
+「共享 TanStack Query 同 key + 事件驱动失效」—— 但 `apps/web/package.json` 从建仓起就没有这个依赖，
+全仓 `useQuery` 零命中。那条 P1-2 于是被实现成每挂载一份 `setInterval`，并在交付表里写成「换了方案」。
+
+规则：
+
+- 写「用 X」之前先 `grep` 依赖清单；**计划文档是设想，`package.json` 才是事实**。
+- 反过来，实现时发现计划里的依赖不存在，两个选择都要明说：要么真装上并说明收益，要么换掉
+  并**同批**把文档里那句话改掉。留着一句「用 X」而代码里没有，下一个人会以为已经建好了。
+- 本仓的现状：UI 不引额外状态库，服务端数据走 store + `lib/job-snapshot.ts` 这类共享缓存。
+
+## 161. 共享快照缓存只有「第一个订阅者」才能触发首读
+
+2026-11-22。把首页的每挂载轮询换成模块级共享缓存（`apps/web/src/lib/job-snapshot.ts`）时，
+`subscribe()` 里写了「无条件 `void reload()`」，于是 N 个订阅者同时挂载 = N 轮请求 ——
+**看起来加了缓存，实际比原来更吵**（原来每个组件自己一个定时器，至少还各挡各的）。
+单测里「两个订阅者只发两条命令」当场把它钉住（第一次跑就是 `expected 2, got 4`）。
+
+规则：
+
+- 首读/首刷只能挂在**订阅者数 0→1** 的那一次上；后续订阅者只登记回调，复用同一拍。
+- 换主体（本例换 `botId`）是例外：那时必须立刻重读，否则新主体拿到的是旧主体的数字。
+- 同类缓存都要有这三条测试：多订阅者只发一轮、`invalidate()` 立刻重读、最后一个退订后停表。
+
+## 162. Tauri 2 没有 capability 文件 = 所有 plugin 命令被拒，事件监听**静默**失败
+
+2026-11-22。桌面壳的 `run.log` / `bot.status` / `agent.delta` / `approval.request` 一条都没到过页面，
+而界面看起来完全正常：状态栏显示「运行中」、bot 能回消息、数据库里 `inbound`/`outbound`/`logs` 全有。
+究其原因，`crates/hbot-desktop` 从来没有 `capabilities/` 目录，`tauri.conf.json` 的 `app.security` 只有
+`{csp: null}`，于是 `plugin:event|listen` 被 ACL 直接拒 —— 而前端 `listenWire` 的失败只落在一个没人看的
+Promise 里，UI 上不显示任何错误。「状态看起来对」是 `run-store.refresh()` 主动 `bot.list` 的快照在顶着，
+事件通道整个是哑的。
+
+规则：
+
+- 任何 Tauri 2 应用**必须**有 `src-tauri/capabilities/*.json`（本仓 `crates/hbot-desktop/capabilities/default.json`），
+  至少要 `permissions: ["core:default"]`，并写清 `windows`。没有它 = 全部 plugin 命令被拒。
+- 判据不是「界面看起来对」，而是在页面里直接调一次：
+  `window.__TAURI_INTERNALS__.invoke('plugin:event|listen', {event:'hbot://event', target:{kind:'Any'}, handler})`
+  —— 被拒时返回原文 `event.listen not allowed. Permissions associated with this command: core:event:allow-listen`。
+  成功时能挂上，随后真能收到 payload。
+- 前端的 `listen` 失败**必须**留痕（本仓在 `apps/web/src/lib/ipc.ts` 的 `onEvent` 里 `console.error`，
+  并在文案里直接点出「桌面端通常是缺 `capabilities` 里的 `core:default`」），
+  否则这类 ACL 问题永远是「UI 一片正常，功能全哑」。
+- 冒烟清单里「事件能到」要单列一条：S14 桌面验收 11 项当时全 PASS，恰恰漏了它。
