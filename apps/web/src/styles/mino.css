@@ -32,8 +32,9 @@
   place-items: center;
   border-radius: 11px;
   background: linear-gradient(145deg, var(--accent-bright), var(--accent-fill));
-  box-shadow: 0 8px 18px -8px rgba(232, 116, 42, 0.8);
-  color: #fff;
+  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--accent-bright) 80%, transparent);
+  /* 浅色下就是白字；深色渐变是浅橙，白字只有 2.0，--accent-fg 在那里是深墨 8.40。 */
+  color: var(--accent-fg);
   font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -47,11 +48,12 @@
   font-size: 15px;
 }
 
-/* 选中项用整块 accent-soft 底 + accent 字（Mino 的 .nav-item.active），
- * 不再画左侧竖条 —— 两套指示器并存会显得脏。 */
+/* 选中项用整块 accent-soft 底 + accent-on-soft 字（Mino 的 .nav-item.active），
+ * 不再画左侧竖条 —— 两套指示器并存会显得脏。
+ * 字不能用 --accent：压在 accent-soft 上只有 4.14（要 4.5），--accent-on-soft 是 4.61（压面板上 4.99）。 */
 .activity-bar__button--active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-on-soft);
 }
 
 .activity-bar__button--active::before {
@@ -150,19 +152,6 @@
   color: var(--fg-muted);
 }
 
-.wb-stat__num {
-  font-size: 24px;
-  font-weight: 800;
-  line-height: 1.1;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-}
-
-.wb-stat__label {
-  font-size: 11px;
-  color: var(--fg-dim);
-}
-
 .wb-kv {
   display: flex;
   align-items: baseline;
@@ -251,7 +240,7 @@
 .wb-tag--on {
   border-color: transparent;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-on-soft);
 }
 
 /* ---------- 按钮 ---------- */
@@ -302,7 +291,7 @@
 .wb-error {
   font-size: 12px;
   line-height: 1.5;
-  color: var(--danger);
+  color: var(--danger-text);
   overflow-wrap: anywhere;
 }
 
@@ -330,7 +319,7 @@
 }
 
 .wb-check--done .wb-check__mark {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 /* 能力行：一行一个判据（名字 / 声明标记 / 细节）。 */
@@ -456,7 +445,7 @@
 
 .panel-tab--active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-on-soft);
   border-bottom-color: transparent;
   font-weight: 600;
 }
@@ -602,22 +591,24 @@
   padding: 6px 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger);
+  color: var(--danger-text);
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-/* 状态标签：ok / bad / neutral 三档，与 `jobOutcome` 一一对应。 */
+/* 状态标签：ok / bad / neutral 三档，与 `jobOutcome` 一一对应。
+ * 底色 16%→10%：16% 的混底把字压到 3.93（ok）/ 4.23（bad），10% + 文字档是 5.65 / 5.63。
+ * 10% 是「还能看出是绿/红块」与「字读得清」的交点，别再往上加。 */
 .wb-tag--ok {
-  background: color-mix(in srgb, var(--ok) 16%, transparent);
-  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  color: var(--ok-text);
 }
 
 .wb-tag--bad {
-  background: color-mix(in srgb, var(--danger) 16%, transparent);
-  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger-text);
 }
 
 .wb-tag--neutral {
@@ -645,11 +636,14 @@
   gap: 14px;
 }
 
+/* 身份段：名字一行、事实一行。这一组属性在这个文件里只定义这一次 ——
+ * 此前两处各写一半（flex-wrap/baseline 与 column/flex-start 打架），
+ * 改其中一处看着生效其实被另一处盖掉。 */
 .wb-home__identity {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 10px 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .wb-home__name {
@@ -757,11 +751,14 @@
   background: var(--bg-panel);
 }
 
+/* 统计数字：这两个选择器整个文件只定义一次（此前两处各写一半：
+ * 字号来自这里、accent 色来自那里，改一处永远只改到一半）。 */
 .wb-stat__num {
   font-size: 22px;
   font-weight: 800;
-  font-variant-numeric: tabular-nums;
   line-height: 1.1;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
 .wb-stat__label {
@@ -777,7 +774,7 @@
 }
 
 .wb-stat--bad .wb-stat__num {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* 日志尾部：等宽、单行截断，全文在 title 上。 */
@@ -904,13 +901,6 @@
 .agent__chip:hover {
   border-color: var(--accent);
   color: var(--accent);
-}
-
-/* 身份段：名字一行、事实一行。此前四样挤在同一行 baseline 上，读起来像一句话。 */
-.wb-home__identity {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
 }
 
 .wb-home__facts {

@@ -4,7 +4,14 @@
  * - 默认（`:root`）= 浅色暖调，取自 Mino 的 `--bg/--panel/--accent` 与它的卡片/圆角尺度。
  *   用户明确要求界面按 Mino 的形态走（见 docs/11），所以浅色是默认值。
  * - `html[data-theme="dark"]` = Mino 的 dark 段，映射到同一组变量名。
- * 组件一律只用变量（`app.css` 里没有一个写死的十六进制色），换主题不需要改组件。
+ * 组件一律只用变量：`app.css` / `mino.css` 不写死颜色字面量（2026-11-22 收掉了最后一处
+ * `#33456b`，品牌块白字改走 `--accent-fg`），换主题不需要改组件。
+ *
+ * 颜色分两档，别混用（改一处要同时想清楚它属于哪一档）：
+ * - 图形 / 边框 / 底纹：`--ok` / `--danger` / `--warn` / `--accent`、`--border` / `--border-strong`。
+ * - 文字：`--ok-text` / `--danger-text` / `--accent-on-soft`。上一行那四个强调色直接拿来做字，
+ *   对浅色的 hover/active 底只有 4.1–4.4（要 4.5），所以做文字时换这一档；
+ *   `--accent-on-soft` 专指「浅强调底上的强调字」（选中态），实底按钮上的字仍用 `--accent-fg`。
  */
 
 :root {
@@ -16,12 +23,15 @@
   --bg-hover: #f1ece4;
   --bg-active: #f7e3d2;
 
+  /* 装饰线（分隔、卡片可选描边）不承担「这是控件」的语义，所以可以很淡；
+     控件边界必须能被看见：输入框 / 按钮 / 弹层用 --border-strong（对 --bg 3.21）。 */
   --border: rgba(84, 60, 40, 0.14);
-  --border-strong: rgba(84, 60, 40, 0.28);
+  --border-strong: rgba(84, 60, 40, 0.6);
 
   --fg: #211a14;
   --fg-muted: #6f6155;
-  --fg-dim: #7a6c60;
+  /* 次要文字：hover 底 4.78 / active 底 4.51（#7a6c60 是 4.31 / 4.07，两处都不达标）。 */
+  --fg-dim: #73655a;
 
   /* 文字/线条用的强调色（在 --bg 上 4.69）。实底按钮另用 --accent-fill：
      浅色底下白字压在 Mino 的 #e8742a 上只有 3.02，所以填充色取深一档的 #b34f15（白字 5.19）。
@@ -35,6 +45,12 @@
   --ok: #1f7f60;
   --warn: #8a5f0d;
   --danger: #c0392b;
+  /* 文字档：图形用上面的 --ok/--danger 就够（≥3:1），做成文字时换这三个。
+     tag 底色是 10% 混色，所以字要更深：#176a50 对 10% ok 底 5.65、#a93226 对 10% danger 底 5.63；
+     accent 直接压在 accent-soft 底上只有 4.14，选中态统一用 --accent-on-soft（4.61 起）。 */
+  --ok-text: #176a50;
+  --danger-text: #a93226;
+  --accent-on-soft: #a84914;
   --focus: #b34f15;
 
   /* Mino 的尺度：18px 卡片圆角 + 一层很轻的暖色投影。 */
@@ -61,22 +77,30 @@ html[data-theme='dark'] {
   --bg-active: #322c26;
 
   --border: rgba(255, 230, 200, 0.13);
-  --border-strong: rgba(255, 230, 200, 0.24);
+  --border-strong: rgba(255, 230, 200, 0.4);
 
   --fg: #f7efe5;
   --fg-muted: #b6a595;
-  --fg-dim: #9b8a7a;
+  /* 次要文字：active 底 4.88（#9b8a7a 只有 4.14；深色下 active 底本来就更亮一档，
+     不提亮 fg-dim 就永远差一点）。 */
+  --fg-dim: #a89786;
 
   --accent: #f39a5c;
   --accent-bright: #ffb37d;
   --accent-fill: #f39a5c;
   --accent-fill-hover: #ffb37d;
-  /* 深色主题下填充是浅橙，白字反而看不清，用深墨色压在上面（10.4）。 */
+  /* 深色主题下填充是浅橙，白字反而看不清，用深墨色压在上面（实测 8.40，旧注释写的 10.4 是失真值）。 */
   --accent-fg: #191310;
   --accent-soft: rgba(243, 154, 92, 0.16);
   --ok: #4ecf9f;
   --warn: #e8b65c;
   --danger: #f06a6a;
+  /* 深色下 --ok/--danger 本身已经很亮，但"红字压在 12% 红底上"仍会掉到 4.42
+     （--danger #f06a6a 对 tag 10% 底也只有 4.56），所以文字档单独提亮一格：
+     #f07a7a 对 12% 底 4.93、10% 底 5.08。图形/边框/圆点仍用 --danger。 */
+  --ok-text: #4ecf9f;
+  --danger-text: #f07a7a;
+  --accent-on-soft: #f39a5c;
   --focus: #ffb37d;
 
   --shadow-card: 0 20px 50px -30px rgba(0, 0, 0, 0.9);
@@ -143,7 +167,9 @@ kbd {
   font-size: 11px;
 }
 
-/* 可见焦点：键盘操作必须看得见（docs/06 §11）。 */
+/* 可见焦点：键盘操作必须看得见（docs/06 §11）。
+ * 组件一律不再写 outline: none —— 那会把这一环按特异性压掉，
+ * 于是「Tab 能到、但看不见焦点」（app.css 里六处已删，2026-11-22）。 */
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;

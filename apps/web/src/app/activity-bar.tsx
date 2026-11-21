@@ -10,14 +10,86 @@
  * 分组用分隔线表达，`title` 里带上组名，这样 48px 的图标列也能看出"这一排是干什么的"。
  */
 
+import type { ReactNode } from 'react'
+
 import { useWorkspaceStore } from '../stores/workspace-store'
+
+/**
+ * 16×16 线性图标：stroke 1.5、currentColor、无填充。
+ *
+ * 2026-11-22 换掉五个方格系字形（U+25F1 / U+229E / U+25A7 / U+25A4 / U+25A6）：
+ * 它们在多数字体里会退化成同一坨方块（或者豆腐），而且"首页/能力/文档/资源管理器/看板"
+ * 看着一模一样 —— 图标是这一列唯一的语义载体，不能只是"一个方块"
+ * （docs/plans/2026-11-22 §6.2）。
+ */
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      width='16'
+      height='16'
+      viewBox='0 0 16 16'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={1.5}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      aria-hidden='true'
+    >
+      {children}
+    </svg>
+  )
+}
+
+/** 首页：屋顶 + 门（"这台 bot 是什么"）。 */
+const HomeIcon = () => (
+  <Icon>
+    <path d='M2.6 7.6 8 2.8l5.4 4.8' />
+    <path d='M4.3 6.7v6.5h7.4V6.7' />
+    <path d='M6.6 13.2v-3.1h2.8v3.1' />
+  </Icon>
+)
+
+/** 能力：电源插头（hbot.json 里声明的东西才真的接上了电）。 */
+const CapabilitiesIcon = () => (
+  <Icon>
+    <path d='M6.1 2.6v2.5M9.9 2.6v2.5' />
+    <path d='M4.4 5.1h7.2v2.5a3.6 3.6 0 0 1-7.2 0z' />
+    <path d='M8 11.2v2.2' />
+  </Icon>
+)
+
+/** 设计文档：纸 + 折角 + 两行字。 */
+const DocsIcon = () => (
+  <Icon>
+    <path d='M4.1 2.6h5.1l3.1 3.2v7.6H4.1z' />
+    <path d='M9.2 2.6v3.2h3.1' />
+    <path d='M6.2 9.1h4M6.2 11h3' />
+  </Icon>
+)
+
+/** 资源管理器：文件夹 + 其中的目录树。 */
+const ExplorerIcon = () => (
+  <Icon>
+    <path d='M2.6 4.4h3.3l1.1 1.3h6.4v7.4H2.6z' />
+    <path d='M5.3 7.7v3.8M5.3 9.6h3M5.3 11.5h2.2' />
+  </Icon>
+)
+
+/** 作业看板：三列（待办 / 进行中 / 完成）。 */
+const BoardIcon = () => (
+  <Icon>
+    <rect x='2.6' y='3.2' width='10.8' height='9.6' rx='1.2' />
+    <path d='M6.2 3.2v9.6M9.8 3.2v9.6' />
+  </Icon>
+)
 
 interface ActivityItem {
   id: string
   /** 组名（只进 title / aria-label，活动栏放不下文字）。 */
   group: string
   label: string
-  icon: string
+  /** 图标节点：已是内联 SVG（文字字形请写进 label，不要塞进图标位）。 */
+  icon: ReactNode
   active: boolean
   /** true 表示在这一项之前画一条分隔线（分组用，不参与按钮）。 */
   separatorBefore?: boolean
@@ -38,7 +110,7 @@ export function ActivityBar() {
       id: 'home',
       group: '首页',
       label: '首页',
-      icon: '◱',
+      icon: <HomeIcon />,
       active: sidebarView === 'home' && !sidebarCollapsed,
       onClick: () => setSidebarView('home'),
     },
@@ -46,7 +118,7 @@ export function ActivityBar() {
       id: 'capabilities',
       group: '编写',
       label: '能力（hbot.json）',
-      icon: '⊞',
+      icon: <CapabilitiesIcon />,
       separatorBefore: true,
       active: sidebarView === 'capabilities' && !sidebarCollapsed,
       onClick: () => setSidebarView('capabilities'),
@@ -55,7 +127,7 @@ export function ActivityBar() {
       id: 'docs',
       group: '编写',
       label: '设计文档',
-      icon: '▧',
+      icon: <DocsIcon />,
       active: sidebarView === 'docs' && !sidebarCollapsed,
       onClick: () => setSidebarView('docs'),
     },
@@ -63,7 +135,7 @@ export function ActivityBar() {
       id: 'explorer',
       group: '编写',
       label: '资源管理器（代码）',
-      icon: '▤',
+      icon: <ExplorerIcon />,
       active: sidebarView === 'explorer' && !sidebarCollapsed,
       onClick: () => setSidebarView('explorer'),
     },
@@ -89,7 +161,7 @@ export function ActivityBar() {
       id: 'board',
       group: '观察',
       label: '作业看板',
-      icon: '▦',
+      icon: <BoardIcon />,
       active: sidebarView === 'board' && !sidebarCollapsed,
       onClick: () => setSidebarView('board'),
     },
@@ -131,7 +203,7 @@ export function ActivityBar() {
             title={item.group + ' · ' + item.label}
             onClick={() => item.onClick()}
           >
-            <span aria-hidden='true'>{item.icon}</span>
+            {item.icon}
           </button>
         </div>
       ))}
