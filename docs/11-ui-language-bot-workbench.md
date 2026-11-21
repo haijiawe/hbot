@@ -52,7 +52,8 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 
 **可直接沿用（4 项，Mino 与 HBot 做法一致，不要动）**
 
-1. **面板标题语言**：11px / 600 / `letter-spacing:.06em` / 大写 / `--fg-muted`。Mino 的 `.nav-label`（12px/650/.1em）是同一套语法，HBot 这条更省空间，保留 HBot 版本。
+1. **面板标题语言**：11px / 600 / `letter-spacing:.04em` / `--fg-muted`。Mino 的 `.nav-label`（12px/650/.1em）是同一套语法，HBot 这条更省空间，保留 HBot 版本。
+   **不做全大写**（2026-11-22 改）：中文没有大小写，`text-transform: uppercase` 只对混排里的英文生效，于是同一套组件有的标签全大写、有的不是；字距也从 .06em 收到 .04em（汉字不需要为小写字母补的间距）。
 2. **表格密度语言**：11px 字号、`padding:2px 8px 2px 0`、等宽数字、`border-bottom:1px var(--border)`。这已经是 IDE 密度，Mino 的表格也是同一路数。
 3. **语义色一档一色**：ok / warn / danger 各一个色相，不做渐变、不做第二档。Mino 的 `--green/--amber/--red` 与 HBot 的 `--ok/--warn/--danger` 结构相同。
 4. **树行 22px 密度**：`.tree__row{height:22px;font-size:12px;gap:4px}`。这是 IDE 的通行密度，Mino 的 42px 导航项不能搬（见 §4）。
@@ -66,7 +67,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 | 3 | `--bg` vs `--bg-panel` | 1.09:1，面板与画布几乎同色，分区靠记忆不靠视觉 | → 1.13:1（提亮 panel） |
 | 4 | `--border` vs `--bg` | 1.33:1，边框几乎看不见 | → 1.43:1，`--border-strong` → 1.80:1 |
 | 5 | `.button--primary{background:var(--accent);color:#fff}` | **白字 3.22:1，12px 正文不达 AA**；且 hover 色 `#6a9dff` 是写死的（不在令牌里） | accent 拆两档：文字档 5.45:1 / 实底档 4.74:1（白字） |
-| 6 | 尺寸体系 | Mino 36px 按钮 / 32px chip / 10–18px 圆角；HBot 4px 圆角 / 24px 按钮 —— 两套并存会打架 | 定死一套：圆角 3/4/6/8，控件 20/24/28，见 §1.5 |
+| 6 | 尺寸体系 | Mino 36px 按钮 / 32px chip / 10–18px 圆角；HBot 4px 圆角 / 24px 按钮 —— 两套并存会打架 | 定死一套：圆角 4/11/12/18/999，控件 20/24/28，见 §1.5 |
 
 **明确不沿用（详见 §4）**：大卡片网格、封面图与 `presets/`、`padding:84px 54px`、侧栏径向光晕、`rise` 入场动画、Geist webfont、渐变 + glow 主按钮、插画空态、emoji 选择器。
 
@@ -124,14 +125,14 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 
 字体族**不变**（`--font-ui` 系统字体栈 / `--font-mono` JetBrains Mono→Cascadia→Consolas）。不引入 Geist Variable 或任何 webfont：
 
-> 实测：`apps/web` 首屏入口 2026-11-22 已是 388.18 kB / gzip 121.64 kB（写作时记的是 258 kB / 81 kB，期间还有别的新增，见 AGENTS.md §6），Monaco 已经是 lazy chunk；基线越大，webfont 的 +40 kB 越难接受。一个中英混排 webfont 子集 ≥40 kB，换来的「品牌感」在每天 8 小时的界面里不可见，而 `--font-ui` 里已经有 `Microsoft YaHei` 覆盖中文（Q1：字体是全局最高频元素，任何全局换字体都要按性能预算审）。
+> 实测：`apps/web` 首屏入口 2026-11-22 已是 399.48 kB / gzip 124.25 kB（写作时记的是 258 kB / 81 kB，期间还有别的新增，见 AGENTS.md §6），Monaco 已经是 lazy chunk；基线越大，webfont 的 +40 kB 越难接受。一个中英混排 webfont 子集 ≥40 kB，换来的「品牌感」在每天 8 小时的界面里不可见，而 `--font-ui` 里已经有 `Microsoft YaHei` 覆盖中文（Q1：字体是全局最高频元素，任何全局换字体都要按性能预算审）。
 
 **七档字号（新增为令牌，现在散在 421 条规则里）**：
 
 | 令牌 | 值 | 行高 | 字重 | 颜色 | 用在哪 |
 |---|---|---|---|---|---|
 | `--fs-2xs` | 10px | 1.3 | 500 | `--fg-dim` | 表格列头、`.jobs-panel__label`、状态栏次要项 |
-| `--fs-xs` | 11px | 1.35 | 600 | `--fg-muted` | 面板标题（大写 + .06em）、页签、组头 |
+| `--fs-xs` | 11px | 1.35 | 600 | `--fg-muted` | 面板标题（.04em，不全大写）、页签、组头 |
 | `--fs-sm` | 12px | 1.4 | 400 | `--fg` / `--fg-muted` | 树行、列表行、按钮、表格单元格、日志 |
 | `--fs-base` | 13px | 1.5 | 400 | `--fg` | 面板正文、表单、对话框正文、编辑器（由 Monaco 自管） |
 | `--fs-md` | 14px | 1.4 | 600 | `--fg` | 对话框标题、卡片标题 |
@@ -143,7 +144,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 - 60% 的层次来自**位置与留白**（面板头 vs 内容、缩进 12px/层），不是字号。
 - 30% 来自**颜色档**（`--fg` → `--fg-muted` → `--fg-dim`，三档实测 11.0 / 6.7 / 5.2）。
 - 10% 才来自字号（10–16px 只跨 1.6 倍，再大就变营销页）。
-- 字重只用 400 / 500 / 600 三档。Mino 的 650 / 700 在 13px 系统字体上会糊（Windows 下 `Microsoft YaHei` 无 650 字重，会伪合成）。
+- 字重只用 400 / 500 / 600 三档，**700 只给工作台的品牌块、卡片标题与统计数字**（2026-11-22 实测：`Microsoft YaHei` 没有 800 字重，写 800 会被伪合成，所以原来那 8 处 800 全部降到 700）。Mino 的 650 在 13px 系统字体上会糊，不沿用。
 
 ### 1.4 间距与密度
 
@@ -176,16 +177,19 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 
 ### 1.5 圆角 / 阴影 / 动效
 
-**圆角四档**（现状各组件自己写，有的 3 有的 4 有的 6）：
+**圆角四档语义（2026-11-22 落地，实现见 `apps/web/src/styles/theme.css`）**：
 
 | 令牌 | 值 | 用在哪 |
 |---|---|---|
-| `--r-xs` | 3px | kbd、标签、`.tab__dot` 类小元件 |
-| `--r-sm` | 4px | 按钮、输入框、树行选中、日志级别块 |
-| `--r-md` | 6px | 卡片、弹层内的分组、代码块 |
-| `--r-lg` | 8px | 对话框、命令面板（最大档，不再往上） |
+| `--radius-sm` | 4px | 只给 ≤24px 高的内联元素：kbd、标签、`code`、`.tab__dot`、日志级别块 |
+| `--radius-control` | 11px | 按钮、输入框、下拉、`.icon-button`、页签 |
+| `--radius-row` | 12px | 列表行、消息气泡、卡片内的分块、弹层条目 |
+| `--radius-card` | 18px | 卡片、浮层（命令面板、断点菜单、内联编辑） |
+| `--radius-pill` | 999px | 胶囊：状态标、计数徽章、筛选 chip |
 
-> 判据：圆角 >8px 在 22–28px 行高里会吃掉 4–6px 有效宽度，并让相邻的两行「看起来像按钮」。Mino 的 10/14/18px 是为 ≥36px 的控件和卡片准备的，尺寸体系不同（§4 第 3 条）。
+> 判据：**按角色映射，不按数值凑档** —— 同一个元素类型在一屏里只能占一档。
+> 早期版本是 3/4/6/8（`--r-xs..--r-lg`）「越小越省宽度」的思路，落地时发现 4px 一刀切让按钮、输入框、卡片、行全都长一个样，层级只能靠标题字号区分；改成 4/11/12/18 之后「卡片 > 行 > 控件 > 内联」四层一眼可辨，代价是行高 22–28px 里要吃掉 4–6px 有效宽度（已用 12px 而不是 18px 折中）。
+> Mino 的 10/14/18px 是给 ≥36px 控件准备的，尺寸体系不同（§4 第 3 条），不直接搬。
 
 **阴影只留一档**：
 
@@ -209,13 +213,24 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 | 入场 / `rise` / `translateY(-1px)` / 图片 `scale` | **禁止** | Q1 |
 | 循环动画（Mino 空态图标 5s） | **禁止** | 永久占合成层；且违反 `prefers-reduced-motion` 的最佳实践 |
 
-全局兜底（现在只有个别组件处理）：
+全局兜底（2026-11-22 已落在 `theme.css` 末尾，组件不再各自判断）：
 
 ```css
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
 }
 ```
+
+> **不要写成 `animation: none` / `display: none`**：有些状态收尾是靠 `transitionend` / `animationend` 触发的，直接抹掉会让元素停在中间态（看起来像「界面卡住了」）。0.01ms 是「立刻到位」，事件照常派发。
 
 ### 1.6 容器三形态（行 / 段 / 卡）
 
@@ -225,7 +240,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 |---|---|---|---|---|
 | **行** `.row` | 高 22/28px，全宽 | 单行 flex，hover 换底色，左内边距随层级 +12px | 树、bot 列表、会话列表、作业表格行、日志 | 一屏 >50 个（Q1）→ 零装饰 |
 | **段** `.section` | 由 `.panel-header`(32px) + 内容组成 | 只有上下 1px 分隔线，无边框无底色 | 侧栏分区、详情页分段、设置页分组 | 段是「语义块」，不是「卡片」；不给它圆角和底色，否则一屏会浮起十几张卡 |
-| **卡** `.card` | 内边距 12px，`1px --border`，`--r-md`，**无阴影** | 头（14px/600）+ 体 + 可选脚 | **只有**总览页右列、能力面板摘要、对话框内部 | 卡片 > 8 张就要考虑改成行或表 |
+| **卡** `.card` | 内边距 12px，`1px --border`，`--radius-card`，**无阴影** | 头（14px/600）+ 体 + 可选脚 | **只有**总览页右列、能力面板摘要、对话框内部 | 卡片 > 8 张就要考虑改成行或表 |
 
 卡片的两条硬约束（防止 Mino 的卡片文化回流）：
 
@@ -343,7 +358,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 1. **三个页面都放编辑区**，不占侧栏（侧栏最大 420px，装不下多列表格），也不占右侧 Agent 栏（不动）。
 2. **布局数值全部进 `apps/web/src/lib/layout.ts`**（现有 12 个常量之外新增，不许在组件里写死 px，AGENTS.md §6）：
    `OVERVIEW_MAX_WIDTH=960`、`OVERVIEW_SIDE_WIDTH=280`、`ENTITY_ROW_HEIGHT=28`、`CAP_ROW_HEIGHT=24`、`SECTION_HEADER_HEIGHT=24`、`RUN_LEFT_WIDTH=240`、`RUN_RIGHT_WIDTH=280`、`LOG_ROW_HEIGHT=20`。
-3. **三个页面都 lazy**（首屏入口 2026-11-22 实测 388.18 kB / gzip 121.64 kB，与 `bottom-panel.tsx` 的试跑/设备/回放/作业同一处理方式）。
+3. **三个页面都 lazy**（首屏入口 2026-11-22 实测 399.48 kB / gzip 124.25 kB，与 `bottom-panel.tsx` 的试跑/设备/回放/作业同一处理方式）。
 
 ### 3.1 蓝图 1：项目总览
 
@@ -479,8 +494,8 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 | 6 | `.card-img{aspect-ratio:16/10}` + hover `img{transform:scale}` 过渡 .6s | 图片 + 缩放 = 体积 + 重绘；IDE 里没有「卡片配图」的语义 | 删除（§2.2 第 3 条） |
 | 7 | `.empty{padding:64px 24px;max-width:560px}` + `.empty-icon{60×60;radius 18px;5s 循环动画}` + `.empty-title{19px}` | 每天看 200 次的空态，64px 留白 + 循环动画都是噪音；5s 循环还违反 reduced-motion | `.empty-state`：24px/20px 图标/13px 标题，无动画（§1.7） |
 | 8 | `.btn{height:36px;radius:10px}` / `.chip{32px;radius:16px}` / `.tag{23px;radius:12px}` / `.btn.primary{渐变 + glow;hover translateY(-1px)}` | 36px 按钮在 22px 行高的列表里放不下；渐变+glow 让「主按钮」变成视觉焦点，而 IDE 的主操作通常是回车键 | 高 20/24/28px，radius 4px，实底无渐变；hover 只换底色 |
-| 9 | `--font:"Geist Variable",…`；`body{15px/1.55}` | 15px 在 12px 树行旁边会显得两套系统；webfont ≥40 kB 与首屏预算（2026-11-22 实测 388.18 kB/121.64 kB gzip）冲突 | 系统字体栈 + 13px/1.5；七档字号令牌（§1.3） |
-| 10 | 圆角 `--r-sm:7 / --r:10 / --r-lg:14 / --r-xl:18` | >8px 圆角吃掉 4–6px 有效宽度；同一屏里 7/10/14 三档并存会让「哪层更高」变得不可读 | 3/4/6/8 四档，按元件大小唯一映射（§1.5） |
+| 9 | `--font:"Geist Variable",…`；`body{15px/1.55}` | 15px 在 12px 树行旁边会显得两套系统；webfont ≥40 kB 与首屏预算（2026-11-22 实测 399.48 kB/124.25 kB gzip）冲突 | 系统字体栈 + 13px/1.5；七档字号令牌（§1.3） |
+| 10 | 圆角 `--r-sm:7 / --r:10 / --r-lg:14 / --r-xl:18` | 同一屏里三档并存会让「哪层更高」变得不可读；但 4px 一刀切又让卡片和输入框分不出层级 | 4/11/12/18/999 五档，按元件角色唯一映射（§1.5） |
 | 11 | 阴影 `--shadow-xs/sm/shadow/lg` + `--hi` inset 高光 | 深色底上黑色阴影几乎不可见，只剩开销；inset 高光在密排里是噪声 | 只留 `--shadow-pop`（浮层：8/24 + 1px 描边），其余一律 1px 边框 |
 | 12 | `.page-body>*` 逐条 `rise` 入场（delay 40/80/120/160/200ms） | 每次切换页面重播 → 用户要等 200ms 才读全；Q1 | 无入场动画；页签切换 ≤120ms opacity |
 | 13 | `backdrop-filter:blur(10–12px)` 浮层（`.ph-cover-acts`、`.doc-top` sticky 44px、`.ph-pop`） | 全屏模糊在低端机掉帧；IDE 浮层多为键盘驱动（打开即输入），模糊只增加渲染开销 | 实底 `--bg-panel` + `--shadow-pop`；对话框背后最多 85% 不透明遮罩，不做 blur |
@@ -505,7 +520,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 |---|---|
 | `apps/web/src/lib/layout.ts` 是布局唯一真源（AGENTS.md §6） | 新增 8 个常量（§3.0），组件里不许出现 px 字面量 |
 | CSS 每条都要写中文「为什么这样而不是那样」注释（现状密度） | 新样式必须同密度；否则 review 时无法判断是设计还是随手 |
-| 首屏入口 388.18 kB / gzip 121.64 kB（2026-11-22 实测），重依赖 lazy | 总览/能力/运行三个页面**全部 lazy** |
+| 首屏入口 399.48 kB / gzip 124.25 kB（2026-11-22 实测），重依赖 lazy | 总览/能力/运行三个页面**全部 lazy** |
 | 硬规则 11：只有 `workspace` / `agent` / `run` 三个 store，不许互相改 | 总览页读 `run-store`（bot 状态）+ `workspace-store`（项目/文件），**只读**；动作一律走 `lib/ipc.ts` 的 `dispatch` |
 | 契约改动：`dto` → `cargo xtask gen` → `apps/web` 消费点，三处同批（硬规则 4 / 坑 30） | §3.2 的「装配/授权」两列要么等新命令，要么显示 `—`，**不许手写 TS 类型** |
 | 每个 feature 有错误边界与空态（§6） | 三个新页面各一个 `ErrorBoundary` + `.empty-state` |

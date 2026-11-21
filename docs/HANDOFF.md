@@ -61,7 +61,16 @@
 > - **设置面诚实 + 三态主题**：删「M0 只读 / 主题 M1 接入 / 深色（固定）」三句假文案，改成浅色 / 深色 / **跟随系统**三选一（`lib/theme.ts` 的 `setThemePreference` 返回 `{preference, resolved, persisted}`，`onSystemThemeChange` 监听 `prefers-color-scheme`；偏好独立存 `hbot.ide.theme-preference`，老存档零迁移）；面板里如实写出「编辑器配色要等下一次主题切换」。
 > - 判据：`pnpm --dir apps/web run check` 绿（**65 文件 / 756 用例**，基线 60/662），首屏入口 **388.18 kB / gzip 121.64 kB**（比批次 1/2/3/5 那次 381.60 kB 涨 6.58 kB，来自首页轮询、命令面板派生与设置面）。新增测试文件 `lib/layout.test.ts`(12) / `lib/keybindings.test.ts`(15) / `lib/theme.test.ts`(19) / `features/settings/settings-view.test.tsx`(9) / `features/workbench/jobs-board-view.test.tsx`(2)。
 > - 剩余：批次 8（P2 打磨）。**文件选择器刻意不做**：`crates/hbot-desktop` 没有 `tauri-plugin-dialog`，`src/lib.rs:409` 明确写过「不为失败路径多背一个插件依赖」，做它等于新增插件依赖或自己写 `IFileOpenDialog` 的 COM 代码，属「新依赖 / 新 unsafe」，等决定。
-> - 已知风险（子代理自报，未修）：① `applyTheme` 的「回声 vs 明确选择」靠已渲染值判定，会话中途系统换色后点切换可能像没反应；② 行内级别列宽写死 44px（`app.css`），`·DEBUG` 在 10px 下可能贴边，留给批次 8；③ 首页轮询只在首页挂载时跑，多面同时读作业不去重。
+> - 已知风险（子代理自报，未修）：① `applyTheme` 的「回声 vs 明确选择」靠已渲染值判定，会话中途系统换色后点切换可能像没反应；② 行内级别列宽写死 44px（`app.css`），`·DEBUG` 在 10px 下可能贴边（批次 8 已改 52px）；③ 首页轮询只在首页挂载时跑，多面同时读作业不去重。
+
+> **2026-11-22 02:17 补充：批次 8 落地 —— UI 审计八批全部完成。** 三路子代理并行（样式 / Agent 行为 / 空态），lead 合流复跑闸门。
+> - **样式收口**：`theme.css` 圆角令牌从 2 个扩到 5 个（`--radius-sm` 4px / `--radius-control` 11px / `--radius-row` 12px / `--radius-card` 18px / `--radius-pill` 999px），`app.css` 与 `mino.css` 里八种零散值按角色归并（含 1 处 `@media` 写在基础规则之前导致窄屏字号从未生效）；`.button` 几何对齐 `.wb-btn`（padding 6/11、字重 600、底 `--bg-elevated`）—— 之前两套按钮长得不一样；`.icon-button` 与日志工具栏补 24×24 命中区；日志级别列 44 → 52px（`·DEBUG` 此前贴边）；全局 `@media (prefers-reduced-motion: reduce)` 落在 `theme.css` 末尾（0.01ms 而非 `animation:none`，`transitionend` 照常派发）；字重 800 全降 700（`Microsoft YaHei` 无 800，浏览器伪合成）；删 8 处 `text-transform: uppercase`（中文没大小写，混排下只对英文生效），字距 .06em → .04em；accent 收义（静态数字改 `--fg`、日志 INFO 去掉强调色改中性梯度、试跑回复左边框改 `--border-strong`）；补 `.wb-check--muted` 规则（组件用了、样式表从没有）。
+> - **对比度守卫**：新增 `apps/web/src/lib/theme-contrast.test.ts`（54 例），读真 CSS 解析浅/深两套令牌算 WCAG 比值，覆盖 7 组组合（正文 15.52/15.99、dim 5.53/5.87、accent 4.69/8.31、`accent-on-soft` 4.99/5.59、`ok-text` 5.65/7.03、`danger-text` 5.63/5.35、`border-strong` 3.21/3.38）。**故意把 `--fg-dim` 改坏验证过会红（7 条失败）**，再改回。
+> - **Agent 栏行为**（视觉不动）：「＋ 新会话」在「这一轮没结束 / 有审批待答 / 有待审阅改动」时**直接禁用**并给 title，`agentStore.newSession` 的拒绝分支保留作兜底；消息流加「跟随 + 上滚暂停 + 跳到最新」（判据直接复用 `lib/log-window.ts` 的 `isAtBottom`，没有第二套数学）；删掉恒假的空态分支（`messages` 初始就是欢迎语，没有任何路径清空它）；审批卡片 `role="alertdialog"`，**焦点只在用户没在打字时移进去**（异步审批抢焦点会吞字），打字态只播报；`diff-card` 加 24 行折叠预览 + 展开全部；新增 `lib/focus-trap.ts`（`focusableWithin` / `nextFocusIndex` / `useFocusTrap`）接到项目对话框与设备授权对话框，Esc 与焦点归还统一。
+> - **空态与去重**：会话 / 渠道 / 看板 / 能力四面的空态都补「下一步动作」（去首页启动、打开 `hbot.json` / `bots.json`）；读取状态改成三态（未就绪 `—` + `role="status"` / 就绪 / 失败 `role="alert"` + 重试），渠道面还区分「读到 0 条」与「全是 problem」；`lib/bot-board.ts` 的 `clockOf` 删除，统一用 `lib/format.ts` 的 `formatClock`（并把 `0` 当「未设置」哨兵处理）；`lib/log-window.ts` 顶部写明「窗口数学必须脱离 DOM 才能在 node 里测」的豁免理由（`LOG_LIST_GUTTER` 实际在 `features/run/run-log-virtual.ts`）。
+> - 判据：`pnpm --dir apps/web run check` **EXIT=0**（**69 文件 / 843 用例**，基线 65/756），首屏入口 **399.48 kB / gzip 124.25 kB**（+11.30 kB，来自 54 例对比度测试随 import 图进不了首屏的部分为零，主要涨在焦点陷阱与 agent 面板逻辑）。三路子代理自跑合计 54 + 45 + 31 例。
+> - 新坑：[pitfalls 155–157](pitfalls.md)（媒体查询写在基础规则之前等于没写；守卫测试必须证明「改坏会红」；样式与行为分家时，行为侧引用的新类名没有样式落点）。
+> - 八批至此全完成。**仍未做的两件**：① 打开项目的文件选择器（要新增 `tauri-plugin-dialog` 或自写 `IFileOpenDialog`，属新依赖/新 unsafe，等决定）；② 圆角从 3/4 提到 11/12 会明显改变密度观感，**没有真机截图证据**，视觉验收仍待看。
 
 ---
 
@@ -123,7 +132,7 @@ cargo test -j 2 --workspace              # 当前 2053 passed / 0 failed / 128 t
 pnpm --dir apps/web run check            # 当前 49 文件 / 438 用例
 ```
 
-现状：**六道全绿**（2026-11-22 实测，`rustc 1.100.0`，2053 passed / 128 target / web 65 文件 756 用例）。
+现状：**六道全绿**（2026-11-22 实测，`rustc 1.100.0`，2053 passed / 128 target / web 69 文件 843 用例）。
 **Rust 版本已钉死**：`rust-toolchain.toml` 的 `channel = "1.100.0"` 与 `ci.yml` 四处 `dtolnay/rust-toolchain@1.100.0`
 必须一起改（原来两处都写 `stable`，导致 CI 的 clippy 比本地新、只报在 CI，见 `docs/pitfalls.md` 坑 115）。
 `apps/web/src/generated/*.ts` **要入库**；

@@ -2,7 +2,7 @@
 
 给进入这个仓库的 Agent / 新人。**只写“在哪改、什么不能做、踩过什么坑”**，不重复 README 的产品介绍。
 
-当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地**（2053 个 Rust 测试 / 128 个 target / web 65 文件 756 用例 / 六道闸门全绿）。最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
+当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地**（2053 个 Rust 测试 / 128 个 target / web 69 文件 843 用例 / 六道闸门全绿）。最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
 
 ---
 
@@ -28,7 +28,7 @@
 |---|---|---|
 | 0 | `docs/HANDOFF.md` | **接手时先看这一份**：决策权在 lead、工作方式、六道闸门现状、已完成/剩余、外部依赖。它是快照，冲突以本文件与 `04` 为准 |
 | 1 | 本文件 | 规则与地图 |
-| 1.5 | [`docs/pitfalls.md`](docs/pitfalls.md) | **154 条坑全表**（编号稳定）：改任何热点模块前先按编号搜一遍 |
+| 1.5 | [`docs/pitfalls.md`](docs/pitfalls.md) | **157 条坑全表**（编号稳定）：改任何热点模块前先按编号搜一遍 |
 | 2 | `docs/03-directory.md` | 改动落点、命名、依赖方向 |
 | 3 | `docs/02-architecture.md` | 消息链路、Agent、沙箱、存储、安全 |
 | 4 | `docs/06-ide.md` | IDE 布局、编辑器、Agent Diff、运行/调试 |
@@ -84,11 +84,11 @@
 cargo xtask gen                 # 重新生成 TS 契约与 hbot.d.ts（生成物要入库）
 cargo test -p hbot-agent        # 单 crate
 cargo clippy -p hbot-code -- -D warnings
-pnpm -C apps/web check          # tsc --noEmit + biome
+pnpm -C apps/web check          # 别名，等价于 pnpm --dir apps/web run check
 pnpm -C apps/web test
 ```
 
-- 不要用 `npm`；UI 包管理是 pnpm。
+- 不要用 `npm`；UI 包管理是 pnpm。`apps/web` 的 `check` = `tsc --noEmit && node scripts/check-ipc-no-any.mjs && vitest run && vite build`（**没有 biome**，别写「tsc + biome」）。
 - 不要在核心 crate 里加 Node 工具链。
 - 生成物有 diff 就提交，别只改 Rust 不改 TS。
 
@@ -150,7 +150,7 @@ adapter → normalize → INSERT inbound (UNIQUE bot_id, external_id)
 
 - 服务端状态用 TanStack Query；Zustand 只放纯 UI 状态。**已定三个 store：**`workspaceStore`（文件/标签/脏/布局）、`agentStore`（消息/Diff/审批）、`runStore`（bot 状态/日志）。三者只经 `lib/ipc` 的 `dispatch`/事件协作，**禁止互相 import 或直接改对方状态**。
 - 只经 `lib/ipc.ts` 的 `dispatch`；不直接 `fetch`/WebSocket。
-- Monaco、图表等重依赖动态 `import`；首屏不静态引入（2026-11-22 实测入口 388.18 kB / gzip 121.64 kB，Monaco 走 lazy chunk）。这个数字比文档里记的 258 kB 大了不少，但**未逐项归因**：期间新增了工作台多个面、清单校验与体检判据，不全是本轮涨的。要往上加就先跑一次 `pnpm --dir apps/web run build` 看实际数字，别照抄旧值。
+- Monaco、图表等重依赖动态 `import`；首屏不静态引入（2026-11-22 实测入口 399.48 kB / gzip 124.25 kB，Monaco 走 lazy chunk）。这个数字比文档里记的 258 kB 大了不少，但**未逐项归因**：期间新增了工作台多个面、清单校验与体检判据，不全是本轮涨的。要往上加就先跑一次 `pnpm --dir apps/web run build` 看实际数字，别照抄旧值。
 - **文件命名 kebab-case**（`editor-surface.tsx`、`workspace-store.ts`），组件导出用 PascalCase（`EditorSurface`）；`App.tsx` 例外保留。hook 用 `use-*.ts`。
 - 不用 `any`、`@ts-ignore`；确有需要写 `unknown` + 收窄。
 - 每个 feature 有错误边界与空状态；不把异常抛到白屏。
@@ -160,7 +160,7 @@ adapter → normalize → INSERT inbound (UNIQUE bot_id, external_id)
 
 ## 7. 已踩过的坑
 
-全表（154 条）在 **[`docs/pitfalls.md`](docs/pitfalls.md)** —— 那里编号稳定，代码注释与
+全表（157 条）在 **[`docs/pitfalls.md`](docs/pitfalls.md)** —— 那里编号稳定，代码注释与
 设计文档里的「坑 66」「坑 69」都指向它。**新增一条写进那个文件**，不要在这里追加。
 
 改代码之前至少扫一眼下面 12 条：它们全是「不报错、只是悄悄失效」那一类，出事最难查。
