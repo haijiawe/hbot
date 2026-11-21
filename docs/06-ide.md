@@ -100,8 +100,6 @@
 
 视觉语言与设计令牌（配色、对比度、17 条不可借用项）见 [11-ui-language-bot-workbench.md](11-ui-language-bot-workbench.md)；面本身没有组件测试，理由写在 `apps/web/src/features/workbench/README.md`。
 
-视觉语言与设计令牌（配色、对比度、17 条不可借用项）见 [11-ui-language-bot-workbench.md](11-ui-language-bot-workbench.md)；面本身没有组件测试，理由写在 `apps/web/src/features/workbench/README.md`。
-
 ### 2.2 视觉重做：把 Mino 的界面搬过来（2026-11-21）
 
 用户看过第一版（只在侧栏加了六个面、外观仍是旧的深色 IDE）后明确要求：**先把 Mino 的界面整套搬过来，再改造**。于是把 `apps/web` 的外观换成 Mino 的语言，右侧 Agent 栏与底部面板的功能一行未动。
@@ -119,7 +117,7 @@
 
 **刻意没有搬**：侧栏宽度过渡（420ms 会拖 Monaco 重排）、径向渐变光晕、`rise` 入场动画、webfont、大封面图与插画空态、`backdrop-filter` 模糊、按页面 40–200ms 逐条延迟的入场。理由仍是 [11](11-ui-language-bot-workbench.md) §4.2 的三条预算（装饰 / 动效 / 意义），这三条用户没有要求改。
 
-判据：`pnpm --dir apps/web run check` 绿（60 文件 / 662 用例）；浅深两套都能在 headless Edge 里截到（`_recovery/mino-{1,2,3}-*.png`），实测 `documentElement.dataset.theme` 随按钮切换、卡片 `border-radius:18px`、`body` 14px。首页重排后的截图是 `_recovery/face3-home.png`（上半：身份 + 六项体检）与 `_recovery/face3-home-lower.png`（下半：四个数字 + 最近日志 + 下一步），启动态是 `_recovery/face3-home-running.png`；两个整页面为 `_recovery/face2-{board,docs}.png`，底部日志筛选工具栏为 `_recovery/face2-logs-toolbar.png`（走真流程：试跑注入 → 日志落地 → 关键词筛选）。
+判据：`pnpm --dir apps/web run check` 绿（65 文件 / 756 用例）；浅深两套都能在 headless Edge 里截到（`_recovery/mino-{1,2,3}-*.png`），实测 `documentElement.dataset.theme` 随按钮切换、卡片 `border-radius:18px`、`body` 14px。首页重排后的截图是 `_recovery/face3-home.png`（上半：身份 + 六项体检）与 `_recovery/face3-home-lower.png`（下半：四个数字 + 最近日志 + 下一步），启动态是 `_recovery/face3-home-running.png`；两个整页面为 `_recovery/face2-{board,docs}.png`，底部日志筛选工具栏为 `_recovery/face2-logs-toolbar.png`（走真流程：试跑注入 → 日志落地 → 关键词筛选）。
 
 
 ---

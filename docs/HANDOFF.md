@@ -51,6 +51,18 @@
 > - 判据：`pnpm --dir apps/web run check` 绿（**60 文件 / 662 用例**，基线 55/491）；首屏入口实测 **381.60 kB / gzip 119.21 kB**（文档旧值 258 kB/81 kB，两者之间还有前几轮的工作台面，未逐项归因；AGENTS §6 已改成「先实测再引用」）。新坑 [pitfalls 150–152](pitfalls.md)。
 > - 剩余：批次 6 的 P1-2 首页轮询与 P1-10 尾部、批次 7（layout 钳制 / 快捷键守卫 / 命令面板兜底 / 文件选择器 / 设置面诚实）、批次 8（P2 打磨）。
 
+> **2026-11-22 02:05 补充：批次 6 与批次 7 落地（八批中的 6/7）。** 两路子代理并行，lead 合流并复跑全量闸门。
+> - **首页自更新**（P1-2）：`features/workbench/home-view.tsx` 快照改 5 s 轮询 + `busy` 防堆积，bot 状态变化立即重读；`snapshotReady` 把「加载中」与「真的 0」拆开（未就绪显示 `—` + `role="status"`「正在读取作业与等待…」），失败保留上一批真实数字只挂一行错。没有引入 react-query（不许加依赖）。
+> - **术语统一**（P1-10）：`lib/log-filter.ts` 加 `LOG_LEVEL_MARKS`（·DEBUG / ▸INFO / ▲WARN / ■ERROR）——颜色之外的第二重编码，中文进 `aria-label`；看板空态「Bot 面」→「首页」；`lib/job-board.ts` 补 `waitStateLabel`/`waitScopeLabel`（未知值原样返回，不吞）。
+> - **体检能指到文件**：`lib/bot-health.ts` 的 `HealthItem` 加 `file`，`fileOf()` 统一补齐（清单/能力 → `hbot.json`，渠道 → `bots.json`，入口/钩子 → 清单声明的入口）；首页「去修」先 `openFile(相对路径)`，打不开才退回 `item.goto` 切面。
+> - **最小窗口**（P1-9）：`lib/layout.ts` 加 `EDITOR_MIN_WIDTH=320` 与 `freeWidthForPanels(viewportWidth, sidebarVisible)`，`resolveLayout(state, viewportWidth?)` 在「侧栏 + Agent」超出时先压 Agent、再折叠；`App.tsx` 只加 `window.innerWidth` 状态与 resize 监听。`lib/layout.test.ts` 钉住 960/1000/1280/1440/1920 下编辑区恒 ≥320。
+> - **快捷键守卫**（P1-8）：`app/use-global-keybindings.ts` 的 `TYPING_GUARDED` 只含启停两条，输入焦点（input/textarea/contenteditable/编辑器）里不触发；`Ctrl+S` / `Ctrl+Shift+P` 仍照 VS Code 生效。
+> - **命令面板兜底**：`features/command-palette/command-palette.tsx` 的 15 条键位全部从 `lib/keybindings.ts` 派生（`PaletteBoundId` 排除自身与格式化），补 F8 / Shift+F8；侧栏面清单由 `SIDEBAR_VIEWS` 生成。
+> - **设置面诚实 + 三态主题**：删「M0 只读 / 主题 M1 接入 / 深色（固定）」三句假文案，改成浅色 / 深色 / **跟随系统**三选一（`lib/theme.ts` 的 `setThemePreference` 返回 `{preference, resolved, persisted}`，`onSystemThemeChange` 监听 `prefers-color-scheme`；偏好独立存 `hbot.ide.theme-preference`，老存档零迁移）；面板里如实写出「编辑器配色要等下一次主题切换」。
+> - 判据：`pnpm --dir apps/web run check` 绿（**65 文件 / 756 用例**，基线 60/662），首屏入口 **388.18 kB / gzip 121.64 kB**（比批次 1/2/3/5 那次 381.60 kB 涨 6.58 kB，来自首页轮询、命令面板派生与设置面）。新增测试文件 `lib/layout.test.ts`(12) / `lib/keybindings.test.ts`(15) / `lib/theme.test.ts`(19) / `features/settings/settings-view.test.tsx`(9) / `features/workbench/jobs-board-view.test.tsx`(2)。
+> - 剩余：批次 8（P2 打磨）。**文件选择器刻意不做**：`crates/hbot-desktop` 没有 `tauri-plugin-dialog`，`src/lib.rs:409` 明确写过「不为失败路径多背一个插件依赖」，做它等于新增插件依赖或自己写 `IFileOpenDialog` 的 COM 代码，属「新依赖 / 新 unsafe」，等决定。
+> - 已知风险（子代理自报，未修）：① `applyTheme` 的「回声 vs 明确选择」靠已渲染值判定，会话中途系统换色后点切换可能像没反应；② 行内级别列宽写死 44px（`app.css`），`·DEBUG` 在 10px 下可能贴边，留给批次 8；③ 首页轮询只在首页挂载时跑，多面同时读作业不去重。
+
 ---
 
 ## 0. 决策权在父代理（最重要的一条）
@@ -111,7 +123,7 @@ cargo test -j 2 --workspace              # 当前 2053 passed / 0 failed / 128 t
 pnpm --dir apps/web run check            # 当前 49 文件 / 438 用例
 ```
 
-现状：**六道全绿**（2026-11-22 实测，`rustc 1.100.0`，2053 passed / 128 target / web 60 文件 662 用例）。
+现状：**六道全绿**（2026-11-22 实测，`rustc 1.100.0`，2053 passed / 128 target / web 65 文件 756 用例）。
 **Rust 版本已钉死**：`rust-toolchain.toml` 的 `channel = "1.100.0"` 与 `ci.yml` 四处 `dtolnay/rust-toolchain@1.100.0`
 必须一起改（原来两处都写 `stable`，导致 CI 的 clippy 比本地新、只报在 CI，见 `docs/pitfalls.md` 坑 115）。
 `apps/web/src/generated/*.ts` **要入库**；
@@ -352,7 +364,7 @@ JS 数字绑定 SQLite 时整数/浮点要分开（坑 92），写超 10000 行�
 cd E:\HBot-Next
 git log --oneline -5                                     # 确认 HEAD 是 shutdown 那一批或更新
 $env:CARGO_TARGET_DIR='E:\hbot-target\gate'
-cargo test -j 2 --workspace                              # 基线：2053 passed / 128 target（web：60 文件 662 用例）
+cargo test -j 2 --workspace                              # 基线：2053 passed / 128 target（web：65 文件 756 用例）
 ```
 
 1. 读 `docs/07-bot-runtime-blueprint.md` 的 **§3 能力表 + §3.4 send/notify + §3.5 webhook + §4.5 jobs + §4.6 lifecycle + §5.2 session + §5.3 sql + §11 落地顺序**（这是本轮的施工图）。
