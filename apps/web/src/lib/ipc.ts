@@ -475,7 +475,9 @@ export function onEvent(handler: CoreEventHandler): () => void {
       unsubscribe = off
     })
     .catch((error: unknown) => {
-      console.error('[ipc] 订阅核心事件失败', error)
+      // 桌面端最常见的原因是 `crates/hbot-desktop/capabilities/default.json` 缺 `core:default`：
+      // 那时 `plugin:event|listen` 被 ACL 拒，事件一条都到不了，而 UI 上一切看起来正常（坑 162）。
+      console.error('[ipc] 订阅核心事件失败（桌面端通常是 capabilities 缺 core:default）', error)
     })
 
   return () => {

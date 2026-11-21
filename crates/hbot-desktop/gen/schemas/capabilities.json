@@ -1,1 +1,1 @@
-{}
+{"default":{"identifier":"default","description":"主窗口的基础权限。最要紧的是 core:event:default —— 没有它 plugin:event|listen 会被拒，界面永远收不到核心事件（run.log / bot.status / agent.delta / approval.request / device.request / debug.paused / diagnostics 全部哑掉，只剩下命令快照）。","local":true,"windows":["main"],"permissions":["core:default"]}}
