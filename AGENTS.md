@@ -150,7 +150,7 @@ adapter → normalize → INSERT inbound (UNIQUE bot_id, external_id)
 
 - 服务端状态用 TanStack Query；Zustand 只放纯 UI 状态。**已定三个 store：**`workspaceStore`（文件/标签/脏/布局）、`agentStore`（消息/Diff/审批）、`runStore`（bot 状态/日志）。三者只经 `lib/ipc` 的 `dispatch`/事件协作，**禁止互相 import 或直接改对方状态**。
 - 只经 `lib/ipc.ts` 的 `dispatch`；不直接 `fetch`/WebSocket。
-- Monaco、图表等重依赖动态 `import`；首屏不静态引入（2026-11-22 实测入口 381.60 kB / gzip 119.21 kB，Monaco 走 lazy chunk；这个数字比 2026-11-21 的 258 kB 大了一截，涨在全量清单校验与体检判据上，再往上加要有取舍）。
+- Monaco、图表等重依赖动态 `import`；首屏不静态引入（2026-11-22 实测入口 381.60 kB / gzip 119.21 kB，Monaco 走 lazy chunk）。这个数字比文档里记的 258 kB 大了不少，但**未逐项归因**：期间新增了工作台多个面、清单校验与体检判据，不全是本轮涨的。要往上加就先跑一次 `pnpm --dir apps/web run build` 看实际数字，别照抄旧值。
 - **文件命名 kebab-case**（`editor-surface.tsx`、`workspace-store.ts`），组件导出用 PascalCase（`EditorSurface`）；`App.tsx` 例外保留。hook 用 `use-*.ts`。
 - 不用 `any`、`@ts-ignore`；确有需要写 `unknown` + 收窄。
 - 每个 feature 有错误边界与空状态；不把异常抛到白屏。

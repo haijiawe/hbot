@@ -124,7 +124,7 @@ Q5 的后半句是这次「低对比度」要求的正面表述：低对比 ≠ 
 
 字体族**不变**（`--font-ui` 系统字体栈 / `--font-mono` JetBrains Mono→Cascadia→Consolas）。不引入 Geist Variable 或任何 webfont：
 
-> 实测：`apps/web` 首屏入口 2026-11-22 已是 381.60 kB / gzip 119.21 kB（2026-11-21 写作时为 258 kB / 81 kB，见 AGENTS.md §6），Monaco 已经是 lazy chunk；基线越大，webfont 的 +40 kB 越难接受。一个中英混排 webfont 子集 ≥40 kB，换来的「品牌感」在每天 8 小时的界面里不可见，而 `--font-ui` 里已经有 `Microsoft YaHei` 覆盖中文（Q1：字体是全局最高频元素，任何全局换字体都要按性能预算审）。
+> 实测：`apps/web` 首屏入口 2026-11-22 已是 381.60 kB / gzip 119.21 kB（写作时记的是 258 kB / 81 kB，期间还有别的新增，见 AGENTS.md §6），Monaco 已经是 lazy chunk；基线越大，webfont 的 +40 kB 越难接受。一个中英混排 webfont 子集 ≥40 kB，换来的「品牌感」在每天 8 小时的界面里不可见，而 `--font-ui` 里已经有 `Microsoft YaHei` 覆盖中文（Q1：字体是全局最高频元素，任何全局换字体都要按性能预算审）。
 
 **七档字号（新增为令牌，现在散在 421 条规则里）**：
 

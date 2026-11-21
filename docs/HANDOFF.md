@@ -48,7 +48,7 @@
 > - **消灭假绿灯**（P0-6/4/5）：`lib/bot-manifest.ts` 170 → 1077 行，`validateManifest()` 逐条镜像核心（`deny_unknown_fields`、`limits` 四条上界、timer/jobs/webhook 规则），返回 `ManifestIssue{path,message,suggestion}`；`lib/bots-file.ts` 62 → 371 行，按核心读 `url`（不再是 `ws`）；能力面拆「声明 / 授权 / 装配」三层，设备授权改读 `permissions.device`。
 > - **可达性**（P1-4/5/6/7）：`theme.css` 调 `--border-strong` / `--fg-dim`、新增 `--ok-text`/`--danger-text`/`--accent-on-soft`（浅深各 23 项对比度 0 失败）；`app.css` 删 6 处 `outline:none`、彩色 `rgba` 改 `color-mix`；`status-dot` 的 `starting` 改成空心环；`activity-bar.tsx` 五个入口换成 16×16 内联 SVG 图标。
 > - **顺带修的真 bug**：`docs-view.tsx` 的 `pickDocs` 每渲染新建对象导致反复读文件；`lib/use-bot-health.ts` 没传 `channelsRaw` 让首页渠道项恒 warn；删死文件 `features/workbench/bot-status.ts`。
-> - 判据：`pnpm --dir apps/web run check` 绿（**60 文件 / 662 用例**，基线 55/491）；首屏入口实测 **381.60 kB / gzip 119.21 kB**（2026-11-21 为 258 kB/81 kB，涨在清单校验与体检判据上，已写进 AGENTS §6）。新坑 [pitfalls 150–152](pitfalls.md)。
+> - 判据：`pnpm --dir apps/web run check` 绿（**60 文件 / 662 用例**，基线 55/491）；首屏入口实测 **381.60 kB / gzip 119.21 kB**（文档旧值 258 kB/81 kB，两者之间还有前几轮的工作台面，未逐项归因；AGENTS §6 已改成「先实测再引用」）。新坑 [pitfalls 150–152](pitfalls.md)。
 > - 剩余：批次 6 的 P1-2 首页轮询与 P1-10 尾部、批次 7（layout 钳制 / 快捷键守卫 / 命令面板兜底 / 文件选择器 / 设置面诚实）、批次 8（P2 打磨）。
 
 ---
