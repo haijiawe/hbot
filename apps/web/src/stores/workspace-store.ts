@@ -320,8 +320,34 @@ function withPrefs(
   return error === null ? patch : { ...patch, error }
 }
 
+/**
+ * 「整页面」判据：这几个面把主编辑区整块占掉（`app/App.tsx` 的 `renderPage`）。
+ *
+ * 只有一份清单：`renderPage` 渲染哪几面、`openFile` 要不要先切回 `explorer`，都读这里，
+ * 免得"哪些面占满编辑区"在 store 与外壳里各维护一份（任务书 §1.2 坑 148/149）。
+ */
+const FULL_PAGE_VIEWS: readonly SidebarView[] = ['home', 'board', 'docs']
+
+/** 这个侧栏面是不是整页面（是 → 编辑区被它占掉，跳文件必须先切回 `explorer`）。 */
+export function isFullPageView(view: SidebarView): boolean {
+  return FULL_PAGE_VIEWS.includes(view)
+}
+
 /** 启动时先读回来的布局快照（同步读，首帧就是上次离开时的样子）。 */
 const initialPrefs = readPrefs()
+
+/**
+ * 保存成功之后重算"从磁盘派生"的两份视图：清单（`hbot.json`）与诊断。
+ *
+ * 为什么必须做（任务书 §7 P1-3）：坑 60 —— 核心侧改了 `hbot.json` 会重建 isolate，
+ * Web 这边不重读就还在显示上一版的声明；诊断同理，编辑之后行号会漂。
+ * 为什么不会成环：两个 refresh 只读（`fs.read` / `diagnostics`），不写盘、不触发保存；
+ * 它们各自把失败写进 `manifestError` / `error`，这里也不 await —— 保存不该等一轮读盘。
+ */
+function refreshAfterSave(get: () => WorkspaceState): void {
+  void get().refreshManifest()
+  void get().refreshDiagnostics()
+}
 
 export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   rootName: 'hbot-project',
@@ -382,20 +408,27 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     const existing = get().tabs.find((tab) => tab.path === path)
     if (existing) {
       set({ activePath: path })
-      return
+    } else {
+      try {
+        const result = await dispatch({ type: 'fs.read', path })
+        set((state) => ({
+          contents: { ...state.contents, [path]: result.content },
+          saved: { ...state.saved, [path]: result.content },
+          tabs: [...state.tabs, { path, dirty: false, version: result.version }],
+          activePath: path,
+          error: null,
+        }))
+      } catch (error) {
+        set({ error: `打开 ${path} 失败：${errorMessage(error)}` })
+        // 没打开就没有"目标"可言：别把用户从首页/文档踢走，保持他刚才所在的页。
+        return
+      }
     }
-    try {
-      const result = await dispatch({ type: 'fs.read', path })
-      set((state) => ({
-        contents: { ...state.contents, [path]: result.content },
-        saved: { ...state.saved, [path]: result.content },
-        tabs: [...state.tabs, { path, dirty: false, version: result.version }],
-        activePath: path,
-        error: null,
-      }))
-    } catch (error) {
-      set({ error: `打开 ${path} 失败：${errorMessage(error)}` })
-    }
+    // 导航不变量：跳转必须保证目标可见（任务书 §3.1）。首页 / 看板 / 文档是整页面，
+    // 它们把编辑区整块占掉 —— 不先切回 `explorer`，用户看到的是"点了没反应"
+    // （搜索结果、调试栈帧、Agent Diff 的「打开文件」全走这条路）。
+    // 只对整页面动手：能力 / 渠道 / 会话 / 设置这些面编辑区本来就在，不该被抢走。
+    if (isFullPageView(get().sidebarView)) get().setSidebarView('explorer')
   },
 
   async openAt(path, line) {
@@ -636,6 +669,8 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
         ),
         error: null,
       }))
+      // 磁盘变了：清单与诊断都得重算（坑 60：核心已按新清单热重载，Web 必须跟上）。
+      refreshAfterSave(get)
     } catch (error) {
       set({ error: `保存 ${activePath} 失败：${errorMessage(error)}` })
     }
@@ -644,6 +679,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   async saveAll() {
     const { tabs } = get()
     const dirtyPaths = tabs.filter((tab) => tab.dirty).map((tab) => tab.path)
+    let wrote = false
     for (const path of dirtyPaths) {
       const content = get().contents[path]
       if (content === undefined) continue
@@ -656,11 +692,14 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
           ),
           error: null,
         }))
+        wrote = true
       } catch (error) {
         // 逐个上报，不中断其他文件的保存（docs/06 §4.2：全有或全无由核心事务保证）。
         set({ error: `保存 ${path} 失败：${errorMessage(error)}` })
       }
     }
+    // 一批保存只刷一次派生视图：按文件重复读盘没有意义（清单与诊断都是项目级的）。
+    if (wrote) refreshAfterSave(get)
   },
 
   setTheme(theme) {

@@ -21,7 +21,7 @@
 | `conversations` | `conversations-view.tsx` | `bot_conversations` 命令 |
 | `board`（整页面） | `jobs-board-view.tsx` | `bot_jobs` 只读快照（`BOARD_LIMIT=60`）+ `bot_waits`（`WAIT_LIMIT=64`），分列逻辑在 `lib/job-board.ts` |
 | `docs`（整页面） | `docs-view.tsx` | `workspace.tree` 挑文档扩展名（`lib/doc-list.ts`）+ `fs.read` / `fs.write` |
-| 共用 | `bot-status.ts` | 五态标签与状态点类名（颜色不是唯一信号：降级是空心环） |
+| 共用 | `lib/bot-action.ts` | 五态标签、启停主动作与状态点类名（唯一判据；颜色不是唯一信号：降级与启动中都是空心环） |
 
 清单的解析在 `lib/bot-manifest.ts`，bots.json 的解析在 `lib/bots-file.ts`，健康判据在 `lib/bot-health.ts`
 —— 都是纯函数，测试直接喂字符串，不需要渲染。

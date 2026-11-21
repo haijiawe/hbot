@@ -1,5 +1,9 @@
 /**
- * 底部面板（lazy chunk）：日志 / 问题 / 搜索 / 调试 / 试跑 / 设备 / 回放 七个页签 + 启停控制。
+ * 底部面板（lazy chunk）：日志 / 问题 / 搜索 / 调试 / 试跑 / 设备 / 回放 七个页签。
+ *
+ * 这里**不再有启停按钮**：启停只有两个入口（首页大按钮 + 状态栏药丸），判据在
+ * `lib/bot-action.ts`。底部面板常驻在 7 个页签上，再放一对启停按钮等于第三个入口，
+ * 而且它的状态机与另外两处不一致（degraded 时一处说启动、一处说停止）。
  *
  * 七个页签共用同一块区域，高度只来自 `lib/layout.ts` 的 `--bottom-panel-height`，
  * 不另起第二套布局常量。默认导出是 React.lazy 的要求；试跑、设备与回放面板同样 **lazy**，
@@ -15,7 +19,6 @@ import { useWorkspaceStore, type BottomPanelTab } from '../../stores/workspace-s
 import { DebugPanel } from '../debug/debug-panel'
 import { ProblemsPanel } from '../problems/problems-panel'
 import { SearchPanel } from '../search/search-panel'
-import { RunControls } from '../run/run-controls'
 import { RunLog } from '../run/run-log'
 
 /** 试跑面板：底部面板的第五个页签，按既有惯例 lazy（不静态 import）。 */
@@ -180,7 +183,6 @@ export default function BottomPanel() {
         </div>
 
         <div className="bottom-panel__actions">
-          <RunControls />
           {tab === 'logs' ? (
             <button
               type="button"

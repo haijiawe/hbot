@@ -1,18 +1,10 @@
 /** 状态栏：文件、脏标记、bot 启停、运行时后端、错误提示。 */
 
-import { basename } from '../lib/paths'
+import { BOT_STATUS_LABEL, primaryAction, statusDotClass } from '../lib/bot-action'
 import { runtimeMode } from '../lib/ipc'
-import type { BotStatus } from '../lib/ipc'
+import { basename } from '../lib/paths'
 import { useRunStore } from '../stores/run-store'
 import { useWorkspaceStore } from '../stores/workspace-store'
-
-const BOT_TEXT: Record<BotStatus, string> = {
-  stopped: 'bot 已停止',
-  starting: 'bot 启动中',
-  running: 'bot 运行中',
-  stopping: 'bot 停止中',
-  degraded: 'bot 降级',
-}
 
 interface StatusBarProps {
   notice: string | null
@@ -23,25 +15,41 @@ export function StatusBar({ notice }: StatusBarProps) {
   const activeTab = useWorkspaceStore((state) =>
     state.tabs.find((tab) => tab.path === state.activePath),
   )
-  const error = useWorkspaceStore((state) => state.error)
-  const dismissError = useWorkspaceStore((state) => state.dismissError)
+  const workspaceError = useWorkspaceStore((state) => state.error)
+  const dismissWorkspaceError = useWorkspaceStore((state) => state.dismissError)
   const tabCount = useWorkspaceStore((state) => state.tabs.length)
   const botStatus = useRunStore((state) => state.status)
   const botId = useRunStore((state) => state.botId)
   const botCount = useRunStore((state) => state.bots.length)
   const busy = useRunStore((state) => state.busy)
+  const runError = useRunStore((state) => state.error)
   const start = useRunStore((state) => state.start)
   const stop = useRunStore((state) => state.stop)
+  const dismissRunError = useRunStore((state) => state.dismissError)
 
-  // 状态栏是**第二个启停入口**，而不是展示项（2026-11-21 首页改造）：
-  // 用户在任何一面都能启停，不用先回首页。两个入口指向同一个 store 动作，
-  // 所以不存在"两处状态"的问题（AGENTS.md §0.11：跨域走命令，不互相改 state）。
+  // 状态栏是**第二个启停入口**（第一个是首页大按钮），而不是展示项：
+  // 用户在任何一面都能启停，不用先回首页。判据只来自 `lib/bot-action.ts` ——
+  // 同一状态在首页与这里给出相反动作，是以前最刺眼的一类 bug（degraded 时首页说"启动"，
+  // 这里说"停止"；按下去核心回 -32003）。两个入口指向同一份状态机与同一组 store 动作。
   //
-  // 三个过渡态一律禁用：`starting` / `stopping` 期间再点，两个命令会互相打架，
-  // 最终落成哪个状态取决于核心哪条先到 —— 界面上就成了"按钮按了没反应"。
-  // `degraded` 算在跑：它是"跑着但不健康"，用户要能停掉它。
-  const active = botStatus === 'running' || botStatus === 'starting' || botStatus === 'degraded'
-  const canToggle = !busy && botCount > 0 && (botStatus === 'running' || botStatus === 'degraded' || botStatus === 'stopped')
+  // 过渡态（starting / stopping）两处都禁用：再点一次会让 start/stop 互相打架，
+  // 最终落成哪个状态取决于核心哪条先到，界面上就成了"按钮按了没反应"。
+  // degraded 算在跑：它是"跑着但不健康"，主动作是**停止**，用户要能把它停掉。
+  const action = primaryAction(botStatus)
+  // 没有声明 bot 时没有可启动的对象：这不是状态问题，是项目缺 bots.json 条目。
+  const noBot = botCount === 0
+  const disabled = action.disabled || busy || noBot
+  const botLabel = 'bot ' + BOT_STATUS_LABEL[botStatus]
+  const ariaLabel = noBot
+    ? '这个项目还没有可启动的 bot'
+    : disabled
+      ? botLabel + '（处理中，暂不可操作）'
+      : botLabel + '，点击' + action.label
+  const title = noBot
+    ? '这个项目还没有可启动的 bot'
+    : disabled
+      ? '处理中：等状态落定再操作'
+      : action.label + ' ' + (botId.length > 0 ? botId : 'bot')
 
   return (
     <footer className="status-bar" aria-label="状态栏">
@@ -57,39 +65,53 @@ export function StatusBar({ notice }: StatusBarProps) {
         <button
           type="button"
           className={'status-bar__item status-bar__bot status-bar__bot--' + botStatus + ' status-bar__bot--action'}
-          disabled={!canToggle}
+          disabled={disabled}
           onClick={() => {
-            if (active) void stop()
+            if (action.kind === 'stop') void stop()
             else void start()
           }}
-          aria-label={BOT_TEXT[botStatus] + '，点击' + (active ? '停止' : '启动')}
-          title={
-            botCount === 0
-              ? '这个项目还没有可启动的 bot'
-              : (active ? '停止 ' : '启动 ') + (botId.length > 0 ? botId : 'bot')
-          }
+          aria-label={ariaLabel}
+          title={title}
         >
-          <span className={'status-dot status-dot--' + botStatus} aria-hidden="true" />
-          {BOT_TEXT[botStatus]}
+          <span className={statusDotClass(botStatus)} aria-hidden="true" />
+          {botLabel}
           {botId.length > 0 ? '（' + botId + '）' : ''}
-          {botCount > 0 ? (
+          {noBot ? null : (
             <span className="status-bar__bot-action" aria-hidden="true">
-              {active ? '停止' : '启动'}
+              {action.label}
             </span>
-          ) : null}
+          )}
         </button>
+        {/*
+         * 运行态错误必须在这里有一处渲染：底部面板收起时（首页整页最常见），
+         * 启动失败曾经唯一显示在 RunControls 里，收起后就成了"点了没反应"。
+         * 状态栏只读两个 store、不写（合规）：dismiss 调的是 store 自己的动作。
+         */}
+        {runError ? (
+          <span className="status-bar__item status-bar__error" role="alert">
+            {runError}
+            <button
+              type="button"
+              className="status-bar__dismiss"
+              onClick={dismissRunError}
+              aria-label="关闭运行错误提示"
+            >
+              ×
+            </button>
+          </span>
+        ) : null}
         {notice ? (
           <span className="status-bar__item status-bar__notice" role="status">
             {notice}
           </span>
         ) : null}
-        {error ? (
+        {workspaceError ? (
           <span className="status-bar__item status-bar__error" role="alert">
-            {error}
+            {workspaceError}
             <button
               type="button"
               className="status-bar__dismiss"
-              onClick={dismissError}
+              onClick={dismissWorkspaceError}
               aria-label="关闭错误提示"
             >
               ×

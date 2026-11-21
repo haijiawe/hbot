@@ -162,6 +162,23 @@ describe('TryRunPanel', () => {
     expect(screen.queryByText('普通 run log，不是回复')).toBeNull()
   })
 
+  it('「停止试跑」跟着会话走：选了 bot 但还没开始试跑时是禁用的', async () => {
+    const user = userEvent.setup()
+    render(<TryRunPanel />)
+
+    await screen.findByLabelText('选择 bot')
+    const stopButton = screen.getByRole('button', { name: '停止试跑' }) as HTMLButtonElement
+    // 默认会自动选中第一台 bot：此时"有 bot"但没有会话 —— 停整台 bot 不是用户想干的事。
+    expect(stopButton.disabled).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: '开始试跑' }))
+    await screen.findByText(`会话：${CONVERSATION.conversationId}`)
+    // 拿到会话之后才有可停的东西。
+    expect(
+      (screen.getByRole('button', { name: '停止试跑' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+  })
+
   it('没有 bot 时给出可读提示，而不是空面板', async () => {
     botsResponse = []
     render(<TryRunPanel />)

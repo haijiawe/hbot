@@ -23,7 +23,12 @@ vi.mock('../lib/ipc', async (importOriginal) => {
 })
 
 import type { BotSummary, ConversationSummary } from '../lib/ipc'
-import { NO_CONVERSATION_NOTICE, useTryRunStore } from './tryrun-store'
+import {
+  NO_CONVERSATION_NOTICE,
+  isAlreadyRunningError,
+  isBotRunning,
+  useTryRunStore,
+} from './tryrun-store'
 
 const BOT: BotSummary = {
   botId: 'bot-1',
@@ -99,14 +104,20 @@ describe('tryRunStore.loadBots', () => {
 })
 
 describe('tryRunStore.start', () => {
-  it('先 bot_start 再 bot_conversations，拿第一条会话', async () => {
+  it('先查运行态、再 bot_start、最后 bot_conversations，拿第一条会话', async () => {
     useTryRunStore.setState({ bots: [BOT], botsLoaded: true, selectedBotId: 'bot-1' })
-    dispatchMock.mockResolvedValueOnce(null).mockResolvedValueOnce([CONVERSATION])
+    // 探测（bot.list）说还没跑 → 才发 bot.start。
+    dispatchMock.mockImplementation(async (command: { type: string }) => {
+      if (command.type === 'bot.list') return [BOT]
+      if (command.type === 'bot.start') return null
+      return [CONVERSATION]
+    })
 
     await useTryRunStore.getState().start()
 
-    expect(dispatchMock).toHaveBeenNthCalledWith(1, { type: 'bot.start', botId: 'bot-1' })
-    expect(dispatchMock).toHaveBeenNthCalledWith(2, {
+    expect(dispatchMock).toHaveBeenNthCalledWith(1, { type: 'bot.list' })
+    expect(dispatchMock).toHaveBeenNthCalledWith(2, { type: 'bot.start', botId: 'bot-1' })
+    expect(dispatchMock).toHaveBeenNthCalledWith(3, {
       type: 'bot_conversations',
       botId: 'bot-1',
     })
@@ -119,10 +130,12 @@ describe('tryRunStore.start', () => {
 
   it('bot_conversations 回空数组时先重试一次，仍空才提示「正在准备会话」，不抛错', async () => {
     useTryRunStore.setState({ bots: [BOT], botsLoaded: true, selectedBotId: 'bot-1' })
-    // bot_start 回 null（成功），两次 bot_conversations 都回空数组。
-    dispatchMock.mockImplementation(async (command: { type: string }) =>
-      command.type === 'bot_conversations' ? [] : null,
-    )
+    // 探测说没跑、bot_start 成功，两次 bot_conversations 都回空数组。
+    dispatchMock.mockImplementation(async (command: { type: string }) => {
+      if (command.type === 'bot.list') return [BOT]
+      if (command.type === 'bot_conversations') return []
+      return null
+    })
 
     // 没有 reject 就是"不抛"：空数组是合法结果，不是异常。
     await expect(useTryRunStore.getState().start()).resolves.toBeUndefined()
@@ -134,14 +147,15 @@ describe('tryRunStore.start', () => {
     expect(state.error).toBeNull()
     expect(state.conversationId).toBeNull()
     expect(state.starting).toBe(false)
-    // 空结果重试过一次：一共 1 次 bot_start + 2 次 bot_conversations。
-    expect(dispatchMock).toHaveBeenCalledTimes(3)
+    // 空结果重试过一次：1 次 bot.list + 1 次 bot_start + 2 次 bot_conversations。
+    expect(dispatchMock).toHaveBeenCalledTimes(4)
     expect(dispatchMock.mock.calls.filter(([command]) => command.type === 'bot_conversations')).toHaveLength(2)
   })
 
   it('第一次空、第二次拿到会话时视为"刚就绪"，不打扰用户', async () => {
     useTryRunStore.setState({ bots: [BOT], botsLoaded: true, selectedBotId: 'bot-1' })
     dispatchMock
+      .mockResolvedValueOnce([BOT]) // bot.list：探测说还没跑
       .mockResolvedValueOnce(null) // bot_start
       .mockResolvedValueOnce([]) // 第一次查：还没可见
       .mockResolvedValueOnce([CONVERSATION]) // 重试：拿到了
@@ -156,7 +170,10 @@ describe('tryRunStore.start', () => {
 
   it('bot_start 失败时错误可见，且没有会话可注入', async () => {
     useTryRunStore.setState({ bots: [BOT], botsLoaded: true, selectedBotId: 'bot-1' })
-    dispatchMock.mockRejectedValueOnce(new Error('bot 不存在'))
+    dispatchMock.mockImplementation(async (command: { type: string }) => {
+      if (command.type === 'bot.list') return [BOT]
+      throw new Error('bot 不存在')
+    })
 
     await useTryRunStore.getState().start()
 
@@ -165,8 +182,124 @@ describe('tryRunStore.start', () => {
     expect(state.error).toContain('bot 不存在')
     expect(state.conversationId).toBeNull()
     expect(state.starting).toBe(false)
-    // 会话查询没被调用：起不来就没有"第一条会话"可言。
-    expect(dispatchMock).toHaveBeenCalledTimes(1)
+    // 会话查询没被调用：起不来就没有"第一条会话"可言（bot.list 探测 + bot.start 两次）。
+    expect(dispatchMock).toHaveBeenCalledTimes(2)
+    expect(dispatchMock.mock.calls.some(([command]) => command.type === 'bot_conversations')).toBe(false)
+  })
+
+  it('bot 已经在 running：不重复 bot_start，直接拿到会话（任务书 §3.1 的死锁）', async () => {
+    useTryRunStore.setState({ bots: [BOT], botsLoaded: true, selectedBotId: 'bot-1' })
+    dispatchMock.mockImplementation(async (command: { type: string }) => {
+      if (command.type === 'bot.list') return [{ ...BOT, status: 'running' }]
+      if (command.type === 'bot.start') throw new Error('重复启动不该发生')
+      return [CONVERSATION]
+    })
+
+    await useTryRunStore.getState().start()
+
+    const state = useTryRunStore.getState()
+    // 一次 bot.list + 一次 bot_conversations：中间没有 bot_start。
+    expect(dispatchMock).toHaveBeenCalledTimes(2)
+    expect(dispatchMock.mock.calls.some(([command]) => command.type === 'bot.start')).toBe(false)
+    expect(state.conversationId).toBe(CONVERSATION.conversationId)
+    expect(state.error).toBeNull()
+    expect(state.starting).toBe(false)
+  })
+
+  it('degraded 也算「已经在跑」（降级仍在收发，不能当没起来）', async () => {
+    useTryRunStore.setState({ bots: [BOT], botsLoaded: true, selectedBotId: 'bot-1' })
+    dispatchMock.mockImplementation(async (command: { type: string }) => {
+      if (command.type === 'bot.list') return [{ ...BOT, status: 'degraded' }]
+      if (command.type === 'bot.start') throw new Error('重复启动不该发生')
+      return [CONVERSATION]
+    })
+
+    await useTryRunStore.getState().start()
+
+    expect(dispatchMock.mock.calls.some(([command]) => command.type === 'bot.start')).toBe(false)
+    expect(useTryRunStore.getState().conversationId).toBe(CONVERSATION.conversationId)
+  })
+
+  it('探测之后 bot 刚好被别处启动（-32003）：视为已在跑继续取会话，不弹错', async () => {
+    useTryRunStore.setState({ bots: [BOT], botsLoaded: true, selectedBotId: 'bot-1' })
+    dispatchMock.mockImplementation(async (command: { type: string }) => {
+      if (command.type === 'bot.list') return [BOT] // 探测说还没跑
+      if (command.type === 'bot.start') {
+        // 竞态：真启动时核心回 Conflict。
+        throw { code: -32003, message: 'bot bot-1 已在运行或正在启动：拒绝重复启动（-32003）' }
+      }
+      return [CONVERSATION]
+    })
+
+    await useTryRunStore.getState().start()
+
+    const state = useTryRunStore.getState()
+    expect(state.error).toBeNull()
+    expect(state.conversationId).toBe(CONVERSATION.conversationId)
+    expect(state.starting).toBe(false)
+  })
+
+  it('探测失败不挡试跑：仍然发 bot_start，并留下探测失败的痕迹', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    useTryRunStore.setState({ bots: [BOT], botsLoaded: true, selectedBotId: 'bot-1' })
+    dispatchMock.mockImplementation(async (command: { type: string }) => {
+      if (command.type === 'bot.list') throw new Error('列表读不到')
+      if (command.type === 'bot.start') return null
+      return [CONVERSATION]
+    })
+
+    await useTryRunStore.getState().start()
+
+    expect(dispatchMock.mock.calls.some(([command]) => command.type === 'bot.start')).toBe(true)
+    expect(useTryRunStore.getState().conversationId).toBe(CONVERSATION.conversationId)
+    // 不静默吞：探测失败要在日志里留一句。
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+})
+
+describe('tryRunStore 的纯判据', () => {
+  it('isBotRunning：running / degraded 算在跑，其余不算', () => {
+    expect(isBotRunning('running')).toBe(true)
+    expect(isBotRunning('degraded')).toBe(true)
+    expect(isBotRunning('starting')).toBe(false)
+    expect(isBotRunning('stopping')).toBe(false)
+    expect(isBotRunning('stopped')).toBe(false)
+  })
+
+  it('isAlreadyRunningError：只认 -32003 这个码，别的错误码与普通 Error 都不算', () => {
+    expect(isAlreadyRunningError({ code: -32003, message: '冲突' })).toBe(true)
+    expect(isAlreadyRunningError({ code: -32001 })).toBe(false)
+    expect(isAlreadyRunningError(new Error('boom'))).toBe(false)
+    expect(isAlreadyRunningError(null)).toBe(false)
+    expect(isAlreadyRunningError('code: -32003')).toBe(false)
+  })
+})
+
+describe('tryRunStore.setBotId（外壳注入全局当前 bot）', () => {
+  it('注入后跟随，并让旧会话失效', () => {
+    useTryRunStore.setState({
+      selectedBotId: 'bot-1',
+      conversationId: CONVERSATION.conversationId,
+      notice: '旧提示',
+      lastInjected: { text: '旧', at: 1 },
+    })
+
+    useTryRunStore.getState().setBotId('bot-2')
+
+    const state = useTryRunStore.getState()
+    expect(state.selectedBotId).toBe('bot-2')
+    expect(state.conversationId).toBeNull()
+    expect(state.notice).toBeNull()
+    expect(state.lastInjected).toBeNull()
+  })
+
+  it('空串不覆盖 loadBots 选出来的那条（全局还没有 bot ≠ 选 null）', () => {
+    useTryRunStore.setState({ selectedBotId: 'bot-1' })
+
+    useTryRunStore.getState().setBotId('')
+
+    expect(useTryRunStore.getState().selectedBotId).toBe('bot-1')
   })
 })
 

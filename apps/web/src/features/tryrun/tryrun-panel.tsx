@@ -91,7 +91,9 @@ export function TryRunPanel() {
               type="button"
               className="button"
               onClick={() => void stop()}
-              disabled={stopping || selectedBotId === null}
+              // 「停止试跑」停的是整台 bot：没有试跑会话时它没有可停的东西，
+              // 而且用户此时点它往往只是想"清掉这个面板"（任务书 §3.1 gating）。
+              disabled={stopping || conversationId === null}
             >
               停止试跑
             </button>

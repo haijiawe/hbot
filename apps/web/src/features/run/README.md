@@ -18,7 +18,8 @@
 | `bottom-panel.tsx` | 页签容器（日志 / 问题 / 搜索 / 调试 / 试跑 / 设备 / 回放） |
 | `run-log.tsx` | 日志流（筛选工具栏、跟随底部、窗口化只渲染可视区） |
 | `run-log-virtual.ts` | 兼容层：窗口数学已搬到 `lib/log-window.ts`，这里只 re-export |
-| `run-controls.tsx` | 启动 / 停止 / 重启 |
+
+> 启停按钮不在这里：已收敛到首页大按钮 + 状态栏药丸两个入口，判据在 `lib/bot-action.ts`（2026-11-22）。
 
 ## 数据来源
 

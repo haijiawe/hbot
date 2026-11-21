@@ -35,7 +35,8 @@ import { restoreSessionIfSameProject, startSessionPersistence } from '../lib/ses
 import { useRunStore } from '../stores/run-store'
 import { useDebugStore } from '../stores/debug-store'
 import { useDeviceStore } from '../stores/device-store'
-import { useWorkspaceStore } from '../stores/workspace-store'
+import { isFullPageView, useWorkspaceStore } from '../stores/workspace-store'
+import { useTryRunStore } from '../stores/tryrun-store'
 import { ActivityBar } from './activity-bar'
 import { CommandPalette, type PaletteMode } from '../features/command-palette/command-palette'
 import { ProjectDialog } from '../features/command-palette/project-dialog'
@@ -82,6 +83,9 @@ function renderSidebar(view: SidebarView) {
  * 280px 宽的侧栏塞不下，而塞不下就会被砍成"只看一半"。
  */
 function renderPage(view: SidebarView) {
+  // 「哪些面占满编辑区」只有一份判据（`workspace-store` 的 `isFullPageView`）：
+  // `openFile` 靠它决定跳文件前要不要切回 explorer，这里靠它决定渲染页面还是编辑器。
+  if (!isFullPageView(view)) return null
   switch (view) {
     case 'home':
       return <HomeView />
@@ -117,6 +121,8 @@ export function App() {
   // 设备会话同样按 bot 记（docs/09-device-capability.md §3）：botId 由外壳注入，
   // deviceStore 自己不 import runStore（AGENTS.md §0.11）。
   const setDeviceBotId = useDeviceStore((state) => state.setBotId)
+  // 试跑的默认目标同样是「全局当前 bot」：由外壳注入，tryRunStore 自己不 import runStore。
+  const setTryRunBotId = useTryRunStore((state) => state.setBotId)
   const refreshDevice = useDeviceStore((state) => state.refresh)
   const debugResume = useDebugStore((state) => state.resume)
   const debugStep = useDebugStore((state) => state.step)
@@ -174,6 +180,14 @@ export function App() {
     setDeviceBotId(runBotId)
     if (runBotId.length > 0) void refreshDevice(runBotId)
   }, [runBotId, setDeviceBotId, refreshDevice])
+
+  // 试跑跟着"全局当前 bot"走：首页先启动 A，再点「试跑一条消息」，试跑里默认就是 A
+  // ——否则它可能停在 bot_list 的第一台，用户以为在试 A，其实在启 B（任务书 §3.2 步骤①）。
+  // 只做单向注入（runStore → tryRunStore）：试跑下拉是"这次试跑到哪台"的局部选择，
+  // 反向往回写会让两个 store 互相覆盖成环。
+  useEffect(() => {
+    setTryRunBotId(runBotId)
+  }, [runBotId, setTryRunBotId])
 
   // 核心事件（bot.status / run.log / agent.*）与 bot 列表播种都在这个 hook 里。
   useCoreEvents()

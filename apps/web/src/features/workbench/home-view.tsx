@@ -23,7 +23,7 @@ import { dispatch } from '../../lib/ipc'
 import { useBotHealth } from '../../lib/use-bot-health'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
-import { BOT_STATUS_LABEL, statusDotClass } from './bot-status'
+import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 
 /** 首页一次取多少作业/等待：只是四个数字，不需要一屏看板。 */
 const HOME_JOB_LIMIT = 60
@@ -168,10 +168,10 @@ export function HomeView() {
   const { inFlight, failed, pendingWaits } = summarize(jobs, waits)
 
   const selected = bots.find((bot) => bot.botId === botId) ?? bots[0] ?? null
-  const running = status === 'running' || status === 'starting'
-  const canStart = selected !== null && status !== 'running' && status !== 'starting'
-  const canStop = selected !== null && status !== 'stopped' && status !== 'stopping'
-  const started = status === 'running' || status === 'degraded'
+  // 启停判据只来自 lib/bot-action.ts（与状态栏同一份）：degraded 算在跑、主动作是停止，
+  // 过渡态两处都禁用。页面里不再自己拼 status 条件（坑 149：同一问题只在一个地方回答）。
+  const action = primaryAction(status)
+  const started = isRunning(status)
   const recent = logs.slice(-HOME_LOG_TAIL).reverse()
 
   if (projectRoot === null) {
@@ -247,14 +247,18 @@ export function HomeView() {
           <button
             className="wb-btn wb-btn--primary wb-btn--lg"
             type="button"
-            disabled={busy || (!running && !canStart) || (running && !canStop)}
+            disabled={busy || action.disabled || selected === null}
             onClick={() => {
               if (selected !== null) selectBot(selected.botId)
-              if (running) void stop()
+              if (action.kind === 'stop') void stop()
               else void start()
             }}
           >
-            {busy ? '处理中…' : running ? '停止 bot' : '启动 bot'}
+            {busy
+              ? '处理中…'
+              : action.disabled
+                ? BOT_STATUS_LABEL[status] + '…'
+                : action.label + ' bot'}
           </button>
           <button
             className="wb-btn"
@@ -312,7 +316,8 @@ export function HomeView() {
           <div className="wb-card__title">现在</div>
           <div className="wb-cards">
             <div className="wb-stat">
-              <div className="wb-stat__num">{bots.filter((bot) => bot.status === 'running').length}</div>
+              {/* degraded 也是"在跑"（进程占着、只是不健康），不能从统计里消失。 */}
+              <div className="wb-stat__num">{bots.filter((bot) => isRunning(bot.status)).length}</div>
               <div className="wb-stat__label">在跑的 bot</div>
             </div>
             <div className="wb-stat">

@@ -80,8 +80,14 @@ export const useRunStore = create<RunState>()((set, get) => ({
   live: false,
 
   selectBot(botId) {
+    // 同一台再点一次什么都不做：缓冲里已经全是它的行，重读只会冲掉用户正在看的位置。
+    if (get().botId === botId) return
     const found = get().bots.find((bot) => bot.botId === botId)
-    set({ botId, status: found ? found.status : get().status })
+    // 换 bot 就是换日志视图：A 的行不能留在 B 的标题下（`logs.tail` 本来就按 bot 过滤），
+    // 所以先清缓冲、再从库里补读这一台的历史 —— 不清就只剩"换过来之后的新行"，
+    // 用户会以为这个 bot 从没输出过（任务书 §7 P1-1）。
+    set({ botId, status: found ? found.status : get().status, logs: [] })
+    void get().loadLogs()
   },
   async refresh() {
     try {
@@ -118,6 +124,8 @@ export const useRunStore = create<RunState>()((set, get) => ({
         message: row.line,
         at: row.at,
       }))
+      // 读盘期间可能又换了 bot：这批行属于上一台，落地就会把别人的日志顶上来。
+      if (get().botId !== botId) return
       set({ logs: lines })
     } catch (error) {
       set({ error: `读取日志失败：${errorMessage(error)}` })

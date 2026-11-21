@@ -17,6 +17,7 @@
  */
 
 import { create } from 'zustand'
+import { isRunning } from '../lib/bot-action'
 import { errorMessage } from '../lib/format'
 import type { BotSummary } from '../lib/ipc'
 import { dispatch } from '../lib/ipc'
@@ -48,6 +49,15 @@ export interface TryRunState {
   loadBots: () => Promise<void>
   /** 换一个 bot：会话归属跟着失效，必须重新「开始试跑」。 */
   selectBot: (botId: string) => void
+  /**
+   * 外壳注入的「全局当前 bot」（`runStore.botId`，见 `app/App.tsx`）。
+   *
+   * 试跑的默认目标是"首页 / 状态栏当前那台"，不是 `bot_list` 的第一台：
+   * 「首页先启动 bot → 点试跑一条消息」这条主线必须落在**同一台** bot 上（任务书 §3.2）。
+   * store 之间不互相 import，所以由外壳把这个选择推进行来（与 debug / device 的先例一致）。
+   * 空串 = 全局还没有 bot：保留 `loadBots` 选出来的那条，不要清成 null。
+   */
+  setBotId: (botId: string) => void
   /** `bot_start` → `bot_conversations` 的第一条；空数组是合法的"还没有会话"。 */
   start: () => Promise<void>
   /** `bot_inject`：返回是否发出去（空文本 / 没有会话直接拒绝，不发命令）。 */
@@ -72,6 +82,48 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms)
   })
+}
+
+/**
+ * bot 是不是"已经在跑"：直接复用 `lib/bot-action.ts` 的判据（坑 148/149 的唯一真源），
+ * 本文件不再自己写一遍。保留这个名字只因为它是 store 的公开导出，测试与面板按它调用。
+ */
+export const isBotRunning = isRunning
+
+/** 核心的 `Conflict`（`crates/hbot-core/src/errors.rs:83`）：重复启停等"状态冲突"。 */
+export const CONFLICT_CODE = -32003
+
+/**
+ * 这个错误是不是"其实已经在跑"（核心 -32003）。
+ *
+ * 按**结构化错误码**判断而不是文案：`IpcError` 带 `code`（`lib/ipc-tauri.ts`），
+ * mock / 其它后端也可能只给一个 `{ code }` 形状的对象。所以不 `instanceof`
+ * （那会把 store 绑在 Tauri 传输层上），只认字段。
+ */
+export function isAlreadyRunningError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false
+  const code: unknown = 'code' in error ? error.code : undefined
+  return code === CONFLICT_CODE
+}
+
+/**
+ * 这个 bot 在核心那边是不是已经在跑。
+ *
+ * 单独查一次 `bot_list` 而不复用 `bots` 快照：快照是面板挂载那一刻的，而
+ * 「首页刚点过启动、再点试跑」正是本文件要修的那条主线。
+ * 查询失败按"不知道"处理（返回 false），交给随后的 `bot_start` + -32003 兜底 ——
+ * 一次探测失败不该让试跑整个开不了。
+ */
+async function isRunningOnCore(botId: string): Promise<boolean> {
+  try {
+    const bots = await dispatch({ type: 'bot.list' })
+    const found = bots.find((bot) => bot.botId === botId)
+    return found !== undefined && isBotRunning(found.status)
+  } catch (error) {
+    // 不静默：留痕，但不改写 `error`（用户等的是"开始试跑"的结论，不是这次探测）。
+    console.warn('[tryrun] 读取 bot 列表失败，按「未在运行」继续', error)
+    return false
+  }
 }
 
 export const useTryRunStore = create<TryRunState>()((set, get) => ({
@@ -114,6 +166,13 @@ export const useTryRunStore = create<TryRunState>()((set, get) => ({
     })
   },
 
+  setBotId(botId) {
+    // 空串 = 「全局还没有 bot」，不是「选 null」：把 loadBots 的回落结果留着。
+    if (botId.length === 0) return
+    // 复用 selectBot：换 bot 的失效语义只有一份（会话 / notice / lastInjected 一起清）。
+    get().selectBot(botId)
+  },
+
   async start() {
     const botId = get().selectedBotId
     if (botId === null) {
@@ -122,7 +181,19 @@ export const useTryRunStore = create<TryRunState>()((set, get) => ({
     }
     set({ starting: true, conversationId: null, notice: null, error: null })
     try {
-      await dispatch({ type: 'bot.start', botId })
+      // 幂等的关键一步（任务书 §3.1）：**已经在跑就不要重复 `bot_start`**。
+      // 以前无条件启动 → 核心回 -32003 Conflict → 整个 start 失败 →
+      // conversationId 永远是 null → 发送按钮永远灰着，试跑死锁。
+      if (!(await isRunningOnCore(botId))) {
+        try {
+          await dispatch({ type: 'bot.start', botId })
+        } catch (error) {
+          // 竞态兜底：探测之后、启动之前 bot 刚好被别人（首页 / 状态栏 / 另一个窗口）
+          // 起来了。-32003 =「已在运行或正在启动」，对试跑来说不是失败 —— 继续取会话；
+          // 其它错误照旧算失败，原文展示（不吞）。
+          if (!isAlreadyRunningError(error)) throw error
+        }
+      }
       // 契约（后端已确认）：bot 存在但没有会话时 `bot_conversations` **成功回 `[]`**，
       // 只有 bot 不存在才是 -32001 —— 所以空数组不能当错误抛。
       let conversations = await dispatch({ type: 'bot_conversations', botId })
