@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { JobView } from '../generated'
-import { BOARD_COLUMNS, clockOf, groupJobs, inFlightCount, jobOutcome, jobStateLabel } from './job-board'
+import {
+  BOARD_COLUMNS,
+  clockOf,
+  groupJobs,
+  inFlightCount,
+  jobOutcome,
+  jobStateLabel,
+  waitScopeLabel,
+  waitStateLabel,
+} from './job-board'
 
 /** 一条作业的测试替身：只关心看板用到的字段，其余给稳定默认值。 */
 function job(id: string, state: string, overrides: Partial<JobView> = {}): JobView {
@@ -67,6 +76,25 @@ describe('jobStateLabel', () => {
 
   it('不认识的原样返回（不显示「未知」把线索藏起来）', () => {
     expect(jobStateLabel('quarantined')).toBe('quarantined')
+  })
+})
+
+describe('waitStateLabel / waitScopeLabel', () => {
+  it('等待状态给中文（与作业状态同一口径，不再打印英文原值）', () => {
+    expect(waitStateLabel('pending')).toBe('等待中')
+    expect(waitStateLabel('fulfilled')).toBe('已回应')
+    expect(waitStateLabel('expired')).toBe('已超时')
+    expect(waitStateLabel('cancelled')).toBe('已取消')
+  })
+
+  it('等待范围说清「谁能回答」，不写成与右边会话 ID 撞名的「会话」', () => {
+    expect(waitScopeLabel('sender')).toBe('仅发送者')
+    expect(waitScopeLabel('conversation')).toBe('会话中任何人')
+  })
+
+  it('不认识的原样返回（契约是开放字符串，不许显示「未知」把线索藏起来）', () => {
+    expect(waitStateLabel('paused2')).toBe('paused2')
+    expect(waitScopeLabel('everyone')).toBe('everyone')
   })
 })
 

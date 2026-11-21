@@ -233,8 +233,22 @@ describe('RunLog 稳定 key 与可访问性', () => {
     const list = document.querySelector('ol.logs')
     expect(list?.getAttribute('aria-live')).toBe('polite')
     expect(list?.getAttribute('aria-label')).toBe('运行日志')
-    expect(screen.getByText('WARN')).toBeTruthy()
+    // 级别用「形状 + 英文」写出来（颜色之外的第二重编码），中文名进 aria-label：
+    // 屏幕阅读器读的是「警告」，不是「▲WARN」。
+    const level = document.querySelector('.log__level')
+    expect(level?.textContent).toBe('▲WARN')
+    expect(level?.getAttribute('aria-label')).toBe('警告')
+    expect(level?.getAttribute('title')).toBe('警告')
     expect(list?.querySelector('li')?.className).toBe('log log--warn')
+  })
+
+  it('工具栏按钮保留中文标签，但把英文级别值放进 data-level 与 title', () => {
+    resetStore([{ ...makeLog(0), level: 'info' }])
+    render(<RunLog />)
+
+    const button = screen.getByRole('button', { name: /^信息/ })
+    expect(button.getAttribute('data-level')).toBe('info')
+    expect(button.getAttribute('title')).toContain('▸INFO')
   })
 
   it('空数组仍渲染 panel-empty 空状态', () => {

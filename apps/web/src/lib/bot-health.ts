@@ -32,6 +32,20 @@ export interface HealthItem {
   detail: string
   /** 点它跳到哪个面去修；`null` = 没有专面（要改文件）。 */
   goto: SidebarView | null
+  /**
+   * 修它要改哪个文件（**项目相对路径**）；`null` = 没有具体文件。
+   *
+   * 为什么单独给文件而不是让 goto 一肩挑：goto 只能到「面」，用户还得自己在资源管理器里
+   * 翻；首页的「去修」拿这个字段直接 openFile，一跳就落到那个文件上。
+   *
+   * 必须是相对路径：fs.read 走核心的路径守卫（`crates/hbot-workspace` 的
+   * `normalized_rel`），绝对路径会被 "absolute paths are not allowed" 拒掉。
+   *
+   * 为什么是可选的：`botHealth()` 的输出**一定**带它（`fileOf` 统一补，测试锁住这条），
+   * 但别的调用方（`agent-suggestions` 的用例）只需要凭空造一条判据来试文案，不该被迫
+   * 编一个文件路径。强制必填只会让那些 fixture 写 `file: null` 来交差，一点信息都不多。
+   */
+  file?: string | null
 }
 
 export interface HealthInput {
@@ -167,6 +181,7 @@ export function hasDefaultExport(source: string): boolean {
 export function botHealth(input: HealthInput): HealthItem[] {
   const { manifest, manifestError, bots, entrySource, channelsRaw } = input
   const issues = input.manifestIssues ?? []
+  // 先按判据生成，最后统一补 `file`（见 `fileOf`）：十几处分支各写一遍必漏。
   const items: HealthItem[] = []
 
   items.push(
@@ -286,7 +301,29 @@ export function botHealth(input: HealthInput): HealthItem[] {
 
   items.push(channelItem(channelsRaw))
 
-  return items
+  return items.map((item) => ({ ...item, file: fileOf(item.id, entry) }))
+}
+
+/**
+ * 每项按 id 映射到要改的文件：清单与能力在 hbot.json，bot 与渠道在 bots.json，
+ * 入口与钩子在入口文件（没声明入口时退回 hbot.json —— 那正是要先改的文件）。
+ *
+ * 集中在一处而不是每条分支里写：分支一多就漏，漏掉的那条「去修」会退回切面、白点一次。
+ */
+function fileOf(id: string, entry: string): string | null {
+  switch (id) {
+    case 'manifest':
+    case 'capabilities':
+      return 'hbot.json'
+    case 'bots':
+    case 'channels':
+      return 'bots.json'
+    case 'entry':
+    case 'hooks':
+      return entry.length > 0 ? entry : 'hbot.json'
+    default:
+      return null
+  }
 }
 
 /**

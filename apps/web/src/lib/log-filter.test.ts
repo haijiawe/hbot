@@ -8,7 +8,15 @@
 
 import { describe, expect, it } from 'vitest'
 import type { LogLine } from './ipc'
-import { LOG_LEVELS, LOG_LEVEL_LABELS, countsOf, filterLogs, toggleLevel } from './log-filter'
+import {
+  LOG_LEVELS,
+  LOG_LEVEL_LABELS,
+  LOG_LEVEL_MARKS,
+  countsOf,
+  filterLogs,
+  logLevelBadge,
+  toggleLevel,
+} from './log-filter'
 
 function line(level: LogLine['level'], message: string, at = 1): LogLine {
   return { level, source: 'bot', message, at }
@@ -52,6 +60,23 @@ describe('countsOf', () => {
   it('统计整份缓冲的四档条数（不随筛选变化）', () => {
     expect(countsOf(SAMPLE)).toEqual({ error: 1, warn: 1, info: 1, debug: 1 })
     expect(countsOf([])).toEqual({ error: 0, warn: 0, info: 0, debug: 0 })
+  })
+})
+
+describe('logLevelBadge', () => {
+  it('四档都是「形状 + 英文」，形状互不相同', () => {
+    expect(logLevelBadge('error')).toBe('■ERROR')
+    expect(logLevelBadge('warn')).toBe('▲WARN')
+    expect(logLevelBadge('info')).toBe('▸INFO')
+    expect(logLevelBadge('debug')).toBe('·DEBUG')
+    // 形状是颜色之外的第二重编码：两个级别共用一个形状，等于没有第二重编码。
+    expect(new Set(LOG_LEVELS.map((level) => LOG_LEVEL_MARKS[level])).size).toBe(LOG_LEVELS.length)
+  })
+
+  it('英文名与中文名分离：行内给英文，中文留给 label', () => {
+    for (const level of LOG_LEVELS) {
+      expect(logLevelBadge(level)).not.toContain(LOG_LEVEL_LABELS[level])
+    }
   })
 })
 

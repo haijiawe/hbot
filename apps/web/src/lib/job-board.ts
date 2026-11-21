@@ -58,6 +58,37 @@ export function jobStateLabel(state: string): string {
   return STATE_LABELS[state] ?? state
 }
 
+/**
+ * 等待的状态：`WaitView.state` 是**开放字符串**（`generated/WaitView.ts`：
+ * pending / fulfilled / expired / cancelled），与作业状态同一口径 ——
+ * 不认识的原样返回，宁可显示 `paused2` 也不显示「未知」把线索藏起来。
+ */
+const WAIT_STATE_LABELS: Readonly<Record<string, string>> = {
+  pending: '等待中',
+  fulfilled: '已回应',
+  expired: '已超时',
+  cancelled: '已取消',
+}
+
+/**
+ * 谁能回答这次等待：`sender` = 只有注册它的那个人，`conversation` = 会话里任何人都算。
+ *
+ * 不写成「发送者 / 会话」：`conversation` 会和同一行右边那个会话 ID 撞名，看起来像在重复
+ * 显示 ID，而它说的其实是授权范围。
+ */
+const WAIT_SCOPE_LABELS: Readonly<Record<string, string>> = {
+  sender: '仅发送者',
+  conversation: '会话中任何人',
+}
+
+export function waitStateLabel(state: string): string {
+  return WAIT_STATE_LABELS[state] ?? state
+}
+
+export function waitScopeLabel(scope: string): string {
+  return WAIT_SCOPE_LABELS[scope] ?? scope
+}
+
 /** 结束态的成败：卡片据此决定标签色调（`ok` 绿 / `bad` 红 / `neutral` 灰）。 */
 export function jobOutcome(state: string): 'ok' | 'bad' | 'neutral' {
   if (state === 'done') return 'ok'

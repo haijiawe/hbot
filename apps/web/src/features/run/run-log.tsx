@@ -33,12 +33,13 @@ import {
   useRef,
   useState,
 } from 'react'
-import { formatClock, logLevelLabel } from '../../lib/format'
+import { formatClock } from '../../lib/format'
 import {
   LOG_LEVELS,
   LOG_LEVEL_LABELS,
   countsOf,
   filterLogs,
+  logLevelBadge,
   toggleLevel,
 } from '../../lib/log-filter'
 import type { LogLevel } from '../../lib/ipc'
@@ -193,7 +194,15 @@ export function RunLog() {
           <time className='log__time' dateTime={new Date(line.at).toISOString()}>
             {formatClock(line.at)}
           </time>
-          <span className='log__level'>{logLevelLabel(line.level)}</span>
+          {/* 级别 = 形状 + 英文（·DEBUG / ▲WARN …），中文名在 label 与 title 里：
+              颜色之外还有第二重编码，屏幕阅读器读的是中文名而不是「▲WARN」。 */}
+          <span
+            className='log__level'
+            aria-label={LOG_LEVEL_LABELS[line.level]}
+            title={LOG_LEVEL_LABELS[line.level]}
+          >
+            {logLevelBadge(line.level)}
+          </span>
           <span className='log__source'>{line.source}</span>
           <span className='log__message' style={MESSAGE_STYLE}>
             {line.message}
@@ -231,8 +240,13 @@ export function RunLog() {
               key={level}
               type='button'
               className={'logs-toolbar__level logs-toolbar__level--' + level + (on ? ' is-on' : '')}
+              // 中文是给用户读的标签，`data-level` 是给人和测试认的英文值：
+              // 行内那列现在写的是 ▲WARN，两边要对得上才找得到同一个东西。
+              data-level={level}
               aria-pressed={on}
-              title={on ? '取消只看' + LOG_LEVEL_LABELS[level] : '只看' + LOG_LEVEL_LABELS[level]}
+              title={
+                (on ? '取消只看' : '只看') + LOG_LEVEL_LABELS[level] + '（' + logLevelBadge(level) + '）'
+              }
               onClick={() => setLevels((previous) => toggleLevel(previous, level))}
             >
               {LOG_LEVEL_LABELS[level]}

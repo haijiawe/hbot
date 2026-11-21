@@ -21,6 +21,8 @@ import {
   inFlightCount,
   jobOutcome,
   jobStateLabel,
+  waitScopeLabel,
+  waitStateLabel,
 } from '../../lib/job-board'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
@@ -133,7 +135,7 @@ export function JobsBoardView() {
       {projectRoot === null ? (
         <p className="wb-empty">先打开一个项目。</p>
       ) : botId.length === 0 ? (
-        <p className="wb-empty">还没有选中的 bot：先在「Bot」面里选一个。</p>
+        <p className="wb-empty">还没有选中的 bot：先在「首页」里选一个。</p>
       ) : error !== null ? (
         <p className="wb-error">{error}</p>
       ) : (
@@ -183,8 +185,10 @@ export function JobsBoardView() {
                   <li key={wait.id} className="wb-item">
                     <div className="wb-item__main">
                       <span className="wb-item__name">{wait.key}</span>
+                      {/* 状态与范围走中文标签（未知值原样透出）：这里曾经直接打印
+                          pending · sender，和同一页作业列的中文标签对不上，用户得自己翻译。 */}
                       <span className="wb-item__meta">
-                        {wait.state} · {wait.scope} · {wait.conversation}
+                        {waitStateLabel(wait.state)} · {waitScopeLabel(wait.scope)} · {wait.conversation}
                       </span>
                     </div>
                   </li>

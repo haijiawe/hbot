@@ -232,6 +232,44 @@ describe('channels：只有真解析过 bots.json 才可能给 ok', function () 
   })
 })
 
+describe('每一项都带上要改的文件（首页「去修」靠它直接打开）', function () {
+  it('每项都有 file 字段（漏填会让按钮退回切面）', function () {
+    for (const item of botHealth(readyInput())) {
+      expect(item.file).not.toBeUndefined()
+    }
+  })
+
+  it('清单与能力指 hbot.json，bot 与渠道指 bots.json', function () {
+    const items = botHealth(readyInput())
+    expect(find(items, 'manifest').file).toBe('hbot.json')
+    expect(find(items, 'capabilities').file).toBe('hbot.json')
+    expect(find(items, 'bots').file).toBe('bots.json')
+    expect(find(items, 'channels').file).toBe('bots.json')
+  })
+
+  it('入口与钩子指清单声明的那份入口文件', function () {
+    const items = botHealth(readyInput())
+    // READY 的 entry 是 src/main.ts：打开它才能补钩子。
+    expect(find(items, 'entry').file).toBe('src/main.ts')
+    expect(find(items, 'hooks').file).toBe('src/main.ts')
+  })
+
+  it('清单缺失时入口退回 hbot.json —— 那正是要先建的文件', function () {
+    const items = botHealth(readyInput({ manifest: null, entrySource: null }))
+    expect(find(items, 'entry').file).toBe('hbot.json')
+    expect(find(items, 'hooks').file).toBe('hbot.json')
+  })
+
+  it('给的是项目相对路径，不是绝对路径（核心路径守卫会拒掉绝对路径）', function () {
+    for (const item of botHealth(readyInput())) {
+      const file = item.file ?? null
+      if (file === null) continue
+      expect(file.startsWith('/')).toBe(false)
+      expect(/^[A-Za-z]:/.test(file)).toBe(false)
+    }
+  })
+})
+
 describe('healthCounts 与 worstState', function () {
   const items: HealthItem[] = [
     { id: 'a', label: 'A', state: 'ok', detail: '', goto: null },

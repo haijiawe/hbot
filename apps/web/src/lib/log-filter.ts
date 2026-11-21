@@ -5,6 +5,7 @@
  * 日志只剩底部面板一个渲染器；筛选数学放 lib 是为了它能单独测（node 环境，不挂 DOM）。
  */
 
+import { logLevelLabel } from './format'
 import type { LogLine, LogLevel } from './ipc'
 
 /** 四档级别（与日志面板同口径：contract 的 trace 已在 store 折成 debug）。 */
@@ -15,6 +16,30 @@ export const LOG_LEVEL_LABELS: Readonly<Record<LogLevel, string>> = {
   warn: '警告',
   info: '信息',
   debug: '调试',
+}
+
+/**
+ * 行内级别的**形状**前缀：颜色之外的第二重编码。
+ *
+ * 为什么不是只有颜色：一条错误日志与一条 info 日志在色弱、黑白打印、只看截图时长得一模一样。
+ * 形状是最便宜的第二重编码 —— 不多占一列宽度，也不用动任何 CSS。
+ */
+export const LOG_LEVEL_MARKS: Readonly<Record<LogLevel, string>> = {
+  error: '■',
+  warn: '▲',
+  info: '▸',
+  debug: '·',
+}
+
+/**
+ * 行内级别的全文：「■ERROR」。级别名用**英文**，中文名留给 aria-label / title。
+ *
+ * 这里曾经三种写法并存（行内小写 error、工具栏「错误」、首页 error）：同一个东西三个名字，
+ * 用户对着日志找工具栏的按钮要靠猜。现在形状 + 英文是行内唯一写法 —— 级别名就是契约里的
+ * 原值（error / warn / info / debug），中文名在工具栏按钮与每行日志的 label 里都拿得到。
+ */
+export function logLevelBadge(level: LogLevel): string {
+  return LOG_LEVEL_MARKS[level] + logLevelLabel(level)
 }
 
 /** 过滤：级别开关 + 子串（大小写不敏感）。空查询表示不过滤。 */
