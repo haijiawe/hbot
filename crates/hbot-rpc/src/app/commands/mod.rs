@@ -14,6 +14,7 @@ pub mod agent;
 pub mod bots;
 pub mod debug;
 pub mod device;
+pub mod dirs;
 pub mod files;
 pub mod replay;
 pub mod system;
@@ -44,4 +45,14 @@ pub fn failed(error: HbotError) -> Response {
 /// 成功且无返回数据。
 pub fn done() -> Response {
     Response::ok()
+}
+
+/// 成功并携带 `data`。
+///
+/// 序列化失败只可能是**本仓库的 DTO 有 bug**，按 `internal` 报，不假装成功。
+pub fn ok_data<T: serde::Serialize>(value: &T) -> Response {
+    match serde_json::to_value(value) {
+        Ok(data) => Response::with_data(data),
+        Err(error) => failed(HbotError::internal(format!("序列化命令结果失败：{error}"))),
+    }
 }

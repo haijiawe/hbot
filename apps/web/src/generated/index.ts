@@ -19,6 +19,7 @@ export type { Diagnostic } from "./Diagnostic";
 export type { DiagnosticSeverity } from "./DiagnosticSeverity";
 export type { DiffHunk } from "./DiffHunk";
 export type { DirEntry } from "./DirEntry";
+export type { DirListing } from "./DirListing";
 export type { EditFile } from "./EditFile";
 export type { EditId } from "./EditId";
 export type { Event } from "./Event";

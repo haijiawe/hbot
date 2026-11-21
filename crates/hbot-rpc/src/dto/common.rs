@@ -369,16 +369,31 @@ pub struct FileContent {
     pub hash: String,
 }
 
-/// `FileList` 命令的 data 元素：一层目录项。
+/// `FileList` / `DirList` 命令的 data 元素：一层目录项。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DirEntry {
     /// 文件 / 目录名（不含父路径）。
     pub name: String,
-    /// 项目内相对路径（`/` 分隔，UI 直接用作树节点 key）。
+    /// 路径。`FileList` 给项目内相对路径（`/` 分隔，UI 直接用作树节点 key）；
+    /// `DirList` 给**绝对路径**（它不挂在项目上，没有可相对的东西）。
     pub path: String,
     /// 是否目录。
     pub is_dir: bool,
+}
+
+/// `DirList` 命令的 data：一层目录 + 往上走的路。
+///
+/// `path` 为空串表示「起点列表」（家目录 / 当前工作目录），此时 `parent` 也是 `None`。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DirListing {
+    /// 本次列出的目录绝对路径；空串 = 起点列表。
+    pub path: String,
+    /// 父目录绝对路径；已是根时为 `None`。
+    pub parent: Option<String>,
+    /// 条目（目录在前，再按名字忽略大小写）。
+    pub entries: Vec<DirEntry>,
 }
 
 /// `LogsTail` 命令的 data 元素；与 `run.log` 事件载荷相比多 `source`、少 `botId`

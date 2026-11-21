@@ -136,6 +136,19 @@ fn file_commands_use_camel_case_fields() {
         }),
     );
 
+    // 宿主级目录选择器：`path` 缺省是起点列表，所以必须显式 null。
+    assert_command(
+        Command::DirList { path: None },
+        json!({ "type": "dir_list", "path": null }),
+    );
+
+    assert_command(
+        Command::DirList {
+            path: Some("C:/work/demo".to_string()),
+        },
+        json!({ "type": "dir_list", "path": "C:/work/demo" }),
+    );
+
     assert_command(
         Command::FileList {
             path: "src".to_string(),
@@ -374,7 +387,7 @@ fn device_and_settings_commands_use_camel_case_fields() {
 
 #[test]
 fn command_fields_never_serialize_as_snake_case() {
-    // 覆盖全部 35 个命令：任何一个字段漏改 camelCase 都会在这里红。
+    // 覆盖全部 36 个命令：任何一个字段漏改 camelCase 都会在这里红。
     // 与上面的形状断言重复构造是有意的——这里只关心"没有 `_` 字段名"。
     let commands = vec![
         Command::AppInfo,
@@ -405,6 +418,7 @@ fn command_fields_never_serialize_as_snake_case() {
             content: "c".to_string(),
             base_hash: Some("h".to_string()),
         },
+        Command::DirList { path: None },
         Command::FileList {
             path: "p".to_string(),
         },
@@ -496,7 +510,7 @@ fn command_fields_never_serialize_as_snake_case() {
             path: ".hbot/fixtures/a.json".to_string(),
         },
     ];
-    assert_eq!(commands.len(), 35, "命令数量变化时同步这张表");
+    assert_eq!(commands.len(), 36, "命令数量变化时同步这张表");
 
     for command in &commands {
         let value = serde_json::to_value(command).expect("ser");

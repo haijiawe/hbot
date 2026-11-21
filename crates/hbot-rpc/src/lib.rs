@@ -23,7 +23,8 @@ pub use app::{AppState, EventBus};
 pub use dispatch::Dispatcher;
 pub use dto::{
     ApiError, AppInfo, BotSummary, Command, DebugBreakpoint, DebugScope, Diagnostic,
-    DiagnosticSeverity, DiffHunk, DirEntry, EditFile, Event, FileChangeKind, FileContent, LogLevel,
-    ProjectSummary, Response, RiskLevel, RunLog, SearchMatch, StackFrame, StepKind,
+    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, Event, FileChangeKind,
+    FileContent, LogLevel, ProjectSummary, Response, RiskLevel, RunLog, SearchMatch, StackFrame,
+    StepKind,
 };
 pub use ws::{WsConfig, WsHandle, WsMetrics, WsServer, serve};

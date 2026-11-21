@@ -30,7 +30,11 @@ path: string,
 /**
  * 展示名，写进 `hbot.json` 的 `name`；空字符串回 `-32002`。
  */
-name: string, } | { "type": "agent_send", 
+name: string, } | { "type": "dir_list", 
+/**
+ * 绝对路径；`None` / 空串表示「起点」。
+ */
+path: string | null, } | { "type": "agent_send", 
 /**
  * Agent 会话 ID；`None` 表示新建会话。
  */

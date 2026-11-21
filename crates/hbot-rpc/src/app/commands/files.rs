@@ -22,20 +22,12 @@ use hbot_workspace::{
     SearchHit, SearchOptions, Workspace,
 };
 
-use super::{done, failed, unimplemented};
+use super::{done, failed, ok_data, unimplemented};
 use crate::app::AppState;
 use crate::dto::{
     Command, Diagnostic, DiagnosticSeverity, DirEntry, Event, FileChangeKind, FileContent,
     Response, SearchMatch,
 };
-
-/// 成功并携带 `data`；序列化失败只可能是**本仓库的 DTO 有 bug**，按 `internal` 报。
-fn ok_data<T: serde::Serialize>(value: &T) -> Response {
-    match serde_json::to_value(value) {
-        Ok(data) => Response::with_data(data),
-        Err(error) => failed(HbotError::internal(format!("序列化命令结果失败：{error}"))),
-    }
-}
 
 /// [`crate::app::files::ActiveFiles`] 的键：统一成 UI 相对路径（`/` 分隔、去掉开头的
 /// `./`），让 `read("./a.txt")` 与 `write("a.txt", …)` 落到同一条记录上。

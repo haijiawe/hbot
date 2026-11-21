@@ -30,7 +30,7 @@
 //! # 命令 → `data` 形状
 //!
 //! [`Command`] 的返回值统一是 `Response::Ok { data }`；`data` 为空时是 `null`。
-//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。34 条命令都已落地
+//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。38 条命令都已落地
 //! （`crates/hbot-rpc/src/app/commands/`）；**加字段/改形状必须同时改这一行**，
 //! 否则 UI 侧看到的就只是生成物，而这份"唯一真源"会悄悄说谎。
 //!
@@ -44,6 +44,7 @@
 //! | `AgentApprove` | `null` |
 //! | `FileRead` | [`FileContent`] |
 //! | `FileWrite` | [`FileContent`]（写入后的新内容与新 `hash`） |
+//! | `DirList` | [`DirListing`]（宿主级：不经过 workspace，`path` 为空时是起点列表） |
 //! | `FileList` | `Vec<`[`DirEntry`]`>` |
 //! | `FileCreate` | [`FileContent`] |
 //! | `FileRename` | `null`（结果经 `project.changed`） |
@@ -80,8 +81,8 @@ pub mod event;
 pub use command::Command;
 pub use common::{
     ApiError, AppInfo, BotSummary, ConversationSummary, DebugBreakpoint, DebugScope,
-    DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, EditFile,
-    FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, JobView, LogLevel,
+    DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing,
+    EditFile, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, JobView, LogLevel,
     ProjectOpenResult, ProjectSummary, ReplayEntry, ReplayReplyChange, ReplayReport, Response,
     RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, WaitView,
 };

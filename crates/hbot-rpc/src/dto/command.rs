@@ -44,6 +44,18 @@ pub enum Command {
         name: String,
     },
 
+    /// 列宿主目录（一层），供「打开项目 / 新建项目」的目录选择器用。
+    ///
+    /// 与 [`Command::FileList`] 的区别是**不经过 workspace**：选项目的时候还没有项目，
+    /// 而 `file_list` 的路径守卫只在项目根内放行。所以这条命令接受任意绝对路径
+    /// （`path` 为 `null` / 空串时返回起点列表：家目录与当前工作目录），
+    /// 只读目录项、不读内容、不递归，也不枚举盘符。
+    DirList {
+        /// 绝对路径；`None` / 空串表示「起点」。
+        #[serde(default)]
+        path: Option<String>,
+    },
+
     /// 向 Agent 会话发送一条用户消息。
     ///
     /// `sessionId` 为 `null` / 缺省时表示"新建一个会话并用它"：核心用
@@ -406,6 +418,7 @@ impl Command {
             Self::AgentApprove { .. } => "agent_approve",
             Self::FileRead { .. } => "file_read",
             Self::FileWrite { .. } => "file_write",
+            Self::DirList { .. } => "dir_list",
             Self::FileList { .. } => "file_list",
             Self::FileCreate { .. } => "file_create",
             Self::FileRename { .. } => "file_rename",
