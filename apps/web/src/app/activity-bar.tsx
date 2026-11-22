@@ -115,6 +115,14 @@ export function ActivityBar() {
       onClick: () => setSidebarView('home'),
     },
     {
+      id: 'overview',
+      group: '首页',
+      label: '概览',
+      icon: '◈',
+      active: sidebarView === 'overview' && !sidebarCollapsed,
+      onClick: () => setSidebarView('overview'),
+    },
+    {
       id: 'capabilities',
       group: '编写',
       label: '能力（hbot.json）',
@@ -147,6 +155,14 @@ export function ActivityBar() {
       separatorBefore: true,
       active: sidebarView === 'channels' && !sidebarCollapsed,
       onClick: () => setSidebarView('channels'),
+    },
+    {
+      id: 'templates',
+      group: '编写',
+      label: '模板',
+      icon: '▦',
+      active: sidebarView === 'templates' && !sidebarCollapsed,
+      onClick: () => setSidebarView('templates'),
     },
     {
       id: 'conversations',

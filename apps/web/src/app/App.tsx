@@ -25,12 +25,14 @@ import { openSearch } from '../features/search/open-search'
 // 行内编辑的桥：编辑器挂载时注册，快捷键这边只问一句"现在能不能开浮层"。
 import { requestInlineEdit } from '../lib/inline-edit'
 import { SettingsView } from '../features/settings/settings-view'
-import { CapabilitiesView } from '../features/workbench/capabilities-view'
+import { CapabilitiesSide, CapabilitiesView } from '../features/workbench/capabilities-view'
 import { ChannelsView } from '../features/workbench/channels-view'
 import { ConversationsView } from '../features/workbench/conversations-view'
 import { DocsSide, DocsView } from '../features/workbench/docs-view'
 import { HomeSide, HomeView } from '../features/workbench/home-view'
 import { JobsBoardSide, JobsBoardView } from '../features/workbench/jobs-board-view'
+import { OverviewView } from '../features/workbench/overview-view'
+import { TemplatesView } from '../features/workbench/templates-view'
 import { restoreSessionIfSameProject, startSessionPersistence } from '../lib/session-persistence'
 import { useRunStore } from '../stores/run-store'
 import { useDebugStore } from '../stores/debug-store'
@@ -57,12 +59,16 @@ function renderSidebar(view: SidebarView) {
   switch (view) {
     case 'home':
       return <HomeSide />
+    case 'overview':
+      return <OverviewView />
     case 'capabilities':
-      return <CapabilitiesView />
+      return <CapabilitiesSide />
     case 'conversations':
       return <ConversationsView />
     case 'channels':
       return <ChannelsView />
+    case 'templates':
+      return <TemplatesView />
     case 'board':
       return <JobsBoardSide />
     case 'docs':
@@ -89,6 +95,12 @@ function renderPage(view: SidebarView) {
   switch (view) {
     case 'home':
       return <HomeView />
+    case 'capabilities':
+      return <CapabilitiesView />
+    case 'overview':
+      return <OverviewView />
+    case 'templates':
+      return <TemplatesView />
     case 'board':
       return <JobsBoardView />
     case 'docs':

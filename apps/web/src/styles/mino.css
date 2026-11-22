@@ -913,3 +913,64 @@
     font-size: 20px;
   }
 }
+
+/* 12×7 实现深度矩阵（交接自 Mino 版 bot-caps.js）。颜色只用主题令牌。 */
+.cap-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow-x: auto;
+}
+
+.cap-matrix__row {
+  display: grid;
+  grid-template-columns: 150px repeat(7, minmax(78px, 1fr));
+  gap: 3px;
+  align-items: stretch;
+}
+
+.cap-matrix__module {
+  font-size: 12px;
+  color: var(--fg-muted);
+  display: flex;
+  align-items: center;
+  line-height: 1.3;
+}
+
+.cap-matrix__row--hd .cap-matrix__module,
+.cap-matrix__row--hd .cap-matrix__cell {
+  font-weight: 500;
+  color: var(--fg);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+
+.cap-matrix__cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 26px;
+  padding: 3px 4px;
+  font-size: 11px;
+  line-height: 1.3;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  overflow-wrap: anywhere;
+}
+
+.cap-matrix__cell--ok {
+  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  color: var(--ok-text);
+}
+
+.cap-matrix__cell--stub {
+  border-color: var(--border);
+  border-style: dashed;
+  color: var(--fg-muted);
+}
+
+.cap-matrix__cell--none {
+  color: var(--fg-muted);
+  opacity: 0.5;
+}

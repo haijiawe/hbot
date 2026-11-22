@@ -51,9 +51,11 @@ export const DEFAULT_WORKSPACE_PREFS: WorkspacePrefs = {
 
 const SIDEBAR_VIEWS: readonly SidebarView[] = [
   'home',
+  'overview',
   'capabilities',
   'conversations',
   'channels',
+  'templates',
   'board',
   'docs',
   'explorer',

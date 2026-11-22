@@ -326,7 +326,7 @@ function withPrefs(
  * 只有一份清单：`renderPage` 渲染哪几面、`openFile` 要不要先切回 `explorer`，都读这里，
  * 免得"哪些面占满编辑区"在 store 与外壳里各维护一份（任务书 §1.2 坑 148/149）。
  */
-const FULL_PAGE_VIEWS: readonly SidebarView[] = ['home', 'board', 'docs']
+const FULL_PAGE_VIEWS: readonly SidebarView[] = ['home', 'overview', 'capabilities', 'board', 'templates', 'docs']
 
 /** 这个侧栏面是不是整页面（是 → 编辑区被它占掉，跳文件必须先切回 `explorer`）。 */
 export function isFullPageView(view: SidebarView): boolean {

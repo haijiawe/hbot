@@ -18,6 +18,7 @@
 
 import { useEffect } from 'react'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+import { MATRIX_ROWS, TEMPLATE_LABELS, cellTone } from '../../lib/scaffold-matrix'
 
 /** 设备子能力的展示名（核心的 5 个 snake_case 值，`crates/hbot-core/src/device.rs:35-48`）。 */
 const DEVICE_LABELS: Record<string, string> = {
@@ -178,6 +179,72 @@ export function CapabilitiesView() {
           </p>
         </>
       )}
+      {/* 12×7 实现矩阵是 kit 的静态契约，不依赖 manifest 是否读得出 */}
+      <section className="wb-card" aria-label="模板实现矩阵">
+        <div className="wb-card__hd">
+          <span className="wb-card__title">12 模块 × 7 模板</span>
+          <span className="wb-card__note">声明 ≠ 装配 ≠ 授权</span>
+        </div>
+        <div className="cap-matrix">
+          <div className="cap-matrix__row cap-matrix__row--hd">
+            <span className="cap-matrix__module">通用模块</span>
+            {TEMPLATE_LABELS.map((t) => <span className="cap-matrix__cell" key={t}>{t}</span>)}
+          </div>
+          {MATRIX_ROWS.map(([label, cells]) => (
+            <div className="cap-matrix__row" key={label}>
+              <span className="cap-matrix__module">{label}</span>
+              {cells.map((text, i) => (
+                <span
+                  className={`cap-matrix__cell cap-matrix__cell--${cellTone(text)}`}
+                  key={i}
+                  title={`${label} @ ${TEMPLATE_LABELS[i]}：${text}`}
+                >{text}</span>
+              ))}
+            </div>
+          ))}
+        </div>
+        <p className="wb-note">
+          逐字来自 bot-starter-kit 的 docs/scaffold-matrix.md：「留接口」指字段与函数位置已留好，接真实现只改一处。
+          颜色只是档位提示，真正的形态写在格子里（留了 TODO / 用便宜档 / 预算即风控）。
+        </p>
+      </section>
+    </div>
+  )
+}
+
+/** 侧栏摘要：声明概要 + 跳到主区看 12×7 矩阵。 */
+export function CapabilitiesSide() {
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const manifest = useWorkspaceStore((state) => state.manifest)
+  const setSidebarView = useWorkspaceStore((state) => state.setSidebarView)
+  const declared = manifest === null ? 0 : manifest.declaredCount
+  const total = manifest === null ? 0 : manifest.capabilities.length
+
+  return (
+    <div className="wb-page">
+      <header className="wb-head">
+        <div className="wb-eyebrow">MANIFEST</div>
+        <h2 className="wb-title">能力</h2>
+        <span className="wb-pill">{projectRoot === null ? '未打开项目' : declared + ' / ' + total + ' 已声明'}</span>
+      </header>
+      <p className="wb-note">
+        这里只放声明概要。12 模块 × 7 模板的实现深度矩阵在右侧主区域 —— 侧栏太窄，7 列会折成竖线。
+      </p>
+      {manifest !== null ? (
+        <ul className="wb-list">
+          {manifest.capabilities.map((row) => (
+            <li className="wb-list__row" key={row.id}>
+              <span className={row.declared ? 'wb-tag wb-tag--on' : 'wb-tag'}>{row.declared ? '声明' : '未声明'}</span>
+              {' '}{row.label}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="wb-empty">manifest 读不出或正在读取。</p>}
+      <div className="wb-actions">
+        <button className="wb-btn" type="button" onClick={() => setSidebarView('capabilities')}>
+          在主区查看矩阵
+        </button>
+      </div>
     </div>
   )
 }

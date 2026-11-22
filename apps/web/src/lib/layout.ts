@@ -60,10 +60,12 @@ export const DEBUG_STACK_WIDTH = 240
  */
 export type SidebarView =
   | 'home'
+  | 'overview'
   | 'capabilities'
   | 'conversations'
   | 'channels'
-  // 首页 / 看板 / 文档是要整页宽度的面：它们的正文渲染在主区域，侧栏只放清单/统计。
+  | 'templates'
+  // 首页 / 概览 / 看板 / 文档是要整页宽度的面：它们的正文渲染在主区域，侧栏只放清单/统计。
   | 'board'
   | 'docs'
   | 'explorer'
@@ -77,9 +79,11 @@ export type SidebarView =
  */
 export const SIDEBAR_VIEW_TITLES: Record<SidebarView, string> = {
   home: '首页',
+  overview: '概览',
   capabilities: '能力',
   conversations: '会话',
   channels: '渠道',
+  templates: '模板',
   board: '看板',
   docs: '文档',
   explorer: '资源管理器',

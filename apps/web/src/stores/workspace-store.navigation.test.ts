@@ -86,8 +86,8 @@ describe('跳转必须让目标可见', () => {
     }
   })
 
-  it('侧栏面（能力/渠道/会话/设置）不动视图：编辑区本来就在屏幕上', async () => {
-    for (const view of ['capabilities', 'channels', 'conversations', 'settings'] as const) {
+  it('侧栏面（渠道/会话/设置）不动视图：编辑区本来就在屏幕上', async () => {
+    for (const view of ['channels', 'conversations', 'settings'] as const) {
       dispatchMock.mockReset()
       useWorkspaceStore.setState({ sidebarView: view, tabs: [], contents: {}, saved: {} })
       installDispatch()
@@ -132,8 +132,12 @@ describe('跳转必须让目标可见', () => {
     expect(isFullPageView('home')).toBe(true)
     expect(isFullPageView('board')).toBe(true)
     expect(isFullPageView('docs')).toBe(true)
+    // 工作台交接（docs/12-workbench-handover.md）：概览/能力/模板也占满主区，
+    // 这样 12×7 矩阵与模板卡墙有足够宽度，不再折进 210px 侧栏。
+    expect(isFullPageView('overview')).toBe(true)
+    expect(isFullPageView('capabilities')).toBe(true)
+    expect(isFullPageView('templates')).toBe(true)
     expect(isFullPageView('explorer')).toBe(false)
-    expect(isFullPageView('capabilities')).toBe(false)
     expect(isFullPageView('settings')).toBe(false)
   })
 })
