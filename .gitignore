@@ -23,3 +23,5 @@ Thumbs.db
 # 注意：`apps/web/src/generated/*.ts` **要入库** —— 它让 UI 能独立 typecheck/构建，
 # 漂移由 CI 的 `cargo xtask gen --check` 拦住。别把它加回忽略列表。
 !apps/web/src/generated/.gitkeep
+# 交接时的临时备份，不入库
+/.bak-handover/
