@@ -1,7 +1,21 @@
-# 工作台交接：Mino 形态 → HBot-Next（施工单）
+# 工作台交接：Mino 形态 → HBot-Next（已落地，commit 2af0679）
 
 > 把 `D:\Downloads\Mino-Bot` 里做好的 bot 工作台（十面 + Agent 栏）交接到本仓。
 > 技术栈保持本仓的 React 19 + TS strict + Vite + zustand；数据仍走 `dispatch`，不直接 fetch。
+
+## 状态：已完成
+
+- 十面导航已接入（新增 `overview` / `templates` 两面，补进 layout 类型/标题表/偏好白名单/活动栏/App 渲染）。
+- 12×7 描述性矩阵已进能力面主区（`src/lib/scaffold-matrix.ts`），侧栏只放声明摘要。
+- 闸门全绿：`tsc --noEmit` 0 错、`vitest run` 70 文件 854 测试通过、`vite build` 成功、`check-ipc-no-any` 通过。
+- 已更新 `workspace-store.navigation.test.ts`：能力面从「侧栏面」改为「整页面」是有意的语义变更，测试断言同步。
+
+## 本轮未做的（明确边界）
+
+- 会话面的 action 折叠、幂等 event_id、粘性绑定提示：那边已有自己的会话模型（`bot_conversations`），
+  且没有 traces 命令；要做需改 Rust DTO + `xtask gen`，本轮未动核心契约。
+- 7 篇 kit 原文文档：那边 `docs-view` 读项目内文件，与 Mino 版的内嵌副本语义不同，本轮未替换。
+- 原生 AI 面板/模板命令：均未新增，避免动核心。
 
 ## 决策（已与用户确认）
 
