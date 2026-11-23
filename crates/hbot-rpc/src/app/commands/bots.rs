@@ -60,7 +60,8 @@ use crate::app::runtime::waits::StoreWaitQueue;
 use crate::app::runtime::{AdapterPorts, conversation_kind_from_str, conversation_kind_str};
 use crate::app::store_failed;
 use crate::dto::{
-    BotSummary, Command, ConversationSummary, Event, JobView, LogLevel, Response, RunLog, WaitView,
+    BotSummary, Command, ConversationSummary, ConversationWaitSummary, Event, JobView, LogLevel,
+    Response, RunLog, WaitView,
 };
 
 /// `bot_inject` 伪造的发送者 id。
@@ -806,11 +807,13 @@ pub async fn bot_list(state: &AppState) -> Response {
 ///   这个正常状态：不是错误，也不是 `null`（`null` 会让 UI 的 `for … of` 直接炸）。
 /// * **`kind` 原样透传**库里的字符串。契约里它是开放字符串（`private`/`group`/`channel`），
 ///   在这里发明枚举或归一化，等于平台每多一种会话形态就要先改这条命令。
+/// * **活动是只读聚合**：入站/出站条数、各自最后时间、当前未结等待。不会为了统计挪动
+///   消息行，也不把消息正文塞进列表；`pendingWait` 只带 id/key/prompt/deadline/createdAt。
 /// * 顺序由存储层固定为 `(kind, external_id)`（见 `Store::list_conversations_for_bot`），
 ///   这里不再排序——否则两处排序规则迟早分叉。
 pub async fn bot_conversations(state: &AppState, bot_id: BotId) -> Response {
     let store = Arc::clone(state.store());
-    // 一次 spawn_blocking 里查两件事：bot 行 + 会话表。拆成两次 await 会落在不同的
+    // 一次 spawn_blocking 里查两件事：bot 行 + 会话/活动表。拆成两次 await 会落在不同的
     // 快照上（bot 刚被删、会话还在），而这里没有并发收益可言。
     let rows = state
         .blocking(move || {
@@ -818,7 +821,7 @@ pub async fn bot_conversations(state: &AppState, bot_id: BotId) -> Response {
                 return Err(HbotError::not_found("bot", bot_id.to_string()));
             }
             store
-                .list_conversations_for_bot(&bot_id)
+                .list_conversation_snapshots_for_bot(&bot_id)
                 .map_err(store_failed)
         })
         .await;
@@ -831,9 +834,20 @@ pub async fn bot_conversations(state: &AppState, bot_id: BotId) -> Response {
     let summaries: Vec<ConversationSummary> = rows
         .into_iter()
         .map(|row| ConversationSummary {
-            conversation_id: row.id,
-            external_id: row.external_id,
-            kind: row.kind,
+            conversation_id: row.conversation.id,
+            external_id: row.conversation.external_id,
+            kind: row.conversation.kind,
+            inbound_count: row.inbound_count,
+            outbound_count: row.outbound_count,
+            last_inbound_at: row.last_inbound_at.map(Timestamp::from_unix_millis),
+            last_outbound_at: row.last_outbound_at.map(Timestamp::from_unix_millis),
+            pending_wait: row.pending_wait.map(|wait| ConversationWaitSummary {
+                wait_id: wait.wait_id,
+                key: wait.key,
+                prompt: wait.prompt,
+                deadline: Timestamp::from_unix_millis(wait.deadline),
+                created_at: Timestamp::from_unix_millis(wait.created_at),
+            }),
         })
         .collect();
 

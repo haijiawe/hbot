@@ -18,7 +18,7 @@
 | `home`（整页面） | `home-view.tsx` | `lib/use-bot-health.ts`（六项体检）+ `run-store.bots` + `bot_jobs`/`bot_waits` 计数 + `runStore.logs` 尾 6 行；启停按钮调 `run-store` 的 start/stop |
 | `capabilities` | `capabilities-view.tsx` | `workspace-store.manifest`，12 行固定顺序 |
 | `channels` | `channels-view.tsx` | `workspace-store.botsFile` 的原文，解析在 `lib/bots-file.ts` |
-| `conversations` | `conversations-view.tsx` | `bot_conversations` 命令 |
+| `conversations` | `conversations-view.tsx` | `bot_conversations` 命令（会话 + 入站/出站条数、最后活动、`pendingWait`） |
 | `board`（整页面） | `jobs-board-view.tsx` | `bot_jobs` 只读快照（`BOARD_LIMIT=60`）+ `bot_waits`（`WAIT_LIMIT=64`），分列逻辑在 `lib/job-board.ts` |
 | `docs`（整页面） | `docs-view.tsx` | `workspace.tree` 挑文档扩展名（`lib/doc-list.ts`）+ `fs.read` / `fs.write` |
 | 共用 | `lib/bot-action.ts` | 五态标签、启停主动作与状态点类名（唯一判据；颜色不是唯一信号：降级与启动中都是空心环） |
@@ -53,7 +53,9 @@
 | `src/lib/bots-file.test.ts` | 两种 platform 形状、凭据不出现在结果里、坏结构退化成空数组 |
 | `src/lib/bot-health.test.ts` | 六项齐全全绿、坏清单、读不到入口降级为 warn、缺钩子、无 bot、local 平台、无能力、goto 指路 |
 | `src/lib/agent-suggestions.test.ts` | 建议顺序（健康 → 钩子 → 能力 → 兜底 start）、上限 3 条、prompt 含入口路径 |
+| `src/features/workbench/conversations-view.test.tsx` | 活动行格式、`待回复` / `已超时` 徽标、空会话「暂无活动」、读失败可重试 |
 | `src/features/problems/*.test.tsx` | 「没有打开项目时不发命令」这条同族判据（问题面板那条先落地） |
 
-面本身没有组件测试：它们的形状是「一组只读行」，判据都在纯函数里；
-要验渲染时用真机（`_recovery` 下的截图）或加 jsdom 用例，别只断言类名。
+面本身大多没有组件测试：它们的形状是「一组只读行」，判据都在纯函数里；会话面例外
+（活动摘要与等待提示是渲染层拼出来的），其余要验渲染时用真机（`_recovery` 下的截图）
+或加 jsdom 用例，别只断言类名。

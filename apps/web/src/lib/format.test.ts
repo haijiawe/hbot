@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { errorMessage, formatClock, formatCount, logLevelLabel } from './format'
+import { errorMessage, formatClock, formatCount, formatDayClock, logLevelLabel } from './format'
 
 describe('formatClock', () => {
   it('0 与非有限值给空串（哨兵不是 1970 年零点）', () => {
@@ -24,6 +24,21 @@ describe('formatCount', () => {
   it('按 zh-CN 千分位', () => {
     expect(formatCount(0)).toBe('0')
     expect(formatCount(1234567)).toBe('1,234,567')
+  })
+})
+
+describe('formatDayClock', () => {
+  it('0 与非有限值给空串（与会话活动「没有消息」同口径）', () => {
+    expect(formatDayClock(0)).toBe('')
+    expect(formatDayClock(-1)).toBe('')
+    expect(formatDayClock(Number.NaN)).toBe('')
+  })
+
+  it('给本地月日与时分，跨天仍可辨', () => {
+    const at = new Date(2026, 10, 23, 9, 5).getTime()
+    expect(formatDayClock(at)).toBe('11-23 09:05')
+    const late = new Date(2026, 11, 31, 23, 59).getTime()
+    expect(formatDayClock(late)).toBe('12-31 23:59')
   })
 })
 

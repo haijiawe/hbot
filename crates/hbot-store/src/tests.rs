@@ -16,8 +16,8 @@ use crate::models::{
 };
 use crate::test_support::{
     TempDir, bot_id, bot_id_at, conversation_id, fixed_uuid, inbound_id, new_inbound,
-    new_inbound_at, new_log, new_outbound, new_outbound_at, open_store, outbound_id,
-    outbound_target, project_id, project_id_at, raw, seed,
+    new_inbound_at, new_log, new_outbound, new_outbound_at, new_wait, open_store, outbound_id,
+    outbound_target, project_id, project_id_at, raw, seed, wait_id,
 };
 use crate::{BUSY_TIMEOUT_MS, Store};
 
@@ -1010,6 +1010,75 @@ fn conversations_are_listed_per_bot_in_a_deterministic_order() {
         store
             .list_conversations_for_bot(&bot_id_at(999))
             .expect("list for unknown bot")
+            .is_empty()
+    );
+}
+
+/// 会话活动摘要：同一会话的入站/出站计数、最后时间与未结等待一次读齐；
+/// 没有活动的会话仍返回（计数 0、时间为 `None`），不让 UI 把“新会话”误判成不存在。
+#[test]
+fn conversation_snapshots_summarize_activity_and_pending_wait() {
+    let dir = TempDir::new("conversation-snapshots");
+    let store = open_store(&dir);
+
+    store
+        .insert_inbound_if_new(new_inbound_at(61, "msg-1", 1_000))
+        .expect("insert first inbound")
+        .expect("first inbound inserted");
+    store
+        .insert_inbound_if_new(new_inbound_at(62, "msg-2", 1_300))
+        .expect("insert second inbound")
+        .expect("second inbound inserted");
+    store
+        .enqueue_outbound(new_outbound_at(63, "reply-1", 2_000))
+        .expect("enqueue first outbound");
+    store
+        .enqueue_outbound(new_outbound_at(64, "reply-2", 2_500))
+        .expect("enqueue second outbound");
+    store
+        .register_wait(&bot_id(), &new_wait(65, "order-number", "agent", 3_000))
+        .expect("register pending wait");
+
+    let snapshots = store
+        .list_conversation_snapshots_for_bot(&bot_id())
+        .expect("list snapshots");
+    assert_eq!(snapshots.len(), 1, "种子 bot 只有一个会话");
+    let snapshot = &snapshots[0];
+    assert_eq!(snapshot.conversation.id, conversation_id());
+    assert_eq!(snapshot.inbound_count, 2);
+    assert_eq!(snapshot.last_inbound_at, Some(1_300));
+    assert_eq!(snapshot.outbound_count, 2);
+    assert_eq!(snapshot.last_outbound_at, Some(2_500));
+
+    let wait = snapshot.pending_wait.as_ref().expect("pending wait");
+    assert_eq!(wait.wait_id, wait_id(65));
+    assert_eq!(wait.key, "order-number");
+    assert_eq!(wait.prompt, "请把订单号发给我");
+    assert_eq!(wait.created_at, 3_000);
+    assert_eq!(wait.deadline, 63_000, "new_wait 的 deadline = at + 60s");
+}
+
+/// 从未有过消息的会话也要返回一行：UI 靠 `inbound_count = 0` 区分“新会话”，
+/// 不能把空活动当成会话不存在。
+#[test]
+fn conversation_snapshots_include_idle_conversations() {
+    let dir = TempDir::new("conversation-snapshots-idle");
+    let store = open_store(&dir);
+
+    let snapshots = store
+        .list_conversation_snapshots_for_bot(&bot_id())
+        .expect("list snapshots");
+    assert_eq!(snapshots.len(), 1);
+    assert_eq!(snapshots[0].inbound_count, 0);
+    assert_eq!(snapshots[0].outbound_count, 0);
+    assert_eq!(snapshots[0].last_inbound_at, None);
+    assert_eq!(snapshots[0].last_outbound_at, None);
+    assert!(snapshots[0].pending_wait.is_none());
+
+    assert!(
+        store
+            .list_conversation_snapshots_for_bot(&bot_id_at(999))
+            .expect("unknown bot")
             .is_empty()
     );
 }

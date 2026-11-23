@@ -223,6 +223,17 @@
   white-space: nowrap;
 }
 
+/* 会话在等用户回复：单独一行，不挤进 name/meta 的省略号里；
+ * 完整提示与截止时间放在 title，鼠标停留可看全文。 */
+.wb-item__wait {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--accent-on-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wb-tag {
   flex: 0 0 auto;
   padding: 1px 7px;

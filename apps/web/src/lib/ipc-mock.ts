@@ -485,6 +485,11 @@ const MOCK_CONVERSATION: ConversationSummary = {
   conversationId: '11111111-1111-4111-8111-111111111111',
   externalId: 'local:default',
   kind: 'private',
+  inboundCount: 0,
+  outboundCount: 0,
+  lastInboundAt: null,
+  lastOutboundAt: null,
+  pendingWait: null,
 }
 
 /**

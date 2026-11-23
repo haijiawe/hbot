@@ -72,7 +72,16 @@ describe('mockDispatch：本地试跑', () => {
     const conversations = await mockDispatch({ type: 'bot_conversations', botId: BOT_ID })
 
     expect(conversations).toEqual([
-      { conversationId: CONVERSATION_ID, externalId: EXTERNAL_ID, kind: 'private' },
+      {
+        conversationId: CONVERSATION_ID,
+        externalId: EXTERNAL_ID,
+        kind: 'private',
+        inboundCount: 0,
+        outboundCount: 0,
+        lastInboundAt: null,
+        lastOutboundAt: null,
+        pendingWait: null,
+      },
     ])
     // 两个 id 不能混用：`bot_inject` 只认 conversationId，拿错就是真机的 -32001。
     expect(CONVERSATION_ID).toMatch(UUID_PATTERN)

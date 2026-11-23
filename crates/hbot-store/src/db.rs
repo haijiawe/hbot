@@ -39,10 +39,10 @@ use crate::error::{Result, StoreError};
 use crate::ids::{BotId, ConversationId, InboundId, JobId, OutboundId, WaitId};
 use crate::migrations;
 use crate::models::{
-    BOT_STATUSES, Bot, BotStatusRow, Conversation, DeviceAuditRow, DeviceSessionRow, HistoryRow,
-    InboundReplayRow, InboundRow, JobRow, LogRow, NewAgentLog, NewDeviceAudit, NewDeviceSession,
-    NewInbound, NewJob, NewKvEntry, NewLog, NewOutbound, NewWait, OutboundRow, OutboundTarget,
-    Project, WaitRow, is_valid_bot_status,
+    BOT_STATUSES, Bot, BotStatusRow, Conversation, ConversationSnapshot, ConversationWaitBrief,
+    DeviceAuditRow, DeviceSessionRow, HistoryRow, InboundReplayRow, InboundRow, JobRow, LogRow,
+    NewAgentLog, NewDeviceAudit, NewDeviceSession, NewInbound, NewJob, NewKvEntry, NewLog,
+    NewOutbound, NewWait, OutboundRow, OutboundTarget, Project, WaitRow, is_valid_bot_status,
 };
 use crate::repositories;
 use crate::startup_trace;
@@ -182,6 +182,14 @@ enum StoreOp {
     ListConversationsForBot {
         bot_id: BotId,
         reply: Reply<Vec<Conversation>>,
+    },
+    /// 按 bot 列出会话 + 活动摘要（`bot_conversations` 的 UI 数据源）。
+    ///
+    /// 与 [`StoreOp::ListConversationsForBot`] 共用同一条排序和同一份写后读语义，
+    /// 只是额外聚合 `inbound` / `outbound` 条数与 `bot_waits` 的未结行。
+    ListConversationSnapshotsForBot {
+        bot_id: BotId,
+        reply: Reply<Vec<ConversationSnapshot>>,
     },
     GetBotStatus {
         id: BotId,
@@ -919,6 +927,19 @@ impl Store {
     pub fn list_conversations_for_bot(&self, bot_id: &BotId) -> Result<Vec<Conversation>> {
         let bot_id = *bot_id;
         self.submit(|reply| StoreOp::ListConversationsForBot { bot_id, reply })
+    }
+
+    /// 按 bot 列出会话 + 活动摘要，排序与 [`Store::list_conversations_for_bot`] 相同。
+    ///
+    /// 这条读**只服务会话面**：一次查询拿齐“有哪些会话、各有多少条入站/出站、
+    /// 最后活动是什么时候、有没有在等用户回复”。不扩 `Conversation` 结构体，
+    /// 避免所有既有构造字面量的调用方一起改签名。
+    pub fn list_conversation_snapshots_for_bot(
+        &self,
+        bot_id: &BotId,
+    ) -> Result<Vec<ConversationSnapshot>> {
+        let bot_id = *bot_id;
+        self.submit(|reply| StoreOp::ListConversationSnapshotsForBot { bot_id, reply })
     }
 
     /// 读最近的日志，最新在前；`bot_id = None` 表示跨 bot 汇总。
@@ -1718,6 +1739,9 @@ fn store_loop(connection: Connection, receiver: Receiver<StoreOp>) {
             StoreOp::ListConversationsForBot { bot_id, reply } => {
                 reply_send(reply, conversations_for_bot(&connection, &bot_id));
             }
+            StoreOp::ListConversationSnapshotsForBot { bot_id, reply } => {
+                reply_send(reply, conversation_snapshots_for_bot(&connection, &bot_id));
+            }
             StoreOp::GetBotStatus { id, reply } => {
                 reply_send(reply, repositories::bot::get_status(&connection, &id));
             }
@@ -2097,6 +2121,117 @@ fn conversations_for_bot(connection: &Connection, bot_id: &BotId) -> Result<Vec<
         conversations.push(row?);
     }
     Ok(conversations)
+}
+
+/// 会话 + 活动摘要：先取会话行，再一次聚合入站/出站条数与未结等待。
+///
+/// 三次查询都带 `bot_id = ?1`，不从会话表 JOIN 回聚合——会话数远小于消息数，
+/// GROUP BY 只扫本 bot 的索引前缀；把 `COUNT` 塞进会话查询反而会让每条会话都
+/// 触发一次子查询。
+fn conversation_snapshots_for_bot(
+    connection: &Connection,
+    bot_id: &BotId,
+) -> Result<Vec<ConversationSnapshot>> {
+    let conversations = conversations_for_bot(connection, bot_id)?;
+    let mut snapshots: Vec<ConversationSnapshot> = conversations
+        .into_iter()
+        .map(|conversation| ConversationSnapshot {
+            conversation,
+            inbound_count: 0,
+            outbound_count: 0,
+            last_inbound_at: None,
+            last_outbound_at: None,
+            pending_wait: None,
+        })
+        .collect();
+
+    let inbound_sql = "
+        SELECT conversation_id, COUNT(*), MAX(received_at)
+        FROM inbound
+        WHERE bot_id = ?1
+        GROUP BY conversation_id";
+    let mut statement = connection.prepare(inbound_sql)?;
+    let rows = statement.query_map([bot_id.to_string()], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    let mut inbound_counts = std::collections::HashMap::new();
+    for row in rows {
+        let (conversation_id, count, last_at) = row?;
+        inbound_counts.insert(conversation_id, (count, last_at));
+    }
+
+    let outbound_sql = "
+        SELECT conversation_id, COUNT(*), MAX(created_at)
+        FROM outbound
+        WHERE bot_id = ?1
+        GROUP BY conversation_id";
+    let mut statement = connection.prepare(outbound_sql)?;
+    let rows = statement.query_map([bot_id.to_string()], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    let mut outbound_counts = std::collections::HashMap::new();
+    for row in rows {
+        let (conversation_id, count, last_at) = row?;
+        outbound_counts.insert(conversation_id, (count, last_at));
+    }
+
+    let wait_sql = "
+        SELECT id, conversation_id, key, prompt, deadline, created_at
+        FROM bot_waits
+        WHERE bot_id = ?1 AND state = 'pending'";
+    let mut statement = connection.prepare(wait_sql)?;
+    let rows = statement.query_map([bot_id.to_string()], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, i64>(4)?,
+            row.get::<_, i64>(5)?,
+        ))
+    })?;
+    let mut pending_waits = std::collections::HashMap::new();
+    for row in rows {
+        let (wait_id, conversation_id, key, prompt, deadline, created_at) = row?;
+        let wait_id: WaitId = wait_id.parse().map_err(|_| StoreError::Invalid {
+            field: "bot_waits.id",
+            value: wait_id,
+            allowed: &["uuid"],
+        })?;
+        pending_waits.insert(
+            conversation_id,
+            ConversationWaitBrief {
+                wait_id,
+                key,
+                prompt,
+                deadline,
+                created_at,
+            },
+        );
+    }
+
+    for snapshot in &mut snapshots {
+        let key = snapshot.conversation.id.to_string();
+        if let Some((count, last_at)) = inbound_counts.get(&key) {
+            snapshot.inbound_count = u32::try_from(*count).unwrap_or(u32::MAX);
+            snapshot.last_inbound_at = Some(*last_at);
+        }
+        if let Some((count, last_at)) = outbound_counts.get(&key) {
+            snapshot.outbound_count = u32::try_from(*count).unwrap_or(u32::MAX);
+            snapshot.last_outbound_at = Some(*last_at);
+        }
+        snapshot.pending_wait = pending_waits.remove(&key);
+    }
+
+    Ok(snapshots)
 }
 
 // 当前测试线程上打开过的连接数（仅 `cfg(test)` 编译）。

@@ -70,7 +70,7 @@
 | 能力 | `capabilities` | 清单声明了哪 12 项能力、HTTP 源、限额 | `hbot.json`（纯函数解析，见 `lib/bot-manifest.ts`） |
 | 设计文档 | `docs`（整页面） | 项目里的 Markdown / 文本 / JSON 写的是什么、改完存哪 | `workspace.tree` 挑扩展名（`lib/doc-list.ts`）+ `fs.read` / `fs.write` |
 | 渠道 | `channels` | `bots.json` 里登记了哪些平台与地址 | `fs.read` 读 `bots.json`（**不显示 token / clientSecret**） |
-| 会话 | `conversations` | 已登记哪些会话、各自形态 | `bot_conversations` |
+| 会话 | `conversations` | 已登记哪些会话、各自形态、消息数 / 最后活动 / 在等什么回复 | `bot_conversations`（含只读活动聚合） |
 | 作业看板 | `board`（整页面） | 排队 / 运行中 / 已结束各有几条、失败的那条错在哪、谁在等回应 | `bot_jobs`（`BOARD_LIMIT=60`）+ `bot_waits`（`WAIT_LIMIT=64`），只读快照 |
 
 七条硬约定：
@@ -91,14 +91,14 @@
 | 能力 `capabilities` | 清单声明了什么 | `hbot.json` | 1 |
 | 设计文档 `docs` | 项目里的 md/txt/json | `workspace.tree` + `fs.read`/`fs.write` | 1 |
 | 渠道 `channels` | 平台与地址 | `bots.json` | 1 |
-| 会话 `conversations` | 登记了哪些会话 | `bot_conversations` | 1 |
+| 会话 `conversations` | 已登记哪些会话、各自形态、消息数 / 最后活动 / 待回复 | `bot_conversations` | 1（刷新） |
 | 作业看板 `board` | 作业与等待的**唯一**明细视图 | `bot_jobs` / `bot_waits` | 1（底部不许有作业页签、首页不许列明细） |
 | 日志（底部页签） | 运行输出 + 级别/关键词筛选 | `runStore.logs` | 1（不许有整页日志面、活动栏不许有镜像按钮） |
 | 资源管理器 / Agent / 设置 | IDE 原有职责 | — | 各 1 |
 
 判据：**任何一行写不下「唯一职责」，就说明这一面还不该存在**；两个行指向同一数据来源且角色相同 = 重复入口，必须合并。首页曾经同时存在 `overview`（能不能跑）、`bots`（启停）、`runtime`（作业数字）三面，正是被这一条合并掉的。
 
-视觉语言与设计令牌（配色、对比度、17 条不可借用项）见 [11-ui-language-bot-workbench.md](11-ui-language-bot-workbench.md)；面本身没有组件测试，理由写在 `apps/web/src/features/workbench/README.md`。
+视觉语言与设计令牌（配色、对比度、17 条不可借用项）见 [11-ui-language-bot-workbench.md](11-ui-language-bot-workbench.md)；面本身大多没有组件测试，会话面于 2026-11-23 补了活动摘要与读取态 4 例（`apps/web/src/features/workbench/conversations-view.test.tsx`），其余理由写在 `apps/web/src/features/workbench/README.md`。
 
 ### 2.2 视觉重做：把 Mino 的界面搬过来（2026-11-21）
 

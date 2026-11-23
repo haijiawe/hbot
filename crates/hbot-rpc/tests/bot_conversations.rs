@@ -24,11 +24,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hbot_adapters::SystemClock;
-use hbot_core::{BotId, ConversationId, ProjectId};
+use hbot_core::{BotId, ConversationId, InboundId, OutboundId, ProjectId, WaitId};
 use hbot_rpc::Dispatcher;
 use hbot_rpc::app::AppState;
 use hbot_rpc::app::ids::UuidIds;
 use hbot_rpc::dto::{Command, ConversationSummary, Response};
+use hbot_store::{NewInbound, NewOutbound, NewWait};
 use serde_json::{Value, json};
 
 const BOT_UUID: &str = "22222222-2222-4222-8222-222222222222";
@@ -272,6 +273,84 @@ async fn bot_without_conversations_returns_an_empty_array() {
 }
 
 // ---------------------------------------------------------------------------
+// C2：会话活动（只读聚合）随列表一起返回
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn conversation_activity_is_reflected_in_summary() {
+    let harness = Harness::new("activity").await;
+    let bot = harness.seed_bot_row(71);
+    harness.seed_conversation(bot, 81, "activity-1", "private", 1);
+    let conversation = ConversationId::from_uuid(id(81));
+
+    for (inbound_seed, external_id, received_at) in [
+        (82u128, "activity-msg-1", 1_000i64),
+        (83, "activity-msg-2", 1_300),
+    ] {
+        harness
+            .store()
+            .insert_inbound_if_new(NewInbound {
+                id: InboundId::from_uuid(id(inbound_seed)),
+                bot_id: bot,
+                external_id: external_id.to_owned(),
+                conversation_id: conversation,
+                payload_json: "{\"text\":\"hi\"}".to_owned(),
+                received_at,
+            })
+            .expect("插活动入站")
+            .expect("首次入站");
+    }
+    harness
+        .store()
+        .enqueue_outbound(NewOutbound {
+            id: OutboundId::from_uuid(id(84)),
+            bot_id: bot,
+            conversation_id: conversation,
+            text: "reply".to_owned(),
+            created_at: 2_000,
+        })
+        .expect("插活动出站");
+    harness
+        .store()
+        .register_wait(
+            &bot,
+            &NewWait {
+                id: WaitId::from_uuid(id(85)),
+                conversation_id: conversation,
+                conversation_external_id: "activity-1".to_owned(),
+                owner: "agent".to_owned(),
+                key: "order-number".to_owned(),
+                prompt: "请确认订单号".to_owned(),
+                scope: "sender".to_owned(),
+                deadline: 9_000,
+                created_at: 8_000,
+                reminders_left: 0,
+                timeout_ms: 60_000,
+            },
+        )
+        .expect("注册活动等待");
+
+    let data = data_of(harness.conversations(bot).await);
+    let rows = data.as_array().expect("data 必须是数组");
+    let row = &rows[0];
+    assert_eq!(row["inboundCount"], json!(2));
+    assert_eq!(row["outboundCount"], json!(1));
+    assert_eq!(row["lastInboundAt"], json!(1_300));
+    assert_eq!(row["lastOutboundAt"], json!(2_000));
+    assert_eq!(
+        row["pendingWait"],
+        json!({
+            "waitId": WaitId::from_uuid(id(85)).to_string(),
+            "key": "order-number",
+            "prompt": "请确认订单号",
+            "deadline": 9_000,
+            "createdAt": 8_000,
+        }),
+        "等待摘要只暴露 id/key/prompt/deadline/createdAt"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // C2：`local` 试跑 → 恰好一条 local:default / private / 合法 UUID
 // ---------------------------------------------------------------------------
 
@@ -286,7 +365,7 @@ async fn local_bot_start_exposes_the_trial_conversation() {
     assert_eq!(rows.len(), 1, "local bot_start 之后应恰好一条会话：{data}");
 
     let row = &rows[0];
-    // 线上形状：只有契约里的三个键，且是 camelCase。
+    // 线上形状：契约里的键，且是 camelCase。活动字段是只读聚合，空会话必须是 0/null。
     let mut keys: Vec<&str> = row
         .as_object()
         .expect("每行是对象")
@@ -296,11 +375,25 @@ async fn local_bot_start_exposes_the_trial_conversation() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        vec!["conversationId", "externalId", "kind"],
-        "字段名是冻结契约，不许改名/加字段"
+        vec![
+            "conversationId",
+            "externalId",
+            "inboundCount",
+            "kind",
+            "lastInboundAt",
+            "lastOutboundAt",
+            "outboundCount",
+            "pendingWait",
+        ],
+        "字段名是冻结契约，不许改名/少字段"
     );
     assert_eq!(row["externalId"], json!(LOCAL_EXTERNAL_ID));
     assert_eq!(row["kind"], json!("private"));
+    assert_eq!(row["inboundCount"], json!(0), "新会话还没有入站消息");
+    assert_eq!(row["outboundCount"], json!(0), "新会话还没有出站消息");
+    assert_eq!(row["lastInboundAt"], json!(null));
+    assert_eq!(row["lastOutboundAt"], json!(null));
+    assert_eq!(row["pendingWait"], json!(null), "没有在等用户回复");
 
     let raw_id = row["conversationId"]
         .as_str()
@@ -325,6 +418,11 @@ async fn local_bot_start_exposes_the_trial_conversation() {
             conversation_id: stored.id,
             external_id: LOCAL_EXTERNAL_ID.to_owned(),
             kind: "private".to_owned(),
+            inbound_count: 0,
+            outbound_count: 0,
+            last_inbound_at: None,
+            last_outbound_at: None,
+            pending_wait: None,
         }]
     );
 
@@ -475,7 +573,12 @@ async fn kind_is_passed_through_verbatim() {
             "conversationId": ConversationId::from_uuid(id(61)).to_string(),
             "externalId": "channel-7",
             "kind": "channel",
+            "inboundCount": 0,
+            "outboundCount": 0,
+            "lastInboundAt": null,
+            "lastOutboundAt": null,
+            "pendingWait": null,
         }]),
-        "kind 必须原样透传，且整行只有契约里的三个键"
+        "kind 必须原样透传，活动字段必须按空会话形状补齐"
     );
 }

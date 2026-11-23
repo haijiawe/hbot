@@ -106,6 +106,35 @@ pub struct ConversationSummary {
     pub external_id: String,
     /// 会话形态：`private` / `group` / `channel`。
     pub kind: String,
+    /// 已落库的入站消息条数（不含未落库/被丢弃的投递）。
+    pub inbound_count: u32,
+    /// 已入队的出站消息条数（含 pending / sent / failed）。
+    pub outbound_count: u32,
+    /// 最后一条入站消息的接收时间（Unix 毫秒）；没有消息为 `null`。
+    pub last_inbound_at: Option<Timestamp>,
+    /// 最后一条出站消息的创建时间（Unix 毫秒）；没有消息为 `null`。
+    pub last_outbound_at: Option<Timestamp>,
+    /// 当前未结的 `ctx.session.prompt`；没有在等用户回复为 `null`。
+    pub pending_wait: Option<ConversationWaitSummary>,
+}
+
+/// 会话未结等待的只读摘要（`ConversationSummary::pendingWait`）。
+///
+/// 只给会话面画“在等什么”的提示；`owner` / `scope` 等内部判据不对外，
+/// 免得 UI 把等待当成可绕过的状态机。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationWaitSummary {
+    /// 等待 ID（调试/日志关联用，不是 `bot_wait_cancel` 的参数）。
+    pub wait_id: WaitId,
+    /// 业务键：同一会话的等待用它对账。
+    pub key: String,
+    /// 给用户看的提示语。
+    pub prompt: String,
+    /// 超时时间（Unix 毫秒）。
+    pub deadline: Timestamp,
+    /// 等待创建时间（Unix 毫秒）。
+    pub created_at: Timestamp,
 }
 
 /// 某个 bot 的设备会话快照（`device_status` / `device_grant` 的 `data`，也是

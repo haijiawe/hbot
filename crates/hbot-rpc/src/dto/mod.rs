@@ -80,10 +80,10 @@ pub mod event;
 
 pub use command::Command;
 pub use common::{
-    ApiError, AppInfo, BotSummary, ConversationSummary, DebugBreakpoint, DebugScope,
-    DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing,
-    EditFile, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, JobView, LogLevel,
-    ProjectOpenResult, ProjectSummary, ReplayEntry, ReplayReplyChange, ReplayReport, Response,
-    RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, WaitView,
+    ApiError, AppInfo, BotSummary, ConversationSummary, ConversationWaitSummary, DebugBreakpoint,
+    DebugScope, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry,
+    DirListing, EditFile, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, JobView,
+    LogLevel, ProjectOpenResult, ProjectSummary, ReplayEntry, ReplayReplyChange, ReplayReport,
+    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, WaitView,
 };
 pub use event::Event;

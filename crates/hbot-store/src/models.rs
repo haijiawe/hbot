@@ -58,6 +58,31 @@ pub struct Conversation {
     pub created_at: i64,
 }
 
+/// 会话的只读活动摘要（`bot_conversations` 的 UI 数据源）。
+///
+/// 只统计**入站/出站条数与最后时间**，不把消息正文搬进 DTO：会话面是
+/// “有哪些会话、各自有没有在动”，正文仍只在日志里。`pending_wait` 是
+/// 当前未结的 `ctx.session.prompt`，同一会话最多一条（库里有部分唯一索引）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationSnapshot {
+    pub conversation: Conversation,
+    pub inbound_count: u32,
+    pub outbound_count: u32,
+    pub last_inbound_at: Option<i64>,
+    pub last_outbound_at: Option<i64>,
+    pub pending_wait: Option<ConversationWaitBrief>,
+}
+
+/// 未结等待的只读摘要（不暴露 owner / scope 等内部判据）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationWaitBrief {
+    pub wait_id: WaitId,
+    pub key: String,
+    pub prompt: String,
+    pub deadline: i64,
+    pub created_at: i64,
+}
+
 /// `inbound` 的插入参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewInbound {

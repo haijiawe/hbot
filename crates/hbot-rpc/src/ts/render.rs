@@ -14,11 +14,12 @@ use ts_rs::{Config, TS};
 
 use super::{GeneratedFile, HEADER, INDEX_FILE, TsGenError};
 use crate::dto::{
-    ApiError, AppInfo, BotSummary, Command, ConversationSummary, DebugBreakpoint, DebugScope,
-    DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing,
-    EditFile, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, JobView,
-    LogLevel, ProjectOpenResult, ProjectSummary, ReplayEntry, ReplayReplyChange, ReplayReport,
-    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, WaitView,
+    ApiError, AppInfo, BotSummary, Command, ConversationSummary, ConversationWaitSummary,
+    DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity,
+    DiffHunk, DirEntry, DirListing, EditFile, Event, FileChangeKind, FileContent, FixtureEntry,
+    FixtureRunReport, JobView, LogLevel, ProjectOpenResult, ProjectSummary, ReplayEntry,
+    ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch,
+    StackFrame, StepKind, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -75,6 +76,8 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         ProjectOpenResult,
         // `bot_conversations` 的行：`bot_inject` 要的 conversationId 由这里给。
         ConversationSummary,
+        // 会话面的未结等待摘要：只带 id/key/prompt/deadline，不带 owner/scope。
+        ConversationWaitSummary,
         // `device_status` / `device_grant` 的快照，也是 `device.status` 的载荷。
         //
         // 字段全是开放字符串（`state` / `sub` / `allowedApps` 不是枚举）：设备能力是

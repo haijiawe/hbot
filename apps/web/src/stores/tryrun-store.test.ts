@@ -43,6 +43,11 @@ const CONVERSATION: ConversationSummary = {
   conversationId: '11111111-1111-4111-8111-111111111111',
   externalId: 'local:default',
   kind: 'private',
+  inboundCount: 0,
+  outboundCount: 0,
+  lastInboundAt: null,
+  lastOutboundAt: null,
+  pendingWait: null,
 }
 
 /** 内部会话 id 的形状：核心 conversations 表的主键是 UUID。 */

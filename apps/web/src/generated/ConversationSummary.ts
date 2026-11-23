@@ -8,6 +8,8 @@
  */
 
 import type { ConversationId } from "./ConversationId";
+import type { ConversationWaitSummary } from "./ConversationWaitSummary";
+import type { Timestamp } from "./Timestamp";
 
 export type ConversationSummary = { 
 /**
@@ -21,4 +23,24 @@ externalId: string,
 /**
  * 会话形态：`private` / `group` / `channel`。
  */
-kind: string, };
+kind: string, 
+/**
+ * 已落库的入站消息条数（不含未落库/被丢弃的投递）。
+ */
+inboundCount: number, 
+/**
+ * 已入队的出站消息条数（含 pending / sent / failed）。
+ */
+outboundCount: number, 
+/**
+ * 最后一条入站消息的接收时间（Unix 毫秒）；没有消息为 `null`。
+ */
+lastInboundAt: Timestamp | null, 
+/**
+ * 最后一条出站消息的创建时间（Unix 毫秒）；没有消息为 `null`。
+ */
+lastOutboundAt: Timestamp | null, 
+/**
+ * 当前未结的 `ctx.session.prompt`；没有在等用户回复为 `null`。
+ */
+pendingWait: ConversationWaitSummary | null, };

@@ -23,6 +23,22 @@ export function formatCount(value: number): string {
   return value.toLocaleString('zh-CN')
 }
 
+/**
+ * 毫秒时间戳 → 本地 `MM-DD HH:MM`，给"最后活动/截止"这类跨天仍要可辨的场合。
+ *
+ * 与 [`formatClock`] 同一套哨兵规则：`0` 与非有限值给空串，不当成 1970 年。
+ * 不输出年份：会话面是"最近有没有在动"，年份只会把一行的宽度挤给无用信息。
+ */
+export function formatDayClock(at: number): string {
+  if (!Number.isFinite(at) || at <= 0) return ''
+  const date = new Date(at)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${month}-${day} ${hours}:${minutes}`
+}
+
 /** 日志级别标签：颜色之外必须有文字，避免只靠颜色表达状态（a11y §11）。 */
 export function logLevelLabel(level: LogLevel): string {
   switch (level) {

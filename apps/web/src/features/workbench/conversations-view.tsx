@@ -2,7 +2,9 @@
  * 会话面：当前 bot 已登记的会话（`bot_conversations`）。
  *
  * 这不是聊天窗口：消息内容在「日志」里（`run.log`），这里只回答"有哪些会话、
- * 各自是什么形态"，以及给本地试跑一个入口。
+ * 各自是什么形态、最近有没有在动、是不是在等用户回复"，以及给本地试跑一个入口。
+ * 活动字段是只读聚合（`bot_conversations` 自带），刷新时一起更新；不要在这里
+ * 二次查消息表。
  *
  * 条数必须三态（docs/pitfalls.md 153）：`items` 的首帧是 `[]`，直接数出来是
  * "0 个会话"，而真相是"还没读"。所以只有 `loadedBotId === botId` 才敢显示条数；
@@ -10,11 +12,37 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { errorMessage } from '../../lib/format'
+import { errorMessage, formatCount, formatDayClock } from '../../lib/format'
 import type { ConversationSummary } from '../../lib/ipc'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+
+type PendingWait = NonNullable<ConversationSummary['pendingWait']>
+
+/** 最后活动时间：入站/出站取较晚的一条；都没有时返回 0（格式化成空串）。 */
+function lastActivityAt(item: ConversationSummary): number {
+  return Math.max(item.lastInboundAt ?? 0, item.lastOutboundAt ?? 0)
+}
+
+/** 一行讲清"在不在动"：条数 + 最后活动；没有消息时明确写"暂无活动"。 */
+function activityLine(item: ConversationSummary): string {
+  const counts = `入 ${formatCount(item.inboundCount)} · 出 ${formatCount(item.outboundCount)}`
+  const last = formatDayClock(lastActivityAt(item))
+  return last === ''
+    ? `${item.kind} · ${counts} · 暂无活动`
+    : `${item.kind} · ${counts} · 最后活动 ${last}`
+}
+
+/** 等待提示：prompt 是用户该回什么，deadline 是它什么时候过期。 */
+function waitLine(wait: PendingWait): string {
+  const deadline = formatDayClock(wait.deadline)
+  return deadline === '' ? wait.prompt : `${wait.prompt}（截止 ${deadline}）`
+}
+
+function isOverdue(wait: PendingWait): boolean {
+  return wait.deadline > 0 && wait.deadline <= Date.now()
+}
 
 /** pill 文案：未就绪不显示 0，失败不假装是空。 */
 function pillOf(
@@ -150,14 +178,28 @@ export function ConversationsView() {
             </>
           ) : (
             <ul className="wb-list">
-              {items.map((item) => (
-                <li key={item.conversationId} className="wb-item">
-                  <div className="wb-item__main">
-                    <span className="wb-item__name">{item.externalId}</span>
-                    <span className="wb-item__meta">{item.kind}</span>
-                  </div>
-                </li>
-              ))}
+              {items.map((item) => {
+                const pending = item.pendingWait
+                const overdue = pending !== null && isOverdue(pending)
+                return (
+                  <li key={item.conversationId} className="wb-item">
+                    <div className="wb-item__main">
+                      <span className="wb-item__name">{item.externalId}</span>
+                      <span className="wb-item__meta">{activityLine(item)}</span>
+                      {pending !== null ? (
+                        <span className="wb-item__wait" title={waitLine(pending)}>
+                          {waitLine(pending)}
+                        </span>
+                      ) : null}
+                    </div>
+                    {pending !== null ? (
+                      <span className={'wb-tag ' + (overdue ? 'wb-tag--bad' : 'wb-tag--on')}>
+                        {overdue ? '已超时' : '待回复'}
+                      </span>
+                    ) : null}
+                  </li>
+                )
+              })}
             </ul>
           )}
         </>

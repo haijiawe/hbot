@@ -1,4 +1,4 @@
-# 工作台交接：Mino 形态 → HBot-Next（已落地，commit 2af0679）
+# 工作台交接：Mino 形态 → HBot-Next（已落地，commit 2af0679；2026-11-23 增补见文末）
 
 > 把 `D:\Downloads\Mino-Bot` 里做好的 bot 工作台（十面 + Agent 栏）交接到本仓。
 > 技术栈保持本仓的 React 19 + TS strict + Vite + zustand；数据仍走 `dispatch`，不直接 fetch。
@@ -12,8 +12,9 @@
 
 ## 本轮未做的（明确边界）
 
-- 会话面的 action 折叠、幂等 event_id、粘性绑定提示：那边已有自己的会话模型（`bot_conversations`），
-  且没有 traces 命令；要做需改 Rust DTO + `xtask gen`，本轮未动核心契约。
+- 会话面的 action 折叠、幂等 event_id、粘性绑定提示：2026-11-23 已先补只读活动/等待摘要
+  （`bot_conversations` 扩字段 + `xtask gen`），但 action 折叠与幂等/粘性仍没做，因为
+  那边还没有 traces 命令；三者不能拿"会话面有数据了"当已完成。
 - 7 篇 kit 原文文档：那边 `docs-view` 读项目内文件，与 Mino 版的内嵌副本语义不同，本轮未替换。
 - 原生 AI 面板/模板命令：均未新增，避免动核心。
 
@@ -30,7 +31,7 @@
 |---|---|---|
 | 首页 `bot-home.js` | `features/workbench/home-view.tsx` | 已有，补：4 统计里的真冒烟/健康态、实例卡健康点 |
 | 概览 `bot-overview.js` | **新建** `features/workbench/overview-view.tsx` | 单 bot：manifest 六项 + memory/observability、预算四项、三端点、进行中会话、待批准 |
-| 会话 `bot-sessions.js` | `features/workbench/conversations-view.tsx` | 已有，补：action 折叠、只读输入区、幂等标签带 event_id、粘性绑定提示 |
+| 会话 `bot-sessions.js` | `features/workbench/conversations-view.tsx` | 已有，补：消息数/最后活动/待回复（2026-11-23 已落地）；action 折叠、只读输入区、幂等 event_id、粘性绑定仍未 |
 | 作业看板 `bot-jobs.js` | `features/workbench/jobs-board-view.tsx` | 已有，补：右侧抽屉（channel/实例/trace_id/耗时） |
 | 能力 `bot-caps.js` | `features/workbench/capabilities-view.tsx` | 已有，补：scaffold-matrix 的 12×7 描述性形态（19 种状态文案） |
 | 渠道 `bot-channels.js` | `features/workbench/channels-view.tsx` | 已有，补：credential_ref 脱敏、归一化字段、重连按钮 |
@@ -77,3 +78,16 @@ node scripts/check-ipc-no-any.mjs
 ```
 
 四个全绿 + 逐面截图对比 `D:\Downloads\Mino-Bot\shots\`，才算交接完成。
+
+## 2026-11-23 增补：会话面只读可观测性
+
+- 存储新增 `ConversationSnapshot` / `ConversationWaitBrief` 与
+  `Store::list_conversation_snapshots_for_bot`：一次取齐会话行、入站/出站条数与最后时间、
+  当前 `state='pending'` 的 `ctx.session.prompt`。没有扩 `Conversation` 结构体字面量，
+  既有调用方零改动。
+- `ConversationSummary` 增补 `inboundCount` / `outboundCount` / `lastInboundAt` /
+  `lastOutboundAt` / `pendingWait`；`bot_conversations` 改读快照，`xtask gen` 同步
+  `ConversationSummary.ts` 与新增 `ConversationWaitSummary.ts`。
+- 会话面显示 `入 N · 出 N · 最后活动 MM-DD HH:MM`；有待回复时单独一行贴 prompt 与截止时间，
+  右侧 `待回复` / `已超时` 徽标。`已超时` 只是 UI 判据（库里仍是 pending），不代替等待状态机。
+- 明确未做：action 折叠、只读输入区、幂等 `event_id` 标签、粘性绑定提示 —— 仍缺 traces 命令。

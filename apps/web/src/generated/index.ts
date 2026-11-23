@@ -11,6 +11,7 @@ export type { Command } from "./Command";
 export type { ConversationId } from "./ConversationId";
 export type { ConversationKind } from "./ConversationKind";
 export type { ConversationSummary } from "./ConversationSummary";
+export type { ConversationWaitSummary } from "./ConversationWaitSummary";
 export type { DebugBreakpoint } from "./DebugBreakpoint";
 export type { DebugScope } from "./DebugScope";
 export type { DeviceSettings } from "./DeviceSettings";
