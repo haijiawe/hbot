@@ -1,20 +1,40 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { App } from './app/App'
-import { readPrefs } from './lib/layout-prefs'
-import { applyTheme } from './lib/theme'
-import './styles/theme.css'
+import React from 'react'
+import ReactDOM from 'react-dom/client'
+import App from './App'
+import { installUiMock } from './ui-mock/install'
+import { useStore } from './store'
+import './styles/tokens.css'
+import './styles/base.css'
 import './styles/app.css'
-import './styles/mino.css'
+import './styles/runtime.css'
+import './styles/studio.css'
+import './styles/surfaces.css'
+import './styles/inspection.css'
 
-// 首帧之前先把主题贴上：否则深色存档会先闪一下浅色再切过去。
-applyTheme(readPrefs().theme)
+installUiMock()
 
-const container = document.getElementById('root')
-if (!container) throw new Error('找不到 #root 容器：index.html 被改动？')
+document.title = 'BotDeck · Bot 工坊与运行控制台'
 
-createRoot(container).render(
-  <StrictMode>
+const params = new URLSearchParams(location.search)
+const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''))
+const theme = params.get('theme') || hashParams.get('theme')
+const page = params.get('page') || hashParams.get('page')
+
+if (theme === 'dark' || theme === 'light') useStore.getState().setTheme(theme)
+if (page === 'bot') {
+  useStore.getState().openBot(params.get('id') || hashParams.get('id') || 'qq-01')
+} else if (page === 'project') {
+  useStore.getState().openStudioProject(params.get('id') || hashParams.get('id') || 'faq-desk')
+} else if (page) {
+  const allowed = ['overview', 'bots', 'inspection', 'studio', 'roles', 'platforms', 'extensions', 'logs', 'settings'] as const
+  if ((allowed as readonly string[]).includes(page)) {
+    useStore.getState().setNav(page as (typeof allowed)[number])
+  }
+}
+if ((params.get('agent') || hashParams.get('agent')) === '0') useStore.getState().setAgentOpen(false)
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
     <App />
-  </StrictMode>,
+  </React.StrictMode>,
 )

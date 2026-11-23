@@ -1,44 +1,39 @@
-# `apps/web` — HBot IDE 前端（M0 壳）
+# `apps/web` — BotDeck 前端
 
-React 19 + TypeScript（strict）+ Vite 8 + zustand + Monaco。样式是普通 CSS，深色主题，无 Tailwind。
+这是 BotDeck 的整套 UI：启动台、Bot 实例、巡检告警、运行日志、平台接入、能力中心、设置，以及「开发」模式下的 Bot 工坊、模板库、角色库和项目详情。HBot 原来的 IDE 外壳（ActivityBar / 编辑器 / Agent 栏 / 底部面板）已不再挂载。
 
 ## 命令
 
 ```bash
 cd apps/web
 pnpm install
-pnpm run dev        # 开发服务器 http://localhost:1420
-pnpm run typecheck  # tsc --noEmit
-pnpm run check      # tsc --noEmit && vite build  ← 本目录的闸门
-pnpm run build      # 仅构建
+pnpm run dev        # http://localhost:1420
+pnpm run build      # 生产构建
+pnpm run check      # tsc --noEmit && vite build
 ```
-
-`apps/web` 是独立 pnpm 包（仓根没有 `pnpm-workspace.yaml`），有自己的 `pnpm-lock.yaml`。
 
 ## 目录
 
-```
+```text
 src/
-  app/       外壳：App、活动栏、状态栏、错误边界、全局快捷键 hook
-  components/ 共享组件（分隔条）
-  features/  explorer / editor / problems / agent / run / settings / command-palette
-  lib/       ipc（命令入口 + mock）、layout（布局唯一真源）、keybindings、paths、format、monaco/
-  stores/    workspace-store / agent-store / run-store（仅此三个）
-  styles/    theme.css（变量与 reset）、app.css（外壳与各 feature）
+  App.tsx          根壳：Sidebar + Header + 内容区 + AgentPanel
+  pages/           11 个页面（启动台 / 实例 / 巡检 / 工坊 / 角色 / 平台 / 能力 / 日志 / 设置 / Bot 详情 / 工坊项目）
+  components/      21 个共享组件与 6 个弹窗
+  styles/          7 个 CSS：tokens / base / app / runtime / studio / surfaces / inspection
+  ui-mock/         浏览器内 mock 数据层，拦截 /api 与 /studio-api
+  store.ts         zustand 单 store
 ```
 
-## 几个约束（改代码前先看）
+## 数据层
 
-1. **布局数值只有一个来源**：`src/lib/layout.ts`。组件通过 `resolveLayout()` / `clamp*()` 取值，或读根元素上的 CSS 变量（`--sidebar-width` 等，由 `layoutStyleVars()` 输出）。不要在组件里写宽度像素值。
-2. **命令只有一个入口**：`src/lib/ipc.ts` 的 `dispatch(command)`。非 Tauri 环境走 `src/lib/ipc-mock.ts` 的内存 mock；接入真实后端时提供 `window.__HBOT__.dispatch`，`src/lib/ipc.ts` 会自动改走它，其余代码不用动。
-   - 这里的 `Command` 联合类型是 M0 的临时契约。真实契约在 `crates/hbot-rpc/src/dto/`（`command.rs` / `event.rs`），经 `ts-rs` 生成到 `src/generated/`；届时删除手写部分并改为 re-export，不要两处维护。
-3. **只有三个 store**，且不允许一个 store 直接调另一个 store 的 setter：跨域协作走 `dispatch()` 命令，或后续接入的事件流（`bot.status` / `diagnostic.changed` / `agent.diff`）。
-4. **重依赖懒加载**：Monaco（`features/editor/editor-surface.tsx`）与底部面板（`features/run/bottom-panel.tsx`）都是 `React.lazy`；Monaco worker 用 Vite `?worker` 本地打包，不取 CDN（桌面离线可用）。
-5. **可访问性最低线**：按钮有 `aria-label`；`:focus-visible` 有可见轮廓；日志与消息列表 `aria-live="polite"`；错误用 `role="alert"`。
+当前是 **mock 优先**：`src/ui-mock/install.ts` 在 `main.tsx` 启动时替换 `window.fetch`，所有 `/api`、`/studio-api` 请求都返回静态夹具，因此不启动 Node 后端也能完整点击。
 
-## M0 的范围与已知缺口
+默认夹具已对齐 P2.10：9 个实例、8 在线、1 抖动、0 严重、4 警告、6 待配置，巡检快照 19:59:16，supervisor PID 41612。
 
-- 搜索页签（`Ctrl+Shift+F`）、调试、真实诊断、Agent 写入落盘都**不在 M0**：活动栏搜索按钮是禁用态，问题面板是占位空状态，Diff 卡片的接受/拒绝只改本地状态（不写盘）。
-- 提取文本默认走 mock 数据（`src/lib/ipc-mock.ts` 里的示例项目），因为 Tauri 侧的 `dispatch` 还没接上。
-- `check` 目前只做类型与构建。仓库文档里的 UI 闸门还包括 biome 与 vitest（`docs/05-quality-gates.md`），本次任务未要求，故未引入；补的时候在 `package.json` 加 `lint` / `test` 并把 `check` 串起来即可。
-- Monaco 目前整包引入（`import * as monaco from 'monaco-editor'`，含全部语言与语言服务），换来的是 find/suggest 等编辑器贡献开箱可用。代价是 Monaco chunk 与 `ts.worker` 偏大；M1 可改为按需注册语言（只需 ts/js、json、markdown、yaml）。
+要接 HBot 的 Rust/Tauri 后端时，不要改页面组件，只替换 `ui-mock` 这一层：把 mock 的 `window.fetch` 换成向 `window.__HBOT__.dispatch` 发命令的适配器，页面与 store 不需要动。
+
+## 与 HBot 后端的关系
+
+- 保留：`crates/` 的 Rust/Tauri 后端、SQLite、RPC。
+- 不再挂载：`apps/web` 里原先的 IDE 外壳、Monaco 编辑器、会话/审批/调试面板。
+- 数据契约目前尚未接通：BotDeck 的 `/api/bots`、`/api/logs`、`/api/inspection`、`/studio-api/*` 还是 mock。接真实数据属于下一阶段的数据适配，不是 UI 重构。

@@ -1,0 +1,113 @@
+:root {
+  color-scheme: light;
+
+  /* 画布与表面 */
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #fafbfc;
+  --surface-3: #f0f2f5;
+  --surface-inverse: #12151b;
+
+  /* 文字 */
+  --ink: #12151b;
+  --ink-2: #3c4350;
+  --muted: #78808f;
+  --faint: #9aa2b1;
+
+  /* 线与边界 */
+  --line: #e5e8ee;
+  --line-strong: #d3d8e0;
+
+  /* 语义色 */
+  --accent: #2e5bff;
+  --accent-ink: #ffffff;
+  --accent-soft: #eaefff;
+  --ok: #0e9f6e;
+  --ok-soft: #e6f6ef;
+  --warn: #d98200;
+  --warn-soft: #fdf3e2;
+  --danger: #d64545;
+  --danger-soft: #fdecec;
+
+  /* 平台色 */
+  --p-qq: #12b7f5;
+  --p-feishu: #3370ff;
+  --p-discord: #5865f2;
+  --p-telegram: #229ed9;
+  --p-wechat: #07c160;
+
+  /* 尺寸 */
+  --nav-w: 236px;
+  --agent-w: 372px;
+  --header-h: 64px;
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-pill: 999px;
+
+  /* 阴影 */
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-2: 0 10px 30px rgba(16, 24, 40, 0.08);
+  --shadow-pop: 0 16px 44px rgba(16, 24, 40, 0.14);
+
+  /* 字体 */
+  --font: 'Inter', 'SF Pro Text', -apple-system, 'Segoe UI', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-26: 26px;
+  --fs-34: 34px;
+
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #0b0e14;
+  --surface: #121722;
+  --surface-2: #161c28;
+  --surface-3: #1d2532;
+  --surface-inverse: #e8edf5;
+
+  --ink: #e9eef7;
+  --ink-2: #b8c2d2;
+  --muted: #7e8899;
+  --faint: #626d7f;
+
+  --line: #222a38;
+  --line-strong: #303a4a;
+
+  --accent: #6b8cff;
+  --accent-ink: #0b0e14;
+  --accent-soft: #1a2138;
+  --ok: #3ddc97;
+  --ok-soft: #10261d;
+  --warn: #ffb84d;
+  --warn-soft: #2a2113;
+  --danger: #ff7070;
+  --danger-soft: #2c1818;
+
+  --p-qq: #37c2f5;
+  --p-feishu: #5b8bff;
+  --p-discord: #7b86ff;
+  --p-telegram: #3fb6e8;
+  --p-wechat: #2bd27a;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 12px 32px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 20px 52px rgba(0, 0, 0, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
