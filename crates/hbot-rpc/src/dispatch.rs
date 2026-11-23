@@ -112,6 +112,7 @@ impl Dispatcher {
 
         match &command {
             Command::AppInfo => crate::app::commands::system::app_info(state),
+            Command::SettingsGet => crate::app::commands::settings::handle(state, command).await,
             Command::ProjectOpen { path } => {
                 crate::app::commands::system::project_open(state, path.clone()).await
             }
@@ -237,10 +238,11 @@ mod tests {
         T::from_str(raw).expect("测试 UUID 必须合法")
     }
 
-    /// 38 条命令各一条样例；与 `Command` 的变体一一对应。
+    /// 39 条命令各一条样例；与 `Command` 的变体一一对应。
     fn sample_commands() -> Vec<Command> {
         vec![
             Command::AppInfo,
+            Command::SettingsGet,
             Command::ProjectOpen {
                 path: "C:\\work\\demo".to_owned(),
             },
@@ -393,7 +395,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            38,
+            39,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

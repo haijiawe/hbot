@@ -1,4 +1,4 @@
-//! 命令契约测试：35 个 `Command` 的 `type` 值与字段名（命令一律 camelCase 字段）。
+//! 命令契约测试：39 个 `Command` 的 `type` 值与字段名（命令一律 camelCase 字段）。
 
 mod support;
 
@@ -363,6 +363,7 @@ fn device_and_settings_commands_use_camel_case_fields() {
     );
 
     // 设置是宿主级对象：`settings` 里的六个字段一个都不能少，且都是 camelCase。
+    assert_command(Command::SettingsGet, json!({ "type": "settings_get" }));
     assert_command(
         Command::DeviceSettingsGet,
         json!({ "type": "device_settings_get" }),
@@ -387,10 +388,11 @@ fn device_and_settings_commands_use_camel_case_fields() {
 
 #[test]
 fn command_fields_never_serialize_as_snake_case() {
-    // 覆盖全部 36 个命令：任何一个字段漏改 camelCase 都会在这里红。
+    // 覆盖全部 39 个命令：任何一个字段漏改 camelCase 都会在这里红。
     // 与上面的形状断言重复构造是有意的——这里只关心"没有 `_` 字段名"。
     let commands = vec![
         Command::AppInfo,
+        Command::SettingsGet,
         Command::ProjectOpen {
             path: "p".to_string(),
         },
@@ -459,6 +461,14 @@ fn command_fields_never_serialize_as_snake_case() {
         },
         Command::BotList,
         Command::BotConversations { bot_id: bot() },
+        Command::BotJobs {
+            bot_id: bot(),
+            limit: 20,
+        },
+        Command::BotWaits {
+            bot_id: bot(),
+            limit: 20,
+        },
         Command::DeviceStatus { bot_id: bot() },
         Command::DeviceGrant {
             bot_id: bot(),
@@ -510,7 +520,7 @@ fn command_fields_never_serialize_as_snake_case() {
             path: ".hbot/fixtures/a.json".to_string(),
         },
     ];
-    assert_eq!(commands.len(), 36, "命令数量变化时同步这张表");
+    assert_eq!(commands.len(), 39, "命令数量变化时同步这张表");
 
     for command in &commands {
         let value = serde_json::to_value(command).expect("ser");

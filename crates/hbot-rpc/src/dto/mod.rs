@@ -30,13 +30,14 @@
 //! # 命令 → `data` 形状
 //!
 //! [`Command`] 的返回值统一是 `Response::Ok { data }`；`data` 为空时是 `null`。
-//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。38 条命令都已落地
+//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。39 条命令都已落地
 //! （`crates/hbot-rpc/src/app/commands/`）；**加字段/改形状必须同时改这一行**，
 //! 否则 UI 侧看到的就只是生成物，而这份"唯一真源"会悄悄说谎。
 //!
 //! | 命令 | `data` |
 //! |---|---|
 //! | `AppInfo` | [`AppInfo`] |
+//! | `SettingsGet` | [`SettingsStatus`]（模型/密钥存在性/沙箱的只读快照；配置坏了也成功返回诊断） |
 //! | `ProjectOpen` | [`ProjectOpenResult`]（核心规范化后的项目根；只有 `path`，没有 `name` / `entry`） |
 //! | `ProjectCreate` | [`ProjectSummary`]（新建项目的根、名字、入口文件） |
 //! | `AgentSend` | `{ sessionId }`（新建会话时返回；文本经 `agent.delta` 流式返回） |
@@ -84,6 +85,7 @@ pub use common::{
     DebugScope, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry,
     DirListing, EditFile, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, JobView,
     LogLevel, ProjectOpenResult, ProjectSummary, ReplayEntry, ReplayReplyChange, ReplayReport,
-    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, WaitView,
+    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, SettingsStatus, StackFrame, StepKind,
+    WaitView,
 };
 pub use event::Event;

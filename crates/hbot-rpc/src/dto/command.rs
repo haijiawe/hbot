@@ -25,6 +25,12 @@ pub enum Command {
     /// 应用信息：版本、平台、数据目录（启动时第一条命令）。
     AppInfo,
 
+    /// 读宿主级配置状态：模型、密钥是否存在、沙箱与 `agent.json` 路径。
+    ///
+    /// 这是**只读快照**：不读密钥明文、不写配置文件、不触发 Agent 回合。配置不完整
+    /// 也返回成功，并在 `modelError` / `sandboxError` 里给出可展示的诊断。
+    SettingsGet,
+
     /// 打开一个项目目录（校验 `hbot.json`、建 DB、起文件监听）。
     ProjectOpen {
         /// 项目根目录绝对路径。
@@ -411,6 +417,7 @@ impl Command {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::AppInfo => "app_info",
+            Self::SettingsGet => "settings_get",
             Self::ProjectOpen { .. } => "project_open",
             Self::ProjectCreate { .. } => "project_create",
             Self::AgentSend { .. } => "agent_send",

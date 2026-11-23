@@ -17,6 +17,8 @@ interface Entry {
 export function CommandPalette() {
   const open = useUIStore((s) => s.commandOpen)
   const setOpen = useUIStore((s) => s.setCommandOpen)
+  const page = useUIStore((s) => s.page)
+  const setPage = useUIStore((s) => s.setPage)
   const agentOpen = useUIStore((s) => s.agentOpen)
   const setAgentOpen = useUIStore((s) => s.setAgentOpen)
   const native = rustProjectLibraryAvailable()
@@ -45,6 +47,30 @@ export function CommandPalette() {
         run: () => window.dispatchEvent(new Event('botdeck:new-project')),
       },
       {
+        key: 'action-project-page',
+        group: '面板',
+        label: page === 'projects' ? '项目库（当前）' : '打开项目库',
+        meta: '扫描 projects/*/hbot.json 并启停项目',
+        icon: 'projects',
+        run: () => setPage('projects'),
+      },
+      {
+        key: 'action-bots-page',
+        group: '面板',
+        label: page === 'bots' ? 'Bots 运行面（当前）' : '打开 Bots 运行面',
+        meta: '当前项目的 Bot、会话、作业、等待与日志',
+        icon: 'bot',
+        run: () => setPage('bots'),
+      },
+      {
+        key: 'action-settings-page',
+        group: '面板',
+        label: page === 'settings' ? '设置（当前）' : '打开设置',
+        meta: '模型、密钥是否存在、命令沙箱的只读状态',
+        icon: 'settings',
+        run: () => setPage('settings'),
+      },
+      {
         key: 'action-agent',
         group: '面板',
         label: agentOpen ? '关闭 Agent' : '打开 Agent',
@@ -53,7 +79,7 @@ export function CommandPalette() {
         run: () => setAgentOpen(!agentOpen),
       },
     ]
-  }, [agentOpen, native, setAgentOpen])
+  }, [agentOpen, native, page, setAgentOpen, setPage])
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -113,8 +139,7 @@ export function CommandPalette() {
                 runEntry(visible[index])
               }
             }}
-            placeholder={native ? '搜索项目操作、Agent…' : '浏览器预览没有 Rust IPC'}
-            aria-label="搜索项目操作"
+            placeholder={native ? '搜索项目操作、Bots、设置、Agent…' : '浏览器预览没有 Rust IPC'}            aria-label="搜索项目操作"
           />
           <button className="cmd-close" onClick={close} aria-label="关闭命令面板">
             <Icon name="x" size={14} />
@@ -156,7 +181,7 @@ export function CommandPalette() {
             <div className="cmd-empty">
               <Icon name="search" size={18} />
               <b>{native ? '没有匹配结果' : '浏览器预览没有 Rust IPC'}</b>
-              <span>{native ? '试试「刷新」「新建」「Agent」。' : '启动 Rust 桌面端后，这里可以刷新项目库和新建项目。'}</span>
+              <span>{native ? '试试「刷新」「新建」「Bots」「设置」「Agent」。' : '启动 Rust 桌面端后，这里可以刷新项目库和新建项目。'}</span>
             </div>
           )}
         </div>

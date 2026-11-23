@@ -25,8 +25,8 @@ pub use dispatch::Dispatcher;
 pub use dto::{
     ApiError, AppInfo, BotSummary, Command, DebugBreakpoint, DebugScope, Diagnostic,
     DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, Event, FileChangeKind,
-    FileContent, LogLevel, ProjectSummary, Response, RiskLevel, RunLog, SearchMatch, StackFrame,
-    StepKind,
+    FileContent, LogLevel, ProjectSummary, Response, RiskLevel, RunLog, SearchMatch,
+    SettingsStatus, StackFrame, StepKind,
 };
 pub use project_library::{CreateProjectRequest, ProjectEntry, ProjectLibrary};
 pub use ws::{WsConfig, WsHandle, WsMetrics, WsServer, serve};

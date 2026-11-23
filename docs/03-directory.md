@@ -180,21 +180,27 @@ hbot-desktop/src/
 apps/web/
   index.html
   src/
-    App.tsx              根壳：Sidebar + Header + Projects + NativeAgentPanel + CommandPalette
+    App.tsx              根壳：Sidebar + Header + Projects / Bots / Settings + NativeAgentPanel + CommandPalette
     main.tsx             入口；只加载 tokens / base / app
     pages/Projects.tsx   项目库：扫描、启动/停止、日志、新建项目
+    pages/Bots.tsx       Bots 运行面：当前项目 Bot、启停、会话/作业/等待、日志
+    pages/Settings.tsx   设置只读快照：模型/密钥存在性/沙箱/agent.json 路径
     components/          Sidebar / Header / CommandPalette / NativeAgentPanel / Icon
     projectsApi.ts       `botdeck_projects` / `botdeck_project_create` / `_start` / `_stop` / `_log`
+    botsApi.ts           `bot_list` / `bot_start` / `bot_stop` / `bot_inject` / `bot_conversations` / `bot_jobs` / `bot_waits` / `logs_tail`
+    settingsApi.ts       `settings_get`（只读，不回显密钥）
+    rustRpc.ts           Tauri IPC 唯一底座
+    projectContext.ts    当前 Rust 项目路径记忆与切换事件
     nativeAgentApi.ts    `dispatch` + `botdeck_agent_events`
-    uiStore.ts           纯 UI 状态（面板、命令面板、主题、toast）
+    uiStore.ts           纯 UI 状态（页面、面板、命令面板、主题、toast）
     generated/           Rust ts-rs 生成，禁止手改
     styles/
 ```
 
 规则：
 
-- **产品面只有项目库 + 原生 Agent**；没有旧 Studio / 巡检 / 设置 / Bot 实例页面。
-- 服务端数据只经 `projectsApi.ts` / `nativeAgentApi.ts` 的 Rust IPC；禁止直接 `fetch` / WebSocket，禁止请求 8787/8788。
+- **产品面只有项目库 + Bots + 设置（只读） + 原生 Agent**；没有旧 Studio / 巡检 / Bot 实例页面。
+- 服务端数据只经 `projectsApi.ts` / `botsApi.ts` / `settingsApi.ts` / `nativeAgentApi.ts` 的 Rust IPC；禁止直接 `fetch` / WebSocket，禁止请求 8787/8788。
 - `uiStore.ts` 只放纯 UI 状态；项目、日志、Agent 消息不进 store。
 - 没有 Tauri IPC 的浏览器预览只显示“只在 Rust 桌面端可用”，不回退 mock，不显示假按钮。
 - UI 不直接读写磁盘；所有项目与文件动作都经 Rust 命令。
@@ -281,8 +287,10 @@ apps/web/
 | 新增宿主 API | `hbot-code/src/runtime/host_api.rs` + `dts.rs` + 权限校验 | UI |
 | 新增 DB 表 | 新迁移 + `repositories/` + 需要时加 DTO | 旧迁移 |
 | 新增 UI 页面 | `apps/web/src/pages/<Name>.tsx` + `App.tsx` 挂载 + 真实 Rust 命令 | 未接后端的假按钮、mock 数据 |
-| 新增桌面 IPC | `hbot-rpc/src/dto/` 加 Command/Event + `hbot-desktop` command + `projectsApi.ts` / `nativeAgentApi.ts` | 组件里直接 `invoke` 或 `fetch` |
+| 新增桌面 IPC | `hbot-rpc/src/dto/` 加 Command/Event + `hbot-desktop` command + 对应 `*Api.ts` | 组件里直接 `invoke` 或 `fetch` |
 | 改项目库 | `hbot-rpc/src/project_library.rs` + `hbot-desktop` command + `pages/Projects.tsx` | 在前端推断 PID / 在线状态 |
+| 改 Bots 运行面 | `pages/Bots.tsx` + `botsApi.ts` + `bot_list` / `bot_*` 命令；项目切换用 `projectContext.ts` | 每次点击都重开项目（会停 Bot、清 Agent） |
+| 改设置快照 | `hbot-rpc/src/app/commands/settings.rs` + `pages/Settings.tsx` + `settingsApi.ts` | 在 UI 里读/显示密钥、在设置页写第二份配置 |
 | 改 Agent 面板 | `components/NativeAgentPanel.tsx` + `nativeAgentApi.ts` | 前端直连模型、绕过审批 |
 | 新增平台模板 | `hbot-adapters/src/platforms/<name>/` + 能力矩阵 + 模板夹具 | 在 Agent 提示里硬编码平台分支 |
 | 改 Agent 上下文 | `hbot-agent/src/context/assemble.rs` + 评测集 | 在 UI 里拼上下文 |

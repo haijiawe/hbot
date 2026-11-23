@@ -1,12 +1,15 @@
 import { create } from 'zustand'
 
 type Theme = 'light' | 'dark'
+export type Page = 'projects' | 'bots' | 'settings'
 
 interface UIState {
+  page: Page
   agentOpen: boolean
   commandOpen: boolean
   theme: Theme
   toast: string | null
+  setPage: (page: Page) => void
   setAgentOpen: (open: boolean) => void
   setCommandOpen: (open: boolean) => void
   setTheme: (theme: Theme) => void
@@ -35,11 +38,13 @@ function applyTheme(theme: Theme) {
 }
 
 export const useUIStore = create<UIState>((set, get) => ({
+  page: 'projects',
   agentOpen: false,
   commandOpen: false,
   theme: initialTheme(),
   toast: null,
 
+  setPage: (page) => set({ page }),
   setAgentOpen: (agentOpen) => set({ agentOpen }),
   setCommandOpen: (commandOpen) => set({ commandOpen }),
 

@@ -6,6 +6,9 @@
  * 桌面应用”，不退回 mock 数据。
  */
 
+import { invokeRust, rustRpcAvailable } from './rustRpc'
+import { noteActiveProject } from './projectContext'
+
 export interface RustProject {
   id: string
   name: string
@@ -29,27 +32,12 @@ export interface CreateProjectInput {
   language?: ProcessLanguage
 }
 
-interface TauriInternals {
-  invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>
-}
-
-function internals(): TauriInternals | null {
-  if (typeof window === 'undefined') return null
-  return (window as Window & { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__ ?? null
-}
-
 export function rustProjectLibraryAvailable(): boolean {
-  return internals() !== null
-}
-
-async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const bridge = internals()
-  if (!bridge) throw new Error('项目库来自 Rust 桌面端：请用桌面应用打开，浏览器开发页没有 Tauri IPC')
-  return bridge.invoke<T>(cmd, args)
+  return rustRpcAvailable()
 }
 
 export async function fetchRustProjects(): Promise<RustProject[]> {
-  return invoke<RustProject[]>('botdeck_projects')
+  return invokeRust<RustProject[]>('botdeck_projects')
 }
 
 /**
@@ -57,17 +45,21 @@ export async function fetchRustProjects(): Promise<RustProject[]> {
  * 进程型生成 `runtime.command` 与对应语言骨架。两边都真实落盘。
  */
 export async function createRustProject(input: CreateProjectInput): Promise<RustProject> {
-  return invoke<RustProject>('botdeck_project_create', { request: input })
+  return invokeRust<RustProject>('botdeck_project_create', { request: input })
 }
 
 export async function startRustProject(id: string): Promise<RustProject> {
-  return invoke<RustProject>('botdeck_project_start', { id })
+  const project = await invokeRust<RustProject>('botdeck_project_start', { id })
+  // 进程型项目由 ProjectLibrary 直接拉子进程，不会切核心 workspace；QuickJS 会
+  // dispatch `project_open`，这里记下来，避免 Bots 页面再开一次把 Bot 停掉。
+  if (project.runtime === 'quickjs') noteActiveProject(project.path)
+  return project
 }
 
 export async function stopRustProject(id: string): Promise<RustProject> {
-  return invoke<RustProject>('botdeck_project_stop', { id })
+  return invokeRust<RustProject>('botdeck_project_stop', { id })
 }
 
 export async function fetchProjectLog(id: string, lines = 300): Promise<string> {
-  return invoke<string>('botdeck_project_log', { id, lines })
+  return invokeRust<string>('botdeck_project_log', { id, lines })
 }

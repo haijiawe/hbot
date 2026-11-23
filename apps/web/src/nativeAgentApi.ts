@@ -5,13 +5,8 @@
  * 的有界缓冲。这里不连接 8787/8788，也不依赖 Node 运行层。
  */
 
-interface TauriInternals {
-  invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>
-}
-
-type RpcResponse =
-  | { type: 'ok'; data?: unknown }
-  | { type: 'error'; error: { code: number; message: string; data?: unknown } }
+import { dispatchRust, invokeRust, rustRpcAvailable } from './rustRpc'
+import { noteActiveProject } from './projectContext'
 
 export interface NativeToolCall {
   id: string
@@ -47,27 +42,12 @@ export type NativeAgentEvent =
   | { type: 'approval.request'; approvalId: string; tool: string; args: unknown; risk: string }
   | { type: 'agent.diff'; editId: string; files: NativeEditFile[] }
 
-function internals(): TauriInternals | null {
-  if (typeof window === 'undefined') return null
-  return (window as Window & { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__ ?? null
-}
-
 export function nativeAgentAvailable(): boolean {
-  return internals() !== null
-}
-
-async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const bridge = internals()
-  if (!bridge) throw new Error('Agent 来自 Rust 桌面端：浏览器开发页没有 Tauri IPC')
-  return bridge.invoke<T>(cmd, args)
+  return rustRpcAvailable()
 }
 
 async function dispatch(command: Record<string, unknown>): Promise<unknown> {
-  const response = await invoke<RpcResponse>('dispatch', { command })
-  if (response.type === 'error') {
-    throw new Error(response.error.message || `Rust 命令失败（${response.error.code}）`)
-  }
-  return response.data
+  return dispatchRust(command)
 }
 
 /** 打开一个项目，让 Rust Agent 的 workspace 切到它。重复打开同一项目会重置会话，前端需自行去重。 */
@@ -76,8 +56,11 @@ export async function openNativeProject(path: string): Promise<string> {
   if (typeof data === 'object' && data !== null && 'path' in data && typeof data.path === 'string') {
     // Windows canonical path is `\\?\E:\...`; strip the verbatim prefix before showing it.
     const prefix = String.fromCharCode(92, 92, 63, 92)
-    return data.path.startsWith(prefix) ? data.path.slice(prefix.length) : data.path
+    const root = data.path.startsWith(prefix) ? data.path.slice(prefix.length) : data.path
+    noteActiveProject(root)
+    return root
   }
+  noteActiveProject(path)
   return path
 }
 
@@ -117,5 +100,5 @@ export async function rejectNativeEdit(editId: string): Promise<void> {
 
 /** 取走 Rust 侧缓冲的 Agent 事件；没有事件时返回空数组。 */
 export async function drainNativeAgentEvents(): Promise<NativeAgentEvent[]> {
-  return invoke<NativeAgentEvent[]>('botdeck_agent_events')
+  return invokeRust<NativeAgentEvent[]>('botdeck_agent_events')
 }

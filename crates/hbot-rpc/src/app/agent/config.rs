@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use hbot_agent::provider::LlmProvider;
@@ -41,6 +41,34 @@ pub const CONFIG_FILE: &str = "agent.json";
 
 /// 缺配置时的**唯一**错误文案（UI 与测试都按这一句对齐）。
 pub const MISSING_CONFIG_MESSAGE: &str = "未配置模型：设置 HBOT_LLM_* 或 agent.json";
+
+/// `ProviderConfig::status` 的只读快照（给设置页用）。
+///
+/// 不保存 `api_key` 值，只保存“是否存在”；字段与 `agent.json` 的 camelCase 名对齐，
+/// 但由命令层再映射成 wire DTO。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderConfigStatus {
+    /// `<data_dir>/agent.json` 的完整路径。
+    pub config_path: PathBuf,
+    /// 文件当前是否存在。
+    pub file_exists: bool,
+    /// 是否能构造出一次完整请求。
+    pub configured: bool,
+    /// 生效的上游协议；未写时是默认 `openai`。
+    pub provider: String,
+    /// 生效或待修的 baseUrl。
+    pub base_url: Option<String>,
+    /// 生效或待修的模型名。
+    pub model: Option<String>,
+    /// 生效或待修的步数上限。
+    pub max_steps: Option<u32>,
+    /// API Key 是否存在（**永远不保存值**）。
+    pub api_key_set: bool,
+    /// 当前非空的相关环境变量名（只列名字）。
+    pub env_overrides: Vec<String>,
+    /// 模型配置诊断；完整时为 `None`。
+    pub error: Option<String>,
+}
 
 /// 一轮对话可用的 provider 配置（已解析、已校验）。
 #[derive(Clone)]
@@ -117,6 +145,62 @@ impl ProviderConfig {
             max_steps,
             provider,
         })
+    }
+
+    /// 读取设置页需要的只读快照；不打印、不返回密钥值。
+    ///
+    /// 与 [`Self::resolve`] 同样逐字段读环境变量 + `agent.json`，但**不因配置不完整
+    /// 而返回 `Err`**：设置页要把路径、已填字段和诊断一起展示，否则用户只能看到一个
+    /// “未配置”而不知道缺哪一项。
+    pub fn status(data_dir: &Path) -> ProviderConfigStatus {
+        Self::status_with(data_dir, &|name| std::env::var(name).ok())
+    }
+
+    /// [`Self::status`] 的纯函数版本（测试注入环境变量，不碰进程环境）。
+    pub fn status_with(
+        data_dir: &Path,
+        get_env: &dyn Fn(&str) -> Option<String>,
+    ) -> ProviderConfigStatus {
+        let config_path = data_dir.join(CONFIG_FILE);
+        let file_exists = config_path.is_file();
+        // 文件读坏时字段退回空值，但 `resolve_with` 仍会给出可展示的诊断；
+        // 这里不把 IO/JSON 错误吞成“未配置”而丢掉路径与原因。
+        let file = read_file_config(data_dir).unwrap_or_default();
+
+        let base_url = pick(get_env, ENV_BASE_URL, file.base_url.clone())
+            .map(|value| value.trim().to_string());
+        let model =
+            pick(get_env, ENV_MODEL, file.model.clone()).map(|value| value.trim().to_string());
+        let raw_provider = pick(get_env, ENV_PROVIDER, file.provider.clone());
+        let provider = raw_provider
+            .clone()
+            .unwrap_or_else(|| LlmProvider::default().as_str().to_owned());
+        let max_steps = match pick(
+            get_env,
+            ENV_MAX_STEPS,
+            file.max_steps.map(|value| value.to_string()),
+        ) {
+            Some(raw) => raw.trim().parse::<u32>().ok(),
+            None => Some(hbot_agent::DEFAULT_MAX_STEPS),
+        };
+        let api_key_set = pick(get_env, ENV_API_KEY, file.api_key).is_some();
+        let error = Self::resolve_with(data_dir, get_env)
+            .err()
+            .map(|error| error.to_string());
+        let configured = error.is_none();
+
+        ProviderConfigStatus {
+            config_path,
+            file_exists,
+            configured,
+            provider,
+            base_url,
+            model,
+            max_steps,
+            api_key_set,
+            env_overrides: provider_env_overrides(get_env),
+            error,
+        }
     }
 
     /// 上游协议实现（[`LlmProvider::OpenAi`] / [`LlmProvider::Anthropic`]）。
@@ -498,6 +582,24 @@ fn warn_allow_shell(source: &str, rejected: &[String]) {
     );
 }
 
+/// 当前非空的配置相关环境变量名（只列名字，值一律不返回）。
+fn provider_env_overrides(get_env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    [
+        ENV_BASE_URL,
+        ENV_API_KEY,
+        ENV_MODEL,
+        ENV_MAX_STEPS,
+        ENV_PROVIDER,
+        ENV_SANDBOX,
+        ENV_ALLOWED_PROGRAMS,
+        ENV_ALLOW_SHELL,
+    ]
+    .into_iter()
+    .filter(|name| get_env(name).is_some_and(|value| !value.trim().is_empty()))
+    .map(str::to_owned)
+    .collect()
+}
+
 /// 逐字段取值：环境变量（非空）优先，否则用文件里的值。
 fn pick(
     get_env: &dyn Fn(&str) -> Option<String>,
@@ -757,6 +859,63 @@ mod tests {
         // 必须列出允许值，否则用户不知道该填什么。
         assert!(message.contains("openai"), "要列出 openai：{message}");
         assert!(message.contains("anthropic"), "要列出 anthropic：{message}");
+    }
+
+    #[test]
+    fn provider_status_lists_env_names_but_never_keeps_the_key_value() {
+        let dir = TempDir::new("agent-config-status-env");
+        let env = env_of(&[
+            (ENV_BASE_URL, "https://api.example.com/v1"),
+            (ENV_MODEL, "m"),
+            (ENV_PROVIDER, "anthropic"),
+            (ENV_MAX_STEPS, "9"),
+            (ENV_API_KEY, "sk-status-never-keep"),
+        ]);
+        let status = ProviderConfig::status_with(dir.path(), &env);
+        assert!(status.configured);
+        assert_eq!(status.provider, "anthropic");
+        assert_eq!(
+            status.base_url.as_deref(),
+            Some("https://api.example.com/v1")
+        );
+        assert_eq!(status.model.as_deref(), Some("m"));
+        assert_eq!(status.max_steps, Some(9));
+        assert!(status.api_key_set);
+        assert!(!status.file_exists);
+        assert!(status.error.is_none());
+        for name in [
+            ENV_BASE_URL,
+            ENV_MODEL,
+            ENV_PROVIDER,
+            ENV_MAX_STEPS,
+            ENV_API_KEY,
+        ] {
+            assert!(
+                status.env_overrides.iter().any(|item| item == name),
+                "环境变量名要出现在状态里：{name}"
+            );
+        }
+        // 快照的 Debug 也不能带出密钥。
+        let rendered = format!("{status:?}");
+        assert!(!rendered.contains("sk-status-never-keep"), "{rendered}");
+    }
+
+    #[test]
+    fn provider_status_keeps_raw_values_and_a_diagnostic_for_invalid_config() {
+        let dir = TempDir::new("agent-config-status-invalid");
+        std::fs::write(
+            dir.path().join(CONFIG_FILE),
+            r#"{"baseUrl":"ftp://example.com","model":"m"}"#,
+        )
+        .expect("写配置");
+        let status = ProviderConfig::status_with(dir.path(), &empty_env());
+        assert!(!status.configured);
+        assert!(status.file_exists);
+        assert_eq!(status.base_url.as_deref(), Some("ftp://example.com"));
+        assert_eq!(status.model.as_deref(), Some("m"));
+        assert_eq!(status.max_steps, Some(hbot_agent::DEFAULT_MAX_STEPS));
+        assert!(status.error.is_some(), "坏配置要给出诊断");
+        assert!(status.env_overrides.is_empty());
     }
 
     #[test]

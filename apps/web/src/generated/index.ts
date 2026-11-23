@@ -49,6 +49,7 @@ export type { SavedFixture } from "./SavedFixture";
 export type { SearchId } from "./SearchId";
 export type { SearchMatch } from "./SearchMatch";
 export type { SessionId } from "./SessionId";
+export type { SettingsStatus } from "./SettingsStatus";
 export type { StackFrame } from "./StackFrame";
 export type { StepKind } from "./StepKind";
 export type { Timestamp } from "./Timestamp";

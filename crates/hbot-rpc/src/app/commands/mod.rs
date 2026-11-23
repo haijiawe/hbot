@@ -2,7 +2,7 @@
 //!
 //! [`crate::Dispatcher::dispatch`] 只做一件事：把命令**路由**到这里的某一组。
 //! 分组与 `crates/hbot-rpc/src/dto/command.rs` 的变体顺序一致（system → files →
-//! agent → bots → debug），新增命令时两边一起改。
+//! agent → bots → settings → debug），新增命令时两边一起改。
 //!
 //! 为什么分组而不写一个大 `match`：M0 之后每组还要接各自的服务（workspace /
 //! agent 会话 / supervisor），塞在一个函数里会让"改文件命令"顺手读到 bot 表。
@@ -17,6 +17,7 @@ pub mod device;
 pub mod dirs;
 pub mod files;
 pub mod replay;
+pub mod settings;
 pub mod system;
 
 use crate::dto::{ApiError, Response};

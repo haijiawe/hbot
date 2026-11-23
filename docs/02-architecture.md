@@ -629,6 +629,7 @@ pub enum Command {
 | 命令 | `data` | 备注 |
 |---|---|---|
 | `app_info` | `AppInfo{name,version,platform,dataDir}` | `dataDir` 可为 null（桌面拿不到时） |
+| `settings_get` | `SettingsStatus{dataDir,configPath,configFileExists,modelConfigured,provider,baseUrl,model,maxSteps,apiKeySet,envOverrides,modelError,sandboxMode,allowedPrograms,sandboxError}` | **只读**：不返回 `apiKey` 明文，不写 `agent.json`；配置不完整也成功返回，诊断在 `modelError` / `sandboxError` |
 | `bot_list` | `BotSummary[]`（空项目返回 `[]`，未开项目返回 -32002） | `BotSummary{botId,name,platform,status,updatedAt}`；`status ∈ stopped\|starting\|running\|stopping\|degraded`（**没有 error 档**）；`updatedAt` 是 Unix 毫秒，从未变更为 `0` |
 | `agent_send` | `sessionId` 为 `null` 时返回 `{sessionId}`；给定时返回无 `data` | 会话由核心创建，UI 不自己造 id |
 | `file_read` | `{content,hash}` | `hash` 是 blake3 十六进制，写回时当 `baseHash` |
@@ -650,7 +651,7 @@ pub enum Command {
 ### 9.1.1 命令分发层（已落地）
 
 `crates/hbot-rpc/src/dispatch.rs` 的 `Dispatcher` 只做**路由**，实现按域放在
-`crates/hbot-rpc/src/app/commands/{system,files,dirs,bots,agent,debug}.rs`：
+`crates/hbot-rpc/src/app/commands/{system,files,dirs,bots,agent,settings,debug}.rs`：
 
 ```text
 WsServer (后台) ─┐

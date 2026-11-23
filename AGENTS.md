@@ -65,7 +65,12 @@
 | `crates/hbot-redteam` | 红队夹具（**只有 tests/** + 夹具库） | 任何实现 | [README](crates/hbot-redteam/README.md) |
 | `xtask` | 代码生成、依赖检查、基准（**在仓库根，不在 `crates/`**） | 运行时逻辑 | [README](xtask/README.md) |
 | `apps/web/src` | App / `pages/Projects` / `components` / `generated` + `projectsApi` / `nativeAgentApi` / `uiStore` | 旧 Node API、mock 数据、第二套状态源 | [README](apps/web/README.md) |
-| `apps/web/src/pages/Projects.tsx` | 唯一产品面：项目扫描、启停、日志、新建项目 | 假启动、假 PID、假日志 | — |
+| `apps/web/src/pages/Projects.tsx` | 唯一项目库：项目扫描、启停、日志、新建项目 | 假启动、假 PID、假日志 |
+| `apps/web/src/pages/Bots.tsx` | 当前项目的 Bot 运行面：列表、启停、会话/作业/等待/日志、注入 | 假 Bot、假状态、绕过 `dispatch` |
+| `apps/web/src/pages/Settings.tsx` | 宿主设置只读快照：模型/密钥存在性、沙箱档与白名单、`agent.json` 路径 | 写配置、回显密钥、用设置页造第二份配置源 |
+| `apps/web/src/botsApi.ts` | Rust Bot 命令传输层（`bot_list` / `bot_start` / …） | 直连模型或另开 HTTP |
+| `apps/web/src/settingsApi.ts` | Rust 设置命令传输层（`settings_get`） | 读取/显示 `apiKey` 明文 |
+| `apps/web/src/rustRpc.ts` | 所有 Tauri IPC 的唯一底座 | 每页各写一份 `__TAURI_INTERNALS__` | — |
 | `apps/web/src/components/NativeAgentPanel.tsx` | Rust Agent 聊天、工具、审批、Diff | 直连模型或绕过 `dispatch` | — |
 | `apps/web/src/generated` | Rust 生成的 TS | **手改** | — |
 | `tests/integration` | 真 SQLite + mock 平台 | 真实账号 | — |
@@ -146,11 +151,12 @@ adapter → normalize → INSERT inbound (UNIQUE bot_id, external_id)
 
 ## 6. UI 约定
 
-- 产品面只有 **项目库 + 原生 Agent**（`App.tsx` 挂 `Sidebar` / `Header` / `Projects` / `NativeAgentPanel` / `CommandPalette`）；没有旧 Studio / 巡检 / 设置 / Bot 实例页面。
-- **服务端状态只走 Rust IPC**：`pages/Projects.tsx` 经 `projectsApi.ts` 调 `botdeck_*`，Agent 经 `nativeAgentApi.ts` 调 `dispatch` / `botdeck_agent_events`；不直接 `fetch` / WebSocket，不请求 8787/8788。
+- 产品面只有 **项目库 + Bots 运行面 + 设置（只读） + 原生 Agent**（`App.tsx` 挂 `Sidebar` / `Header` / `Projects` / `Bots` / `Settings` / `NativeAgentPanel` / `CommandPalette`）；没有旧 Studio / 巡检 / Bot 实例编辑页面。
+- **服务端状态只走 Rust IPC**：`pages/Projects.tsx` 经 `projectsApi.ts` 调 `botdeck_*`，`pages/Bots.tsx` 经 `botsApi.ts` 调 `bot_list` / `bot_start` / `bot_stop` / `bot_conversations` / `bot_jobs` / `bot_waits` / `logs_tail`，`pages/Settings.tsx` 经 `settingsApi.ts` 调 `settings_get`，Agent 经 `nativeAgentApi.ts` 调 `dispatch` / `botdeck_agent_events`；不直接 `fetch` / WebSocket，不请求 8787/8788。
+- **设置页只读**：`settings_get` 只报告模型/沙箱状态与 API Key 是否存在，**不得回显密钥值**，也不写 `agent.json`；配置真源仍是 `agent.json` / 环境变量。
 - `uiStore.ts` 只放纯 UI 状态（面板开合、命令面板、主题、toast），不放项目、日志、Agent 消息这些服务端数据。
 - 没有 Tauri IPC 的浏览器预览只显示“只在 Rust 桌面端可用”，**不回退 mock，也不显示假按钮**。
-- 前端没有 TanStack Query；不要因为计划文档写过就又装回来。构建预算以 `pnpm --dir apps/web run build` 实测为准（2026-11-24：入口 252.50 kB / gzip 78.66 kB）。
+- 前端没有 TanStack Query；不要因为计划文档写过就又装回来。构建预算以 `pnpm --dir apps/web run build` 实测为准（2026-11-24：入口 276.93 kB / gzip 84.38 kB，CSS 66.84 kB / gzip 11.76 kB）。
 - 不用 `any`、`@ts-ignore`；确有需要写 `unknown` + 收窄；`pnpm check` 会跑 `scripts/check-ipc-no-any.mjs`。
 - 组件文件沿用现有 PascalCase（`NativeAgentPanel.tsx`）；新 hook 用 `use-*.ts`。页面必须处理无 IPC、空项目、启动失败与日志缺失，不把异常抛到白屏。
 - 不要重新引入 Node 产品后端、`studioApi.ts` 或 UI mock 来“补页面”；旧功能要在 Rust 侧先建命令与数据模型。

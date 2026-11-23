@@ -14,7 +14,9 @@
 
 use std::collections::BTreeMap;
 
-use hbot_core::{BotId, BotStatus, ConversationId, HbotError, JobId, Timestamp, WaitId};
+use hbot_core::{
+    BotId, BotStatus, ConversationId, HbotError, JobId, SandboxMode, Timestamp, WaitId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -353,6 +355,48 @@ pub struct AppInfo {
     pub platform: String,
     /// 数据目录绝对路径（DB、日志、缓存）。
     pub data_dir: String,
+}
+
+/// `SettingsGet` 命令的 data：宿主级配置的只读状态。
+///
+/// 这里只报告“有没有配、配成什么样”，**不返回 `apiKey` 明文**：密钥一旦进了
+/// UI 事件/日志，就会在最不经意的截图或错误上报里泄漏。`apiKeySet` 只说明存在与否，
+/// 空串也算“未设置”（本地推理常见）。
+///
+/// `envOverrides` 只列**变量名**，不列值；用户据此能判断为什么改 `agent.json`
+/// 没有生效。`modelError` / `sandboxError` 是“配置不完整”的诊断文案，不是命令失败：
+/// 设置页要能把坏配置和真实路径一起展示，而不是只弹一个红条。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsStatus {
+    /// 宿主数据目录（`hbot.db` / 日志所在地）。
+    pub data_dir: String,
+    /// `<dataDir>/agent.json` 的完整路径。
+    pub config_path: String,
+    /// `agent.json` 当前是否存在（存在不代表内容合法）。
+    pub config_file_exists: bool,
+    /// 模型配置是否已经能构造出一次请求（缺 baseUrl/model 时为 false）。
+    pub model_configured: bool,
+    /// 生效的上游协议：`openai` / `anthropic`；未写时是默认 `openai`。
+    pub provider: String,
+    /// 生效或待修的 baseUrl；未配置为 `null`。
+    pub base_url: Option<String>,
+    /// 生效或待修的模型名；未配置为 `null`。
+    pub model: Option<String>,
+    /// 生效或待修的步数上限；非法值或未配置为 `null`。
+    pub max_steps: Option<u32>,
+    /// API Key 是否存在；**永远不返回它的值**。
+    pub api_key_set: bool,
+    /// 当前非空的相关环境变量名（只列名字，不列值）。
+    pub env_overrides: Vec<String>,
+    /// 模型配置诊断；能构造出请求时为 `null`。
+    pub model_error: Option<String>,
+    /// 生效的沙箱档；配置非法时为 `null`。
+    pub sandbox_mode: Option<SandboxMode>,
+    /// 命令白名单（原样展示；空数组表示一个程序都不许）。
+    pub allowed_programs: Vec<String>,
+    /// 沙箱配置诊断；能解析时为 `null`。
+    pub sandbox_error: Option<String>,
 }
 
 /// `ProjectCreate` 命令的 data：刚建出来的那个项目的摘要。

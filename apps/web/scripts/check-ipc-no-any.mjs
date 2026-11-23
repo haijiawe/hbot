@@ -16,7 +16,13 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
 
 /** 受检文件（相对 apps/web）：Rust/Tauri 传输层。 */
-const FILES = ['src/projectsApi.ts', 'src/nativeAgentApi.ts']
+const FILES = [
+  'src/rustRpc.ts',
+  'src/projectsApi.ts',
+  'src/nativeAgentApi.ts',
+  'src/botsApi.ts',
+  'src/settingsApi.ts',
+]
 
 /**
  * 把注释、字符串与模板字面量的内容抹成空格（换行保留），这样后续的整词搜索

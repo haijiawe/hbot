@@ -19,7 +19,7 @@ use crate::dto::{
     DiffHunk, DirEntry, DirListing, EditFile, Event, FileChangeKind, FileContent, FixtureEntry,
     FixtureRunReport, JobView, LogLevel, ProjectOpenResult, ProjectSummary, ReplayEntry,
     ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch,
-    StackFrame, StepKind, WaitView,
+    SettingsStatus, StackFrame, StepKind, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -50,6 +50,7 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         Response,
         ApiError,
         AppInfo,
+        SettingsStatus,
         FileContent,
         DirEntry,
         // `dir_list` 的 data：宿主级目录选择器（不经过 workspace，路径是绝对路径）。

@@ -18,7 +18,7 @@ import type { SearchId } from "./SearchId";
 import type { SessionId } from "./SessionId";
 import type { StepKind } from "./StepKind";
 
-export type Command = { "type": "app_info" } | { "type": "project_open", 
+export type Command = { "type": "app_info" } | { "type": "settings_get" } | { "type": "project_open", 
 /**
  * 项目根目录绝对路径。
  */
