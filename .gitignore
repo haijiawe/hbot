@@ -6,6 +6,8 @@ dist/
 *.log
 .env
 .env.local
+# BotDeck 运行层状态文件（后端启动后自动生成，不入库）
+/botdeck-runtime/runtime/.run/
 .DS_Store
 Thumbs.db
 .idea/

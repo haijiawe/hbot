@@ -37,8 +37,11 @@
     "copyright": "Copyright © 2026 HBot contributors",
     "license": "MIT OR Apache-2.0",
     "category": "DeveloperTool",
-    "shortDescription": "用 Agent 写代码的 QQ 机器人 IDE",
-    "longDescription": "HBot 是一个 Agent-first 的 QQ 机器人 IDE：你用自然语言说需求，Agent 直接改项目里的 TypeScript 代码（每次写入都要你逐块确认 Diff），点运行就在内置沙箱里跑，日志和断点都在同一个窗口里。生成的 bot 是多文件 TS 项目（相对 import、无 npm 依赖），由 QuickJS isolate 按消息执行，平台适配器负责协议。本安装包只含桌面壳与 Web 资源，不含 Node 运行时。",
+    "shortDescription": "BotDeck · Bot 工坊与运行控制台",
+    "longDescription": "BotDeck 是 Bot 的工坊与运行控制台：多平台 Bot 实例管理、进程探活与巡检告警、Bot 开发工坊、以及能重启/停止/排查实例的集群控制 Agent。桌面壳内置 botdeck-runtime 脚本，运行时需要本机 Node 22+；安装包不包含平台凭据与模型 Key。",
+    "resources": {
+      "../../botdeck-runtime": "botdeck-runtime"
+    },
     "createUpdaterArtifacts": false,
     "icon": [
       "icons/32x32.png",

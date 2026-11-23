@@ -1,0 +1,7 @@
+{
+  "mode": "mock",
+  "endpoint": "",
+  "token": "",
+  "timeoutMs": 3000,
+  "detectOrderId": true
+}

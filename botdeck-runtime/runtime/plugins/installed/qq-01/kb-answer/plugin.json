@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "botdeck.plugin/v1",
+  "id": "kb-answer",
+  "name": "知识回答",
+  "version": "0.1.0",
+  "description": "通过宿主受控检索 Bot 绑定的项目知识库，返回带引用的回答；低置信度建议转人工，不复制知识内容。",
+  "kind": "bundle",
+  "entry": "./index.mjs",
+  "runtime": ">=0.1.0 <1.0.0",
+  "permissions": [
+    "message:read",
+    "message:modify",
+    "knowledge:search",
+    "log:write"
+  ],
+  "provides": [
+    {
+      "type": "hook",
+      "id": "message.afterReply",
+      "label": "知识库自动回答",
+      "description": "普通问题用项目知识库回答；订单号、问候和 /help 不覆盖",
+      "risk": "write"
+    },
+    {
+      "type": "tool",
+      "id": "kb.answer",
+      "label": "知识回答",
+      "description": "检索知识库并回答，返回引用与置信度",
+      "risk": "read"
+    }
+  ],
+  "defaultConfig": {
+    "autoAnswer": true,
+    "minScore": 0.6,
+    "maxCitations": 2,
+    "handoffOnLowConfidence": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "autoAnswer": {
+        "type": "boolean"
+      },
+      "minScore": {
+        "type": "number",
+        "minimum": 0.3,
+        "maximum": 0.95
+      },
+      "maxCitations": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+      },
+      "handoffOnLowConfidence": {
+        "type": "boolean"
+      }
+    }
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "files": [
+      {
+        "path": "index.mjs",
+        "sha256": "386625023c58f37ea17afd7679733bd0faa629953dd27b5dfacb665571641f1e"
+      }
+    ]
+  },
+  "signature": "ed25519:UsbJMu1+i63qTAzht1vV2lbmihc+DwQoGK4ozDjbf6CsgiV7f2Uve6984bnqPq0qFrcfyPZHbwdOJ0BlGr5YBA=="
+}

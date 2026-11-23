@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "botdeck.plugin/v1",
+  "id": "keyword-reply",
+  "name": "关键词自动回复",
+  "version": "0.1.0",
+  "description": "用户消息命中关键词时，用配置的标准回复覆盖模型回复。",
+  "kind": "bundle",
+  "entry": "./index.mjs",
+  "runtime": ">=0.1.0 <1.0.0",
+  "permissions": [
+    "message:read",
+    "message:modify",
+    "log:write"
+  ],
+  "provides": [
+    {
+      "type": "hook",
+      "id": "message.afterReply",
+      "label": "关键词自动回复",
+      "description": "命中关键词后用标准回复覆盖原回复",
+      "risk": "write"
+    },
+    {
+      "type": "tool",
+      "id": "keyword.match",
+      "label": "关键词匹配",
+      "description": "检查一段文本是否命中关键词规则",
+      "risk": "read"
+    }
+  ],
+  "defaultConfig": {
+    "caseSensitive": false,
+    "rules": [
+      {
+        "keyword": "退款",
+        "match": "contains",
+        "reply": "退款问题请提供订单号，我会转给售后同事处理。"
+      },
+      {
+        "keyword": "人工",
+        "match": "exact",
+        "reply": "正在为你转接人工客服，请稍候。"
+      }
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "rules"
+    ],
+    "properties": {
+      "caseSensitive": {
+        "type": "boolean"
+      },
+      "rules": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "keyword",
+            "reply"
+          ],
+          "properties": {
+            "keyword": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "reply": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "match": {
+              "type": "string",
+              "enum": [
+                "contains",
+                "exact"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "files": [
+      {
+        "path": "index.mjs",
+        "sha256": "2e8fdbc0f492b66f05099ade83b8169ae005702ef19d29ca00fd0c36f64c3ba8"
+      }
+    ]
+  },
+  "signature": "ed25519:7Enena3cuDeSmDFeatwqB57mbJitAJt8ZQKSF9zKCjpCQ3akue4pD1ieODu2/NWVk1yjHeVciyojhzXjhokfDw=="
+}

@@ -1,0 +1,516 @@
+{
+  "version": "2026-11",
+  "updatedAt": "2026-11-23",
+  "note": "平台版图候选事实清单（契约 12.3）：status 四态为 implemented（已实现并有离线协议测试）、planned（能力目录有/协议明确但尚未实现）、gated（有官方 Bot/消息 API，但需企业资质、审核、公网回调或付费档位）、no_api（无官方 Bot API 或被明确禁止自动化）。口径：implemented 仅表示协议路径与离线测试通过，不等于真实平台凭据联调完成；planned/gated/no_api 均未接入，不得在文档或 UI 中标为可用。分组：domestic 国内、foreign 国外、game 游戏。；开放平台/控制台链接为人工核对入口，最终以平台官方页面为准。",
+  "groups": [
+    {
+      "id": "domestic",
+      "label": "国内",
+      "platforms": [
+        {
+          "id": "qq-official",
+          "label": "QQ 官方 Bot（WSS 长连接）",
+          "platform": "qq",
+          "kind": "social",
+          "status": "implemented",
+          "modes": [
+            "qq-official-ws"
+          ],
+          "requirement": "在 QQ 开放平台创建机器人应用，取得 AppID / AppSecret；按平台配置沙箱/正式环境与消息权限",
+          "note": "2026-11：入站 WSS 协议路径已实现并有离线协议测试；尚无真实 AppID 联调，未对真实端点发起连接。",
+          "docsUrl": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/access-token.html",
+          "applyUrl": "https://q.qq.com/",
+          "applyLabel": "QQ 开放平台"
+        },
+        {
+          "id": "napcat",
+          "label": "NapCat（OneBot 11 第三方协议端）",
+          "platform": "qq",
+          "kind": "social",
+          "status": "implemented",
+          "modes": [
+            "napcat-ws"
+          ],
+          "requirement": "自备 NapCat 协议端实例（第三方实现，非腾讯官方），扫码登录 QQ 号；WS access_token 可选",
+          "note": "2026-11：OneBot 11 正向/反向 WS 事件归一化已实现并有离线测试；未对接真实 NapCat 实例。第三方协议端存在账号风控风险，需遵守平台规则。",
+          "docsUrl": "https://napcat.napneko.icu/guide/napcat.html",
+          "applyUrl": "https://napcat.napneko.icu/",
+          "applyLabel": "项目主页"
+        },
+        {
+          "id": "feishu-webhook",
+          "label": "飞书事件订阅 Webhook",
+          "platform": "feishu",
+          "kind": "social",
+          "status": "implemented",
+          "modes": [
+            "feishu-webhook"
+          ],
+          "requirement": "企业自建应用；需公网可达的回调地址（或反向隧道），配置 Verification Token 与 Encrypt Key",
+          "note": "2026-11：URL 验证、sha256 验签、AES-256-CBC 解密与事件归一化已实现并有离线测试；webhook 仅本地回环验证，真实回调需公网入口。",
+          "docsUrl": "https://open.feishu.cn/document/server-docs/event-subscription-guide/event-subscription-configure-/request-url-configuration-case?lang=zh-CN",
+          "applyUrl": "https://open.feishu.cn/app",
+          "applyLabel": "开放平台"
+        },
+        {
+          "id": "wecom-webhook",
+          "label": "企业微信回调 Webhook",
+          "platform": "wechat",
+          "kind": "social",
+          "status": "implemented",
+          "modes": [
+            "wecom-webhook"
+          ],
+          "requirement": "企业微信自建应用；CorpID / Secret / Token / EncodingAESKey，需公网可达回调 URL",
+          "note": "2026-11：GET URL 验证、XML 加密事件解析与回包加密已实现并有离线测试；未做真实企业微信端点联调。",
+          "docsUrl": "https://developer.work.weixin.qq.com/document/path/90930",
+          "applyUrl": "https://work.weixin.qq.com/wework_admin/frame#apps",
+          "applyLabel": "管理后台"
+        },
+        {
+          "id": "dingtalk-stream",
+          "label": "钉钉 Stream 模式机器人",
+          "platform": "dingtalk",
+          "kind": "social",
+          "status": "implemented",
+          "modes": [
+            "dingtalk-stream"
+          ],
+          "requirement": "企业内部应用或第三方企业应用，取得 Client ID / Client Secret；Stream 模式由客户端主动建连，无需公网回调地址",
+          "note": "2026-11：已实现，离线协议测试通过；无真实钉钉凭据联调。",
+          "docsUrl": "https://open.dingtalk.com/document/development/stream",
+          "applyUrl": "https://open-dev.dingtalk.com/",
+          "applyLabel": "开放平台"
+        },
+        {
+          "id": "feishu-long-connection",
+          "label": "飞书长连接（WebSocket / pbbp2）",
+          "platform": "feishu",
+          "kind": "social",
+          "status": "planned",
+          "modes": [
+            "feishu-long-connection"
+          ],
+          "requirement": "企业自建应用；服务端需能访问公网，无需公网回调地址；SDK 封装鉴权与加密",
+          "note": "2026-11：仅能力目录模式，适配器未实现；官方为 WSS + pbbp2 protobuf 帧（握手/心跳/data 帧）。bots.json 中 fs-01 即该模式，启动返回未实现。",
+          "docsUrl": "https://open.feishu.cn/document/event-subscription-guide/callback-subscription/step-1-choose-a-subscription-mode/configure-callback-request-address?lang=zh-CN",
+          "applyUrl": "https://open.feishu.cn/app",
+          "applyLabel": "开放平台"
+        },
+        {
+          "id": "napcat-action",
+          "label": "NapCat 出站 action（OneBot 11 WS 动作）",
+          "platform": "qq",
+          "kind": "social",
+          "status": "planned",
+          "modes": [
+            "napcat-ws-action"
+          ],
+          "requirement": "依赖已连接的 NapCat 实例；OneBot action 走 WS，不走 HTTP 能力目录",
+          "note": "2026-11：目录内 6 个 qq.napcat.* 适配器动作仍是目录项，未被网关自动执行；出站 action 链路未实现。",
+          "docsUrl": "https://www.napcat.wiki/develop/api/doc",
+          "applyUrl": "https://www.napcat.wiki/develop/api/doc",
+          "applyLabel": "API 文档"
+        },
+        {
+          "id": "wechat-official-account",
+          "label": "微信公众号（客服消息）",
+          "platform": "wechat-official-account",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "official-account-callback"
+          ],
+          "requirement": "已认证公众号/服务号；配置开发者服务器回调 URL（公网 HTTPS）；客服消息仅在用户触发动作后的时效窗口内可下发",
+          "note": "2026-11：未接入。官方提供客服消息与回调接口，但需公众号资质与公网回调；个人订阅号能力受限。",
+          "docsUrl": "https://developers.weixin.qq.com/doc/service/guide/product/kf/intro.html",
+          "applyUrl": "https://mp.weixin.qq.com/",
+          "applyLabel": "公众平台"
+        },
+        {
+          "id": "douyin-im",
+          "label": "抖音开放平台私信 / 客服",
+          "platform": "douyin",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "douyin-webhook"
+          ],
+          "requirement": "企业经营者账号；ToB SaaS 类应用，能力申请并通过审核；配置 Webhook 事件回调；C 端个人私信不开放",
+          "note": "2026-11：未接入。私信/群能力仅对经营用户与合规第三方应用开放，部分线索 IM 能力已停止新增准入。",
+          "docsUrl": "https://partner.open-douyin.com/docs/resource/zh-CN/dop/ability/interaction-management/im",
+          "applyUrl": "https://developer.open-douyin.com/",
+          "applyLabel": "开放平台"
+        },
+        {
+          "id": "bilibili-live",
+          "label": "B 站开放平台（直播互动 / 消息）",
+          "platform": "bilibili",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "bilibili-live-callback"
+          ],
+          "requirement": "开放平台入驻；直播互动能力需单独报备、运营对接审核；无面向通用私信机器人的公开 API",
+          "note": "2026-11：未接入。开放能力覆盖账号授权、稿件管理、直播能力与 Webhooks；聊天机器人不在公开自助开通范围。",
+          "docsUrl": "https://openhome.bilibili.com/doc",
+          "applyUrl": "https://openhome.bilibili.com/",
+          "applyLabel": "开放平台"
+        },
+        {
+          "id": "weibo-message",
+          "label": "微博消息服务（蓝 V 私信）",
+          "platform": "weibo",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "weibo-callback"
+          ],
+          "requirement": "蓝 V 认证账号并开启开发者模式；消息服务需邮件申请、平台评估后开通；回调需 5 秒内响应，私信 72 小时回复窗口",
+          "note": "2026-11：未接入。官方 messages/receive、messages/reply 接口仅对蓝 V 与获批应用开放，非通用自助 Bot 通道。",
+          "docsUrl": "https://open.weibo.com/wiki/index.php?oldid=11341",
+          "applyUrl": "https://open.weibo.com/",
+          "applyLabel": "开放平台"
+        },
+        {
+          "id": "wechat-personal",
+          "label": "微信个人号",
+          "platform": "wechat-personal",
+          "kind": "social",
+          "status": "no_api",
+          "modes": [],
+          "requirement": "",
+          "note": "2026-11：官方未提供个人号 Bot API；社区准则明确禁止机器人、脚本、爬虫等自动化存取与收发，违者封号。",
+          "docsUrl": "https://safety.wechat.com/zh_HK/community-guidelines/cover/platform-authenticity-and-account-integrity"
+        },
+        {
+          "id": "qq-personal",
+          "label": "QQ 普通账号（非官方机器人）",
+          "platform": "qq-personal",
+          "kind": "social",
+          "status": "no_api",
+          "modes": [],
+          "requirement": "",
+          "note": "2026-11：普通 QQ 账号无官方开放 Bot API；非官方协议自动化违反 QQ 使用规则，存在风控封号风险。官方机器人通道见 qq-official。",
+          "docsUrl": "https://bot.qq.com/"
+        },
+        {
+          "id": "xiaohongshu",
+          "label": "小红书",
+          "platform": "xiaohongshu",
+          "kind": "social",
+          "status": "no_api",
+          "modes": [],
+          "requirement": "",
+          "note": "2026-11：开放平台仅面向电商商家（商品/订单/ERP/打单等），无通用私信聊天 Bot API；品牌客服经聚光平台三方客服授权，不在本项目接入范围。",
+          "docsUrl": "https://open.xiaohongshu.com/home"
+        },
+        {
+          "id": "zhihu",
+          "label": "知乎",
+          "platform": "zhihu",
+          "kind": "social",
+          "status": "no_api",
+          "modes": [],
+          "requirement": "",
+          "note": "2026-11：官方未提供私信/机器人开放接口；第三方自动回复工具均为模拟客户端操作，非官方 API，以官方未提供 Bot API 为准。",
+          "docsUrl": "https://zhstatic.zhihu.com/org/org-account-guide-2020.5.pdf"
+        },
+        {
+          "id": "tieba",
+          "label": "百度贴吧",
+          "platform": "tieba",
+          "kind": "social",
+          "status": "no_api",
+          "modes": [],
+          "requirement": "",
+          "note": "2026-11：未向公众开放 Web/Bot API；社区第三方库为逆向内部接口，存在风控风险，以官方未提供 Bot API 为准。",
+          "docsUrl": "https://tieba.baidu.com/"
+        }
+      ]
+    },
+    {
+      "id": "foreign",
+      "label": "国外",
+      "platforms": [
+        {
+          "id": "discord-gateway",
+          "label": "Discord Gateway",
+          "platform": "discord",
+          "kind": "social",
+          "status": "implemented",
+          "modes": [
+            "discord-gateway"
+          ],
+          "requirement": "开发者应用 + Bot Token；MESSAGE_CONTENT、GUILD_MEMBERS 为特权 intent，需在开发者后台手动开启",
+          "note": "2026-11：Gateway v10 状态机、心跳与事件归一化已实现并有离线测试；无真实 Bot Token 联调。",
+          "docsUrl": "https://discord.com/developers/docs/topics/gateway",
+          "applyUrl": "https://discord.com/developers/applications",
+          "applyLabel": "开发者后台"
+        },
+        {
+          "id": "telegram-polling",
+          "label": "Telegram 长轮询",
+          "platform": "telegram",
+          "kind": "social",
+          "status": "implemented",
+          "modes": [
+            "telegram-polling"
+          ],
+          "requirement": "通过 BotFather 创建机器人取得 token；长轮询无需公网回调地址",
+          "note": "2026-11：getMe 鉴权 + getUpdates 长轮询与事件归一化已实现并有离线测试；无真实 token 联调。",
+          "docsUrl": "https://core.telegram.org/bots/api#getupdates",
+          "applyUrl": "https://t.me/BotFather",
+          "applyLabel": "BotFather"
+        },
+        {
+          "id": "slack-socket-mode",
+          "label": "Slack Socket Mode",
+          "platform": "slack",
+          "kind": "social",
+          "status": "implemented",
+          "modes": [
+            "slack-socket-mode"
+          ],
+          "requirement": "Slack 应用 + Bot User OAuth Token + App-level Token（xapp，connections:write scope）；Socket Mode 无需公网 Request URL",
+          "note": "2026-11：已实现，离线协议测试覆盖；无真实工作区凭据联调。",
+          "docsUrl": "https://docs.slack.dev/apis/events-api/using-socket-mode/",
+          "applyUrl": "https://api.slack.com/apps",
+          "applyLabel": "App 管理"
+        },
+        {
+          "id": "telegram-webhook",
+          "label": "Telegram Webhook",
+          "platform": "telegram",
+          "kind": "social",
+          "status": "planned",
+          "modes": [
+            "telegram-webhook"
+          ],
+          "requirement": "公网 HTTPS 回调地址；setWebhook 注册",
+          "note": "2026-11：仅目录模式，适配器未实现；当前只实现长轮询。",
+          "docsUrl": "https://core.telegram.org/bots/api#setwebhook",
+          "applyUrl": "https://t.me/BotFather",
+          "applyLabel": "BotFather"
+        },
+        {
+          "id": "matrix",
+          "label": "Matrix",
+          "platform": "matrix",
+          "kind": "social",
+          "status": "planned",
+          "modes": [
+            "matrix-client"
+          ],
+          "requirement": "自有或公共 homeserver；access_token 登录，或以 Application Service 注册命名空间；开放协议，无平台方审核",
+          "note": "2026-11：未实现。官方 Client-Server API 与 Application Service API 可承载机器人，需选型 homeserver 与鉴权方式。",
+          "docsUrl": "https://spec.matrix.org/latest/client-server-api/"
+        },
+        {
+          "id": "twitch",
+          "label": "Twitch 聊天机器人（EventSub / API）",
+          "platform": "twitch",
+          "kind": "social",
+          "status": "planned",
+          "modes": [
+            "twitch-eventsub"
+          ],
+          "requirement": "开发者应用 + OAuth 授权（user:read:chat、user:write:chat，App Token 另需 user:bot 与频道权限）；EventSub 支持 Webhook 或 WebSocket 分发",
+          "note": "2026-11：未实现。官方推荐 EventSub + Send Chat Message API；旧 IRC 接口仍可用但功能受限，官方建议迁移 EventSub。",
+          "docsUrl": "https://dev.twitch.tv/docs/chat/",
+          "applyUrl": "https://dev.twitch.tv/console",
+          "applyLabel": "开发者控制台"
+        },
+        {
+          "id": "whatsapp-cloud",
+          "label": "WhatsApp Business Cloud API",
+          "platform": "whatsapp",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "whatsapp-webhook"
+          ],
+          "requirement": "Meta 业务账户（MBA/WABA）与业务电话号码；公司验证；消息模板审核；按消息量付费档位；Webhook 订阅",
+          "note": "2026-11：未接入。有官方云端 API，但面向企业商家，个人号不在开放范围。",
+          "docsUrl": "https://developers.facebook.com/docs/whatsapp/cloud-api/overview?locale=zh_CN",
+          "applyUrl": "https://business.facebook.com/wa/manage/",
+          "applyLabel": "Meta 商务后台"
+        },
+        {
+          "id": "messenger",
+          "label": "Messenger Platform",
+          "platform": "messenger",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "messenger-webhook"
+          ],
+          "requirement": "Facebook 公共主页 + Meta 应用；Webhook 需 20 秒内返回 200；服务非自有主页用户需通过应用审核",
+          "note": "2026-11：未接入。自有主页开发可免审核，但仍需 Webhook 与应用配置。",
+          "docsUrl": "https://developers.facebook.com/docs/messenger-platform/overview?locale=zh_CN",
+          "applyUrl": "https://developers.facebook.com/apps/",
+          "applyLabel": "Meta 开发者后台"
+        },
+        {
+          "id": "teams",
+          "label": "Microsoft Teams 机器人",
+          "platform": "teams",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "teams-bot"
+          ],
+          "requirement": "Azure / Microsoft Entra ID 应用注册 + Azure Bot 资源；公网消息端点（或开发隧道）；发布到 Teams 目录需审核",
+          "note": "2026-11：未接入。官方 Bot Framework / Teams 机器人模型，企业租户内安装与对外发布流程不同。",
+          "docsUrl": "https://learn.microsoft.com/zh-cn/microsoftteams/platform/bots/what-are-bots",
+          "applyUrl": "https://dev.teams.microsoft.com/",
+          "applyLabel": "Teams 开发者门户"
+        },
+        {
+          "id": "line",
+          "label": "LINE Messaging API",
+          "platform": "line",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "line-webhook"
+          ],
+          "requirement": "Business ID + LINE 官方账号 + Messaging API Channel；Webhook URL（HTTPS）；超出免费消息条数按订阅档位付费",
+          "note": "2026-11：未接入。官方双向消息 API，需先创建官方账号并开通 Channel。",
+          "docsUrl": "https://developers.line.biz/en/docs/messaging-api/getting-started/",
+          "applyUrl": "https://developers.line.biz/console/",
+          "applyLabel": "LINE 控制台"
+        },
+        {
+          "id": "kakao",
+          "label": "KakaoTalk Channel 消息",
+          "platform": "kakao",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "kakao-webhook"
+          ],
+          "requirement": "Biz 应用 + 企业信息认证；Channel 连接需审核（约 3–5 个工作日）；HTTPS Webhook 端点",
+          "note": "2026-11：未接入。官方 Channel REST API 与 Webhook，面向韩国市场商家。",
+          "docsUrl": "https://developers.kakao.com/docs/en/kakaotalk-channel/common",
+          "applyUrl": "https://developers.kakao.com/console/app",
+          "applyLabel": "Kakao 控制台"
+        },
+        {
+          "id": "x-twitter",
+          "label": "X / Twitter API v2",
+          "platform": "x",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "x-api"
+          ],
+          "requirement": "开发者账号；Free / Basic / Pro / Enterprise 付费档位；自动化账号需标注 Bot 标签；私信接口权限受限",
+          "note": "2026-11：未接入。官方 API 以发帖/读流/互动为主，双向聊天机器人能力受档位与政策限制。",
+          "docsUrl": "https://developer.twitter.com/en/support/x-api/v2",
+          "applyUrl": "https://developer.x.com/en/portal/dashboard",
+          "applyLabel": "开发者门户"
+        },
+        {
+          "id": "reddit",
+          "label": "Reddit API",
+          "platform": "reddit",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "reddit-oauth"
+          ],
+          "requirement": "注册 OAuth 应用（script / web app）；遵守 API 规则与速率限制；部分端点需 Reddit Premium",
+          "note": "2026-11：未接入。官方 API 覆盖帖子/评论/私信等，机器人需遵守社区规则与账号标注要求。",
+          "docsUrl": "https://www.reddit.com/dev/api/",
+          "applyUrl": "https://www.reddit.com/prefs/apps",
+          "applyLabel": "App 管理"
+        },
+        {
+          "id": "viber",
+          "label": "Viber Bot API",
+          "platform": "viber",
+          "kind": "social",
+          "status": "gated",
+          "modes": [
+            "viber-webhook"
+          ],
+          "requirement": "创建 Viber Bot 取得账号 token；Webhook 必须使用受信 CA 的 HTTPS 证书（不支持自签名）",
+          "note": "2026-11：未接入。官方 REST/Bot API 与回调机制，面向公共账号。",
+          "docsUrl": "https://developers.viber.com/rest/",
+          "applyUrl": "https://partners.viber.com/",
+          "applyLabel": "合作伙伴后台"
+        }
+      ]
+    },
+    {
+      "id": "game",
+      "label": "游戏",
+      "platforms": [
+        {
+          "id": "minecraft-java",
+          "label": "Minecraft Java 版（Mineflayer + RCON）",
+          "platform": "minecraft",
+          "kind": "game",
+          "status": "implemented",
+          "modes": [
+            "minecraft-client"
+          ],
+          "requirement": "目标服务器网络可达；Mineflayer 支持离线模式或 Microsoft 账号认证；RCON（command 动作）需服务端开启并配置密码",
+          "note": "2026-11：已做本地原版 1.16.5 真机验证（offline 登录、player_join、chat、RCON list）；whisper/death/kick 与 Microsoft 设备码未真机验证。",
+          "docsUrl": "https://github.com/PrismarineJS/mineflayer",
+          "applyUrl": "https://www.minecraft.net/en-us/download/server",
+          "applyLabel": "服务端下载"
+        },
+        {
+          "id": "minecraft-bedrock",
+          "label": "Minecraft Bedrock 版",
+          "platform": "minecraft-bedrock",
+          "kind": "game",
+          "status": "planned",
+          "modes": [
+            "bedrock-protocol"
+          ],
+          "requirement": "社区协议库 bedrock-protocol；需 Xbox/Microsoft 认证或离线模式；协议号随版本更新",
+          "note": "2026-11：未实现。Mojang 公开协议包结构文档，但无官方 Bot SDK；需评估协议版本跟进成本。",
+          "docsUrl": "https://github.com/PrismarineJS/bedrock-protocol",
+          "applyUrl": "https://www.minecraft.net/en-us/download/server/bedrock",
+          "applyLabel": "服务端下载"
+        },
+        {
+          "id": "steam-chat",
+          "label": "Steam 聊天",
+          "platform": "steam",
+          "kind": "game",
+          "status": "no_api",
+          "modes": [],
+          "requirement": "",
+          "note": "2026-11：Steam 订阅协议禁止脚本/机器人/宏等自动化交互；Steamworks Web API 仅覆盖游戏服务器、经济与玩家数据，不含聊天机器人通道。",
+          "docsUrl": "https://partner.steamgames.com/doc/webapi_overview?l=schinese"
+        },
+        {
+          "id": "among-us",
+          "label": "Among Us",
+          "platform": "among-us",
+          "kind": "game",
+          "status": "no_api",
+          "modes": [],
+          "requirement": "",
+          "note": "2026-11：官方不提供 mod/Bot 支持与公开游戏 API；仅有社区 modding 信息与自定义 RPC 约定，以官方未提供 Bot API 为准。",
+          "docsUrl": "https://www.innersloth.com/among-us-mod-policy/"
+        },
+        {
+          "id": "genshin",
+          "label": "原神",
+          "platform": "genshin",
+          "kind": "game",
+          "status": "no_api",
+          "modes": [],
+          "requirement": "",
+          "note": "2026-11：无面向玩家的开放 Bot/聊天 API；用户协议禁止反向工程与自动化脚本，官方持续打击第三方工具。",
+          "docsUrl": "https://ys.mihoyo.com/main/m/company/agreement"
+        }
+      ]
+    }
+  ]
+}

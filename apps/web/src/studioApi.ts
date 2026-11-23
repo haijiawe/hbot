@@ -1,7 +1,8 @@
 import type { AgentRun, AgentToolDefinition, BotManifest, BotSurface, EvalCase, EvalRun, KnowledgeSource, PluginCatalogItem, PluginRecord, PluginToolDefinition, Release, StudioCheck, StudioFile, StudioProject, ToolAction } from './types'
 
-const BASE = (import.meta.env.VITE_STUDIO_API as string | undefined) ?? '/studio-api'
-const RUNTIME_BASE = (import.meta.env.VITE_RUNTIME_API as string | undefined) ?? '/api'
+const BASE = ((import.meta.env.VITE_STUDIO_API as string | undefined) ?? 'http://127.0.0.1:8788').replace(/\/$/, '')
+const runtimeBase = ((import.meta.env.VITE_RUNTIME_API as string | undefined) ?? 'http://127.0.0.1:8787').replace(/\/$/, '')
+const RUNTIME_BASE = runtimeBase.endsWith('/api') ? runtimeBase : `${runtimeBase}/api`
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {

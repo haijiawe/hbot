@@ -22,6 +22,7 @@
 //! web 侧（`apps/web/src/lib/ipc-tauri.ts`）的常量必须一起改。
 
 pub mod autostart;
+pub mod botdeck;
 pub mod cli;
 pub mod crash;
 pub mod dpi;
@@ -635,6 +636,7 @@ pub fn run() -> i32 {
             };
             app.manage(Arc::clone(&host));
             startup_trace::point("host_managed", "");
+            botdeck::start(&handle, &data_dir);
 
             // 托盘菜单、关窗到托盘、退出按钮。托盘图标本身由 `tauri.conf.json` 的
             // `app.trayIcon` 在 `Builder::build()` 里建好，这里只挂菜单。

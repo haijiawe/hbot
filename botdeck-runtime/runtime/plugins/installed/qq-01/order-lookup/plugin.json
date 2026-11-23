@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "botdeck.plugin/v1",
+  "id": "order-lookup",
+  "name": "订单查询",
+  "version": "0.1.1",
+  "description": "按订单号查询状态、金额和售后窗口；支持本地 mock 与外部 HTTP 订单接口。",
+  "kind": "bundle",
+  "entry": "./index.mjs",
+  "runtime": ">=0.1.0 <1.0.0",
+  "permissions": [
+    "message:read",
+    "message:modify",
+    "log:write",
+    "plugin:file",
+    "network:outbound"
+  ],
+  "provides": [
+    {
+      "type": "hook",
+      "id": "message.afterReply",
+      "label": "订单号自动识别",
+      "description": "消息里出现订单号时查询并覆盖回复",
+      "risk": "write"
+    },
+    {
+      "type": "tool",
+      "id": "order.lookup",
+      "label": "订单查询",
+      "description": "按订单号查状态、金额、售后窗口",
+      "risk": "read"
+    }
+  ],
+  "defaultConfig": {
+    "mode": "mock",
+    "endpoint": "",
+    "token": "",
+    "timeoutMs": 3000,
+    "detectOrderId": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "mode"
+    ],
+    "properties": {
+      "mode": {
+        "type": "string",
+        "enum": [
+          "mock",
+          "http"
+        ]
+      },
+      "endpoint": {
+        "type": "string",
+        "maxLength": 500
+      },
+      "token": {
+        "type": "string",
+        "maxLength": 500
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 10000
+      },
+      "detectOrderId": {
+        "type": "boolean"
+      }
+    }
+  },
+  "configSecretKeys": [
+    "token"
+  ],
+  "integrity": {
+    "algorithm": "sha256",
+    "files": [
+      {
+        "path": "index.mjs",
+        "sha256": "d7d99bda97eece40e30af53ace20cf9aa897ab512605a36065bd7681c9f22907"
+      },
+      {
+        "path": "orders.json",
+        "sha256": "e6426d4c4e2eeacd54c339a1be55c8df62bf393d4c06639453255847b01330cf"
+      }
+    ]
+  },
+  "signature": "ed25519:IBP7m9VwuX3RTOsOsnvVIE1fcf4gJzO3qu+TgOfNSbZPcboPBD5t7SK6i2Zvnn98k88itXhkkveWkK3xvnNqDg=="
+}

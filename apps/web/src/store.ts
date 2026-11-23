@@ -387,8 +387,10 @@ const clusterOpenMessage = (bots: Bot[]): AgentMessage => {
   }
 }
 
+const RUNTIME_BASE = ((import.meta.env.VITE_RUNTIME_API as string | undefined) ?? 'http://127.0.0.1:8787').replace(/\/api\/?$/, '').replace(/\/$/, '')
+
 const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
-  const res = await fetch(path, {
+  const res = await fetch(`${RUNTIME_BASE}${path}`, {
     ...init,
     headers: { 'content-type': 'application/json', ...(init?.headers || {}) },
   })

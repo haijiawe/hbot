@@ -1,0 +1,35 @@
+[
+  {
+    "orderId": "ORD-20261123-0001",
+    "status": "paid",
+    "statusText": "已支付，待发货",
+    "amount": 299,
+    "currency": "CNY",
+    "createdAt": "2026-11-23T09:10:00+08:00",
+    "afterSaleUntil": "2026-11-30",
+    "ownerMasked": "张*",
+    "items": ["社群会员年卡"]
+  },
+  {
+    "orderId": "ORD-20261123-0002",
+    "status": "shipped",
+    "statusText": "已发货，运输中",
+    "amount": 129,
+    "currency": "CNY",
+    "createdAt": "2026-11-22T16:40:00+08:00",
+    "afterSaleUntil": "2026-11-29",
+    "ownerMasked": "李*",
+    "items": ["活动周边 · 徽章套装"]
+  },
+  {
+    "orderId": "ORD-20261123-0003",
+    "status": "after_sale",
+    "statusText": "售后处理中",
+    "amount": 88,
+    "currency": "CNY",
+    "createdAt": "2026-11-21T11:05:00+08:00",
+    "afterSaleUntil": "2026-11-28",
+    "ownerMasked": "王*",
+    "items": ["社群月卡"]
+  }
+]

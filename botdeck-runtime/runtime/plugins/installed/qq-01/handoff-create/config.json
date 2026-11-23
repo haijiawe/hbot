@@ -1,0 +1,8 @@
+{
+  "mode": "local",
+  "endpoint": "",
+  "token": "",
+  "queue": "customer-service",
+  "slaMinutes": 30,
+  "timeoutMs": 3000
+}

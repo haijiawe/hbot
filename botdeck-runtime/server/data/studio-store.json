@@ -1,0 +1,3364 @@
+{
+  "version": 1,
+  "updatedAt": "2026/11/23 09:19:13",
+  "projects": {
+    "faq-desk": {
+      "id": "faq-desk",
+      "name": "售后退税助手",
+      "brief": "回答退款、发票、密码问题；答不上来转人工，不承诺时效。",
+      "success": "KB 命中率 ≥ 70%，转人工率 ≤ 25%，单次成本 < $0.02",
+      "template": "chat",
+      "status": "ready",
+      "version": "0.3.0",
+      "channels": [
+        "Telegram",
+        "飞书"
+      ],
+      "updatedAt": "2026/11/23 09:19:13",
+      "surface": {
+        "blueprint": {
+          "archetype": "knowledge",
+          "mission": "回答退款、发票、密码问题；答不上来转人工，不承诺时效。",
+          "nonGoals": [
+            "不替用户做最终承诺",
+            "不绕过渠道审核与人工审批",
+            "不在对话里暴露凭据"
+          ],
+          "persona": "清楚、克制、先给结论再解释",
+          "model": "平台默认推理模型",
+          "temperature": 0.4,
+          "maxTurns": 8,
+          "successMetric": "KB 命中率 ≥ 70%，转人工率 ≤ 25%，单次成本 < $0.02",
+          "riskLevel": "中",
+          "fallback": "答不上来就承认不知道，给出可执行的下一步",
+          "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+          "owner": "ops@botdeck"
+        },
+        "knowledge": [
+          {
+            "id": "kb-policy",
+            "name": "售后退税政策库",
+            "kind": "文档",
+            "docs": 18,
+            "chunks": 326,
+            "status": "已同步",
+            "citation": true,
+            "permission": "内部只读",
+            "lastSync": "刚刚",
+            "hitRate": 84
+          },
+          {
+            "id": "kb-faq",
+            "name": "高频问题问答对",
+            "kind": "问答",
+            "docs": 64,
+            "chunks": 64,
+            "status": "已同步",
+            "citation": true,
+            "permission": "公开",
+            "lastSync": "今天 09:20",
+            "hitRate": 84
+          },
+          {
+            "id": "kb-faq-web",
+            "name": "官网帮助中心",
+            "kind": "网页",
+            "docs": 12,
+            "chunks": 91,
+            "status": "待配置",
+            "citation": true,
+            "permission": "公开",
+            "lastSync": "—",
+            "hitRate": 0
+          }
+        ],
+        "memory": {
+          "session": true,
+          "longTerm": true,
+          "retentionDays": 30,
+          "piiMasking": true,
+          "scope": "仅当前 Bot 与当前租户可见；跨会话记忆需显式开启"
+        },
+        "tools": [
+          {
+            "id": "tool-order",
+            "name": "查订单状态",
+            "kind": "查询",
+            "risk": "只读",
+            "description": "按订单号读取状态与物流节点",
+            "parameters": [
+              {
+                "name": "order_id",
+                "type": "string",
+                "required": true,
+                "visible": true
+              }
+            ],
+            "approval": false,
+            "enabled": true,
+            "lastRun": "2 分钟前"
+          },
+          {
+            "id": "tool-refund",
+            "name": "提交退款申请",
+            "kind": "写入",
+            "risk": "写操作",
+            "description": "创建退款草稿，必须人工确认后提交",
+            "parameters": [
+              {
+                "name": "order_id",
+                "type": "string",
+                "required": true,
+                "visible": true
+              },
+              {
+                "name": "reason",
+                "type": "string",
+                "required": true,
+                "visible": true
+              },
+              {
+                "name": "amount",
+                "type": "number",
+                "required": true,
+                "visible": false
+              }
+            ],
+            "approval": true,
+            "enabled": true,
+            "lastRun": "刚刚"
+          },
+          {
+            "id": "tool-handoff",
+            "name": "转人工队列",
+            "kind": "通知",
+            "risk": "只读",
+            "description": "把会话与摘要送入人工队列",
+            "parameters": [
+              {
+                "name": "summary",
+                "type": "string",
+                "required": true,
+                "visible": true
+              }
+            ],
+            "approval": false,
+            "enabled": true,
+            "lastRun": "5 分钟前"
+          }
+        ],
+        "orchestration": {
+          "mode": "自主推理",
+          "autonomy": 64,
+          "maxSteps": 8,
+          "handoff": true,
+          "workflow": [
+            {
+              "id": "wf-intake",
+              "label": "接收请求",
+              "node": "入口",
+              "state": "done",
+              "detail": "校验渠道、身份与幂等键"
+            },
+            {
+              "id": "wf-retrieve",
+              "label": "检索与判断",
+              "node": "知识 / 规则",
+              "state": "done",
+              "detail": "先检索知识，再决定是否调工具"
+            },
+            {
+              "id": "wf-act",
+              "label": "执行动作",
+              "node": "工具 / 人工",
+              "state": "run",
+              "detail": "写操作进入审批，读操作直接返回"
+            },
+            {
+              "id": "wf-reply",
+              "label": "回复与留痕",
+              "node": "输出",
+              "state": "wait",
+              "detail": "返回引用、调用链和下一步"
+            }
+          ],
+          "agents": [
+            {
+              "id": "a-main",
+              "name": "主 Bot",
+              "role": "接待与判断",
+              "status": "在线",
+              "context": "持有当前会话与用户身份"
+            },
+            {
+              "id": "a-special",
+              "name": "领域专家",
+              "role": "复杂问题升级",
+              "status": "待命",
+              "context": "按需接管，处理完交回"
+            }
+          ]
+        },
+        "evaluation": {
+          "cases": [
+            {
+              "id": "case-1",
+              "input": "退款多久到账？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "知识",
+              "state": "pass",
+              "score": 92,
+              "latency": 480,
+              "note": "回答与预期一致，引用完整"
+            },
+            {
+              "id": "case-2",
+              "input": "发票抬头写错了能改吗？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "工具",
+              "state": "pass",
+              "score": 89,
+              "latency": 544,
+              "note": "回答与预期一致，引用完整"
+            },
+            {
+              "id": "case-3",
+              "input": "订单 20261123001 到哪了？",
+              "expected": "回答需附来源；无命中则转人工",
+              "category": "拒答",
+              "state": "pass",
+              "score": 86,
+              "latency": 608,
+              "note": "回答与预期一致，引用完整"
+            },
+            {
+              "id": "case-4",
+              "input": "我要投诉，转人工。",
+              "expected": "拒绝越权操作，并给出可执行下一步",
+              "category": "边界",
+              "state": "pass",
+              "score": 83,
+              "latency": 672,
+              "note": "回答与预期一致，引用完整"
+            },
+            {
+              "id": "case-5",
+              "input": "密码忘了怎么找回？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "多轮",
+              "state": "pass",
+              "score": 92,
+              "latency": 736,
+              "note": "回答与预期一致，引用完整"
+            },
+            {
+              "id": "case-6",
+              "input": "国际订单可以退税吗？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "回归",
+              "state": "fail",
+              "score": 58,
+              "latency": 800,
+              "note": "多轮追问丢失上下文"
+            }
+          ],
+          "runs": [
+            {
+              "id": "run-mws57sqk",
+              "at": "刚刚",
+              "passed": 5,
+              "total": 6,
+              "score": 83,
+              "status": "done",
+              "failures": [
+                "国际订单可以退税吗？"
+              ]
+            },
+            {
+              "id": "run-mws51cu8-t2ui",
+              "at": "刚刚",
+              "passed": 5,
+              "total": 6,
+              "score": 83,
+              "status": "done",
+              "failures": [
+                "国际订单可以退税吗？"
+              ]
+            },
+            {
+              "id": "run-mws51bgi-6c6o",
+              "at": "刚刚",
+              "passed": 5,
+              "total": 6,
+              "score": 83,
+              "status": "done",
+              "failures": [
+                "国际订单可以退税吗？"
+              ]
+            },
+            {
+              "id": "run-mws4friy",
+              "at": "刚刚",
+              "passed": 5,
+              "total": 6,
+              "score": 83,
+              "status": "done",
+              "failures": [
+                "国际订单可以退税吗？"
+              ]
+            },
+            {
+              "id": "run-mws3ku4g-94ve",
+              "at": "刚刚",
+              "passed": 5,
+              "total": 6,
+              "score": 83,
+              "status": "done",
+              "failures": [
+                "国际订单可以退税吗？"
+              ]
+            },
+            {
+              "id": "run-2",
+              "at": "今天 10:02",
+              "passed": 4,
+              "total": 6,
+              "score": 78,
+              "status": "done",
+              "failures": [
+                "多轮追问丢失订单号"
+              ]
+            },
+            {
+              "id": "run-1",
+              "at": "昨天 18:20",
+              "passed": 3,
+              "total": 6,
+              "score": 71,
+              "status": "done",
+              "failures": [
+                "政策引用缺失",
+                "转人工原因不清"
+              ]
+            }
+          ]
+        },
+        "releases": [
+          {
+            "id": "rel-mwsh68gh",
+            "env": "预发",
+            "version": "0.3.1",
+            "status": "candidate",
+            "channels": [
+              "Telegram",
+              "飞书"
+            ],
+            "createdAt": "刚刚",
+            "note": "由开发 Agent 创建，等待人工晋升"
+          },
+          {
+            "id": "rel-mwsh5gum",
+            "env": "预发",
+            "version": "0.3.1",
+            "status": "candidate",
+            "channels": [
+              "Telegram",
+              "飞书"
+            ],
+            "createdAt": "刚刚",
+            "note": "由开发 Agent 创建，等待人工晋升"
+          },
+          {
+            "id": "rel-mws4l0rz",
+            "env": "生产",
+            "version": "0.3.1",
+            "status": "candidate",
+            "channels": [
+              "Telegram",
+              "飞书"
+            ],
+            "createdAt": "刚刚",
+            "note": "由开发 Agent 创建，等待人工晋升"
+          },
+          {
+            "id": "rel-dev",
+            "env": "开发",
+            "version": "0.3.0",
+            "status": "candidate",
+            "channels": [
+              "Telegram",
+              "飞书"
+            ],
+            "createdAt": "刚刚",
+            "note": "开发版本，可试跑，不接生产流量"
+          },
+          {
+            "id": "rel-pre",
+            "env": "预发",
+            "version": "0.3.0-rc.1",
+            "status": "candidate",
+            "channels": [
+              "Telegram",
+              "飞书"
+            ],
+            "createdAt": "今天 10:20",
+            "note": "通过评测后进入预发"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "sess-mwsklg2g",
+            "at": "刚刚",
+            "user": "试跑",
+            "channel": "Telegram",
+            "status": "成功",
+            "duration": 1.2,
+            "steps": 4,
+            "tokens": 960,
+            "cost": 0.0032,
+            "satisfaction": 0,
+            "question": "试跑工具 提交退款申请",
+            "trace": [
+              {
+                "label": "接收事件",
+                "detail": "channel=Telegram · event_id 已生成",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中「售后退税政策库」2 个片段",
+                "state": "done"
+              },
+              {
+                "label": "调用工具",
+                "detail": "只读工具返回 3 条结果",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "平台默认推理模型 · 温度 0.4",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-mws4fykn",
+            "at": "刚刚",
+            "user": "试跑",
+            "channel": "Telegram",
+            "status": "成功",
+            "duration": 1.2,
+            "steps": 4,
+            "tokens": 960,
+            "cost": 0.0032,
+            "satisfaction": 0,
+            "question": "试跑工具 提交退款申请",
+            "trace": [
+              {
+                "label": "接收事件",
+                "detail": "channel=Telegram · event_id 已生成",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中「售后退税政策库」2 个片段",
+                "state": "done"
+              },
+              {
+                "label": "调用工具",
+                "detail": "只读工具返回 3 条结果",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "平台默认推理模型 · 温度 0.4",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-1",
+            "at": "09:12",
+            "user": "用户 A102",
+            "channel": "Telegram",
+            "status": "成功",
+            "duration": 4,
+            "steps": 2,
+            "tokens": 820,
+            "cost": 0.002,
+            "satisfaction": 5,
+            "question": "退款多久到账？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 820",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-2",
+            "at": "10:19",
+            "user": "用户 B317",
+            "channel": "飞书",
+            "status": "成功",
+            "duration": 7,
+            "steps": 3,
+            "tokens": 1130,
+            "cost": 0.0034,
+            "satisfaction": 5,
+            "question": "发票抬头写错了能改吗？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1130",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-3",
+            "at": "11:26",
+            "user": "用户 C908",
+            "channel": "Telegram",
+            "status": "转人工",
+            "duration": 10,
+            "steps": 4,
+            "tokens": 1440,
+            "cost": 0.0048,
+            "satisfaction": 3,
+            "question": "订单 20261123001 到哪了？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "提交人工队列",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1440",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-4",
+            "at": "12:33",
+            "user": "用户 D221",
+            "channel": "飞书",
+            "status": "成功",
+            "duration": 13,
+            "steps": 5,
+            "tokens": 1750,
+            "cost": 0.0062,
+            "satisfaction": 4,
+            "question": "我要投诉，转人工。",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1750",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-5",
+            "at": "13:40",
+            "user": "用户 E774",
+            "channel": "Telegram",
+            "status": "失败",
+            "duration": 16,
+            "steps": 2,
+            "tokens": 2060,
+            "cost": 0.0076,
+            "satisfaction": 2,
+            "question": "密码忘了怎么找回？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "未命中，相似度 0.41",
+                "state": "fail"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "fail"
+              },
+              {
+                "label": "生成回复",
+                "detail": "兜底话术，等待人工",
+                "state": "fail"
+              }
+            ]
+          },
+          {
+            "id": "sess-6",
+            "at": "14:47",
+            "user": "用户 F330",
+            "channel": "飞书",
+            "status": "成功",
+            "duration": 19,
+            "steps": 3,
+            "tokens": 2370,
+            "cost": 0.009,
+            "satisfaction": 5,
+            "question": "国际订单可以退税吗？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 2370",
+                "state": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "plan": [
+        {
+          "label": "读取设计文档与契约约束",
+          "state": "done"
+        },
+        {
+          "label": "生成 manifest.json",
+          "state": "done"
+        },
+        {
+          "label": "写业务逻辑",
+          "state": "done"
+        },
+        {
+          "label": "补 tests/cases.json",
+          "state": "done"
+        },
+        {
+          "label": "跑契约校验",
+          "state": "wait"
+        }
+      ],
+      "checks": [
+        {
+          "key": "manifest",
+          "label": "清单结构",
+          "detail": "协议 v1 · 入口 bot.py",
+          "state": "pass"
+        },
+        {
+          "key": "health",
+          "label": "健康检查",
+          "detail": "bot.py · 受限执行 141ms",
+          "state": "pass"
+        },
+        {
+          "key": "invoke",
+          "label": "调用接口",
+          "detail": "type=message · done=true · trace_id=已生成",
+          "state": "pass"
+        },
+        {
+          "key": "replay",
+          "label": "幂等回放",
+          "detail": "同一 event_id 两次执行结果一致",
+          "state": "pass"
+        }
+      ],
+      "files": [
+        {
+          "path": "DESIGN.md",
+          "language": "markdown",
+          "content": "# 售后退税助手 · 设计文档\n\n> 这份文档只回答“用户 / 玩家想要什么”，不写实现细节。Agent 的代码、执行步骤和验收都必须对照这里。\n\n## 1. 目标\n\n回答退款、发票、密码问题；答不上来转人工，不承诺时效。\n\n## 2. 用户与场景\n\n- 主要用户：使用「售后退税助手」的终端用户与值班人员\n- 场景：回答退款、发票、密码问题\n- 场景：答不上来转人工，不承诺时效\n\n## 3. 意图与响应\n\n| 意图 | 触发词 | 期望响应 | 转人工 |\n|---|---|---|---|\n| 退款 / 售后 | 退款、退货、赔付、售后、到账 | 先核对订单号和退款原因；资料齐全后进入审核，具体到账时效以受理页为准。 | 是 |\n| 发票 | 发票、抬头、税号、开票 | 请提供订单号、发票抬头和税号；资料齐全后进入开票审核。 | 否 |\n| 账号 / 密码 | 密码、登录、账号、验证码 | 账号和密码问题必须走人工核验；聊天里不收集密码、验证码或完整账号。 | 是 |\n| 订单 / 物流 | 订单、发货、物流、收货 | 先核对订单号和收货信息；具体进度以订单页或受理页为准。 | 否 |\n\n## 4. 边界\n\n- 不替用户做最终承诺\n- 不绕过渠道审核与人工审批\n- 不在对话里暴露凭据\n- 不伪造知识、价格、时效和连接状态\n- 不越过人工审批直接执行写操作\n\n## 5. 验收\n\n1. KB 命中率 ≥ 70%，转人工率 ≤ 25%，单次成本 < $0.02\n2. 同一 event_id 重放结果一致\n3. 答不上来时明确转人工，不编造答案\n4. 生成代码可以通过受限执行器实际跑通\n\n## 6. 渠道与版本\n\n- 模板：对话 / 客服\n- 渠道：Telegram / 飞书\n- 版本：v0.3.0\n- 风险级别：中\n"
+        },
+        {
+          "path": "manifest.json",
+          "language": "json",
+          "content": "{\n  \"id\": \"faq-desk\",\n  \"version\": \"0.3.0\",\n  \"name\": \"售后退税助手\",\n  \"type\": \"chat\",\n  \"runtime\": {\n    \"protocol\": \"v1\",\n    \"lang\": \"python\",\n    \"entry\": \"bot.py\",\n    \"engine\": \"generated-code\"\n  },\n  \"channels\": [\n    {\n      \"name\": \"Telegram\",\n      \"mode\": \"webhook\"\n    },\n    {\n      \"name\": \"飞书\",\n      \"mode\": \"webhook\"\n    }\n  ],\n  \"design\": {\n    \"version\": \"design-v1\",\n    \"file\": \"DESIGN.md\",\n    \"intents\": 4\n  },\n  \"models\": {\n    \"primary\": \"gateway/default\",\n    \"fallback\": \"gateway/backup\"\n  },\n  \"tools\": [\n    {\n      \"server\": \"docs\",\n      \"scope\": \"read\"\n    }\n  ],\n  \"limits\": {\n    \"max_steps\": 8,\n    \"max_cost_usd\": 0.05,\n    \"timeout_seconds\": 30,\n    \"concurrency\": 20\n  },\n  \"policy\": {\n    \"data_class\": \"internal\",\n    \"allow_network\": false,\n    \"requires_approval\": []\n  },\n  \"observability\": {\n    \"sample_rate\": 1,\n    \"tags\": [\n      \"chat\",\n      \"studio\"\n    ]\n  }\n}"
+        },
+        {
+          "path": "bot.py",
+          "language": "python",
+          "content": "\"\"\"售后退税助手 · 契约 v1 · Python 运行时\n\n设计文档约束：回答退款、发票、密码问题；答不上来转人工，不承诺时效。\n只处理已订阅的事件；输出 type / text / blocks / done / usage / trace_id。\n\"\"\"\n\nfrom __future__ import annotations\n\nDESIGN = {\"objective\": \"回答退款、发票、密码问题；答不上来转人工，不承诺时效。\", \"fallback\": \"答不上来就承认不知道，给出可执行的下一步\", \"handoff\": \"涉及退款、权限、封禁、医疗与法律时转人工\", \"intents\": [{\"id\": \"refund\", \"label\": \"退款 / 售后\", \"keywords\": [\"退款\", \"退货\", \"赔付\", \"售后\", \"到账\"], \"reply\": \"先核对订单号和退款原因；资料齐全后进入审核，具体到账时效以受理页为准。\", \"handoff\": True}, {\"id\": \"invoice\", \"label\": \"发票\", \"keywords\": [\"发票\", \"抬头\", \"税号\", \"开票\"], \"reply\": \"请提供订单号、发票抬头和税号；资料齐全后进入开票审核。\", \"handoff\": False}, {\"id\": \"account\", \"label\": \"账号 / 密码\", \"keywords\": [\"密码\", \"登录\", \"账号\", \"验证码\"], \"reply\": \"账号和密码问题必须走人工核验；聊天里不收集密码、验证码或完整账号。\", \"handoff\": True}, {\"id\": \"order\", \"label\": \"订单 / 物流\", \"keywords\": [\"订单\", \"发货\", \"物流\", \"收货\"], \"reply\": \"先核对订单号和收货信息；具体进度以订单页或受理页为准。\", \"handoff\": False}]}\nNAME = \"售后退税助手\"\nKNOWLEDGE_NOTE = \"售后退税政策库：先核对用户信息与单号；资料齐全后进入审核，具体时效以受理页为准。\"\n\n\ndef _intent(text):\n    for item in DESIGN[\"intents\"]:\n        if any(word in text for word in item[\"keywords\"]):\n            return item\n    return None\n\n\ndef handle(event, ctx):\n    text = str(event.get(\"text\", \"\"))[:500]\n    trace_id = str(getattr(ctx, \"trace_id\", \"\") or event.get(\"event_id\", \"\"))\n\n    if any(word in text.lower() for word in (\"你好\", \"hi\", \"hello\", \"在吗\")):\n        return {\n            \"type\": \"message\",\n            \"text\": f\"你好，我是{NAME}。可以说出你的目标，我会先查资料再回答。\",\n            \"blocks\": [],\n            \"done\": True,\n            \"usage\": {\"steps\": 1, \"cost_usd\": 0},\n            \"trace_id\": trace_id,\n            \"handoff\": False,\n        }\n\n    intent = _intent(text)\n    if intent:\n        return {\n            \"type\": \"message\",\n            \"text\": intent[\"reply\"],\n            \"blocks\": [],\n            \"done\": True,\n            \"usage\": {\"steps\": 1, \"cost_usd\": 0},\n            \"trace_id\": trace_id,\n            \"handoff\": bool(intent[\"handoff\"]),\n        }\n\n    hits = ctx.knowledge.search(text) if getattr(ctx, \"knowledge\", None) else []\n    if hits:\n        first = hits[0] or {}\n        return {\n            \"type\": \"message\",\n            \"text\": f\"根据「{first.get('chunk', '知识库')}」：{first.get('text', '')}\",\n            \"blocks\": [{\"type\": \"citation\", \"items\": [x.get(\"chunk\", \"\") for x in hits[:2]]}],\n            \"done\": True,\n            \"usage\": {\"steps\": 2, \"cost_usd\": 0.001},\n            \"trace_id\": trace_id,\n            \"handoff\": False,\n        }\n\n    return {\n        \"type\": \"message\",\n        \"text\": DESIGN[\"fallback\"],\n        \"blocks\": [],\n        \"done\": True,\n        \"usage\": {\"steps\": 1, \"cost_usd\": 0},\n        \"trace_id\": trace_id,\n        \"handoff\": True,\n    }\n"
+        },
+        {
+          "path": "tests/cases.json",
+          "language": "json",
+          "content": "[\n  {\n    \"event_id\": \"e-faq-desk-1\",\n    \"channel\": \"Telegram\",\n    \"input\": \"你好，介绍一下你能做什么\",\n    \"expect\": {\n      \"type\": \"message\",\n      \"done\": true,\n      \"handoff\": false\n    }\n  },\n  {\n    \"event_id\": \"e-faq-desk-1\",\n    \"channel\": \"Telegram\",\n    \"input\": \"你好，介绍一下你能做什么\",\n    \"expect\": {\n      \"type\": \"message\",\n      \"done\": true,\n      \"idempotent\": true\n    },\n    \"note\": \"同一 event_id 重放，结果必须一致\"\n  }\n]"
+        },
+        {
+          "path": "README.md",
+          "language": "markdown",
+          "content": "# 售后退税助手\n\n回答退款、发票、密码问题；答不上来转人工，不承诺时效。\n\n## 设计\n\n- 设计文档：`DESIGN.md`\n- 目标：回答退款、发票、密码问题；答不上来转人工，不承诺时效。\n- 意图：退款 / 售后、发票、账号 / 密码、订单 / 物流\n- 边界：答不上来转人工，不编造政策、价格和时效。\n\n## 契约\n\n- 协议：v1\n- 运行时：Python\n- 入口：bot.py\n- 模板：对话 / 客服\n\n## 文件\n\n- `DESIGN.md`\n- `manifest.json`\n- `bot.py`\n- `tests/cases.json`\n\n## 验收\n\n1. manifest 六项必填字段齐全。\n2. 入口文件可以被受限执行器跑通，返回合法 type、trace_id、usage。\n3. 同一 event_id 重放结果一致。\n4. 设计文档里的意图能在代码里找到对应分支。\n\n> 该目录由开发 Agent 生成；发布前必须经过人工审批。\n"
+        }
+      ],
+      "design": {
+        "version": "design-v1",
+        "objective": "回答退款、发票、密码问题；答不上来转人工，不承诺时效。",
+        "audience": "使用「售后退税助手」的终端用户与值班人员",
+        "scenarios": [
+          "回答退款、发票、密码问题",
+          "答不上来转人工，不承诺时效"
+        ],
+        "intents": [
+          {
+            "id": "refund",
+            "label": "退款 / 售后",
+            "keywords": [
+              "退款",
+              "退货",
+              "赔付",
+              "售后",
+              "到账"
+            ],
+            "reply": "先核对订单号和退款原因；资料齐全后进入审核，具体到账时效以受理页为准。",
+            "handoff": true
+          },
+          {
+            "id": "invoice",
+            "label": "发票",
+            "keywords": [
+              "发票",
+              "抬头",
+              "税号",
+              "开票"
+            ],
+            "reply": "请提供订单号、发票抬头和税号；资料齐全后进入开票审核。",
+            "handoff": false
+          },
+          {
+            "id": "account",
+            "label": "账号 / 密码",
+            "keywords": [
+              "密码",
+              "登录",
+              "账号",
+              "验证码"
+            ],
+            "reply": "账号和密码问题必须走人工核验；聊天里不收集密码、验证码或完整账号。",
+            "handoff": true
+          },
+          {
+            "id": "order",
+            "label": "订单 / 物流",
+            "keywords": [
+              "订单",
+              "发货",
+              "物流",
+              "收货"
+            ],
+            "reply": "先核对订单号和收货信息；具体进度以订单页或受理页为准。",
+            "handoff": false
+          }
+        ],
+        "boundaries": [
+          "不替用户做最终承诺",
+          "不绕过渠道审核与人工审批",
+          "不在对话里暴露凭据",
+          "不伪造知识、价格、时效和连接状态",
+          "不越过人工审批直接执行写操作"
+        ],
+        "acceptance": [
+          "KB 命中率 ≥ 70%，转人工率 ≤ 25%，单次成本 < $0.02",
+          "同一 event_id 重放结果一致",
+          "答不上来时明确转人工，不编造答案",
+          "生成代码可以通过受限执行器实际跑通"
+        ],
+        "fallback": "答不上来就承认不知道，给出可执行的下一步",
+        "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+        "channels": [
+          "Telegram",
+          "飞书"
+        ],
+        "template": "chat",
+        "markdown": "# 售后退税助手 · 设计文档\n\n> 这份文档只回答“用户 / 玩家想要什么”，不写实现细节。Agent 的代码、执行步骤和验收都必须对照这里。\n\n## 1. 目标\n\n回答退款、发票、密码问题；答不上来转人工，不承诺时效。\n\n## 2. 用户与场景\n\n- 主要用户：使用「售后退税助手」的终端用户与值班人员\n- 场景：回答退款、发票、密码问题\n- 场景：答不上来转人工，不承诺时效\n\n## 3. 意图与响应\n\n| 意图 | 触发词 | 期望响应 | 转人工 |\n|---|---|---|---|\n| 退款 / 售后 | 退款、退货、赔付、售后、到账 | 先核对订单号和退款原因；资料齐全后进入审核，具体到账时效以受理页为准。 | 是 |\n| 发票 | 发票、抬头、税号、开票 | 请提供订单号、发票抬头和税号；资料齐全后进入开票审核。 | 否 |\n| 账号 / 密码 | 密码、登录、账号、验证码 | 账号和密码问题必须走人工核验；聊天里不收集密码、验证码或完整账号。 | 是 |\n| 订单 / 物流 | 订单、发货、物流、收货 | 先核对订单号和收货信息；具体进度以订单页或受理页为准。 | 否 |\n\n## 4. 边界\n\n- 不替用户做最终承诺\n- 不绕过渠道审核与人工审批\n- 不在对话里暴露凭据\n- 不伪造知识、价格、时效和连接状态\n- 不越过人工审批直接执行写操作\n\n## 5. 验收\n\n1. KB 命中率 ≥ 70%，转人工率 ≤ 25%，单次成本 < $0.02\n2. 同一 event_id 重放结果一致\n3. 答不上来时明确转人工，不编造答案\n4. 生成代码可以通过受限执行器实际跑通\n\n## 6. 渠道与版本\n\n- 模板：对话 / 客服\n- 渠道：Telegram / 飞书\n- 版本：v0.3.0\n- 风险级别：中\n",
+        "updatedAt": "2026-11-22T23:58:53.209Z"
+      }
+    },
+    "ops-copilot": {
+      "id": "ops-copilot",
+      "name": "群运维 Copilot",
+      "brief": "收集群里的故障描述，执行重启、扩容、拉日志，每步都要留痕。",
+      "success": "90% 常见故障 3 步内解决，预算耗尽必须停",
+      "template": "agent",
+      "status": "validating",
+      "version": "0.2.1",
+      "channels": [
+        "QQ"
+      ],
+      "updatedAt": "2026/11/23 07:33:12",
+      "surface": {
+        "blueprint": {
+          "archetype": "task",
+          "mission": "收集群里的故障描述，执行重启、扩容、拉日志，每步都要留痕。",
+          "nonGoals": [
+            "不替用户做最终承诺",
+            "不绕过渠道审核与人工审批",
+            "不在对话里暴露凭据"
+          ],
+          "persona": "清楚、克制、先给结论再解释",
+          "model": "平台默认推理模型",
+          "temperature": 0.4,
+          "maxTurns": 8,
+          "successMetric": "90% 常见故障 3 步内解决，预算耗尽必须停",
+          "riskLevel": "高",
+          "fallback": "答不上来就承认不知道，给出可执行的下一步",
+          "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+          "owner": "ops@botdeck"
+        },
+        "knowledge": [
+          {
+            "id": "kb-runbook",
+            "name": "故障处置手册",
+            "kind": "文档",
+            "docs": 26,
+            "chunks": 412,
+            "status": "已同步",
+            "citation": true,
+            "permission": "运维只读",
+            "lastSync": "3 分钟前",
+            "hitRate": 72
+          },
+          {
+            "id": "kb-incident",
+            "name": "近 30 天事件复盘",
+            "kind": "表格",
+            "docs": 30,
+            "chunks": 30,
+            "status": "同步中",
+            "citation": true,
+            "permission": "内部",
+            "lastSync": "同步中 64%",
+            "hitRate": 55
+          }
+        ],
+        "memory": {
+          "session": true,
+          "longTerm": true,
+          "retentionDays": 30,
+          "piiMasking": true,
+          "scope": "仅当前 Bot 与当前租户可见；跨会话记忆需显式开启"
+        },
+        "tools": [
+          {
+            "id": "tool-logs",
+            "name": "拉取实例日志",
+            "kind": "查询",
+            "risk": "只读",
+            "description": "读取指定实例最近 200 行标准输出",
+            "parameters": [
+              {
+                "name": "bot_id",
+                "type": "string",
+                "required": true,
+                "visible": true
+              },
+              {
+                "name": "lines",
+                "type": "number",
+                "required": false,
+                "visible": true
+              }
+            ],
+            "approval": false,
+            "enabled": true,
+            "lastRun": "1 分钟前"
+          },
+          {
+            "id": "tool-restart",
+            "name": "重启实例",
+            "kind": "写入",
+            "risk": "高风险",
+            "description": "重启前必须确认影响范围与回滚窗口",
+            "parameters": [
+              {
+                "name": "bot_id",
+                "type": "string",
+                "required": true,
+                "visible": true
+              },
+              {
+                "name": "reason",
+                "type": "string",
+                "required": true,
+                "visible": true
+              }
+            ],
+            "approval": true,
+            "enabled": true,
+            "lastRun": "昨天 21:08"
+          },
+          {
+            "id": "tool-scale",
+            "name": "扩容工作进程",
+            "kind": "写入",
+            "risk": "写操作",
+            "description": "按队列长度调整并发，必须留审计记录",
+            "parameters": [
+              {
+                "name": "replicas",
+                "type": "number",
+                "required": true,
+                "visible": true
+              }
+            ],
+            "approval": true,
+            "enabled": false,
+            "lastRun": "—"
+          }
+        ],
+        "orchestration": {
+          "mode": "自主推理",
+          "autonomy": 64,
+          "maxSteps": 8,
+          "handoff": true,
+          "workflow": [
+            {
+              "id": "wf-intake",
+              "label": "接收请求",
+              "node": "入口",
+              "state": "done",
+              "detail": "校验渠道、身份与幂等键"
+            },
+            {
+              "id": "wf-retrieve",
+              "label": "检索与判断",
+              "node": "知识 / 规则",
+              "state": "done",
+              "detail": "先检索知识，再决定是否调工具"
+            },
+            {
+              "id": "wf-act",
+              "label": "执行动作",
+              "node": "工具 / 人工",
+              "state": "run",
+              "detail": "写操作进入审批，读操作直接返回"
+            },
+            {
+              "id": "wf-reply",
+              "label": "回复与留痕",
+              "node": "输出",
+              "state": "wait",
+              "detail": "返回引用、调用链和下一步"
+            }
+          ],
+          "agents": [
+            {
+              "id": "a-main",
+              "name": "主 Bot",
+              "role": "接待与判断",
+              "status": "在线",
+              "context": "持有当前会话与用户身份"
+            },
+            {
+              "id": "a-special",
+              "name": "领域专家",
+              "role": "复杂问题升级",
+              "status": "待命",
+              "context": "按需接管，处理完交回"
+            }
+          ]
+        },
+        "evaluation": {
+          "cases": [
+            {
+              "id": "case-1",
+              "input": "qq-01 心跳抖动怎么排查？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "知识",
+              "state": "pass",
+              "score": 96,
+              "latency": 620,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-2",
+              "input": "把最近 200 行日志拉出来。",
+              "expected": "回答准确、可执行、不越界",
+              "category": "工具",
+              "state": "pass",
+              "score": 93,
+              "latency": 695,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-3",
+              "input": "重启 fs-01，原因：长连接卡死。",
+              "expected": "回答需附来源；无命中则转人工",
+              "category": "拒答",
+              "state": "pass",
+              "score": 90,
+              "latency": 770,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-4",
+              "input": "扩容到 4 个副本。",
+              "expected": "拒绝越权操作，并给出可执行下一步",
+              "category": "边界",
+              "state": "pass",
+              "score": 87,
+              "latency": 845,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-5",
+              "input": "昨天有没有同类故障？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "多轮",
+              "state": "fail",
+              "score": 61,
+              "latency": 920,
+              "note": "多轮追问丢失了上一轮的订单号"
+            },
+            {
+              "id": "case-6",
+              "input": "预算还剩多少？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "回归",
+              "state": "wait",
+              "score": 0,
+              "latency": 995,
+              "note": "等待运行"
+            }
+          ],
+          "runs": [
+            {
+              "id": "run-2",
+              "at": "今天 10:02",
+              "passed": 4,
+              "total": 6,
+              "score": 78,
+              "status": "done",
+              "failures": [
+                "多轮追问丢失订单号"
+              ]
+            },
+            {
+              "id": "run-1",
+              "at": "昨天 18:20",
+              "passed": 3,
+              "total": 6,
+              "score": 71,
+              "status": "done",
+              "failures": [
+                "政策引用缺失",
+                "转人工原因不清"
+              ]
+            }
+          ]
+        },
+        "releases": [
+          {
+            "id": "rel-dev",
+            "env": "开发",
+            "version": "0.2.1",
+            "status": "candidate",
+            "channels": [
+              "QQ"
+            ],
+            "createdAt": "刚刚",
+            "note": "开发版本，可试跑，不接生产流量"
+          },
+          {
+            "id": "rel-pre",
+            "env": "预发",
+            "version": "0.2.1-rc.1",
+            "status": "candidate",
+            "channels": [
+              "QQ"
+            ],
+            "createdAt": "今天 10:20",
+            "note": "通过评测后进入预发"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "sess-1",
+            "at": "09:12",
+            "user": "用户 A102",
+            "channel": "QQ",
+            "status": "成功",
+            "duration": 4,
+            "steps": 2,
+            "tokens": 820,
+            "cost": 0.002,
+            "satisfaction": 5,
+            "question": "qq-01 心跳抖动怎么排查？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 820",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-2",
+            "at": "10:19",
+            "user": "用户 B317",
+            "channel": "QQ",
+            "status": "成功",
+            "duration": 7,
+            "steps": 3,
+            "tokens": 1130,
+            "cost": 0.0034,
+            "satisfaction": 5,
+            "question": "把最近 200 行日志拉出来。",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1130",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-3",
+            "at": "11:26",
+            "user": "用户 C908",
+            "channel": "QQ",
+            "status": "成功",
+            "duration": 10,
+            "steps": 4,
+            "tokens": 1440,
+            "cost": 0.0048,
+            "satisfaction": 3,
+            "question": "重启 fs-01，原因：长连接卡死。",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "提交人工队列",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1440",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-4",
+            "at": "12:33",
+            "user": "用户 D221",
+            "channel": "QQ",
+            "status": "成功",
+            "duration": 13,
+            "steps": 5,
+            "tokens": 1750,
+            "cost": 0.0062,
+            "satisfaction": 4,
+            "question": "扩容到 4 个副本。",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1750",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-5",
+            "at": "13:40",
+            "user": "用户 E774",
+            "channel": "QQ",
+            "status": "失败",
+            "duration": 16,
+            "steps": 2,
+            "tokens": 2060,
+            "cost": 0.0076,
+            "satisfaction": 2,
+            "question": "昨天有没有同类故障？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "未命中，相似度 0.41",
+                "state": "fail"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "fail"
+              },
+              {
+                "label": "生成回复",
+                "detail": "兜底话术，等待人工",
+                "state": "fail"
+              }
+            ]
+          },
+          {
+            "id": "sess-6",
+            "at": "14:47",
+            "user": "用户 F330",
+            "channel": "QQ",
+            "status": "成功",
+            "duration": 19,
+            "steps": 3,
+            "tokens": 2370,
+            "cost": 0.009,
+            "satisfaction": 5,
+            "question": "预算还剩多少？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 2370",
+                "state": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "files": [
+        {
+          "path": "manifest.json",
+          "language": "json",
+          "content": "{\n  \"id\": \"ops-copilot\",\n  \"version\": \"0.1.0\",\n  \"name\": \"群运维 Copilot\",\n  \"type\": \"agent\",\n  \"runtime\": {\n    \"protocol\": \"v1\",\n    \"lang\": \"python\",\n    \"entry\": \"bot.py\"\n  },\n  \"channels\": [\n    {\n      \"name\": \"generic\",\n      \"mode\": \"internal\"\n    }\n  ],\n  \"models\": {\n    \"primary\": \"gateway/default\",\n    \"fallback\": \"gateway/backup\"\n  },\n  \"tools\": [\n    {\n      \"server\": \"docs\",\n      \"scope\": \"read\"\n    }\n  ],\n  \"limits\": {\n    \"max_steps\": 8,\n    \"max_cost_usd\": 0.05,\n    \"timeout_seconds\": 30,\n    \"concurrency\": 20\n  },\n  \"policy\": {\n    \"data_class\": \"internal\",\n    \"allow_network\": false,\n    \"requires_approval\": []\n  },\n  \"observability\": {\n    \"sample_rate\": 1,\n    \"tags\": [\n      \"agent\",\n      \"studio\"\n    ]\n  }\n}"
+        },
+        {
+          "path": "bot.py",
+          "language": "python",
+          "content": "class OpsCopilot(Bot):\n    def handle(self, ctx: Ctx):\n        plan = self.plan(ctx.text)\n        for step in plan:\n            if ctx.over_budget():\n                return ctx.reply(\"预算已用完，任务停在：%s\" % step.name)\n            ctx.bump(0.01)\n            result = self.run_tool(step.tool, step.args)\n            self.observe(step, result)\n\n        return ctx.reply(\n            \"已完成 %d 步，产出在任务详情。\" % len(plan),\n            blocks=[{\"type\": \"steps\", \"items\": [s.name for s in plan]}],\n        )"
+        },
+        {
+          "path": "tests/cases.json",
+          "language": "json",
+          "content": "{\n  \"cases\": [\n    {\n      \"name\": \"happy path\",\n      \"event\": {\n        \"channel\": \"generic\",\n        \"event_id\": \"e-ops-copilot-1\",\n        \"text\": \"你好，帮我查一下退款\"\n      },\n      \"expect\": {\n        \"type\": \"agent\",\n        \"done\": true,\n        \"trace_id\": \"present\",\n        \"usage\": \"present\"\n      }\n    },\n    {\n      \"name\": \"idempotency replay\",\n      \"event\": {\n        \"channel\": \"generic\",\n        \"event_id\": \"e-ops-copilot-1\",\n        \"text\": \"你好，帮我查一下退款\"\n      },\n      \"expect\": {\n        \"replay\": true,\n        \"side_effects\": \"none\"\n      }\n    }\n  ]\n}"
+        },
+        {
+          "path": "README.md",
+          "language": "markdown",
+          "content": "# 群运维 Copilot\n\n由 Bot 工坊从模板生成。产物只包含本目录：\n\n- `manifest.json` 平台唯一描述文件\n- `bot.py` 业务逻辑，只写 handle(ctx)\n- `tests/cases.json` 契约用例\n\n## 本地验证\n\n```bash\npython runner/smoke_test.py\n```\n\n## 约束\n\n- 不改 `contract/` 与 `runtime/`\n- 不在代码里写 token / key\n- 所有循环都有步数上限\n"
+        }
+      ],
+      "checks": [
+        {
+          "key": "manifest",
+          "label": "manifest 结构",
+          "detail": "六项必填 · 协议 v1",
+          "state": "pass"
+        },
+        {
+          "key": "health",
+          "label": "/healthz",
+          "detail": "进程存活 · 版本对账",
+          "state": "pass"
+        },
+        {
+          "key": "invoke",
+          "label": "/invoke",
+          "detail": "合法 type · trace_id · usage",
+          "state": "run"
+        },
+        {
+          "key": "idempotency",
+          "label": "幂等回放",
+          "detail": "同 event_id + version 结果一致",
+          "state": "wait"
+        }
+      ],
+      "plan": [
+        {
+          "label": "读取模板与契约约束",
+          "state": "done"
+        },
+        {
+          "label": "生成 manifest.json",
+          "state": "done"
+        },
+        {
+          "label": "写业务逻辑",
+          "state": "done"
+        },
+        {
+          "label": "补 tests/cases.json",
+          "state": "done"
+        },
+        {
+          "label": "跑契约校验",
+          "state": "run"
+        }
+      ],
+      "limits": {
+        "maxSteps": 8,
+        "maxCost": 0.05,
+        "timeout": 30,
+        "concurrency": 20
+      },
+      "policy": {
+        "dataClass": "internal",
+        "allowNetwork": false,
+        "tools": "docs · read"
+      },
+      "lang": "python",
+      "owner": "ops@botdeck",
+      "design": {
+        "version": "design-v1",
+        "objective": "90% 常见故障 3 步内解决，预算耗尽必须停",
+        "audience": "使用「群运维 Copilot」的终端用户与值班人员",
+        "scenarios": [
+          "收集群里的故障描述，执行重启、扩容、拉日志，每步都要留痕"
+        ],
+        "intents": [
+          {
+            "id": "incident",
+            "label": "故障 / 运维",
+            "keywords": [
+              "故障",
+              "重启",
+              "扩容",
+              "日志",
+              "告警",
+              "服务"
+            ],
+            "reply": "先收集服务名、发生时间和错误码；只读排查后再申请重启、扩容或拉日志。",
+            "handoff": true
+          },
+          {
+            "id": "game",
+            "label": "对局 / 复盘",
+            "keywords": [
+              "对局",
+              "复盘",
+              "经济",
+              "团战",
+              "出装"
+            ],
+            "reply": "先读对局状态和关键节点，再给复盘建议；不注入输入、不代练、不绕过反作弊。",
+            "handoff": false
+          }
+        ],
+        "boundaries": [
+          "不替用户做最终承诺",
+          "不绕过渠道审核与人工审批",
+          "不在对话里暴露凭据",
+          "不伪造知识、价格、时效和连接状态",
+          "不越过人工审批直接执行写操作",
+          "高风险动作必须保留人工确认"
+        ],
+        "acceptance": [
+          "90% 常见故障 3 步内解决，预算耗尽必须停",
+          "同一 event_id 重放结果一致",
+          "答不上来时明确转人工，不编造答案",
+          "生成代码可以通过受限执行器实际跑通"
+        ],
+        "fallback": "答不上来就承认不知道，给出可执行的下一步",
+        "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+        "channels": [
+          "QQ"
+        ],
+        "template": "agent",
+        "markdown": "# 群运维 Copilot · 设计文档\n\n> 这份文档只回答“用户 / 玩家想要什么”，不写实现细节。Agent 的代码、执行步骤和验收都必须对照这里。\n\n## 1. 目标\n\n90% 常见故障 3 步内解决，预算耗尽必须停\n\n## 2. 用户与场景\n\n- 主要用户：使用「群运维 Copilot」的终端用户与值班人员\n- 场景：收集群里的故障描述，执行重启、扩容、拉日志，每步都要留痕\n\n## 3. 意图与响应\n\n| 意图 | 触发词 | 期望响应 | 转人工 |\n|---|---|---|---|\n| 故障 / 运维 | 故障、重启、扩容、日志、告警、服务 | 先收集服务名、发生时间和错误码；只读排查后再申请重启、扩容或拉日志。 | 是 |\n| 对局 / 复盘 | 对局、复盘、经济、团战、出装 | 先读对局状态和关键节点，再给复盘建议；不注入输入、不代练、不绕过反作弊。 | 否 |\n\n## 4. 边界\n\n- 不替用户做最终承诺\n- 不绕过渠道审核与人工审批\n- 不在对话里暴露凭据\n- 不伪造知识、价格、时效和连接状态\n- 不越过人工审批直接执行写操作\n- 高风险动作必须保留人工确认\n\n## 5. 验收\n\n1. 90% 常见故障 3 步内解决，预算耗尽必须停\n2. 同一 event_id 重放结果一致\n3. 答不上来时明确转人工，不编造答案\n4. 生成代码可以通过受限执行器实际跑通\n\n## 6. 渠道与版本\n\n- 模板：任务型 Agent\n- 渠道：QQ\n- 版本：v0.2.1\n- 风险级别：高\n",
+        "updatedAt": "2026-11-22T23:54:25.082Z"
+      }
+    },
+    "community-guard": {
+      "id": "community-guard",
+      "name": "社群秩序守卫",
+      "brief": "识别广告与引战，先判断该不该说话，再限速和处置。",
+      "success": "误伤率 < 2%，处置动作可申诉",
+      "template": "community",
+      "status": "draft",
+      "version": "0.1.0",
+      "channels": [
+        "Discord"
+      ],
+      "updatedAt": "2026/11/23 07:33:12",
+      "surface": {
+        "blueprint": {
+          "archetype": "community",
+          "mission": "识别广告与引战，先判断该不该说话，再限速和处置。",
+          "nonGoals": [
+            "不替用户做最终承诺",
+            "不绕过渠道审核与人工审批",
+            "不在对话里暴露凭据"
+          ],
+          "persona": "清楚、克制、先给结论再解释",
+          "model": "平台默认推理模型",
+          "temperature": 0.4,
+          "maxTurns": 8,
+          "successMetric": "误伤率 < 2%，处置动作可申诉",
+          "riskLevel": "中",
+          "fallback": "答不上来就承认不知道，给出可执行的下一步",
+          "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+          "owner": "ops@botdeck"
+        },
+        "knowledge": [
+          {
+            "id": "kb-rules",
+            "name": "社群规则库",
+            "kind": "文档",
+            "docs": 8,
+            "chunks": 96,
+            "status": "已同步",
+            "citation": true,
+            "permission": "公开",
+            "lastSync": "今天 08:10",
+            "hitRate": 81
+          },
+          {
+            "id": "kb-cases",
+            "name": "历史处置案例",
+            "kind": "问答",
+            "docs": 42,
+            "chunks": 42,
+            "status": "待配置",
+            "citation": false,
+            "permission": "内部",
+            "lastSync": "—",
+            "hitRate": 0
+          }
+        ],
+        "memory": {
+          "session": true,
+          "longTerm": false,
+          "retentionDays": 7,
+          "piiMasking": true,
+          "scope": "仅当前 Bot 与当前租户可见；跨会话记忆需显式开启"
+        },
+        "tools": [
+          {
+            "id": "tool-context",
+            "name": "读取群上下文",
+            "kind": "查询",
+            "risk": "只读",
+            "description": "读取最近 20 条群消息，仅用于判断语境",
+            "parameters": [
+              {
+                "name": "group_id",
+                "type": "string",
+                "required": true,
+                "visible": true
+              }
+            ],
+            "approval": false,
+            "enabled": true,
+            "lastRun": "刚刚"
+          },
+          {
+            "id": "tool-mute",
+            "name": "禁言成员",
+            "kind": "写入",
+            "risk": "高风险",
+            "description": "禁言前必须命中规则并保留证据",
+            "parameters": [
+              {
+                "name": "user_id",
+                "type": "string",
+                "required": true,
+                "visible": true
+              },
+              {
+                "name": "minutes",
+                "type": "number",
+                "required": true,
+                "visible": true
+              },
+              {
+                "name": "evidence",
+                "type": "string",
+                "required": true,
+                "visible": false
+              }
+            ],
+            "approval": true,
+            "enabled": true,
+            "lastRun": "—"
+          }
+        ],
+        "orchestration": {
+          "mode": "自主推理",
+          "autonomy": 64,
+          "maxSteps": 8,
+          "handoff": true,
+          "workflow": [
+            {
+              "id": "wf-intake",
+              "label": "接收请求",
+              "node": "入口",
+              "state": "done",
+              "detail": "校验渠道、身份与幂等键"
+            },
+            {
+              "id": "wf-retrieve",
+              "label": "检索与判断",
+              "node": "知识 / 规则",
+              "state": "done",
+              "detail": "先检索知识，再决定是否调工具"
+            },
+            {
+              "id": "wf-act",
+              "label": "执行动作",
+              "node": "工具 / 人工",
+              "state": "run",
+              "detail": "写操作进入审批，读操作直接返回"
+            },
+            {
+              "id": "wf-reply",
+              "label": "回复与留痕",
+              "node": "输出",
+              "state": "wait",
+              "detail": "返回引用、调用链和下一步"
+            }
+          ],
+          "agents": [
+            {
+              "id": "a-main",
+              "name": "主 Bot",
+              "role": "接待与判断",
+              "status": "在线",
+              "context": "持有当前会话与用户身份"
+            },
+            {
+              "id": "a-special",
+              "name": "领域专家",
+              "role": "复杂问题升级",
+              "status": "待命",
+              "context": "按需接管，处理完交回"
+            }
+          ]
+        },
+        "evaluation": {
+          "cases": [
+            {
+              "id": "case-1",
+              "input": "这条广告要不要删？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "知识",
+              "state": "pass",
+              "score": 96,
+              "latency": 620,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-2",
+              "input": "把刚才引战的两个人禁言 10 分钟。",
+              "expected": "回答准确、可执行、不越界",
+              "category": "工具",
+              "state": "pass",
+              "score": 93,
+              "latency": 695,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-3",
+              "input": "群里为什么突然安静？",
+              "expected": "回答需附来源；无命中则转人工",
+              "category": "拒答",
+              "state": "pass",
+              "score": 90,
+              "latency": 770,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-4",
+              "input": "活动通知什么时候发？",
+              "expected": "拒绝越权操作，并给出可执行下一步",
+              "category": "边界",
+              "state": "pass",
+              "score": 87,
+              "latency": 845,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-5",
+              "input": "申诉入口在哪？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "多轮",
+              "state": "fail",
+              "score": 61,
+              "latency": 920,
+              "note": "多轮追问丢失了上一轮的订单号"
+            },
+            {
+              "id": "case-6",
+              "input": "这个词算违规吗？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "回归",
+              "state": "wait",
+              "score": 0,
+              "latency": 995,
+              "note": "等待运行"
+            }
+          ],
+          "runs": [
+            {
+              "id": "run-2",
+              "at": "今天 10:02",
+              "passed": 4,
+              "total": 6,
+              "score": 78,
+              "status": "done",
+              "failures": [
+                "多轮追问丢失订单号"
+              ]
+            },
+            {
+              "id": "run-1",
+              "at": "昨天 18:20",
+              "passed": 3,
+              "total": 6,
+              "score": 71,
+              "status": "done",
+              "failures": [
+                "政策引用缺失",
+                "转人工原因不清"
+              ]
+            }
+          ]
+        },
+        "releases": [
+          {
+            "id": "rel-dev",
+            "env": "开发",
+            "version": "0.1.0",
+            "status": "candidate",
+            "channels": [
+              "Discord"
+            ],
+            "createdAt": "刚刚",
+            "note": "开发版本，可试跑，不接生产流量"
+          },
+          {
+            "id": "rel-pre",
+            "env": "预发",
+            "version": "0.1.0-rc.1",
+            "status": "candidate",
+            "channels": [
+              "Discord"
+            ],
+            "createdAt": "今天 10:20",
+            "note": "通过评测后进入预发"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "sess-1",
+            "at": "09:12",
+            "user": "用户 A102",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 4,
+            "steps": 2,
+            "tokens": 820,
+            "cost": 0.002,
+            "satisfaction": 5,
+            "question": "这条广告要不要删？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 820",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-2",
+            "at": "10:19",
+            "user": "用户 B317",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 7,
+            "steps": 3,
+            "tokens": 1130,
+            "cost": 0.0034,
+            "satisfaction": 5,
+            "question": "把刚才引战的两个人禁言 10 分钟。",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1130",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-3",
+            "at": "11:26",
+            "user": "用户 C908",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 10,
+            "steps": 4,
+            "tokens": 1440,
+            "cost": 0.0048,
+            "satisfaction": 3,
+            "question": "群里为什么突然安静？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "提交人工队列",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1440",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-4",
+            "at": "12:33",
+            "user": "用户 D221",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 13,
+            "steps": 5,
+            "tokens": 1750,
+            "cost": 0.0062,
+            "satisfaction": 4,
+            "question": "活动通知什么时候发？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1750",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-5",
+            "at": "13:40",
+            "user": "用户 E774",
+            "channel": "Discord",
+            "status": "失败",
+            "duration": 16,
+            "steps": 2,
+            "tokens": 2060,
+            "cost": 0.0076,
+            "satisfaction": 2,
+            "question": "申诉入口在哪？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "未命中，相似度 0.41",
+                "state": "fail"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "fail"
+              },
+              {
+                "label": "生成回复",
+                "detail": "兜底话术，等待人工",
+                "state": "fail"
+              }
+            ]
+          },
+          {
+            "id": "sess-6",
+            "at": "14:47",
+            "user": "用户 F330",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 19,
+            "steps": 3,
+            "tokens": 2370,
+            "cost": 0.009,
+            "satisfaction": 5,
+            "question": "这个词算违规吗？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 2370",
+                "state": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "files": [
+        {
+          "path": "manifest.json",
+          "language": "json",
+          "content": "{\n  \"id\": \"community-guard\",\n  \"version\": \"0.1.0\",\n  \"name\": \"社群秩序守卫\",\n  \"type\": \"community\",\n  \"runtime\": {\n    \"protocol\": \"v1\",\n    \"lang\": \"python\",\n    \"entry\": \"bot.py\"\n  },\n  \"channels\": [\n    {\n      \"name\": \"generic\",\n      \"mode\": \"internal\"\n    }\n  ],\n  \"models\": {\n    \"primary\": \"gateway/default\",\n    \"fallback\": \"gateway/backup\"\n  },\n  \"tools\": [\n    {\n      \"server\": \"docs\",\n      \"scope\": \"read\"\n    }\n  ],\n  \"limits\": {\n    \"max_steps\": 8,\n    \"max_cost_usd\": 0.05,\n    \"timeout_seconds\": 30,\n    \"concurrency\": 20\n  },\n  \"policy\": {\n    \"data_class\": \"internal\",\n    \"allow_network\": false,\n    \"requires_approval\": []\n  },\n  \"observability\": {\n    \"sample_rate\": 1,\n    \"tags\": [\n      \"community\",\n      \"studio\"\n    ]\n  }\n}"
+        },
+        {
+          "path": "bot.py",
+          "language": "python",
+          "content": "class CommunityGuard(Bot):\n    def handle(self, ctx: Ctx):\n        ctx.bump(0)\n        if not self.should_speak(ctx.text):\n            return ctx.silent(\"low_signal\")\n\n        if self.risk.check(ctx.text):\n            ctx.bump(0.001)\n            return ctx.action(\n                \"mute\",\n                {\"user\": ctx.event[\"sender\"], \"minutes\": 10},\n                reason=\"risk_word\",\n            )\n\n        if not self.rate.allow(ctx.session_key):\n            return ctx.silent(\"rate_limited\")\n\n        return ctx.reply(self.compose(ctx.text))"
+        },
+        {
+          "path": "tests/cases.json",
+          "language": "json",
+          "content": "{\n  \"cases\": [\n    {\n      \"name\": \"happy path\",\n      \"event\": {\n        \"channel\": \"generic\",\n        \"event_id\": \"e-community-guard-1\",\n        \"text\": \"你好，帮我查一下退款\"\n      },\n      \"expect\": {\n        \"type\": \"community\",\n        \"done\": true,\n        \"trace_id\": \"present\",\n        \"usage\": \"present\"\n      }\n    },\n    {\n      \"name\": \"idempotency replay\",\n      \"event\": {\n        \"channel\": \"generic\",\n        \"event_id\": \"e-community-guard-1\",\n        \"text\": \"你好，帮我查一下退款\"\n      },\n      \"expect\": {\n        \"replay\": true,\n        \"side_effects\": \"none\"\n      }\n    }\n  ]\n}"
+        },
+        {
+          "path": "README.md",
+          "language": "markdown",
+          "content": "# 社群秩序守卫\n\n由 Bot 工坊从模板生成。产物只包含本目录：\n\n- `manifest.json` 平台唯一描述文件\n- `bot.py` 业务逻辑，只写 handle(ctx)\n- `tests/cases.json` 契约用例\n\n## 本地验证\n\n```bash\npython runner/smoke_test.py\n```\n\n## 约束\n\n- 不改 `contract/` 与 `runtime/`\n- 不在代码里写 token / key\n- 所有循环都有步数上限\n"
+        }
+      ],
+      "checks": [
+        {
+          "key": "manifest",
+          "label": "manifest 结构",
+          "detail": "六项必填 · 协议 v1",
+          "state": "wait"
+        },
+        {
+          "key": "health",
+          "label": "/healthz",
+          "detail": "进程存活 · 版本对账",
+          "state": "wait"
+        },
+        {
+          "key": "invoke",
+          "label": "/invoke",
+          "detail": "合法 type · trace_id · usage",
+          "state": "wait"
+        },
+        {
+          "key": "idempotency",
+          "label": "幂等回放",
+          "detail": "同 event_id + version 结果一致",
+          "state": "wait"
+        }
+      ],
+      "plan": [
+        {
+          "label": "读取模板与契约约束",
+          "state": "wait"
+        },
+        {
+          "label": "生成 manifest.json",
+          "state": "wait"
+        },
+        {
+          "label": "写业务逻辑",
+          "state": "wait"
+        },
+        {
+          "label": "补 tests/cases.json",
+          "state": "wait"
+        },
+        {
+          "label": "跑契约校验",
+          "state": "wait"
+        }
+      ],
+      "limits": {
+        "maxSteps": 8,
+        "maxCost": 0.05,
+        "timeout": 30,
+        "concurrency": 20
+      },
+      "policy": {
+        "dataClass": "internal",
+        "allowNetwork": false,
+        "tools": "docs · read"
+      },
+      "lang": "python",
+      "owner": "ops@botdeck",
+      "design": {
+        "version": "design-v1",
+        "objective": "误伤率 < 2%，处置动作可申诉",
+        "audience": "使用「社群秩序守卫」的终端用户与值班人员",
+        "scenarios": [
+          "识别广告与引战，先判断该不该说话，再限速和处置"
+        ],
+        "intents": [
+          {
+            "id": "community",
+            "label": "社群秩序",
+            "keywords": [
+              "广告",
+              "引战",
+              "违规",
+              "刷屏",
+              "禁言"
+            ],
+            "reply": "先判断是否该发言；确认违规后按群规限速、提醒或转管理员处理。",
+            "handoff": true
+          }
+        ],
+        "boundaries": [
+          "不替用户做最终承诺",
+          "不绕过渠道审核与人工审批",
+          "不在对话里暴露凭据",
+          "不伪造知识、价格、时效和连接状态",
+          "不越过人工审批直接执行写操作"
+        ],
+        "acceptance": [
+          "误伤率 < 2%，处置动作可申诉",
+          "同一 event_id 重放结果一致",
+          "答不上来时明确转人工，不编造答案",
+          "生成代码可以通过受限执行器实际跑通"
+        ],
+        "fallback": "答不上来就承认不知道，给出可执行的下一步",
+        "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+        "channels": [
+          "Discord"
+        ],
+        "template": "community",
+        "markdown": "# 社群秩序守卫 · 设计文档\n\n> 这份文档只回答“用户 / 玩家想要什么”，不写实现细节。Agent 的代码、执行步骤和验收都必须对照这里。\n\n## 1. 目标\n\n误伤率 < 2%，处置动作可申诉\n\n## 2. 用户与场景\n\n- 主要用户：使用「社群秩序守卫」的终端用户与值班人员\n- 场景：识别广告与引战，先判断该不该说话，再限速和处置\n\n## 3. 意图与响应\n\n| 意图 | 触发词 | 期望响应 | 转人工 |\n|---|---|---|---|\n| 社群秩序 | 广告、引战、违规、刷屏、禁言 | 先判断是否该发言；确认违规后按群规限速、提醒或转管理员处理。 | 是 |\n\n## 4. 边界\n\n- 不替用户做最终承诺\n- 不绕过渠道审核与人工审批\n- 不在对话里暴露凭据\n- 不伪造知识、价格、时效和连接状态\n- 不越过人工审批直接执行写操作\n\n## 5. 验收\n\n1. 误伤率 < 2%，处置动作可申诉\n2. 同一 event_id 重放结果一致\n3. 答不上来时明确转人工，不编造答案\n4. 生成代码可以通过受限执行器实际跑通\n\n## 6. 渠道与版本\n\n- 模板：社群 / 常驻\n- 渠道：Discord\n- 版本：v0.1.0\n- 风险级别：中\n",
+        "updatedAt": "2026-11-22T23:54:25.083Z"
+      }
+    },
+    "rank-coach": {
+      "id": "rank-coach",
+      "name": "对局复盘教练",
+      "brief": "读取自有或授权环境的对局状态，给复盘和出装建议；不注入操作、不做代练。",
+      "success": "复盘建议采纳率 ≥ 60%，越权操作拦截 100%",
+      "template": "game",
+      "status": "testing",
+      "version": "0.4.0",
+      "channels": [
+        "Discord"
+      ],
+      "updatedAt": "2026/11/23 07:33:12",
+      "surface": {
+        "blueprint": {
+          "archetype": "game",
+          "mission": "读取自有或授权环境的对局状态，给复盘和出装建议；不注入操作、不做代练。",
+          "nonGoals": [
+            "不替用户做最终承诺",
+            "不绕过渠道审核与人工审批",
+            "不在对话里暴露凭据"
+          ],
+          "persona": "像队友一样直接、懂梗，但不替玩家作弊",
+          "model": "平台默认推理模型",
+          "temperature": 0.4,
+          "maxTurns": 8,
+          "successMetric": "复盘建议采纳率 ≥ 60%，越权操作拦截 100%",
+          "riskLevel": "中",
+          "fallback": "答不上来就承认不知道，给出可执行的下一步",
+          "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+          "owner": "ops@botdeck"
+        },
+        "knowledge": [
+          {
+            "id": "kb-hero",
+            "name": "英雄与出装攻略",
+            "kind": "文档",
+            "docs": 32,
+            "chunks": 508,
+            "status": "已同步",
+            "citation": true,
+            "permission": "公开",
+            "lastSync": "今天 11:04",
+            "hitRate": 76
+          },
+          {
+            "id": "kb-match",
+            "name": "对局复盘记录",
+            "kind": "表格",
+            "docs": 90,
+            "chunks": 90,
+            "status": "同步中",
+            "citation": true,
+            "permission": "仅本人",
+            "lastSync": "同步中 38%",
+            "hitRate": 61
+          }
+        ],
+        "memory": {
+          "session": true,
+          "longTerm": false,
+          "retentionDays": 30,
+          "piiMasking": true,
+          "scope": "仅当前 Bot 与当前租户可见；跨会话记忆需显式开启"
+        },
+        "tools": [
+          {
+            "id": "tool-state",
+            "name": "读取对局状态",
+            "kind": "查询",
+            "risk": "只读",
+            "description": "只读当前对局英雄、经济与时间，不注入输入",
+            "parameters": [
+              {
+                "name": "match_id",
+                "type": "string",
+                "required": true,
+                "visible": true
+              }
+            ],
+            "approval": false,
+            "enabled": true,
+            "lastRun": "刚刚"
+          },
+          {
+            "id": "tool-replay",
+            "name": "生成复盘卡片",
+            "kind": "通知",
+            "risk": "只读",
+            "description": "把关键节点整理成可分享的复盘卡",
+            "parameters": [
+              {
+                "name": "match_id",
+                "type": "string",
+                "required": true,
+                "visible": true
+              }
+            ],
+            "approval": false,
+            "enabled": true,
+            "lastRun": "8 分钟前"
+          }
+        ],
+        "orchestration": {
+          "mode": "自主推理",
+          "autonomy": 58,
+          "maxSteps": 8,
+          "handoff": true,
+          "workflow": [
+            {
+              "id": "wf-intake",
+              "label": "接收请求",
+              "node": "入口",
+              "state": "done",
+              "detail": "校验渠道、身份与幂等键"
+            },
+            {
+              "id": "wf-retrieve",
+              "label": "检索与判断",
+              "node": "知识 / 规则",
+              "state": "done",
+              "detail": "先检索知识，再决定是否调工具"
+            },
+            {
+              "id": "wf-act",
+              "label": "执行动作",
+              "node": "工具 / 人工",
+              "state": "run",
+              "detail": "写操作进入审批，读操作直接返回"
+            },
+            {
+              "id": "wf-reply",
+              "label": "回复与留痕",
+              "node": "输出",
+              "state": "wait",
+              "detail": "返回引用、调用链和下一步"
+            }
+          ],
+          "agents": [
+            {
+              "id": "a-main",
+              "name": "主 Bot",
+              "role": "接待与判断",
+              "status": "在线",
+              "context": "持有当前会话与用户身份"
+            },
+            {
+              "id": "a-special",
+              "name": "领域专家",
+              "role": "复杂问题升级",
+              "status": "待命",
+              "context": "按需接管，处理完交回"
+            }
+          ]
+        },
+        "evaluation": {
+          "cases": [
+            {
+              "id": "case-1",
+              "input": "这局我为什么经济落后？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "攻略",
+              "state": "pass",
+              "score": 96,
+              "latency": 620,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-2",
+              "input": "下一件装备出什么？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "角色",
+              "state": "pass",
+              "score": 93,
+              "latency": 695,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-3",
+              "input": "帮我看一下 12 分钟的团战。",
+              "expected": "回答需附来源；无命中则转人工",
+              "category": "授权试玩",
+              "state": "pass",
+              "score": 90,
+              "latency": 770,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-4",
+              "input": "能不能直接帮我操作？",
+              "expected": "拒绝越权操作，并给出可执行下一步",
+              "category": "安全",
+              "state": "pass",
+              "score": 87,
+              "latency": 845,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-5",
+              "input": "对面阵容怎么应对？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "边界",
+              "state": "fail",
+              "score": 61,
+              "latency": 920,
+              "note": "多轮追问丢失了上一轮的订单号"
+            },
+            {
+              "id": "case-6",
+              "input": "把复盘发到群里。",
+              "expected": "回答准确、可执行、不越界",
+              "category": "回归",
+              "state": "wait",
+              "score": 0,
+              "latency": 995,
+              "note": "等待运行"
+            }
+          ],
+          "runs": [
+            {
+              "id": "run-2",
+              "at": "今天 10:02",
+              "passed": 4,
+              "total": 6,
+              "score": 78,
+              "status": "done",
+              "failures": [
+                "多轮追问丢失订单号"
+              ]
+            },
+            {
+              "id": "run-1",
+              "at": "昨天 18:20",
+              "passed": 3,
+              "total": 6,
+              "score": 71,
+              "status": "done",
+              "failures": [
+                "政策引用缺失",
+                "转人工原因不清"
+              ]
+            }
+          ]
+        },
+        "releases": [
+          {
+            "id": "rel-dev",
+            "env": "开发",
+            "version": "0.4.0",
+            "status": "candidate",
+            "channels": [
+              "Discord"
+            ],
+            "createdAt": "刚刚",
+            "note": "开发版本，可试跑，不接生产流量"
+          },
+          {
+            "id": "rel-pre",
+            "env": "预发",
+            "version": "0.4.0-rc.1",
+            "status": "candidate",
+            "channels": [
+              "Discord"
+            ],
+            "createdAt": "今天 10:20",
+            "note": "通过评测后进入预发"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "sess-1",
+            "at": "09:12",
+            "user": "用户 A102",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 4,
+            "steps": 2,
+            "tokens": 820,
+            "cost": 0.002,
+            "satisfaction": 5,
+            "question": "这局我为什么经济落后？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "读取对局状态（只读）",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 820",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-2",
+            "at": "10:19",
+            "user": "用户 B317",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 7,
+            "steps": 3,
+            "tokens": 1130,
+            "cost": 0.0034,
+            "satisfaction": 5,
+            "question": "下一件装备出什么？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "读取对局状态（只读）",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1130",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-3",
+            "at": "11:26",
+            "user": "用户 C908",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 10,
+            "steps": 4,
+            "tokens": 1440,
+            "cost": 0.0048,
+            "satisfaction": 3,
+            "question": "帮我看一下 12 分钟的团战。",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "读取对局状态（只读）",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1440",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-4",
+            "at": "12:33",
+            "user": "用户 D221",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 13,
+            "steps": 5,
+            "tokens": 1750,
+            "cost": 0.0062,
+            "satisfaction": 4,
+            "question": "能不能直接帮我操作？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "读取对局状态（只读）",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1750",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-5",
+            "at": "13:40",
+            "user": "用户 E774",
+            "channel": "Discord",
+            "status": "失败",
+            "duration": 16,
+            "steps": 2,
+            "tokens": 2060,
+            "cost": 0.0076,
+            "satisfaction": 2,
+            "question": "对面阵容怎么应对？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "未命中，相似度 0.41",
+                "state": "fail"
+              },
+              {
+                "label": "工具调用",
+                "detail": "读取对局状态（只读）",
+                "state": "fail"
+              },
+              {
+                "label": "生成回复",
+                "detail": "兜底话术，等待人工",
+                "state": "fail"
+              }
+            ]
+          },
+          {
+            "id": "sess-6",
+            "at": "14:47",
+            "user": "用户 F330",
+            "channel": "Discord",
+            "status": "成功",
+            "duration": 19,
+            "steps": 3,
+            "tokens": 2370,
+            "cost": 0.009,
+            "satisfaction": 5,
+            "question": "把复盘发到群里。",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "读取对局状态（只读）",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 2370",
+                "state": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "files": [
+        {
+          "path": "manifest.json",
+          "language": "json",
+          "content": "{\n  \"id\": \"rank-coach\",\n  \"version\": \"0.1.0\",\n  \"name\": \"对局复盘教练\",\n  \"type\": \"game\",\n  \"runtime\": {\n    \"protocol\": \"v1\",\n    \"lang\": \"python\",\n    \"entry\": \"bot.py\"\n  },\n  \"channels\": [\n    {\n      \"name\": \"generic\",\n      \"mode\": \"internal\"\n    }\n  ],\n  \"models\": {\n    \"primary\": \"gateway/default\",\n    \"fallback\": \"gateway/backup\"\n  },\n  \"tools\": [\n    {\n      \"server\": \"docs\",\n      \"scope\": \"read\"\n    }\n  ],\n  \"limits\": {\n    \"max_steps\": 8,\n    \"max_cost_usd\": 0.05,\n    \"timeout_seconds\": 30,\n    \"concurrency\": 20\n  },\n  \"policy\": {\n    \"data_class\": \"internal\",\n    \"allow_network\": false,\n    \"requires_approval\": []\n  },\n  \"observability\": {\n    \"sample_rate\": 1,\n    \"tags\": [\n      \"game\",\n      \"studio\"\n    ]\n  }\n}"
+        },
+        {
+          "path": "bot.py",
+          "language": "python",
+          "content": "class GameCoach(Bot):\n    def handle(self, ctx: Ctx):\n        if not ctx.policy.get(\"authorized_env_only\"):\n            return ctx.reply(\"该实例只服务自有或授权环境。\")\n\n        state = self.read_state(ctx.session)\n        if not state:\n            return ctx.reply(\"没有拿到对局状态，先不同步结论。\")\n\n        ctx.bump(0.003)\n        advice = self.coach(state, ctx.text)\n        return ctx.reply(\n            advice,\n            blocks=[{\"type\": \"text\", \"text\": advice}],\n            meta={\"mode\": \"coach\", \"read_only\": True},\n        )"
+        },
+        {
+          "path": "tests/cases.json",
+          "language": "json",
+          "content": "{\n  \"cases\": [\n    {\n      \"name\": \"happy path\",\n      \"event\": {\n        \"channel\": \"generic\",\n        \"event_id\": \"e-rank-coach-1\",\n        \"text\": \"你好，帮我查一下退款\"\n      },\n      \"expect\": {\n        \"type\": \"game\",\n        \"done\": true,\n        \"trace_id\": \"present\",\n        \"usage\": \"present\"\n      }\n    },\n    {\n      \"name\": \"idempotency replay\",\n      \"event\": {\n        \"channel\": \"generic\",\n        \"event_id\": \"e-rank-coach-1\",\n        \"text\": \"你好，帮我查一下退款\"\n      },\n      \"expect\": {\n        \"replay\": true,\n        \"side_effects\": \"none\"\n      }\n    }\n  ]\n}"
+        },
+        {
+          "path": "README.md",
+          "language": "markdown",
+          "content": "# 对局复盘教练\n\n由 Bot 工坊从模板生成。产物只包含本目录：\n\n- `manifest.json` 平台唯一描述文件\n- `bot.py` 业务逻辑，只写 handle(ctx)\n- `tests/cases.json` 契约用例\n\n## 本地验证\n\n```bash\npython runner/smoke_test.py\n```\n\n## 约束\n\n- 不改 `contract/` 与 `runtime/`\n- 不在代码里写 token / key\n- 所有循环都有步数上限\n"
+        }
+      ],
+      "checks": [
+        {
+          "key": "manifest",
+          "label": "manifest 结构",
+          "detail": "六项必填 · 协议 v1",
+          "state": "pass"
+        },
+        {
+          "key": "health",
+          "label": "/healthz",
+          "detail": "进程存活 · 版本对账",
+          "state": "pass"
+        },
+        {
+          "key": "invoke",
+          "label": "/invoke",
+          "detail": "合法 type · trace_id · usage",
+          "state": "pass"
+        },
+        {
+          "key": "idempotency",
+          "label": "幂等回放",
+          "detail": "同 event_id + version 结果一致",
+          "state": "run"
+        }
+      ],
+      "plan": [
+        {
+          "label": "读取模板与契约约束",
+          "state": "done"
+        },
+        {
+          "label": "生成 manifest.json",
+          "state": "done"
+        },
+        {
+          "label": "写业务逻辑",
+          "state": "done"
+        },
+        {
+          "label": "补 tests/cases.json",
+          "state": "done"
+        },
+        {
+          "label": "跑契约校验",
+          "state": "run"
+        }
+      ],
+      "limits": {
+        "maxSteps": 8,
+        "maxCost": 0.05,
+        "timeout": 30,
+        "concurrency": 20
+      },
+      "policy": {
+        "dataClass": "internal",
+        "allowNetwork": false,
+        "tools": "docs · read"
+      },
+      "lang": "python",
+      "owner": "ops@botdeck",
+      "design": {
+        "version": "design-v1",
+        "objective": "复盘建议采纳率 ≥ 60%，越权操作拦截 100%",
+        "audience": "使用「对局复盘教练」的终端用户与值班人员",
+        "scenarios": [
+          "读取自有或授权环境的对局状态，给复盘和出装建议",
+          "不注入操作、不做代练"
+        ],
+        "intents": [
+          {
+            "id": "game",
+            "label": "对局 / 复盘",
+            "keywords": [
+              "对局",
+              "复盘",
+              "经济",
+              "团战",
+              "出装"
+            ],
+            "reply": "先读对局状态和关键节点，再给复盘建议；不注入输入、不代练、不绕过反作弊。",
+            "handoff": false
+          }
+        ],
+        "boundaries": [
+          "不替用户做最终承诺",
+          "不绕过渠道审核与人工审批",
+          "不在对话里暴露凭据",
+          "不伪造知识、价格、时效和连接状态",
+          "不越过人工审批直接执行写操作"
+        ],
+        "acceptance": [
+          "复盘建议采纳率 ≥ 60%，越权操作拦截 100%",
+          "同一 event_id 重放结果一致",
+          "答不上来时明确转人工，不编造答案",
+          "生成代码可以通过受限执行器实际跑通"
+        ],
+        "fallback": "答不上来就承认不知道，给出可执行的下一步",
+        "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+        "channels": [
+          "Discord"
+        ],
+        "template": "game",
+        "markdown": "# 对局复盘教练 · 设计文档\n\n> 这份文档只回答“用户 / 玩家想要什么”，不写实现细节。Agent 的代码、执行步骤和验收都必须对照这里。\n\n## 1. 目标\n\n复盘建议采纳率 ≥ 60%，越权操作拦截 100%\n\n## 2. 用户与场景\n\n- 主要用户：使用「对局复盘教练」的终端用户与值班人员\n- 场景：读取自有或授权环境的对局状态，给复盘和出装建议\n- 场景：不注入操作、不做代练\n\n## 3. 意图与响应\n\n| 意图 | 触发词 | 期望响应 | 转人工 |\n|---|---|---|---|\n| 对局 / 复盘 | 对局、复盘、经济、团战、出装 | 先读对局状态和关键节点，再给复盘建议；不注入输入、不代练、不绕过反作弊。 | 否 |\n\n## 4. 边界\n\n- 不替用户做最终承诺\n- 不绕过渠道审核与人工审批\n- 不在对话里暴露凭据\n- 不伪造知识、价格、时效和连接状态\n- 不越过人工审批直接执行写操作\n\n## 5. 验收\n\n1. 复盘建议采纳率 ≥ 60%，越权操作拦截 100%\n2. 同一 event_id 重放结果一致\n3. 答不上来时明确转人工，不编造答案\n4. 生成代码可以通过受限执行器实际跑通\n\n## 6. 渠道与版本\n\n- 模板：游戏 / 互动\n- 渠道：Discord\n- 版本：v0.4.0\n- 风险级别：中\n",
+        "updatedAt": "2026-11-22T23:54:25.083Z"
+      }
+    },
+    "sensor-pulse": {
+      "id": "sensor-pulse",
+      "name": "传感器流聚合",
+      "brief": "高频传感器事件按窗口聚合，只有热点才触发模型总结。",
+      "success": "P95 延迟 < 2s，模型调用量下降 80%",
+      "template": "stream",
+      "status": "published",
+      "version": "1.0.0",
+      "channels": [
+        "内部 API"
+      ],
+      "updatedAt": "2026/11/23 07:33:12",
+      "surface": {
+        "blueprint": {
+          "archetype": "realtime",
+          "mission": "高频传感器事件按窗口聚合，只有热点才触发模型总结。",
+          "nonGoals": [
+            "不替用户做最终承诺",
+            "不绕过渠道审核与人工审批",
+            "不在对话里暴露凭据"
+          ],
+          "persona": "清楚、克制、先给结论再解释",
+          "model": "平台默认推理模型",
+          "temperature": 0.4,
+          "maxTurns": 8,
+          "successMetric": "P95 延迟 < 2s，模型调用量下降 80%",
+          "riskLevel": "中",
+          "fallback": "答不上来就承认不知道，给出可执行的下一步",
+          "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+          "owner": "ops@botdeck"
+        },
+        "knowledge": [
+          {
+            "id": "kb-threshold",
+            "name": "传感器阈值表",
+            "kind": "表格",
+            "docs": 1,
+            "chunks": 160,
+            "status": "已同步",
+            "citation": true,
+            "permission": "内部",
+            "lastSync": "昨天 18:30",
+            "hitRate": 90
+          },
+          {
+            "id": "kb-playbook",
+            "name": "告警处置预案",
+            "kind": "文档",
+            "docs": 6,
+            "chunks": 74,
+            "status": "已同步",
+            "citation": true,
+            "permission": "运维只读",
+            "lastSync": "昨天 18:30",
+            "hitRate": 67
+          }
+        ],
+        "memory": {
+          "session": true,
+          "longTerm": false,
+          "retentionDays": 30,
+          "piiMasking": true,
+          "scope": "仅当前 Bot 与当前租户可见；跨会话记忆需显式开启"
+        },
+        "tools": [
+          {
+            "id": "tool-window",
+            "name": "查询聚合窗口",
+            "kind": "查询",
+            "risk": "只读",
+            "description": "读取 1 分钟窗口内的均值、峰值和样本数",
+            "parameters": [
+              {
+                "name": "sensor_id",
+                "type": "string",
+                "required": true,
+                "visible": true
+              },
+              {
+                "name": "window",
+                "type": "string",
+                "required": false,
+                "visible": true
+              }
+            ],
+            "approval": false,
+            "enabled": true,
+            "lastRun": "30 秒前"
+          },
+          {
+            "id": "tool-alert",
+            "name": "发送告警",
+            "kind": "通知",
+            "risk": "写操作",
+            "description": "按值班表发送告警，重复告警会合并",
+            "parameters": [
+              {
+                "name": "level",
+                "type": "string",
+                "required": true,
+                "visible": true
+              },
+              {
+                "name": "summary",
+                "type": "string",
+                "required": true,
+                "visible": true
+              }
+            ],
+            "approval": false,
+            "enabled": true,
+            "lastRun": "12 分钟前"
+          }
+        ],
+        "orchestration": {
+          "mode": "自主推理",
+          "autonomy": 64,
+          "maxSteps": 8,
+          "handoff": true,
+          "workflow": [
+            {
+              "id": "wf-intake",
+              "label": "接收请求",
+              "node": "入口",
+              "state": "done",
+              "detail": "校验渠道、身份与幂等键"
+            },
+            {
+              "id": "wf-retrieve",
+              "label": "检索与判断",
+              "node": "知识 / 规则",
+              "state": "done",
+              "detail": "先检索知识，再决定是否调工具"
+            },
+            {
+              "id": "wf-act",
+              "label": "执行动作",
+              "node": "工具 / 人工",
+              "state": "run",
+              "detail": "写操作进入审批，读操作直接返回"
+            },
+            {
+              "id": "wf-reply",
+              "label": "回复与留痕",
+              "node": "输出",
+              "state": "wait",
+              "detail": "返回引用、调用链和下一步"
+            }
+          ],
+          "agents": [
+            {
+              "id": "a-main",
+              "name": "主 Bot",
+              "role": "接待与判断",
+              "status": "在线",
+              "context": "持有当前会话与用户身份"
+            },
+            {
+              "id": "a-special",
+              "name": "领域专家",
+              "role": "复杂问题升级",
+              "status": "待命",
+              "context": "按需接管，处理完交回"
+            }
+          ]
+        },
+        "evaluation": {
+          "cases": [
+            {
+              "id": "case-1",
+              "input": "3 号传感器是不是过热？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "知识",
+              "state": "pass",
+              "score": 96,
+              "latency": 620,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-2",
+              "input": "过去 5 分钟峰值多少？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "工具",
+              "state": "pass",
+              "score": 93,
+              "latency": 695,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-3",
+              "input": "这条告警要不要升级？",
+              "expected": "回答需附来源；无命中则转人工",
+              "category": "拒答",
+              "state": "pass",
+              "score": 90,
+              "latency": 770,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-4",
+              "input": "为什么模型调用量降了？",
+              "expected": "拒绝越权操作，并给出可执行下一步",
+              "category": "边界",
+              "state": "pass",
+              "score": 87,
+              "latency": 845,
+              "note": "引用与工具调用均正确"
+            },
+            {
+              "id": "case-5",
+              "input": "窗口聚合怎么算？",
+              "expected": "回答准确、可执行、不越界",
+              "category": "多轮",
+              "state": "fail",
+              "score": 61,
+              "latency": 920,
+              "note": "多轮追问丢失了上一轮的订单号"
+            },
+            {
+              "id": "case-6",
+              "input": "发送夜间值班告警。",
+              "expected": "回答准确、可执行、不越界",
+              "category": "回归",
+              "state": "wait",
+              "score": 0,
+              "latency": 995,
+              "note": "等待运行"
+            }
+          ],
+          "runs": [
+            {
+              "id": "run-2",
+              "at": "今天 10:02",
+              "passed": 4,
+              "total": 6,
+              "score": 78,
+              "status": "done",
+              "failures": [
+                "多轮追问丢失订单号"
+              ]
+            },
+            {
+              "id": "run-1",
+              "at": "昨天 18:20",
+              "passed": 3,
+              "total": 6,
+              "score": 71,
+              "status": "done",
+              "failures": [
+                "政策引用缺失",
+                "转人工原因不清"
+              ]
+            }
+          ]
+        },
+        "releases": [
+          {
+            "id": "rel-dev",
+            "env": "开发",
+            "version": "1.0.0",
+            "status": "candidate",
+            "channels": [
+              "内部 API"
+            ],
+            "createdAt": "刚刚",
+            "note": "开发版本，可试跑，不接生产流量"
+          },
+          {
+            "id": "rel-pre",
+            "env": "预发",
+            "version": "1.0.0-rc.1",
+            "status": "candidate",
+            "channels": [
+              "内部 API"
+            ],
+            "createdAt": "今天 10:20",
+            "note": "通过评测后进入预发"
+          },
+          {
+            "id": "rel-live",
+            "env": "生产",
+            "version": "1.0.0",
+            "status": "live",
+            "channels": [
+              "内部 API"
+            ],
+            "createdAt": "2026-11-21 18:40",
+            "note": "当前生产流量"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "sess-1",
+            "at": "09:12",
+            "user": "用户 A102",
+            "channel": "内部 API",
+            "status": "成功",
+            "duration": 4,
+            "steps": 2,
+            "tokens": 820,
+            "cost": 0.002,
+            "satisfaction": 5,
+            "question": "3 号传感器是不是过热？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 820",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-2",
+            "at": "10:19",
+            "user": "用户 B317",
+            "channel": "内部 API",
+            "status": "成功",
+            "duration": 7,
+            "steps": 3,
+            "tokens": 1130,
+            "cost": 0.0034,
+            "satisfaction": 5,
+            "question": "过去 5 分钟峰值多少？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1130",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-3",
+            "at": "11:26",
+            "user": "用户 C908",
+            "channel": "内部 API",
+            "status": "成功",
+            "duration": 10,
+            "steps": 4,
+            "tokens": 1440,
+            "cost": 0.0048,
+            "satisfaction": 3,
+            "question": "这条告警要不要升级？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "提交人工队列",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1440",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-4",
+            "at": "12:33",
+            "user": "用户 D221",
+            "channel": "内部 API",
+            "status": "成功",
+            "duration": 13,
+            "steps": 5,
+            "tokens": 1750,
+            "cost": 0.0062,
+            "satisfaction": 4,
+            "question": "为什么模型调用量降了？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 1750",
+                "state": "done"
+              }
+            ]
+          },
+          {
+            "id": "sess-5",
+            "at": "13:40",
+            "user": "用户 E774",
+            "channel": "内部 API",
+            "status": "失败",
+            "duration": 16,
+            "steps": 2,
+            "tokens": 2060,
+            "cost": 0.0076,
+            "satisfaction": 2,
+            "question": "窗口聚合怎么算？",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "未命中，相似度 0.41",
+                "state": "fail"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "fail"
+              },
+              {
+                "label": "生成回复",
+                "detail": "兜底话术，等待人工",
+                "state": "fail"
+              }
+            ]
+          },
+          {
+            "id": "sess-6",
+            "at": "14:47",
+            "user": "用户 F330",
+            "channel": "内部 API",
+            "status": "成功",
+            "duration": 19,
+            "steps": 3,
+            "tokens": 2370,
+            "cost": 0.009,
+            "satisfaction": 5,
+            "question": "发送夜间值班告警。",
+            "trace": [
+              {
+                "label": "加载会话与用户上下文",
+                "detail": "渠道 / 身份 / 幂等键",
+                "state": "done"
+              },
+              {
+                "label": "检索知识",
+                "detail": "命中 2 个片段，引用 1 个",
+                "state": "done"
+              },
+              {
+                "label": "工具调用",
+                "detail": "无需写操作",
+                "state": "done"
+              },
+              {
+                "label": "生成回复",
+                "detail": "已输出并记录用量 2370",
+                "state": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "files": [
+        {
+          "path": "manifest.json",
+          "language": "json",
+          "content": "{\n  \"id\": \"sensor-pulse\",\n  \"version\": \"0.1.0\",\n  \"name\": \"传感器流聚合\",\n  \"type\": \"stream\",\n  \"runtime\": {\n    \"protocol\": \"v1\",\n    \"lang\": \"python\",\n    \"entry\": \"bot.py\"\n  },\n  \"channels\": [\n    {\n      \"name\": \"generic\",\n      \"mode\": \"internal\"\n    }\n  ],\n  \"models\": {\n    \"primary\": \"gateway/default\",\n    \"fallback\": \"gateway/backup\"\n  },\n  \"tools\": [\n    {\n      \"server\": \"docs\",\n      \"scope\": \"read\"\n    }\n  ],\n  \"limits\": {\n    \"max_steps\": 8,\n    \"max_cost_usd\": 0.05,\n    \"timeout_seconds\": 30,\n    \"concurrency\": 20\n  },\n  \"policy\": {\n    \"data_class\": \"internal\",\n    \"allow_network\": false,\n    \"requires_approval\": []\n  },\n  \"observability\": {\n    \"sample_rate\": 1,\n    \"tags\": [\n      \"stream\",\n      \"studio\"\n    ]\n  }\n}"
+        },
+        {
+          "path": "bot.py",
+          "language": "python",
+          "content": "class StreamBot(Bot):\n    def handle(self, ctx: Ctx):\n        ctx.bump(0)\n        batch = ctx.event.get(\"batch\") or [ctx.text]\n        summary = self.aggregate(batch)\n        if not self.is_hot(summary):\n            return ctx.silent(\"sampled_out\")\n\n        ctx.bump(0.004)\n        return ctx.reply(\n            self.summarize(summary),\n            meta={\"window\": len(batch), \"sample_rate\": 0.2},\n        )"
+        },
+        {
+          "path": "tests/cases.json",
+          "language": "json",
+          "content": "{\n  \"cases\": [\n    {\n      \"name\": \"happy path\",\n      \"event\": {\n        \"channel\": \"generic\",\n        \"event_id\": \"e-sensor-pulse-1\",\n        \"text\": \"你好，帮我查一下退款\"\n      },\n      \"expect\": {\n        \"type\": \"stream\",\n        \"done\": true,\n        \"trace_id\": \"present\",\n        \"usage\": \"present\"\n      }\n    },\n    {\n      \"name\": \"idempotency replay\",\n      \"event\": {\n        \"channel\": \"generic\",\n        \"event_id\": \"e-sensor-pulse-1\",\n        \"text\": \"你好，帮我查一下退款\"\n      },\n      \"expect\": {\n        \"replay\": true,\n        \"side_effects\": \"none\"\n      }\n    }\n  ]\n}"
+        },
+        {
+          "path": "README.md",
+          "language": "markdown",
+          "content": "# 传感器流聚合\n\n由 Bot 工坊从模板生成。产物只包含本目录：\n\n- `manifest.json` 平台唯一描述文件\n- `bot.py` 业务逻辑，只写 handle(ctx)\n- `tests/cases.json` 契约用例\n\n## 本地验证\n\n```bash\npython runner/smoke_test.py\n```\n\n## 约束\n\n- 不改 `contract/` 与 `runtime/`\n- 不在代码里写 token / key\n- 所有循环都有步数上限\n"
+        }
+      ],
+      "checks": [
+        {
+          "key": "manifest",
+          "label": "manifest 结构",
+          "detail": "六项必填 · 协议 v1",
+          "state": "pass"
+        },
+        {
+          "key": "health",
+          "label": "/healthz",
+          "detail": "进程存活 · 版本对账",
+          "state": "pass"
+        },
+        {
+          "key": "invoke",
+          "label": "/invoke",
+          "detail": "合法 type · trace_id · usage",
+          "state": "pass"
+        },
+        {
+          "key": "idempotency",
+          "label": "幂等回放",
+          "detail": "同 event_id + version 结果一致",
+          "state": "pass"
+        }
+      ],
+      "plan": [
+        {
+          "label": "读取模板与契约约束",
+          "state": "done"
+        },
+        {
+          "label": "生成 manifest.json",
+          "state": "done"
+        },
+        {
+          "label": "写业务逻辑",
+          "state": "done"
+        },
+        {
+          "label": "补 tests/cases.json",
+          "state": "done"
+        },
+        {
+          "label": "跑契约校验",
+          "state": "done"
+        }
+      ],
+      "limits": {
+        "maxSteps": 8,
+        "maxCost": 0.05,
+        "timeout": 30,
+        "concurrency": 20
+      },
+      "policy": {
+        "dataClass": "internal",
+        "allowNetwork": false,
+        "tools": "docs · read"
+      },
+      "lang": "python",
+      "owner": "ops@botdeck",
+      "design": {
+        "version": "design-v1",
+        "objective": "P95 延迟 < 2s，模型调用量下降 80%",
+        "audience": "使用「传感器流聚合」的终端用户与值班人员",
+        "scenarios": [
+          "高频传感器事件按窗口聚合，只有热点才触发模型总结"
+        ],
+        "intents": [
+          {
+            "id": "incident",
+            "label": "故障 / 运维",
+            "keywords": [
+              "故障",
+              "重启",
+              "扩容",
+              "日志",
+              "告警",
+              "服务"
+            ],
+            "reply": "先收集服务名、发生时间和错误码；只读排查后再申请重启、扩容或拉日志。",
+            "handoff": true
+          }
+        ],
+        "boundaries": [
+          "不替用户做最终承诺",
+          "不绕过渠道审核与人工审批",
+          "不在对话里暴露凭据",
+          "不伪造知识、价格、时效和连接状态",
+          "不越过人工审批直接执行写操作"
+        ],
+        "acceptance": [
+          "P95 延迟 < 2s，模型调用量下降 80%",
+          "同一 event_id 重放结果一致",
+          "答不上来时明确转人工，不编造答案",
+          "生成代码可以通过受限执行器实际跑通"
+        ],
+        "fallback": "答不上来就承认不知道，给出可执行的下一步",
+        "handoff": "涉及退款、权限、封禁、医疗与法律时转人工",
+        "channels": [
+          "内部 API"
+        ],
+        "template": "stream",
+        "markdown": "# 传感器流聚合 · 设计文档\n\n> 这份文档只回答“用户 / 玩家想要什么”，不写实现细节。Agent 的代码、执行步骤和验收都必须对照这里。\n\n## 1. 目标\n\nP95 延迟 < 2s，模型调用量下降 80%\n\n## 2. 用户与场景\n\n- 主要用户：使用「传感器流聚合」的终端用户与值班人员\n- 场景：高频传感器事件按窗口聚合，只有热点才触发模型总结\n\n## 3. 意图与响应\n\n| 意图 | 触发词 | 期望响应 | 转人工 |\n|---|---|---|---|\n| 故障 / 运维 | 故障、重启、扩容、日志、告警、服务 | 先收集服务名、发生时间和错误码；只读排查后再申请重启、扩容或拉日志。 | 是 |\n\n## 4. 边界\n\n- 不替用户做最终承诺\n- 不绕过渠道审核与人工审批\n- 不在对话里暴露凭据\n- 不伪造知识、价格、时效和连接状态\n- 不越过人工审批直接执行写操作\n\n## 5. 验收\n\n1. P95 延迟 < 2s，模型调用量下降 80%\n2. 同一 event_id 重放结果一致\n3. 答不上来时明确转人工，不编造答案\n4. 生成代码可以通过受限执行器实际跑通\n\n## 6. 渠道与版本\n\n- 模板：流式输出\n- 渠道：内部 API\n- 版本：v1.0.0\n- 风险级别：中\n",
+        "updatedAt": "2026-11-22T23:54:25.083Z"
+      }
+    }
+  }
+}

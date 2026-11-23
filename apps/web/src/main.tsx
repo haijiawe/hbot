@@ -11,7 +11,9 @@ import './styles/studio.css'
 import './styles/surfaces.css'
 import './styles/inspection.css'
 
-installUiMock()
+if (import.meta.env.VITE_BOTDECK_BACKEND === '0') {
+  installUiMock()
+}
 
 document.title = 'BotDeck · Bot 工坊与运行控制台'
 

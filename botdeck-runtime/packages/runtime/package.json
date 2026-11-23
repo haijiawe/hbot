@@ -1,0 +1,24 @@
+{
+  "name": "@botdeck/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./package": "./package.mjs",
+    "./worker": "./worker-server.mjs",
+    "./plugin-lock": "./plugin-lock.mjs"
+  },
+  "description": "BotDeck 开源运行时：加载 Bot 项目、执行入口、四道检查、worker HTTP 外壳与 .botpkg 运行",
+  "dependencies": {
+    "@botdeck/spec": "0.1.0"
+  },
+  "files": [
+    "index.mjs",
+    "package.mjs",
+    "python_runner.py",
+    "plugin-lock.mjs",
+    "worker-server.mjs"
+  ]
+}

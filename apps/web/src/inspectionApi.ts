@@ -312,7 +312,8 @@ export interface InspectionRecoveryResponse {
   error?: string
 }
 
-const BASE = (import.meta.env.VITE_RUNTIME_API as string | undefined) ?? '/api'
+const runtimeBase = ((import.meta.env.VITE_RUNTIME_API as string | undefined) ?? 'http://127.0.0.1:8787').replace(/\/$/, '')
+const BASE = runtimeBase.endsWith('/api') ? runtimeBase : `${runtimeBase}/api`
 const TIMEOUT_MS = 8000
 
 async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {

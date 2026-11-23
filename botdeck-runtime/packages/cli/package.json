@@ -1,0 +1,19 @@
+{
+  "name": "@botdeck/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "botdeck": "./bin/botdeck.mjs"
+  },
+  "dependencies": {
+    "@botdeck/runtime": "0.1.0",
+    "@botdeck/spec": "0.1.0"
+  },
+  "description": "BotDeck 开发者 CLI：init / dev / check / package / run",
+  "files": [
+    "bin",
+    "lib",
+    "templates"
+  ]
+}
