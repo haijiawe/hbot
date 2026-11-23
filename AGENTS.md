@@ -2,7 +2,7 @@
 
 给进入这个仓库的 Agent / 新人。**只写“在哪改、什么不能做、踩过什么坑”**，不重复 README 的产品介绍。
 
-当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地**（2061 个 Rust 测试 / 129 个 target / web 70 文件 854 用例 / 六道闸门全绿）。最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
+当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地**（最近全量基线 2061 个 Rust 测试 / 129 个 target；web 11 个源文件 + 57 个生成 DTO，`pnpm check` 通过；本轮未跑全量六道闸门）。最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
 
 ---
 
@@ -64,11 +64,9 @@
 | `crates/hbot-parity` | 跨 crate 行为回归（**只有 tests/**） | 任何实现 | [README](crates/hbot-parity/README.md) |
 | `crates/hbot-redteam` | 红队夹具（**只有 tests/** + 夹具库） | 任何实现 | [README](crates/hbot-redteam/README.md) |
 | `xtask` | 代码生成、依赖检查、基准（**在仓库根，不在 `crates/`**） | 运行时逻辑 | [README](xtask/README.md) |
-| `apps/web/src` | app / components / features / lib / stores / generated | 见各自的边界 | [README](apps/web/src/README.md) |
-| `apps/web/src/features/*` | 13 个功能面板（12 个 IDE 面板 + `workbench` 六面），一目录一份 README | 跨 feature 内部 import | 见各目录 README |
-| `apps/web/src/lib/layout.ts` | 布局唯一真源 | 组件写死宽度 | — |
-| `apps/web/src/lib/keybindings.ts` | 快捷键唯一真源 | 组件自己绑快捷键 | — |
-| `apps/web/src/stores` | workspace / agent / run 三个主 store（另有 debug/device/search/tryrun） | store 之间直接 setter | — |
+| `apps/web/src` | App / `pages/Projects` / `components` / `generated` + `projectsApi` / `nativeAgentApi` / `uiStore` | 旧 Node API、mock 数据、第二套状态源 | [README](apps/web/README.md) |
+| `apps/web/src/pages/Projects.tsx` | 唯一产品面：项目扫描、启停、日志、新建项目 | 假启动、假 PID、假日志 | — |
+| `apps/web/src/components/NativeAgentPanel.tsx` | Rust Agent 聊天、工具、审批、Diff | 直连模型或绕过 `dispatch` | — |
 | `apps/web/src/generated` | Rust 生成的 TS | **手改** | — |
 | `tests/integration` | 真 SQLite + mock 平台 | 真实账号 | — |
 | `tests/parity` | 旧项目行为场景 | 逐条搬旧测试 | — |
@@ -148,13 +146,14 @@ adapter → normalize → INSERT inbound (UNIQUE bot_id, external_id)
 
 ## 6. UI 约定
 
-- 服务端状态目前走 store + 只读快照缓存（`lib/job-snapshot.ts` 是唯一一份共享定时器），**没有** TanStack Query（`apps/web/package.json` 里从来没装过，别照抄计划文档的设想）；Zustand 只放纯 UI 状态。**已定三个 store：**`workspaceStore`（文件/标签/脏/布局）、`agentStore`（消息/Diff/审批）、`runStore`（bot 状态/日志）。三者只经 `lib/ipc` 的 `dispatch`/事件协作，**禁止互相 import 或直接改对方状态**。
-- 只经 `lib/ipc.ts` 的 `dispatch`；不直接 `fetch`/WebSocket。
-- Monaco、图表等重依赖动态 `import`；首屏不静态引入（2026-11-22 实测入口 403.00 kB / gzip 125.21 kB，Monaco 走 lazy chunk）。这个数字比文档里记的 258 kB 大了不少，但**未逐项归因**：期间新增了工作台多个面、清单校验与体检判据，不全是本轮涨的。要往上加就先跑一次 `pnpm --dir apps/web run build` 看实际数字，别照抄旧值。
-- **文件命名 kebab-case**（`editor-surface.tsx`、`workspace-store.ts`），组件导出用 PascalCase（`EditorSurface`）；`App.tsx` 例外保留。hook 用 `use-*.ts`。
-- 不用 `any`、`@ts-ignore`；确有需要写 `unknown` + 收窄。
-- 每个 feature 有错误边界与空状态；不把异常抛到白屏。
-- 布局数值只从 `src/lib/layout.ts` 取，快捷键只从 `src/lib/keybindings.ts` 取；组件里不写死 px 与键名。
+- 产品面只有 **项目库 + 原生 Agent**（`App.tsx` 挂 `Sidebar` / `Header` / `Projects` / `NativeAgentPanel` / `CommandPalette`）；没有旧 Studio / 巡检 / 设置 / Bot 实例页面。
+- **服务端状态只走 Rust IPC**：`pages/Projects.tsx` 经 `projectsApi.ts` 调 `botdeck_*`，Agent 经 `nativeAgentApi.ts` 调 `dispatch` / `botdeck_agent_events`；不直接 `fetch` / WebSocket，不请求 8787/8788。
+- `uiStore.ts` 只放纯 UI 状态（面板开合、命令面板、主题、toast），不放项目、日志、Agent 消息这些服务端数据。
+- 没有 Tauri IPC 的浏览器预览只显示“只在 Rust 桌面端可用”，**不回退 mock，也不显示假按钮**。
+- 前端没有 TanStack Query；不要因为计划文档写过就又装回来。构建预算以 `pnpm --dir apps/web run build` 实测为准（2026-11-24：入口 252.50 kB / gzip 78.66 kB）。
+- 不用 `any`、`@ts-ignore`；确有需要写 `unknown` + 收窄；`pnpm check` 会跑 `scripts/check-ipc-no-any.mjs`。
+- 组件文件沿用现有 PascalCase（`NativeAgentPanel.tsx`）；新 hook 用 `use-*.ts`。页面必须处理无 IPC、空项目、启动失败与日志缺失，不把异常抛到白屏。
+- 不要重新引入 Node 产品后端、`studioApi.ts` 或 UI mock 来“补页面”；旧功能要在 Rust 侧先建命令与数据模型。
 
 ---
 

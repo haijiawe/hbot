@@ -394,13 +394,20 @@ impl Tool for ListDirTool {
     }
 
     async fn run(&self, args: Value, ctx: &ToolCtx<'_>) -> Result<ToolOutput, HbotError> {
-        let path = args
+        let raw = args
             .get("path")
             .and_then(Value::as_str)
             .unwrap_or(".")
-            .to_string();
+            .trim();
+        // 模型经常把“根目录”传成空串或 `./`；工作区不接受空路径，
+        // 这里统一收敛成 `.`，不要把一次合法的列目录变成工具错误。
+        let path = if raw.is_empty() || raw == "./" {
+            "."
+        } else {
+            raw
+        };
         let workspace = Arc::clone(&ctx.workspace);
-        let rel = PathBuf::from(&path);
+        let rel = PathBuf::from(path);
         let entries = blocking(move || workspace.list_dir(&rel)).await?;
         if entries.is_empty() {
             return Ok(ToolOutput::text(format!("{path}: （空目录或全部被过滤）")));
@@ -601,6 +608,25 @@ mod tests {
             .expect("list");
         assert!(output.content.contains("a.txt"));
         assert!(output.content.contains("b.txt"));
+    }
+
+    #[tokio::test]
+    async fn list_dir_treats_empty_and_dot_slash_as_workspace_root() {
+        let dir = TestDir::new("list-root");
+        dir.write("a.txt", "x");
+        let workspace = dir.workspace();
+        let cancel = CancellationToken::new();
+        for arg in [
+            json!({ "path": "" }),
+            json!({ "path": "./" }),
+            json!({ "path": "  " }),
+        ] {
+            let output = ListDirTool
+                .run(arg, &ctx(&workspace, &cancel))
+                .await
+                .expect("空路径应当等价于根目录");
+            assert!(output.content.contains("a.txt"), "{}", output.content);
+        }
     }
 
     /// 装配待审编辑端口后，`write_file` **不得**落盘。

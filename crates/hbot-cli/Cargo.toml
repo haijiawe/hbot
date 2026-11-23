@@ -27,7 +27,7 @@ serde.workspace = true
 serde_json.workspace = true
 # `sync` 给事件桥用（`EventBus::subscribe` 是 `broadcast::Receiver`）：
 # 少了它 `tokio::sync::broadcast` 这条路径编译不过。
-tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal", "sync"] }
+tokio = { workspace = true, features = ["net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true

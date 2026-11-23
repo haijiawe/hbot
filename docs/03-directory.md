@@ -4,7 +4,7 @@
 - 日期：2026-11-16
 - 目标：一个新人或一个 Agent，**只看路径就能判断该去哪改**；不靠记忆、不靠口头约定。
 
-**每个目录一份说明书**：`crates/*`、`xtask/` 与 `apps/web/src/features/*` 下都有 `README.md`，写清职责、关键文件、边界、上下游与测试；`docs/` 本身也有一份 [`README.md`](README.md) 讲清哪份文档讲什么。本文件讲的是跨目录的规则与依赖方向。插件与组合根模型见 [`docs/10-plugin-model.md`](10-plugin-model.md)。
+**每个目录一份说明书**：`crates/*`、`xtask/` 与 `apps/web` 都有自己的 `README.md`，写清职责、关键文件、边界、上下游与测试；`docs/` 本身也有一份 [`README.md`](README.md) 讲清哪份文档讲什么。本文件讲的是跨目录的规则与依赖方向。插件与组合根模型见 [`docs/10-plugin-model.md`](10-plugin-model.md)。
 
 ---
 
@@ -180,45 +180,26 @@ hbot-desktop/src/
 apps/web/
   index.html
   src/
-    app/            App.tsx、providers、错误边界、路由
-    features/
-      explorer/     文件树、项目切换、文件操作菜单
-      editor/       Monaco、标签页、面包屑、Diff 编辑器、行内编辑
-      search/       全局搜索/替换（流式结果）
-      problems/     诊断列表、Fix 动作、跳转
-      agent/        对话、计划、工具卡、审批、Diff 审查
-      run/          bot 启停、mock 事件、状态、回放
-      debug/        断点、变量、调用栈、步进
-      logs/         运行日志、过滤、跳源码
-      settings/     模型、密钥、沙箱、快捷键、主题
-      command-palette/
-    components/     跨 feature 的通用组件（少而稳）
-    lib/
-      api.ts        Api trait
-      transport-tauri.ts
-      transport-ws.ts
-      layout.ts     布局唯一真源（宽度/折叠/分隔条）
-      keybindings.ts 快捷键唯一真源
-      commands.ts   dispatch 封装
-      monaco/       初始化、worker、主题、TS 配置
-      format.ts
-    stores/
-      workspace-store.ts  项目/文件树/标签/脏状态/布局
-      agent-store.ts      会话/消息/工具卡/审批/Diff
-      run-store.ts        bot 状态/队列/日志/调试
-    generated/      由 Rust ts-rs 生成，禁止手改
+    App.tsx              根壳：Sidebar + Header + Projects + NativeAgentPanel + CommandPalette
+    main.tsx             入口；只加载 tokens / base / app
+    pages/Projects.tsx   项目库：扫描、启动/停止、日志、新建项目
+    components/          Sidebar / Header / CommandPalette / NativeAgentPanel / Icon
+    projectsApi.ts       `botdeck_projects` / `botdeck_project_create` / `_start` / `_stop` / `_log`
+    nativeAgentApi.ts    `dispatch` + `botdeck_agent_events`
+    uiStore.ts           纯 UI 状态（面板、命令面板、主题、toast）
+    generated/           Rust ts-rs 生成，禁止手改
     styles/
 ```
 
 规则：
 
-- **一个 feature 一个目录**；feature 内可以有自己的 components/hooks/types。
-- 跨 feature 复用先进 `components/` 或 `lib/`，禁止 feature 之间互相 import 内部文件。
-- **只有三个 store**（workspace/agent/run），各管各的；禁止一个 store 直接调另一个的 setter，跨域走命令或事件。
-- UI 不直接读写磁盘、不直接 `fetch` 后端；文件操作与 API 都经 `api.ts`。
-- 全局搜索、文件监听、诊断计算在后端；UI 只渲染结果与发命令。
-- 新面板默认 `lazy`；Monaco、Diff、调试面板等重依赖必须动态 import。
-- `layout.ts` 与 `keybindings.ts` 是唯一真源；组件不得写死宽度或快捷键。
+- **产品面只有项目库 + 原生 Agent**；没有旧 Studio / 巡检 / 设置 / Bot 实例页面。
+- 服务端数据只经 `projectsApi.ts` / `nativeAgentApi.ts` 的 Rust IPC；禁止直接 `fetch` / WebSocket，禁止请求 8787/8788。
+- `uiStore.ts` 只放纯 UI 状态；项目、日志、Agent 消息不进 store。
+- 没有 Tauri IPC 的浏览器预览只显示“只在 Rust 桌面端可用”，不回退 mock，不显示假按钮。
+- UI 不直接读写磁盘；所有项目与文件动作都经 Rust 命令。
+- 生成物 `generated/` 由 `cargo xtask gen` 产出，review 但不要手改。
+- 不重新引入 Node 产品后端或 `studioApi.ts`；旧功能要先在 Rust 侧建命令与数据模型。
 
 ---
 
@@ -299,10 +280,10 @@ apps/web/
 | 新增 Agent 工具 | `hbot-agent/src/tools/` + 注册表 + 审批分类 + 测试 | 循环骨架 |
 | 新增宿主 API | `hbot-code/src/runtime/host_api.rs` + `dts.rs` + 权限校验 | UI |
 | 新增 DB 表 | 新迁移 + `repositories/` + 需要时加 DTO | 旧迁移 |
-| 新增 UI 页面 | `features/<name>/` + 路由 + 命令 | 其他 feature 内部 |
-| 新增 IDE 命令 | `hbot-rpc/src/dto/` 加 Command + `dispatch.rs` + `apps/web/src/lib/commands.ts` + 快捷键表 | 在各组件里自己写 IPC |
-| 新增编辑器能力 | `features/editor/` + `lib/monaco/`；文件操作走 `hbot-workspace` | 直接调 `fs`/`invoke` |
-| 新增调试能力 | `hbot-code/src/runtime/debug.rs` + `hbot-rpc` 事件 + `features/debug/` | 改动 release 构建 |
+| 新增 UI 页面 | `apps/web/src/pages/<Name>.tsx` + `App.tsx` 挂载 + 真实 Rust 命令 | 未接后端的假按钮、mock 数据 |
+| 新增桌面 IPC | `hbot-rpc/src/dto/` 加 Command/Event + `hbot-desktop` command + `projectsApi.ts` / `nativeAgentApi.ts` | 组件里直接 `invoke` 或 `fetch` |
+| 改项目库 | `hbot-rpc/src/project_library.rs` + `hbot-desktop` command + `pages/Projects.tsx` | 在前端推断 PID / 在线状态 |
+| 改 Agent 面板 | `components/NativeAgentPanel.tsx` + `nativeAgentApi.ts` | 前端直连模型、绕过审批 |
 | 新增平台模板 | `hbot-adapters/src/platforms/<name>/` + 能力矩阵 + 模板夹具 | 在 Agent 提示里硬编码平台分支 |
 | 改 Agent 上下文 | `hbot-agent/src/context/assemble.rs` + 评测集 | 在 UI 里拼上下文 |
 | 改协议 | `hbot-rpc/src/dto/` → `pnpm gen` → UI 修编译错误 | 手写 DTO |

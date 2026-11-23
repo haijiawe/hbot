@@ -15,6 +15,7 @@
 pub mod app;
 pub mod dispatch;
 pub mod dto;
+pub mod project_library;
 pub mod ts;
 pub mod webhook;
 pub mod ws;
@@ -27,4 +28,5 @@ pub use dto::{
     FileContent, LogLevel, ProjectSummary, Response, RiskLevel, RunLog, SearchMatch, StackFrame,
     StepKind,
 };
+pub use project_library::{CreateProjectRequest, ProjectEntry, ProjectLibrary};
 pub use ws::{WsConfig, WsHandle, WsMetrics, WsServer, serve};

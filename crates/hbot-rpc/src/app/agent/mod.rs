@@ -498,6 +498,7 @@ async fn run_turn_task(
             if !sink.emitted_text() && !outcome.text.is_empty() {
                 sink.emit_delta(&outcome.text);
             }
+            sink.emit_done(None);
             guard.finish(without_system(outcome.messages));
         }
         Err(error) => {
@@ -517,6 +518,7 @@ async fn run_turn_task(
             }
             // 失败/取消也要让 UI 看见一句话，不能静默结束。
             sink.emit_delta(&note);
+            sink.emit_done(Some(note.clone()));
             // 历史以"本轮输入"为底（里面有刚追加的用户消息），再补上已经流出来的
             // 半截回答 —— 不能拿 sink 的文本反手覆盖整个会话历史，那会把用户消息
             // 和之前所有轮次一起丢掉。
@@ -630,6 +632,14 @@ impl EventTurnSink {
         self.events.send(Event::AgentStep {
             session_id: self.session_id,
             step,
+        });
+    }
+
+    /// 回合结束：显式告诉 UI 可以退出“执行中”，不要靠空闲计时猜。
+    fn emit_done(&self, error: Option<String>) {
+        self.events.send(Event::AgentDone {
+            session_id: self.session_id,
+            error,
         });
     }
 

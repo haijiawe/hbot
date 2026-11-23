@@ -38,10 +38,7 @@
     "license": "MIT OR Apache-2.0",
     "category": "DeveloperTool",
     "shortDescription": "BotDeck · Bot 工坊与运行控制台",
-    "longDescription": "BotDeck 是 Bot 的工坊与运行控制台：多平台 Bot 实例管理、进程探活与巡检告警、Bot 开发工坊、以及能重启/停止/排查实例的集群控制 Agent。桌面壳内置 botdeck-runtime 脚本，运行时需要本机 Node 22+；安装包不包含平台凭据与模型 Key。",
-    "resources": {
-      "../../botdeck-runtime": "botdeck-runtime"
-    },
+    "longDescription": "BotDeck 是 Rust 原生项目库与运行控制台：扫描 projects/ 下的项目文件夹，按 runtime.command 拉起 Python、Node、Go 等任意语言 Bot，并转发日志、回收进程。Agent 与工坊仍在迁移，未接完前不展示假按钮。",
     "createUpdaterArtifacts": false,
     "icon": [
       "icons/32x32.png",

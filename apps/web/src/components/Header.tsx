@@ -1,21 +1,12 @@
 import { Icon } from './Icon'
-import { useStore } from '../store'
+import { rustProjectLibraryAvailable } from '../projectsApi'
+import { useUIStore } from '../uiStore'
 
 export function Header({ title, sub }: { title: string; sub: string }) {
-  const agentOpen = useStore((s) => s.agentOpen)
-  const setAgentOpen = useStore((s) => s.setAgentOpen)
-  const live = useStore((s) => s.live)
-  const totals = useStore((s) => s.totals)
-  const syncing = useStore((s) => s.syncing)
-  const refresh = useStore((s) => s.refresh)
-  const openCreate = useStore((s) => s.openCreate)
-  const openNewProject = useStore((s) => s.openNewProject)
-  const setCommandOpen = useStore((s) => s.setCommandOpen)
-  const nav = useStore((s) => s.nav)
-  const isStudio = nav === 'studio'
-  const isRoles = nav === 'roles'
-  const isDev = isStudio || isRoles
-  const searchPlaceholder = isStudio ? '搜索项目 / 模板' : isRoles ? '搜索角色 / 人设' : '搜索实例 / 日志'
+  const agentOpen = useUIStore((s) => s.agentOpen)
+  const setAgentOpen = useUIStore((s) => s.setAgentOpen)
+  const setCommandOpen = useUIStore((s) => s.setCommandOpen)
+  const native = rustProjectLibraryAvailable()
 
   return (
     <header className="header">
@@ -24,54 +15,35 @@ export function Header({ title, sub }: { title: string; sub: string }) {
         <div className="header-sub">{sub}</div>
       </div>
       <div className="header-actions">
-        {isDev ? (
-          <span className="chip source-chip" data-live="true" title={isRoles ? '角色库 · 可复用人设' : 'Bot 工坊 · 契约 v1'}>
-            <Icon name={isRoles ? 'bot' : 'sparkle'} size={12} />
-            {isRoles ? '角色库 · 人设资产' : '工坊 · 契约 v1'}
-          </span>
-        ) : (
-          <button
-            type="button"
-            className="chip source-chip"
-            data-live={live}
-            data-syncing={syncing}
-            onClick={() => void refresh()}
-            title={live ? '数据来自 127.0.0.1:8787' : '点击重连运行层'}
-          >
-            <span className={`dot dot--${live ? 'online' : 'offline'}`} />
-            {live ? `实时 · ${totals.running}/${totals.bots} 进程` : '离线演示'}
-          </button>
-        )}
+        <span
+          className="chip source-chip"
+          data-live={native}
+          title={native ? '项目来自 projects/，由 Rust 扫描与调度' : '浏览器预览没有 Tauri IPC，请打开桌面端'}
+        >
+          <Icon name="projects" size={12} />
+          {native ? 'Rust 项目库' : '浏览器预览 · 无 IPC'}
+        </span>
         <button
           className="search"
           type="button"
           onClick={() => setCommandOpen(true)}
-          aria-label="打开全局搜索"
-          data-placeholder={searchPlaceholder}
-          title="全局搜索（⌘K）"
+          aria-label="打开命令面板"
+          data-placeholder="项目 / Agent"
+          title="命令面板（⌘K）"
         >
           <Icon name="search" size={14} />
-          <span>{searchPlaceholder}</span>
+          <span>项目 / Agent</span>
           <kbd>⌘K</kbd>
         </button>
-        <button
-          className="agent-toggle"
-          data-open={agentOpen}
-          onClick={() => setAgentOpen(!agentOpen)}
-          aria-pressed={agentOpen}
-        >
-          <Icon name="sparkle" size={14} />
-          Agent
-        </button>
-        {isDev ? (
-          <button className="btn btn--primary" onClick={() => openNewProject()}>
-            <Icon name="plus" size={14} />
-            新建 Bot
-          </button>
-        ) : (
-          <button className="btn btn--primary" onClick={openCreate}>
-            <Icon name="plus" size={14} />
-            接入 Bot
+        {native && (
+          <button
+            className="agent-toggle"
+            data-open={agentOpen}
+            onClick={() => setAgentOpen(!agentOpen)}
+            aria-pressed={agentOpen}
+          >
+            <Icon name="sparkle" size={14} />
+            Agent
           </button>
         )}
       </div>

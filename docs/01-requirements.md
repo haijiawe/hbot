@@ -139,7 +139,8 @@
 
 - 单机、单用户；不做云同步。
 - 平台以 OneBot 11 + 通用 Webhook 为主；其他平台按适配器扩展，不在核心写平台分支。
-- 生成代码是多文件 TypeScript；只允许相对 import，不支持 npm 依赖。
+- QuickJS 项目的生成代码是多文件 TypeScript；只允许相对 import，不支持 npm 依赖。
+- Bot 运行时语言不设限；对外主流口径是 Python、Node.js/TypeScript、Go。Rust 只作为宿主内核，不作为 Bot 的默认语言。
 - 用户机器可能没有 Node；产品不得要求安装。
 - macOS 可能没有可用的命令沙箱；届时禁用命令工具并说明。
 - LLM 由用户自带 API Key；默认不内置代理服务。

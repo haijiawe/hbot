@@ -42,6 +42,19 @@ pub enum Event {
         step: u32,
     },
 
+    /// 一轮 Agent 任务结束（成功、失败或取消）。
+    ///
+    /// 前端不要再用“多久没事件”猜回合结束：模型思考可能超过 10 秒，
+    /// 猜早会把“正在执行”显示成空闲，用户会重复发消息。
+    #[serde(rename = "agent.done")]
+    AgentDone {
+        /// Agent 会话 ID。
+        session_id: SessionId,
+        /// 失败或取消时的原因；成功为 `None`。
+        #[serde(default)]
+        error: Option<String>,
+    },
+
     /// 一次工具调用的状态变化。
     #[serde(rename = "agent.tool")]
     AgentTool {

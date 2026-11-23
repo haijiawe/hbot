@@ -1,4 +1,4 @@
-//! 命令行参数：`hbot version` / `hbot serve` / `hbot check` / `hbot replay` / `hbot fixture`。
+//! 命令行参数：`hbot version` / `hbot serve` / `hbot check` / `hbot run` / `hbot replay` / `hbot fixture`。
 //!
 //! 这里只做"字符串 → 配置"的解析与默认值，不启动任何服务；可测的纯逻辑放在
 //! [`crate::serve`] / [`crate::check`] / [`crate::replay`] / [`crate::fixture`] /
@@ -32,6 +32,8 @@ pub enum Command {
     Serve(ServeArgs),
     /// 对项目目录做占位体检（只查目录与 `hbot.json`）。
     Check(CheckArgs),
+    /// 按项目清单里的 `runtime` 启动 Bot 进程（任意语言，进程自己管平台连接）。
+    Run(RunArgs),
     /// 用历史入站事件重跑当前代码，并对比历史出站（FR-27）。
     Replay(ReplayArgs),
     /// 夹具：把历史存成夹具文件，或用夹具重跑当前代码。
@@ -77,6 +79,16 @@ pub struct TokenArgs {
 #[derive(Debug, Args)]
 pub struct CheckArgs {
     /// 项目目录。
+    pub project_dir: PathBuf,
+}
+
+/// `hbot run` 的参数。
+///
+/// 只接受 `hbot.json` 里 `runtime.kind = "process"` 的项目：项目里的代码可以是
+/// Python / Go / Rust / Node 或任何可执行程序，`hbot` 只负责按清单启动、收日志和退出。
+#[derive(Debug, Args)]
+pub struct RunArgs {
+    /// 项目目录（里面必须有 `hbot.json`）。
     pub project_dir: PathBuf,
 }
 

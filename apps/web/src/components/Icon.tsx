@@ -15,6 +15,12 @@ const paths: Record<string, JSX.Element> = {
       <path d="M12 3v4M8.5 12v1.5M15.5 12v1.5M9 17h6" />
     </>
   ),
+  projects: (
+    <>
+      <path d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
+      <path d="M3 11h18" />
+    </>
+  ),
   platforms: (
     <>
       <path d="M9 15l6-6M8 12l-1.5 1.5a3.5 3.5 0 105 5L13 17M16 12l1.5-1.5a3.5 3.5 0 10-5-5L11 7" />

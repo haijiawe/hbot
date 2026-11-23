@@ -22,21 +22,22 @@
 //! web 侧（`apps/web/src/lib/ipc-tauri.ts`）的常量必须一起改。
 
 pub mod autostart;
-pub mod botdeck;
 pub mod cli;
 pub mod crash;
 pub mod dpi;
 pub mod settings;
 pub mod shell;
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hbot_core::SystemClock;
 use hbot_rpc::app::ids::UuidIds;
 use hbot_rpc::app::{AppState, EventBus};
-use hbot_rpc::{ApiError, Command, Dispatcher, Response};
+use hbot_rpc::{ApiError, Command, Dispatcher, Event, ProjectEntry, ProjectLibrary, Response};
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 use tokio::sync::OnceCell;
 use tokio::sync::broadcast;
@@ -357,6 +358,217 @@ fn startup_mark(payload: serde_json::Value) {
     }
 }
 
+/// 项目库快照：`projects/<id>/hbot.json`，只读，不打开项目。
+#[tauri::command]
+fn botdeck_projects(
+    library: tauri::State<'_, Arc<ProjectLibrary>>,
+) -> Result<Vec<ProjectEntry>, String> {
+    library.catalog().map_err(|error| format!("{error:#}"))
+}
+
+/// 新建项目：QuickJS 用 Rust 脚手架，进程型生成对应语言骨架。
+#[tauri::command]
+fn botdeck_project_create(
+    library: tauri::State<'_, Arc<ProjectLibrary>>,
+    request: hbot_rpc::CreateProjectRequest,
+) -> Result<ProjectEntry, String> {
+    library
+        .create(request)
+        .map_err(|error| format!("{error:#}"))
+}
+
+/// 项目库里的一个项目快照；不存在时给出可读错误。
+fn project_entry(library: &ProjectLibrary, id: &str) -> Result<ProjectEntry, String> {
+    library
+        .catalog()
+        .map_err(|error| format!("{error:#}"))?
+        .into_iter()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| format!("项目 {id} 不在项目库里"))
+}
+
+/// QuickJS 项目的第一个 Bot ID；必须由 `bots.json` 显式声明。
+fn quickjs_bot_id(library: &ProjectLibrary, id: &str) -> Result<hbot_core::BotId, String> {
+    let raw = library
+        .quickjs_bot_id(id)
+        .map_err(|error| format!("{error:#}"))?;
+    raw.parse::<hbot_core::BotId>()
+        .map_err(|error| format!("QuickJS 项目 {id} 的 bots.json 里 bot id 不是合法 UUID：{error}"))
+}
+
+/// 把核心的 `Response` 转成桌面命令的 `Result`；错误只走一条通道。
+fn ensure_response(action: &str, response: Response) -> Result<(), String> {
+    match response {
+        Response::Ok { .. } => Ok(()),
+        Response::Error { error } => {
+            Err(format!("{action}失败（{}）：{}", error.code, error.message))
+        }
+    }
+}
+
+/// 启动项目：进程型拉子进程，QuickJS 走核心 `project_open` + `bot_start`。
+///
+/// 两条路径都由 Rust 执行；桌面端不再有“QuickJS 只能看不能点”的禁用按钮。
+#[tauri::command]
+async fn botdeck_project_start(
+    app: AppHandle,
+    library: tauri::State<'_, Arc<ProjectLibrary>>,
+    id: String,
+) -> Result<ProjectEntry, String> {
+    let library = Arc::clone(library.inner());
+    let entry = project_entry(&library, &id)?;
+    match entry.runtime.as_str() {
+        "process" => library.start(&id).map_err(|error| format!("{error:#}")),
+        "quickjs" => {
+            let bot_id = quickjs_bot_id(&library, &id)?;
+            let host = app
+                .try_state::<Arc<DesktopHost>>()
+                .ok_or_else(|| "桌面核心未装配：setup 没有注册 DesktopHost".to_owned())?;
+            let host = Arc::clone(host.inner());
+
+            ensure_response(
+                "打开项目",
+                dispatch_on(
+                    &host,
+                    Command::ProjectOpen {
+                        path: entry.path.clone(),
+                    },
+                )
+                .await,
+            )?;
+            ensure_response(
+                "启动 QuickJS Bot",
+                dispatch_on(&host, Command::BotStart { bot_id }).await,
+            )?;
+            library
+                .mark_quickjs_online(&id)
+                .map_err(|error| format!("{error:#}"))?;
+            project_entry(&library, &id)
+        }
+        other => Err(format!(
+            "项目 {id} 的 runtime 是 `{other}`，项目库不知道该怎么启动"
+        )),
+    }
+}
+
+/// 停止项目：进程型按进程树收；QuickJS 走核心 `bot_stop`。
+#[tauri::command]
+async fn botdeck_project_stop(
+    app: AppHandle,
+    library: tauri::State<'_, Arc<ProjectLibrary>>,
+    id: String,
+) -> Result<ProjectEntry, String> {
+    let library = Arc::clone(library.inner());
+    let entry = project_entry(&library, &id)?;
+    match entry.runtime.as_str() {
+        "process" => library.stop(&id).map_err(|error| format!("{error:#}")),
+        "quickjs" => {
+            let bot_id = quickjs_bot_id(&library, &id)?;
+            let host = app
+                .try_state::<Arc<DesktopHost>>()
+                .ok_or_else(|| "桌面核心未装配：setup 没有注册 DesktopHost".to_owned())?;
+            let host = Arc::clone(host.inner());
+
+            ensure_response(
+                "停止 QuickJS Bot",
+                dispatch_on(&host, Command::BotStop { bot_id }).await,
+            )?;
+            library
+                .mark_quickjs_offline(&id)
+                .map_err(|error| format!("{error:#}"))?;
+            project_entry(&library, &id)
+        }
+        other => Err(format!(
+            "项目 {id} 的 runtime 是 `{other}`，项目库不知道该怎么停止"
+        )),
+    }
+}
+
+/// 项目日志末尾：只读项目库目录下的 `.hbot/run/<id>.log`。
+#[tauri::command]
+fn botdeck_project_log(
+    library: tauri::State<'_, Arc<ProjectLibrary>>,
+    id: String,
+    lines: Option<usize>,
+) -> Result<String, String> {
+    library
+        .log_tail(&id, lines.unwrap_or(200))
+        .map_err(|error| format!("{error:#}"))
+}
+
+/// 取走 BotDeck Agent 缓冲的事件。前端按 150–300ms 轮询，避免自己处理 Tauri
+/// event JS API；事件只保留 `agent.*` 与 `approval.request`。
+#[tauri::command]
+fn botdeck_agent_events(queue: tauri::State<'_, Arc<AgentEventQueue>>) -> Vec<Event> {
+    queue.drain()
+}
+
+/// Agent 事件的桌面缓冲：`EventBus` 的广播没有订阅者时会丢，而 BotDeck 的
+/// 前端是主动轮询。这里只缓冲与 Agent 直接相关的事件，别把 `bot.status` /
+/// `run.log` 也塞进来——那是 IDE 事件泵的职责。
+const AGENT_EVENT_CAP: usize = 4096;
+
+#[derive(Default)]
+struct AgentEventQueue {
+    events: Mutex<VecDeque<Event>>,
+}
+
+impl AgentEventQueue {
+    fn push(&self, event: Event) {
+        let mut events = self
+            .events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if events.len() >= AGENT_EVENT_CAP {
+            events.pop_front();
+        }
+        events.push_back(event);
+    }
+
+    fn drain(&self) -> Vec<Event> {
+        let mut events = self
+            .events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        events.drain(..).collect()
+    }
+}
+
+fn is_agent_event(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::AgentDelta { .. }
+            | Event::AgentStep { .. }
+            | Event::AgentDone { .. }
+            | Event::AgentTool { .. }
+            | Event::ApprovalRequest { .. }
+            | Event::AgentDiff { .. }
+    )
+}
+
+/// 后台订阅 Agent 事件并写入 [`AgentEventQueue`]。
+///
+/// 与 `spawn_event_pump` 并行存在：窗口事件泵负责 IDE 的 Tauri event，
+/// 这里负责 BotDeck 的轮询队列。两个订阅互不影响，UI 不需要自己处理 Tauri event JS API。
+fn spawn_agent_event_pump(queue: Arc<AgentEventQueue>, bus: Arc<EventBus>) {
+    tauri::async_runtime::spawn(async move {
+        let mut receiver = bus.subscribe();
+        loop {
+            match receiver.recv().await {
+                Ok(event) => {
+                    if is_agent_event(&event) {
+                        queue.push(event);
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "Agent 事件订阅落后，旧事件已丢弃");
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+}
+
 /// 给一个窗口起一条事件泵：`EventBus` → `window.emit(EVENT_CHANNEL)`。
 ///
 /// 每个窗口一条独立订阅（`broadcast::Receiver`），窗口关掉后接收端随任务结束
@@ -511,6 +723,27 @@ fn maybe_trigger_test_panic() {
 ///    创建之前（`tauri-2.12.5/src/app.rs`：先 `initialize_plugins` 再
 ///    `WebviewWindowBuilder::from_config`）。第二个实例在插件里就把参数交给第一个实例
 ///    并以 `0` 退出，**不会**再开一个 WebView、也不会再开一个数据库写入者。
+///
+/// 项目库根目录：开发时用仓库里的 `projects/`，安装后放应用数据目录。
+///
+/// `HBOT_PROJECTS_DIR` 优先，方便用户把项目放在任意盘；不做静默回退。
+fn projects_root(data_dir: &Path) -> PathBuf {
+    if let Ok(dir) = std::env::var("HBOT_PROJECTS_DIR") {
+        if !dir.trim().is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    if cfg!(debug_assertions) {
+        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let repo = crate_dir
+            .parent()
+            .and_then(Path::parent)
+            .unwrap_or(crate_dir);
+        return repo.join("projects");
+    }
+    data_dir.join("projects")
+}
+
 pub fn run() -> i32 {
     startup_trace::point("run_enter", "");
 
@@ -564,7 +797,16 @@ pub fn run() -> i32 {
         .plugin(CorePrefetchPlugin {
             host: early_host.clone(),
         })
-        .invoke_handler(tauri::generate_handler![dispatch, startup_mark])
+        .invoke_handler(tauri::generate_handler![
+            dispatch,
+            startup_mark,
+            botdeck_projects,
+            botdeck_project_create,
+            botdeck_project_start,
+            botdeck_project_stop,
+            botdeck_project_log,
+            botdeck_agent_events
+        ])
         .on_menu_event(shell::on_menu_event)
         .on_tray_icon_event(|app, event| shell::on_tray_icon_event(app, &event))
         .on_page_load(|webview, payload| {
@@ -636,7 +878,11 @@ pub fn run() -> i32 {
             };
             app.manage(Arc::clone(&host));
             startup_trace::point("host_managed", "");
-            botdeck::start(&handle, &data_dir);
+            let projects = projects_root(&data_dir);
+            tracing::info!(projects = %projects.display(), "项目库根目录");
+            app.manage(Arc::new(ProjectLibrary::new(projects)));
+            let agent_events = Arc::new(AgentEventQueue::default());
+            app.manage(Arc::clone(&agent_events));
 
             // 托盘菜单、关窗到托盘、退出按钮。托盘图标本身由 `tauri.conf.json` 的
             // `app.trayIcon` 在 `Builder::build()` 里建好，这里只挂菜单。
@@ -652,6 +898,7 @@ pub fn run() -> i32 {
 
             // 核心装配放后台任务：SQLite 打开 + 迁移不能挡住窗口首帧（§2.1）。
             let crash_dir = data_dir;
+            let agent_queue = Arc::clone(&agent_events);
             tauri::async_runtime::spawn(async move {
                 startup_trace::point("open_task_start", "");
                 match host.core().await {
@@ -659,6 +906,8 @@ pub fn run() -> i32 {
                         startup_trace::point("core_ready_observed", "");
                         attach_event_pumps(&handle, &core.state);
                         startup_trace::point("event_pumps_ready", "");
+                        spawn_agent_event_pump(agent_queue, Arc::clone(core.state.events()));
+                        startup_trace::point("agent_event_pump_ready", "");
                         // 事件泵起来之后再看上次有没有崩过：`EventBus` 是广播，
                         // 没有订阅者的事件会被丢掉，所以必须等订阅挂上再说。
                         crash::report_pending(crash_dir, Arc::clone(&core.state)).await;

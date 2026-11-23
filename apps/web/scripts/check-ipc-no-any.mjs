@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
 
-/** 受检文件（相对 apps/web）：IPC 的全部入口与适配层。 */
-const FILES = ['src/lib/ipc.ts', 'src/lib/ipc-tauri.ts']
+/** 受检文件（相对 apps/web）：Rust/Tauri 传输层。 */
+const FILES = ['src/projectsApi.ts', 'src/nativeAgentApi.ts']
 
 /**
  * 把注释、字符串与模板字面量的内容抹成空格（换行保留），这样后续的整词搜索

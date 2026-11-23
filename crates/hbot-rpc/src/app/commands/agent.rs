@@ -471,14 +471,17 @@ mod tests {
         let mut deltas = String::new();
         let mut steps = Vec::new();
         let mut tools = Vec::new();
+        let mut done = 0;
         while let Ok(event) = events.try_recv() {
             match event {
                 Event::AgentDelta { text, .. } => deltas.push_str(&text),
                 Event::AgentStep { step, .. } => steps.push(step),
                 Event::AgentTool { call, .. } => tools.push(call),
+                Event::AgentDone { .. } => done += 1,
                 _ => {}
             }
         }
+        assert_eq!(done, 1, "每个回合必须且只能有一条 agent.done");
 
         assert!(steps.contains(&0), "必须推过 agent.step：{steps:?}");
         assert_eq!(tools.len(), 1, "只该执行一个工具");

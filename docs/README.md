@@ -19,6 +19,7 @@
 | 五分钟装上并跑起来 | [quickstart-desktop.md](quickstart-desktop.md) |
 | 改代码前确认落点 | [03-directory.md](03-directory.md) + 各目录的 README.md |
 | 改能力面（6 组能力 / 4 类 bot） | [07-bot-runtime-blueprint.md](07-bot-runtime-blueprint.md) |
+| 看 BotDeck 桌面迁移到哪 | [11-botdeck-rust.md](11-botdeck-rust.md) —— 真实链路、已删除的旧 Node、还剩什么 |
 | 加插件式扩展 | [10-plugin-model.md](10-plugin-model.md) |
 
 规则冲突时以 `AGENTS.md` 与 [04-implementation-plan.md](04-implementation-plan.md) 为准，`HANDOFF.md` 只是快照。
@@ -38,6 +39,7 @@
 | [08-multi-host.md](08-multi-host.md) | 桌面 / 无头 / 手机三宿主的差异与手机端限制 |
 | [09-device-capability.md](09-device-capability.md) | C6 设备能力：闸只有一份、撤销要即时、审计不记内容 |
 | [10-plugin-model.md](10-plugin-model.md) | 插件模型：编译期 seam + 沙箱槽位，与 DSH-Cordis 的对照，为什么不做运行时 dlopen |
+| [11-botdeck-rust.md](11-botdeck-rust.md) | BotDeck Rust-first 迁移状态：真实链路、已删除的旧 Node 运行层、仍未实现的能力 |
 | [HANDOFF.md](HANDOFF.md) | 交接快照：当前 HEAD、闸门数字、剩余清单、卡住的外部条件 |
 | [pitfalls.md](pitfalls.md) | 踩过的坑全表（147 条）。每条都是实测过的，不是推测 |
 | [quickstart-desktop.md](quickstart-desktop.md) | 五分钟上手：装包 → 新建项目 → 试跑 → 看到回复 |

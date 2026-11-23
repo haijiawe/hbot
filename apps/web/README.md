@@ -1,55 +1,59 @@
-# `apps/web` — BotDeck 前端
+# `apps/web` — BotDeck 前端（React/TS）
 
-这是 BotDeck 的整套 UI：启动台、Bot 实例、巡检告警、运行日志、平台接入、能力中心、设置，以及「开发」模式下的 Bot 工坊、模板库、角色库和项目详情。HBot 原来的 IDE 外壳（ActivityBar / 编辑器 / Agent 栏 / 底部面板）已不再挂载。
+这是 BotDeck 的桌面 UI，只有一个产品面：**项目库 + 项目代码 Agent**。界面本身是 React/TS；
+所有数据和动作都经 `__TAURI_INTERNALS__.invoke` 进 Rust，不再请求 Node 的 8787/8788。
 
 ## 命令
 
 ```bash
 cd apps/web
 pnpm install
-pnpm run backend    # 先起 BotDeck 运行层：8787 + 8788
-pnpm run dev        # http://localhost:1420
-pnpm run build      # 生产构建
-pnpm run check      # tsc --noEmit && vite build
+pnpm run dev        # http://localhost:1420，浏览器预览没有 Tauri IPC
+pnpm run build      # 生成 dist/，由桌面壳内嵌
+pnpm run check      # tsc --noEmit && no-any 检查 && vitest && vite build
 ```
 
-`pnpm run backend` 实际执行仓库根目录的 `botdeck-runtime/start.mjs`，同时拉起：
-
-- `runtime/supervisor.mjs` → `127.0.0.1:8787`：Bot 进程管理、`/api/bots`、`/api/logs`、`/api/inspection`、`POST /api/agent`
-- `server/studio-api.mjs` → `127.0.0.1:8788`：Bot 工坊项目、文件、Agent 运行账本
-
-两个服务都允许跨域，前端直接请求本地端口，不依赖 Vite 代理。
+浏览器预览只用于看样式：项目库会明确显示“只在 Rust 桌面端可用”，不会回退到 mock 数据，也不会显示假按钮。
 
 ## 数据层
 
-默认是 **真实运行层**，不再安装 mock：
+- `src/projectsApi.ts`：`botdeck_projects` / `botdeck_project_create` / `botdeck_project_start` /
+  `botdeck_project_stop` / `botdeck_project_log`。
+- `src/nativeAgentApi.ts`：`dispatch`（`project_open` / `agent_send` / `agent_cancel` /
+  `agent_approve` / `edit_apply` / `edit_reject`）与 `botdeck_agent_events` 事件轮询。
+- `src/uiStore.ts`：只放 UI 状态（Agent 面板开合、命令面板、主题、toast），不放服务端数据。
 
-```dotenv
-VITE_BOTDECK_BACKEND=1
-VITE_RUNTIME_API=http://127.0.0.1:8787
-VITE_STUDIO_API=http://127.0.0.1:8788
-```
+没有 `VITE_RUNTIME_API` / `VITE_STUDIO_API`，没有 `fetch` 到 localhost，也没有 UI mock。
 
-- `src/store.ts` 的 `/api/*` 请求走 `VITE_RUNTIME_API`；启动台、实例、日志、Bot 对话、Agent 都是真实数据。
-- `src/inspectionApi.ts` / `src/adaptersApi.ts` / `src/studioApi.ts` 的 `/api`、`/studio-api` 同样指向本地运行层。
-- 右侧「Agent 控制台」调用 `POST /api/agent`，返回的是 BotDeck 原版集群控制 Agent：能解析「重启 / 停止 / 启动 / 巡检」意图，并给出真实 PID、端口、延迟、重启与崩溃次数；不是 HBot 的代码编辑 Agent。
-- 想回到浏览器内 mock：把 `VITE_BOTDECK_BACKEND` 设为 `0`，`src/ui-mock/install.ts` 会重新安装 `window.fetch` 拦截器。
+## 项目库
 
-## 与 HBot 后端的关系
+每个项目是 `projects/<文件夹>/`，清单是 `hbot.json`：
 
-- 保留：`crates/` 的 Rust/Tauri 后端、SQLite、RPC；它们是 HBot 原有的项目/文件/代码 Agent 能力，BotDeck UI 目前不调用。
-- 新增：仓库根目录 `botdeck-runtime/`，是 BotDeck 的 Node 运行层；`crates/hbot-desktop/src/botdeck.rs` 在桌面端启动时自动拉起它，退出时按进程树收掉。
-- 桌面端需要本机 Node 22+；可用 `HBOT_NODE` 指定 `node` 可执行文件路径。
-- 打包时 `botdeck-runtime` 会作为 Tauri resource 一起进安装包，但安装包不包含 Node 本体、平台凭据和模型 Key。
+- `runtime.kind = "process"`：Rust 用 `runtime.command` 拉起任意语言（Python / Node / Go / …）的子进程；
+- `runtime.kind = "quickjs"`（或只有 `entry`）：Rust 核心用 `project_open` + `bot_start` 在宿主内运行 TypeScript；
+  QuickJS 项目需要在 `bots.json` 里声明至少一个 bot，缺配置时启动会明确报错。
+
+前端展示真实路径、运行时、语言、平台、bot 数、PID 与进程日志；QuickJS 在线状态由 Rust 项目库登记，
+不伪造 PID。
+
+## 与旧 Node 运行层的关系
+
+旧 `botdeck-runtime/`（`supervisor.mjs` 8787 + `studio-api.mjs` 8788）已从仓库删除。
+它留下的 JSON 数据副本在 `%APPDATA%\hbot\legacy-botdeck-data-2026-11-24`，只用于迁移参考，不参与构建与运行。
+
+旧 Studio / 巡检 / 设置 / Bot 实例 / 平台 / 能力页面也随 Node 一起移除；这些功能没有 Rust 等价实现之前，
+不会再以“点得动但没效果”的形式出现在产品里。后续要做，必须在 Rust 侧先建命令与数据模型。
 
 ## 目录
 
 ```text
 src/
-  App.tsx          根壳：Sidebar + Header + 内容区 + AgentPanel
-  pages/           11 个页面（启动台 / 实例 / 巡检 / 工坊 / 角色 / 平台 / 能力 / 日志 / 设置 / Bot 详情 / 工坊项目）
-  components/      21 个共享组件与 6 个弹窗
-  styles/          7 个 CSS：tokens / base / app / runtime / studio / surfaces / inspection
-  ui-mock/         可选的浏览器内 mock 数据层
-  store.ts         zustand 单 store
+  App.tsx             根壳：Sidebar + Header + 项目库 + Agent
+  main.tsx            入口；只加载 tokens / base / app 三个样式
+  projectsApi.ts      Rust 项目库传输层
+  nativeAgentApi.ts   Rust Agent 传输层
+  uiStore.ts          轻量 UI store
+  pages/Projects.tsx  项目库
+  components/         Sidebar / Header / CommandPalette / NativeAgentPanel / Icon
+  generated/          Rust DTO 生成物（`cargo xtask gen`，不手改）
 ```

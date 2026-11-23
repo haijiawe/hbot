@@ -1,4 +1,4 @@
-//! `hbot` 二进制：`version` / `serve` / `check` / `replay`。
+//! `hbot` 二进制：`version` / `serve` / `check` / `run` / `replay`。
 //!
 //! 边界（`docs/03-directory.md` §2）：这里只做参数解析、进程生命周期与输出，
 //! 协议与传输在 [`hbot_rpc`]。
@@ -24,6 +24,7 @@ pub mod check;
 pub mod cli;
 pub mod fixture;
 pub mod replay;
+pub mod run;
 pub mod serve;
 pub mod token;
 pub mod version;
@@ -31,7 +32,7 @@ pub mod version;
 pub use check::{CheckReport, check_project};
 pub use cli::{
     CheckArgs, Cli, Command, FixtureArgs, FixtureCommand, FixtureRunArgs, FixtureSaveArgs,
-    ReplayArgs, ServeArgs, TokenArgs,
+    ReplayArgs, RunArgs, ServeArgs, TokenArgs,
 };
 // 夹具的实现在 `hbot-replay::fixture`（与 IDE 的两条命令共用一份）；重导出理由同下一行。
 pub use hbot_replay::{FixtureEntry, FixtureError, FixtureRunReport, SavedFixture};
@@ -101,6 +102,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<Outcome> {
                 Ok(Outcome::Failure)
             }
         }
+        Command::Run(args) => run::run(&args.project_dir).await,
         Command::Serve(args) => {
             serve::run(args).await?;
             Ok(Outcome::Success)
