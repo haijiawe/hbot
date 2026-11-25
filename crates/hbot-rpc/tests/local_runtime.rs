@@ -609,3 +609,23 @@ async fn scaffolded_project_runs_end_to_end_without_network() {
 
     assert_ok(&harness.stop().await);
 }
+
+/// 源码从未编译成功过时，`bot_start` 必须当场失败：
+/// 不能报 Ok、库里写 running，把编译错误留到第一条消息才暴露。
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bot_start_rejects_source_that_never_compiled() {
+    let config = Harness::local_config();
+    let harness = Harness::new("broken-start", "defineBot({", Some(&config)).await;
+
+    let (code, message) = error_of(&harness.start().await);
+    assert_eq!(code, -32002, "首次编译失败应按 invalid 返回：{message}");
+    assert!(
+        message.contains("编译失败"),
+        "错误文案要带真实原因：{message}"
+    );
+    assert_eq!(
+        harness.status().as_deref(),
+        Some("error"),
+        "失败的 bot 不能留在 running"
+    );
+}

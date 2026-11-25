@@ -303,12 +303,12 @@
     两者的预算也不同：`onStart` 用 `limits.handlerMs`，`onStop` 用 `hbot_core::STOP_BUDGET`（5 秒，
     因为「不能拖住停机」比「不能拖住会话」更硬）。
 
-88. **编译失败时生命周期钩子要跳过，不能让 `bot_start` 因此失败**（2026-11-19，被 `bot_runtime`
-    的 `compile_error_is_reported_and_inbound_stays_unprocessed` 抓出来的）。`run_lifecycle` 第一句
-    是 `compiled()`，如果把它 `?` 出去，一个 typo 就让 `bot_start` 永久失败 —— 而用户修好代码后
-    没有任何路径能让它恢复。正确形状：`compiled()` 失败只 `warn` 一行并返回 `Ok`，让 bot 起着、
-    消息留在未处理、改好代码自动重试（与坑 24 同一条纪律）。**通用判据**：任何接在 `bot_start`
-    路径上的新步骤，都要先想「用户代码坏了会不会把它永久挡住」。
+88. **编译失败时生命周期钩子要跳过；但「从未成功过」必须让 `bot_start` 当场失败**（2026-11-19，
+    2026-11-26 修正边界）。`run_lifecycle` 第一句是 `compiled()`：有 last-good 时它返回上一版，
+    启动继续、消息仍走上一版（坑 24）；**没有 last-good**（源码从来没编译成功过）时它返回 `Err`，
+    `Start` 必须原样返回，不能报 Ok 再写 running。`Stop` 仍只 `warn` 并跳过，不阻断停机。
+    否则用户会看到「运行中」，错误却要等第一条消息才出现。**通用判据**：任何接在 `bot_start`
+    路径上的新步骤，都要先想「用户代码坏了会不会把它永久挡住」；有 last-good 的兜底才允许继续。
 
 89. **生成代码可写的持久状态只有三个口子，`sql` 的隔离靠「一个 bot 一个库文件」而不是 `WHERE bot_id = ?`**（2026-11-20，`C2.sql` 落地时定）。表名前缀或 `WHERE bot_id = ?` 都要求「每一处都记得加」，漏一处就是**静默**跨 bot 越权：A 的 `DELETE FROM users` 抹掉 B 的数据，日志里只看到一句正常 SQL。现在库文件是 `<data_dir>/bot_sql/<bot_id>.db`，别的 bot 的表根本不在这个连接的命名空间里，越权在**物理上**不可能。代价是每 bot 一个文件，相对越权可以忽略。
 

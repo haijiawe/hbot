@@ -1743,9 +1743,11 @@ impl SandboxHandler {
     ) -> Result<(), HbotError> {
         // 编译不出来就不跑：`onStart` 是「初始化一份能跑的代码」，现在没有代码可初始化。
         //
-        // **不能把这件事报成启动失败**（`AGENTS.md` 坑 24）：一个 typo 会让 bot_start 永久
-        // 失败，而用户修好代码后没有任何路径能让它恢复 —— 编译错误的正确形状是「bot 起着、
-        // 消息留在未处理、改好代码自动重试」。`compiled()` 自己已经写了编译失败的错误日志。
+        // `compiled()` 已经分好了两种情况：有 last-good 就返回上一版（启动继续），
+        // 从没编译成功过才返回 `Err`。后者发生在 `Start` 时必须原样返回 —— 否则
+        // `bot_start` 会报成功、库里写 running，而第一条消息才暴露编译错误
+        // （`AGENTS.md` 坑 24 的「只有从没成功过才真报错」）。`Stop` 不阻断停机，
+        // 失败交给调用方落日志。
         let (fingerprint, project) = match self.compiled().await {
             Ok(pair) => pair,
             Err(error) => {
@@ -1753,8 +1755,11 @@ impl SandboxHandler {
                     bot = %self.bot_id,
                     hook = phase.hook_name(),
                     error = %error,
-                    "编译失败，跳过生命周期钩子（bot 继续等用户修代码）"
+                    "编译失败，跳过生命周期钩子"
                 );
+                if matches!(phase, hbot_core::LifecyclePhase::Start) {
+                    return Err(error);
+                }
                 return Ok(());
             }
         };

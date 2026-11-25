@@ -801,7 +801,7 @@ async fn passive_reply_context_survives_restart() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn compile_error_is_reported_and_inbound_stays_unprocessed() {
+async fn compile_error_before_start_is_reported_and_bot_is_not_running() {
     let harness = Harness::new(
         "compile-error",
         HANDLER_BROKEN,
@@ -809,34 +809,52 @@ async fn compile_error_is_reported_and_inbound_stays_unprocessed() {
         false,
     )
     .await;
-    assert_ok(&harness.start().await);
 
-    assert_ok(&harness.inject("ping").await);
+    let response = harness.start().await;
+    let error = match &response {
+        Response::Error { error } => error,
+        Response::Ok { .. } => panic!("源码从未编译成功过时，bot_start 不能返回 Ok"),
+    };
+    assert_eq!(
+        error.code, -32002,
+        "首次编译失败应按 invalid 返回：{}",
+        error.message
+    );
+    assert!(
+        error.message.contains("HBOT_BARE_IMPORT"),
+        "启动错误要带真实编译原因：{}",
+        error.message
+    );
 
-    wait_for("失败日志落库", || {
+    // 必须落错误日志，并让状态留在 error，而不是 running。
+    assert!(
         harness
             .logs()
             .iter()
-            .any(|row| row.level == "error" && row.line.contains("HBOT_BARE_IMPORT"))
-    })
-    .await;
-
-    // 关键的"不许假装成功"：inbound 仍未被处理，也没有伪造回复。
-    assert_eq!(
-        harness.unprocessed_inbound(),
-        1,
-        "编译失败必须留下未处理的 inbound"
+            .any(|row| row.level == "error" && row.line.contains("HBOT_BARE_IMPORT")),
+        "编译错误必须进 logs"
     );
     assert!(
-        harness.pending_outbound().is_empty(),
-        "编译失败不该产生回复"
+        !harness.state.bots().is_running(&harness.bot),
+        "启动失败不能留在 registry"
     );
-    assert!(harness.factory.sent().is_empty(), "编译失败不该调用发送");
+    assert_eq!(
+        harness
+            .store()
+            .get_bot_status(&harness.bot)
+            .expect("读 bot 状态")
+            .map(|row| row.status)
+            .as_deref(),
+        Some("error"),
+        "启动失败的 bot 状态应为 error"
+    );
 
-    // 机器人仍在运行（一次失败只是计入连续失败，不自动停）。
-    assert!(harness.state.bots().is_running(&harness.bot));
+    // 没有消息进来，也不该伪造任何出站。
+    assert_eq!(harness.unprocessed_inbound(), 0);
+    assert!(harness.pending_outbound().is_empty());
+    assert!(harness.factory.sent().is_empty(), "启动失败不该调用发送");
 
-    // logs_tail 能把这条错误取出来（最新 limit 行、数组内从旧到新）。
+    // logs_tail 能把这条启动错误取出来。
     let tail = harness
         .dispatcher
         .dispatch(Command::LogsTail {
@@ -849,13 +867,12 @@ async fn compile_error_is_reported_and_inbound_stays_unprocessed() {
         Response::Error { error } => panic!("logs_tail 失败 {}：{}", error.code, error.message),
     };
     let rows = data.as_array().expect("logs_tail 返回数组");
-    assert!(!rows.is_empty());
     assert!(
         rows.iter().any(|row| row["line"]
             .as_str()
             .unwrap_or_default()
             .contains("HBOT_BARE_IMPORT")),
-        "logs_tail 应该包含编译错误：{rows:?}"
+        "logs_tail 应该包含启动编译错误：{rows:?}"
     );
 
     harness.shutdown().await;
