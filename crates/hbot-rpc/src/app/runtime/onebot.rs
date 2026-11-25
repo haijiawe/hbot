@@ -52,6 +52,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use hbot_adapters::AdapterError;
+use hbot_adapters::HeartbeatMetrics;
 use hbot_adapters::platforms::onebot::{
     ConnectedSession, LIFECYCLE_CONFIRM_WINDOW, OneBotClient, OneBotConfig, probe_session,
 };
@@ -103,6 +104,8 @@ pub struct OneBotAdapter {
     last_activity: Arc<Mutex<Option<Instant>>>,
     /// 最近一次启动探测的连接耗时（毫秒）；只测握手，不是实时 RTT。
     connect_latency: Mutex<Option<Duration>>,
+    /// 客户端协议层 `Ping`→`Pong` 的最近往返槽位；`subscribe` 前为 `None`。
+    heartbeat: Mutex<Option<Arc<HeartbeatMetrics>>>,
 }
 
 impl OneBotAdapter {
@@ -138,6 +141,7 @@ impl OneBotAdapter {
             reader: Mutex::new(None),
             last_activity: Arc::new(Mutex::new(None)),
             connect_latency: Mutex::new(None),
+            heartbeat: Mutex::new(None),
         })
     }
 
@@ -184,18 +188,23 @@ impl BotAdapter for OneBotAdapter {
 
     fn health(&self) -> hbot_bot::AdapterHealth {
         let endpoint = hbot_bot::sanitize_endpoint(&self.ws_url);
+        let heartbeat_rtt = lock(&self.heartbeat)
+            .as_ref()
+            .and_then(|metrics| metrics.last_rtt_ms());
         if lock(&self.actions).is_some() {
             hbot_bot::AdapterHealth::connected("动作句柄就绪，事件读任务在跑")
                 .with_endpoint(endpoint)
                 .with_connections(Some(1))
                 .with_last_activity(*lock(&self.last_activity))
                 .with_connect_latency(*lock(&self.connect_latency))
+                .with_heartbeat_rtt_ms(heartbeat_rtt)
         } else {
             hbot_bot::AdapterHealth::disconnected("尚未订阅，未连接 OneBot 端点")
                 .with_endpoint(endpoint)
                 .with_connections(Some(0))
                 .with_last_activity(*lock(&self.last_activity))
                 .with_connect_latency(*lock(&self.connect_latency))
+                .with_heartbeat_rtt_ms(heartbeat_rtt)
         }
     }
 
@@ -218,6 +227,8 @@ impl BotAdapter for OneBotAdapter {
         let mut client = OneBotClient::start_with_session(self.config.clone(), session)
             .map_err(HbotError::from)?;
         *lock(&self.actions) = Some(client.action_handle());
+        // client 随后被移进读者任务；在移交之前 clone 出只读槽位。
+        *lock(&self.heartbeat) = Some(client.heartbeat_metrics());
 
         let self_id = self.self_id;
         let last_activity = Arc::clone(&self.last_activity);

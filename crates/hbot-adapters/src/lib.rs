@@ -67,6 +67,7 @@
 
 pub mod clock;
 pub mod error;
+pub mod heartbeat;
 pub mod http;
 pub mod normalize;
 pub mod platforms;
@@ -76,6 +77,7 @@ mod tls;
 
 pub use clock::SystemClock;
 pub use error::AdapterError;
+pub use heartbeat::HeartbeatMetrics;
 pub use http::{
     FetchOptions, HttpTarget, Scheme, http_fetch, http_fetch_with, is_blocked_ip, parse_target,
 };

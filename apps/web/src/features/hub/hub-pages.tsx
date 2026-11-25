@@ -608,7 +608,7 @@ export function HubPlatforms() {
           <h1 className="bd-title">平台接入</h1>
           <p className="bd-sub">
             已登记 Bot 的 `platform`，加上适配器自报的连接状态（`adapter_list`）。
-            端点只显示脱敏后的 scheme/host/path（去 userinfo、query、fragment），连接数与最近活动按适配器真实可读的信号展示；
+            端点只显示脱敏后的 scheme/host/path（去 userinfo、query、fragment），连接数、最近活动与心跳往返按适配器真实可读的信号展示；
             没有这个读数的平台明确写“不适用”，不画假心跳。
           </p>
         </div>
@@ -664,6 +664,10 @@ export function HubPlatforms() {
                       adapter === undefined || adapter.connectLatencyMs === null
                         ? '连接耗时 不适用'
                         : `连接耗时 ${adapter.connectLatencyMs} ms`
+                    const heartbeatRtt =
+                      adapter === undefined || adapter.heartbeatRttMs === null
+                        ? '心跳 RTT 不适用'
+                        : `心跳 RTT ${adapter.heartbeatRttMs} ms`
                     return (
                       <li key={bot.botId}>
                         <span className={statusDotClass(bot.status)} aria-hidden="true" />
@@ -677,14 +681,15 @@ export function HubPlatforms() {
                         </small>
                         {adapter?.endpoint ? <small>端点 {adapter.endpoint}</small> : null}
                         <small>{connections} · {activity} · {latency}</small>
+                        <small>{heartbeatRtt}</small>
                         {adapter?.detail ? <small>{adapter.detail}</small> : null}
                       </li>
                     )
                   })}
                 </ul>
                 <p className="bd-note">
-                  连接状态、端点、连接数与最近活动都由适配器 `health()` 自报；没有这个
-                  读数的平台写“不适用”，凭据内容永远不进 UI。
+                  连接状态、端点、连接数、最近活动与心跳往返都由适配器 `health()` 自报；
+                  没有这个读数的平台写“不适用”，凭据内容永远不进 UI。
                 </p>
               </section>
             )

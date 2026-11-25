@@ -134,10 +134,15 @@ async fn heartbeats_follow_the_server_interval_and_carry_the_last_seq() {
     assert_eq!(beat["d"], 7, "heartbeat payload must be the latest seq");
 
     // 回 ACK 后继续心跳（收到 op:11 不退出会话）。
+    let metrics = client.heartbeat_metrics();
     conn.send_json(&support::heartbeat_ack_frame()).await;
     let beat = conn.recv_json().await;
     assert_eq!(beat["op"], 1);
     assert_eq!(beat["d"], 7);
+    assert!(
+        metrics.last_rtt_ms().is_some(),
+        "op:11 ACK 之后必须留下心跳往返读数"
+    );
     conn.send_json(&support::heartbeat_ack_frame()).await;
 
     // 会话还活着：先收掉第一条消息（它的 `s` 已经把 last_seq 推到 7），再推一条新的。

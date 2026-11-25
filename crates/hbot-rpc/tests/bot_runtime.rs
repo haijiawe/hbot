@@ -126,6 +126,7 @@ impl BotAdapter for FakeAdapter {
                 .with_endpoint("ws://127.0.0.1:3001/")
                 .with_connections(Some(1))
                 .with_connect_latency(Some(Duration::from_millis(7)))
+                .with_heartbeat_rtt_ms(Some(28))
         } else {
             hbot_bot::AdapterHealth::disconnected("fake 尚未订阅")
                 .with_endpoint("ws://127.0.0.1:3001/")
@@ -508,6 +509,7 @@ async fn adapter_list_reports_stopped_then_adapter_health() {
     assert_eq!(before[0].connections, None);
     assert_eq!(before[0].last_activity_age_sec, None);
     assert_eq!(before[0].connect_latency_ms, None);
+    assert_eq!(before[0].heartbeat_rtt_ms, None);
 
     assert_ok(&harness.start().await);
     let running = match harness.adapters().await {
@@ -525,6 +527,7 @@ async fn adapter_list_reports_stopped_then_adapter_health() {
     assert_eq!(running[0].endpoint.as_deref(), Some("ws://127.0.0.1:3001/"));
     assert_eq!(running[0].connections, Some(1));
     assert_eq!(running[0].connect_latency_ms, Some(7));
+    assert_eq!(running[0].heartbeat_rtt_ms, Some(28));
     assert_eq!(running[0].last_activity_age_sec, None);
 
     harness.shutdown().await;

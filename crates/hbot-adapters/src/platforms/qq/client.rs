@@ -66,6 +66,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
 use crate::error::AdapterError;
+use crate::heartbeat::HeartbeatMetrics;
 use crate::normalize::NormalizedInbound;
 use crate::platforms::qq::api::ApiClient;
 use crate::platforms::qq::auth::TokenProvider;
@@ -101,6 +102,8 @@ pub struct QqClient {
     cancel: watch::Sender<bool>,
     task: Option<JoinHandle<()>>,
     sender: QqSender,
+    /// 最近一次 `op:1` → `op:11` 心跳 ACK 的往返。
+    heartbeat: Arc<HeartbeatMetrics>,
 }
 
 impl QqClient {
@@ -120,12 +123,20 @@ impl QqClient {
         let sender = QqSender::new(Arc::clone(&api), config.msg_seq_capacity());
         let (events_tx, events) = mpsc::channel(config.event_capacity());
         let (cancel, cancel_rx) = watch::channel(false);
-        let task = tokio::spawn(supervise(config, api, events_tx, cancel_rx));
+        let heartbeat = Arc::new(HeartbeatMetrics::new());
+        let task = tokio::spawn(supervise(
+            config,
+            api,
+            events_tx,
+            cancel_rx,
+            Arc::clone(&heartbeat),
+        ));
         Ok(Self {
             events,
             cancel,
             task: Some(task),
             sender,
+            heartbeat,
         })
     }
 
@@ -140,6 +151,14 @@ impl QqClient {
     /// 取一个可 clone 的被动回复发送器（可以交给别的任务长期持有）。
     pub fn sender(&self) -> QqSender {
         self.sender.clone()
+    }
+
+    /// 最近一次 `op:1` → `op:11` 心跳 ACK 的观测槽位。
+    ///
+    /// 适配器在把 client 移交给读者任务之前 clone 一份；`None` 表示还没收到过
+    /// ACK（连接刚建或网关没回），不是“0 ms”。
+    pub fn heartbeat_metrics(&self) -> Arc<HeartbeatMetrics> {
+        Arc::clone(&self.heartbeat)
     }
 
     /// 按入站消息的会话自动选被动回复路径（见 [`QqSender::reply`]）。
@@ -218,6 +237,7 @@ async fn supervise(
     api: Arc<ApiClient>,
     events: mpsc::Sender<NormalizedInbound>,
     mut cancel: watch::Receiver<bool>,
+    heartbeat: Arc<HeartbeatMetrics>,
 ) {
     let mut state = SessionState::default();
     let mut attempt: u32 = 0;
@@ -225,7 +245,7 @@ async fn supervise(
         if *cancel.borrow() {
             return;
         }
-        let outcome = session(&config, &api, &events, &mut cancel, &mut state).await;
+        let outcome = session(&config, &api, &events, &mut cancel, &mut state, &heartbeat).await;
         let (error, had_activity) = match outcome {
             SessionOutcome::Cancelled => return,
             SessionOutcome::Ended {
@@ -268,6 +288,7 @@ async fn session(
     events: &mpsc::Sender<NormalizedInbound>,
     cancel: &mut watch::Receiver<bool>,
     state: &mut SessionState,
+    heartbeat: &HeartbeatMetrics,
 ) -> SessionOutcome {
     let mut had_activity = false;
 
@@ -316,6 +337,7 @@ async fn session(
     let ack_timeout = config.heartbeat_timeout().unwrap_or(interval * 2);
     let mut next_beat = Instant::now() + interval;
     let mut ack_deadline: Option<Instant> = None;
+    let mut pending_beat_at: Option<Instant> = None;
 
     loop {
         let wake = match ack_deadline {
@@ -345,12 +367,14 @@ async fn session(
                     if let Err(error) = write_frame(&mut write, &payload).await {
                         return SessionOutcome::ended(Some(error), had_activity);
                     }
+                    let sent_at = Instant::now();
                     // 看门狗只从**第一条未被 ACK 的心跳**开始计时：后续心跳不能把
                     // 截止时间一直往后推，否则永远等不到超时、连接静默假死。
                     if ack_deadline.is_none() {
-                        ack_deadline = Some(Instant::now() + ack_timeout);
+                        ack_deadline = Some(sent_at + ack_timeout);
+                        pending_beat_at = Some(sent_at);
                     }
-                    next_beat = Instant::now() + interval;
+                    next_beat = sent_at + interval;
                 }
             }
             message = read.next() => {
@@ -434,6 +458,9 @@ async fn session(
                         }
                     }
                     OP_HEARTBEAT_ACK => {
+                        if let Some(sent_at) = pending_beat_at.take() {
+                            heartbeat.record(Instant::now().duration_since(sent_at));
+                        }
                         ack_deadline = None;
                     }
                     OP_HEARTBEAT => {
@@ -442,9 +469,11 @@ async fn session(
                         if let Err(error) = write_frame(&mut write, &payload).await {
                             return SessionOutcome::ended(Some(error), had_activity);
                         }
+                        let sent_at = Instant::now();
                         // 这次也算「一个未 ACK 的心跳」，但同样不延长已有的截止时间。
                         if ack_deadline.is_none() {
-                            ack_deadline = Some(Instant::now() + ack_timeout);
+                            ack_deadline = Some(sent_at + ack_timeout);
+                            pending_beat_at = Some(sent_at);
                         }
                     }
                     OP_RECONNECT => {

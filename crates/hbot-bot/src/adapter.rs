@@ -90,6 +90,11 @@ pub struct AdapterHealth {
     pub last_activity_age_sec: Option<u64>,
     /// 最近一次连接/探测耗时（毫秒）；只测到这里，不代表当前网络 RTT。
     pub connect_latency_ms: Option<u64>,
+    /// 最近一次**协议心跳**往返（毫秒）；`None` 表示还没测到或不适用。
+    ///
+    /// OneBot = 客户端主动 WS `Ping` → 对端 `Pong`；QQ 官方 = `op:1` Heartbeat →
+    /// `op:11` Heartbeat ACK。启动 probe 的 `connect_latency_ms` 不是这个值。
+    pub heartbeat_rtt_ms: Option<u64>,
 }
 
 impl AdapterHealth {
@@ -141,6 +146,12 @@ impl AdapterHealth {
     pub fn with_connect_latency(mut self, elapsed: Option<std::time::Duration>) -> Self {
         self.connect_latency_ms =
             elapsed.map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX));
+        self
+    }
+
+    /// 最近一次协议心跳往返；`None` 表示还没测到或不适用。
+    pub fn with_heartbeat_rtt_ms(mut self, rtt_ms: Option<u64>) -> Self {
+        self.heartbeat_rtt_ms = rtt_ms;
         self
     }
 }
@@ -221,9 +232,12 @@ mod tests {
         let health = AdapterHealth::connected("已连接")
             .with_endpoint("ws://127.0.0.1:3001/")
             .with_connections(Some(1))
-            .with_connect_latency(Some(std::time::Duration::from_millis(42)));
+            .with_connect_latency(Some(std::time::Duration::from_millis(42)))
+            .with_heartbeat_rtt_ms(Some(28));
         assert_eq!(health.connections, Some(1));
         assert_eq!(health.connect_latency_ms, Some(42));
+        assert_eq!(health.heartbeat_rtt_ms, Some(28));
         assert_eq!(health.last_activity_age_sec, None);
+        assert_eq!(unknown.heartbeat_rtt_ms, None, "没有读数就是 None，不是 0");
     }
 }

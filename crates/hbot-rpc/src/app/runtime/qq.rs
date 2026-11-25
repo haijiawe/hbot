@@ -53,6 +53,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use hbot_adapters::AdapterError;
+use hbot_adapters::HeartbeatMetrics;
 use hbot_adapters::qq::{
     NormalizedInbound, QqClient, QqConfig, QqSender, SendReceipt, probe_access_token,
 };
@@ -141,6 +142,8 @@ pub struct QqAdapter {
     last_activity: Arc<Mutex<Option<Instant>>>,
     /// 最近一次启动 token 探测耗时（毫秒）；不是网关心跳 RTT。
     connect_latency: Mutex<Option<Duration>>,
+    /// 客户端 `op:1`→`op:11` ACK 的最近往返槽位；`subscribe` 前为 `None`。
+    heartbeat: Mutex<Option<Arc<HeartbeatMetrics>>>,
 }
 
 impl QqAdapter {
@@ -162,6 +165,7 @@ impl QqAdapter {
             subscribed: AtomicBool::new(false),
             last_activity: Arc::new(Mutex::new(None)),
             connect_latency: Mutex::new(None),
+            heartbeat: Mutex::new(None),
         })
     }
 
@@ -227,16 +231,21 @@ impl BotAdapter for QqAdapter {
         // WS 连接数（客户端内部私有），所以 `connections` 保持 `None`，不用 1
         // 冒充“一条长连接”。
         let endpoint = hbot_bot::sanitize_endpoint(self.config.api_base());
+        let heartbeat_rtt = lock(&self.heartbeat)
+            .as_ref()
+            .and_then(|metrics| metrics.last_rtt_ms());
         if lock(&self.reply).is_some() {
             hbot_bot::AdapterHealth::connected("被动回复端口就绪，网关由客户端监督重连")
                 .with_endpoint(endpoint)
                 .with_last_activity(*lock(&self.last_activity))
                 .with_connect_latency(*lock(&self.connect_latency))
+                .with_heartbeat_rtt_ms(heartbeat_rtt)
         } else {
             hbot_bot::AdapterHealth::disconnected("尚未订阅，未取得网关 token")
                 .with_endpoint(endpoint)
                 .with_last_activity(*lock(&self.last_activity))
                 .with_connect_latency(*lock(&self.connect_latency))
+                .with_heartbeat_rtt_ms(heartbeat_rtt)
         }
     }
 
@@ -265,8 +274,9 @@ impl BotAdapter for QqAdapter {
             HbotError::from(error)
         })?;
         // 出站端口在 client 被移交给读者任务之前取出来（`QqSender` 是 Clone + 内部有界
-        // channel，不借用 client）。
+        // channel，不借用 client）。心跳槽位同样在移交前 clone。
         *lock(&self.reply) = Some(Arc::new(client.sender()));
+        *lock(&self.heartbeat) = Some(client.heartbeat_metrics());
 
         let (tx, rx) = mpsc::channel::<PlatformEvent>(ADAPTER_EVENT_CAPACITY);
         let last_activity = Arc::clone(&self.last_activity);

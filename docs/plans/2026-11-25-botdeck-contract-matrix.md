@@ -15,7 +15,7 @@
 | PID / CPU / 内存 / 运行时长（宿主进程） | `host_process` → `HostProcessView`（同进程，5s 轮询） | 已有 |
 | Bot 端口 / 网络延迟 | 无来源（`BotSnapshot` 不含，宿主指标也不含） | **缺**：UI 显示 `—`，不补 0 |
 | 消息流 | `run.log` / `logs_tail` → `RunLog` | 已有 |
-| 平台分组 | `BotSummary.platform` + `adapter_list` 的适配器连接状态 | 已有；第六批补了脱敏端点 / 连接数 / 最近活动 / 启动握手耗时，实时心跳仍缺 |
+| 平台分组 | `BotSummary.platform` + `adapter_list` 的适配器连接状态 | 已有；第六批补了脱敏端点 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT |
 | 预览模式 / 只看失败 | `RunLog` + `lib/log-filter.ts`（纯前端） | 已有 |
 
 ## 2. 巡检告警（inspection）

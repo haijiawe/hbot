@@ -57,9 +57,16 @@ use super::message::outbound_json;
 use super::normalize::{NormalizedInbound, normalize};
 use super::send::{ActionSender, BoxFuture};
 use crate::error::AdapterError;
+use crate::heartbeat::HeartbeatMetrics;
 
 /// 默认心跳超时：OneBot 实现一般 30s 一次 heartbeat，留 1.5 倍余量。
 pub const DEFAULT_HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// 默认主动 `Ping` 间隔：用来测真实协议往返，不替代 45s 的活证看门狗。
+///
+/// 30s 一次空 `Ping` 的流量可以忽略；对端不回 `Pong` 时只表现为 RTT 读数为
+/// `None`，不会把连接判死（判死仍只看 [`HeartbeatWatchdog`]）。
+pub const DEFAULT_RTT_PING_INTERVAL: Duration = Duration::from_secs(30);
 
 /// 默认事件通道容量（与 `docs/02-architecture.md` §4 的会话队列同量级）。
 pub const DEFAULT_EVENT_CAPACITY: usize = 1024;
@@ -95,6 +102,11 @@ pub struct OneBotConfig {
     pub access_token: Option<String>,
     /// 心跳超时；`None` 表示不启用（例如对接不发 heartbeat 的实现）。
     pub heartbeat_timeout: Option<Duration>,
+    /// 主动 `Ping` 间隔；`Duration::ZERO` 关闭主动测往返。
+    ///
+    /// 这只影响 [`crate::HeartbeatMetrics`] 里“最近心跳 RTT”这个读数，
+    /// **不参与** `heartbeat_timeout` 的判死：对端不回 `Pong` 不会导致重连。
+    pub rtt_ping_interval: Duration,
     /// 连接/握手超时；`None` 表示不设上限（不推荐，仅在调试时用）。
     pub connect_timeout: Option<Duration>,
     /// 追加的信任根（DER 编码的证书），用于私有 CA / 自签部署。
@@ -120,6 +132,7 @@ impl OneBotConfig {
             ws_url: ws_url.into(),
             access_token: None,
             heartbeat_timeout: Some(DEFAULT_HEARTBEAT_TIMEOUT),
+            rtt_ping_interval: DEFAULT_RTT_PING_INTERVAL,
             connect_timeout: Some(DEFAULT_CONNECT_TIMEOUT),
             extra_root_certificates: Vec::new(),
             event_capacity: DEFAULT_EVENT_CAPACITY,
@@ -139,6 +152,14 @@ impl OneBotConfig {
     /// 设置心跳超时；`None` 关闭心跳检测。
     pub fn with_heartbeat_timeout(mut self, timeout: Option<Duration>) -> Self {
         self.heartbeat_timeout = timeout;
+        self
+    }
+
+    /// 设置主动 `Ping` 间隔；`Duration::ZERO` 关闭主动测往返。
+    ///
+    /// 正常不需要改：默认 30s。测试压到毫秒级时用这个显式覆盖。
+    pub fn with_rtt_ping_interval(mut self, interval: Duration) -> Self {
+        self.rtt_ping_interval = interval;
         self
     }
 
@@ -197,6 +218,7 @@ impl fmt::Debug for OneBotConfig {
                 &self.access_token.as_ref().map(|_| "<redacted>"),
             )
             .field("heartbeat_timeout", &self.heartbeat_timeout)
+            .field("rtt_ping_interval", &self.rtt_ping_interval)
             .field("connect_timeout", &self.connect_timeout)
             // 只打张数：证书是几百字节的二进制，进日志既无用也难读。
             .field(
@@ -356,6 +378,8 @@ pub struct OneBotClient {
     actions: ActionHandle,
     events: mpsc::Receiver<NormalizedInbound>,
     cancel: watch::Sender<bool>,
+    /// 最近一次主动 `Ping` → `Pong` 的往返；适配器只读这个槽位。
+    heartbeat: Arc<HeartbeatMetrics>,
     /// supervisor 任务；`Option` 是为了 `shutdown` 里能把它取出来 await
     /// （带 `Drop` 的类型不能直接移出字段）。
     task: Option<JoinHandle<()>>,
@@ -409,7 +433,15 @@ impl OneBotClient {
         let (actions_tx, actions_rx) = mpsc::channel(config.action_capacity);
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let next_echo = Arc::new(AtomicU64::new(0));
-        let task = tokio::spawn(supervise(config, events_tx, actions_rx, cancel_rx, initial));
+        let heartbeat = Arc::new(HeartbeatMetrics::new());
+        let task = tokio::spawn(supervise(
+            config,
+            events_tx,
+            actions_rx,
+            cancel_rx,
+            initial,
+            Arc::clone(&heartbeat),
+        ));
         Ok(Self {
             actions: ActionHandle {
                 tx: actions_tx,
@@ -417,6 +449,7 @@ impl OneBotClient {
             },
             events: events_rx,
             cancel: cancel_tx,
+            heartbeat,
             task: Some(task),
         })
     }
@@ -438,6 +471,14 @@ impl OneBotClient {
     /// 可克隆的动作句柄（交给 [`super::send::OutboundSender`] 用）。
     pub fn action_handle(&self) -> ActionHandle {
         self.actions.clone()
+    }
+
+    /// 最近一次主动 `Ping` → `Pong` 的观测槽位。
+    ///
+    /// 适配器在把 client 移交给读者任务之前 clone 一份；读到的 `None` 表示
+    /// 连接刚建立或对端不回 `Pong`，不是“0 ms”。
+    pub fn heartbeat_metrics(&self) -> Arc<HeartbeatMetrics> {
+        Arc::clone(&self.heartbeat)
     }
 
     /// 发送群消息。
@@ -633,6 +674,7 @@ async fn supervise(
     mut actions_rx: mpsc::Receiver<ActionCommand>,
     mut cancel_rx: watch::Receiver<bool>,
     initial: Option<ConnectedSession>,
+    heartbeat: Arc<HeartbeatMetrics>,
 ) {
     let mut attempt: u32 = 0;
     let mut handoff = initial;
@@ -649,10 +691,20 @@ async fn supervise(
                     &events_tx,
                     &mut actions_rx,
                     &mut cancel_rx,
+                    &heartbeat,
                 )
                 .await
             }
-            None => session(&config, &events_tx, &mut actions_rx, &mut cancel_rx).await,
+            None => {
+                session(
+                    &config,
+                    &events_tx,
+                    &mut actions_rx,
+                    &mut cancel_rx,
+                    &heartbeat,
+                )
+                .await
+            }
         };
         match outcome {
             SessionOutcome::Cancelled => break,
@@ -696,6 +748,7 @@ async fn session(
     events_tx: &mpsc::Sender<NormalizedInbound>,
     actions_rx: &mut mpsc::Receiver<ActionCommand>,
     cancel_rx: &mut watch::Receiver<bool>,
+    heartbeat: &HeartbeatMetrics,
 ) -> SessionOutcome {
     let ws = match connect_ws(config).await {
         Ok(ws) => ws,
@@ -707,7 +760,16 @@ async fn session(
         }
     };
     tracing::info!(url = %config.ws_url, "onebot websocket connected");
-    run_session(config, ws, Vec::new(), events_tx, actions_rx, cancel_rx).await
+    run_session(
+        config,
+        ws,
+        Vec::new(),
+        events_tx,
+        actions_rx,
+        cancel_rx,
+        heartbeat,
+    )
+    .await
 }
 
 /// 在一条**已经连上**的套接字上跑一次会话（探测交接与重连共用这一份）。
@@ -721,12 +783,16 @@ async fn run_session(
     events_tx: &mpsc::Sender<NormalizedInbound>,
     actions_rx: &mut mpsc::Receiver<ActionCommand>,
     cancel_rx: &mut watch::Receiver<bool>,
+    heartbeat: &HeartbeatMetrics,
 ) -> SessionOutcome {
     let (mut write, mut read) = ws.split();
     let mut pending: HashMap<String, oneshot::Sender<Result<Value, AdapterError>>> = HashMap::new();
     let mut watchdog = config
         .heartbeat_timeout
         .map(|timeout| HeartbeatWatchdog::new(timeout, Instant::now()));
+    let ping_interval = config.rtt_ping_interval;
+    let mut next_ping = (!ping_interval.is_zero()).then(|| Instant::now() + ping_interval);
+    let mut pending_ping_at: Option<Instant> = None;
     let mut had_activity = false;
 
     for text in buffered {
@@ -746,10 +812,11 @@ async fn run_session(
 
     loop {
         // 没有看门狗时给一个很远的唤醒点（1h），保持 select 结构统一。
-        let wake_at = watchdog
+        let watchdog_at = watchdog
             .as_ref()
             .map(HeartbeatWatchdog::deadline)
             .unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
+        let wake_at = next_ping.map_or(watchdog_at, |ping| ping.min(watchdog_at));
         tokio::select! {
             biased;
             changed = cancel_rx.changed() => {
@@ -830,9 +897,13 @@ async fn run_session(
                         };
                     }
                     WsMessage::Pong(_) => {
-                        // 协议层 pong 也算活证。
+                        // 协议层 pong 也算活证；只有和主动 ping 配对时才记 RTT。
+                        let now = Instant::now();
+                        if let Some(sent_at) = pending_ping_at.take() {
+                            heartbeat.record(now.duration_since(sent_at));
+                        }
                         if let Some(watchdog) = watchdog.as_mut() {
-                            watchdog.observe(Instant::now());
+                            watchdog.observe(now);
                         }
                     }
                     WsMessage::Text(_) | WsMessage::Binary(_) => {
@@ -859,18 +930,38 @@ async fn run_session(
                 }
             }
             () = tokio::time::sleep_until(tokio::time::Instant::from_std(wake_at)) => {
-                let timeout_ms = watchdog
-                    .as_ref()
-                    .map(|w| u64::try_from(w.timeout().as_millis()).unwrap_or(u64::MAX))
-                    .unwrap_or_default();
-                fail_pending(&mut pending, "onebot heartbeat timeout");
-                return SessionOutcome::Ended {
-                    error: Some(AdapterError::Timeout {
-                        operation: "onebot heartbeat".to_string(),
-                        timeout_ms,
-                    }),
-                    had_activity,
-                };
+                let now = Instant::now();
+                if let Some(watchdog) = watchdog.as_ref() {
+                    if watchdog.expired(now) {
+                        let timeout_ms = u64::try_from(watchdog.timeout().as_millis())
+                            .unwrap_or(u64::MAX);
+                        fail_pending(&mut pending, "onebot heartbeat timeout");
+                        return SessionOutcome::Ended {
+                            error: Some(AdapterError::Timeout {
+                                operation: "onebot heartbeat".to_string(),
+                                timeout_ms,
+                            }),
+                            had_activity,
+                        };
+                    }
+                }
+                if let Some(ping_at) = next_ping {
+                    if now >= ping_at {
+                        // 空 Ping 只测往返；对端不回 Pong 不会让连接失败，
+                        // 判死仍然只由上面的看门狗负责。
+                        if let Err(err) = write.send(WsMessage::Ping(Vec::new())).await {
+                            fail_pending(&mut pending, "onebot websocket write failed");
+                            return SessionOutcome::Ended {
+                                error: Some(AdapterError::transport(format!(
+                                    "ws ping failed: {err}"
+                                ))),
+                                had_activity,
+                            };
+                        }
+                        pending_ping_at = Some(now);
+                        next_ping = Some(now + ping_interval);
+                    }
+                }
             }
         }
     }

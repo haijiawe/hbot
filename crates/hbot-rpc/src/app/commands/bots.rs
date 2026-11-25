@@ -768,6 +768,7 @@ pub async fn adapter_list(state: &AppState) -> Response {
                 connections: health.connections,
                 last_activity_age_sec: health.last_activity_age_sec,
                 connect_latency_ms: health.connect_latency_ms,
+                heartbeat_rtt_ms: health.heartbeat_rtt_ms,
             }
         })
         .collect();

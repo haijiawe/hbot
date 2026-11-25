@@ -277,3 +277,45 @@ async fn invalid_urls_are_rejected_before_starting() {
     );
     assert!(OneBotClient::start(OneBotConfig::new("http://127.0.0.1:1")).is_err());
 }
+
+#[tokio::test]
+async fn active_ping_pong_records_the_heartbeat_round_trip() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let address = listener.local_addr().expect("local addr");
+    let url = format!("ws://{address}");
+
+    tokio::spawn(async move {
+        let (stream, _peer) = listener.accept().await.expect("accept");
+        let mut ws = tokio_tungstenite::accept_async(stream)
+            .await
+            .expect("handshake");
+        while let Some(frame) = ws.next().await {
+            match frame {
+                Ok(WsMessage::Ping(payload)) => {
+                    ws.send(WsMessage::Pong(payload)).await.expect("reply pong");
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    });
+
+    let config = OneBotConfig::new(url)
+        .with_heartbeat_timeout(None)
+        .with_rtt_ping_interval(Duration::from_millis(100));
+    let client = OneBotClient::start(config).expect("client starts");
+    let metrics = client.heartbeat_metrics();
+
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while metrics.last_rtt_ms().is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a ping/pong round trip must be observed in time");
+    assert!(metrics.last_rtt_ms().is_some());
+
+    client.shutdown().await;
+}

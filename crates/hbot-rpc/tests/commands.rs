@@ -1014,6 +1014,7 @@ fn adapter_view_wire_shape_is_exact() {
         connections: Some(1),
         last_activity_age_sec: None,
         connect_latency_ms: Some(12),
+        heartbeat_rtt_ms: Some(28),
     };
     let value = serde_json::to_value(&view).expect("ser");
     assert_eq!(
@@ -1028,6 +1029,7 @@ fn adapter_view_wire_shape_is_exact() {
             "connections": 1,
             "lastActivityAgeSec": null,
             "connectLatencyMs": 12,
+            "heartbeatRttMs": 28,
         }),
         "AdapterView 的键集是契约"
     );

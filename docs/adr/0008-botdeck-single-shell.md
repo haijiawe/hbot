@@ -57,7 +57,7 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 
 ### D7 没有来源的能力明确标缺
 
-已落地 `AdapterView`、`BotProfileView`、`HostProcessView`、告警持久化、模板脚手架与 `persona` 字段；宿主 PID / CPU / 内存来自 `host_process`，Bot 运行态的 `host_pid` 只是同进程宿主 PID；适配器端点 / 连接数 / 最近活动 / 启动握手耗时来自 `health()`。端口、网络延迟、实时心跳 RTT 与凭据内容仍没有来源，UI 显示 `—`、写“不适用”或“未接入”，不补 0。
+已落地 `AdapterView`、`BotProfileView`、`HostProcessView`、告警持久化、模板脚手架与 `persona` 字段；宿主 PID / CPU / 内存来自 `host_process`，Bot 运行态的 `host_pid` 只是同进程宿主 PID；适配器端点 / 连接数 / 最近活动 / 启动握手耗时与协议心跳 RTT 来自 `health()`。端口、网络延迟与凭据内容仍没有来源，UI 显示 `—`、写“不适用”或“未接入”，不补 0。
 
 工坊项目页的 `StudioProjectView` 不新增 Rust 命令：项目名、文件数、清单、Bot、健康与工作面已经分别由 `workspace.tree` / `bot.list` / `bot_runtime` / 前端 `useBotHealth` 的真实快照组合，重复造一个聚合 DTO 只会让口径出现第二份。发布面明确只做自检，见 [ADR-0009](0009-release-domain-deferred.md)。
 
@@ -108,6 +108,6 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 
 1. 启动自动重开上次项目已做成默认关闭的显式开关（`autoReopenLastProject`），默认值是否改为开启仍待产品确认；
 2. 端口与网络延迟仍没有核心来源，是否另做网络探针；
-3. 适配器实时心跳 RTT 是否另加读模型；连接数 / 最近活动 / 连接耗时已有 `health()` 读数。
+3. 适配器实时心跳 RTT 已用 `health()` 的 `heartbeat_rtt_ms` 读模型落地；OneBot 主动 WS ping/pong，QQ op:1/op:11 ACK，local 不适用。
 
 已定：模板建真实脚手架（11 个模板）、角色写 `hbot.json` 的 `persona` 字段、`AdapterView` 走适配器 `health()`；发布域明确不做，见 ADR-0009；评测/编排/蓝图继续复用现有回放、`bot_jobs`/`bot_waits` 与清单，不另开域。

@@ -98,9 +98,9 @@ pub struct BotSummary {
 /// `connected` 来自适配器自报的 [`hbot_bot::AdapterHealth`]：`true` 已连上、`false`
 /// 明确断开、`null` 表示这个平台没有连接概念。`detail` 是一行脱敏说明。
 ///
-/// 可观测字段按适配器能力出现：OneBot 能报端点、连接数与握手耗时，QQ 只能报
-/// 端点与握手耗时，local 一个都没有。`null` 是“不适用/没读到”，不是 0，也不是
-/// 凭据；任何端点进这里之前都先脱敏。
+/// 可观测字段按适配器能力出现：OneBot 能报端点、连接数、握手耗时与主动 WS ping/pong
+/// 往返，QQ 只能报端点、握手耗时与 `op:1`/`op:11` ACK 往返，local 一个都没有。
+/// `null` 是“不适用/没读到”，不是 0，也不是凭据；任何端点进这里之前都先脱敏。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterView {
@@ -126,6 +126,11 @@ pub struct AdapterView {
     /// 最近一次连接/探测耗时（毫秒）；不是实时网络 RTT。
     #[serde(default)]
     pub connect_latency_ms: Option<u64>,
+    /// 最近一次协议心跳往返（毫秒）；`null` 表示还没测到或该平台不适用。
+    ///
+    /// OneBot = 主动 WS `Ping`→`Pong`；QQ 官方 = `op:1`→`op:11` ACK。不是启动握手耗时。
+    #[serde(default)]
+    pub heartbeat_rtt_ms: Option<u64>,
 }
 
 /// 一个人设读模型（`hbot.json` 的 `persona`，由 `bot_profile` 返回、`bot_persona_set` 写入）。

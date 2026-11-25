@@ -10,9 +10,9 @@
   三态侧栏、共用顶栏 / 状态栏 / Agent 栏 / 命令面板 / 项目对话框。
 - **完整迁移已收口**。按 `docs/12` 的 P0–P5 共 32 个任务计：
   **32 个完整闭环，0 按口径不适用，0 半成品，0 未开工**
-  （2026-11-26 第六批：适配器端点/连接数/最近活动/连接耗时、宿主 PID、启动自动重开、删除旧 IDE 壳、390 抽屉 + Agent 底浮层 + 表格转卡片、Agent Diff 逐块接受；此前第五批补 P1-06 真机矩阵、P5-02 截图、P5-04 Tauri E2E、P5-05 无 Node 子进程记录并修掉 Tauri 事件 payload 解包）。
+  （2026-11-26 第六批：适配器端点/连接数/最近活动/连接耗时/协议心跳 RTT、宿主 PID、启动自动重开、删除旧 IDE 壳、390 抽屉 + Agent 底浮层 + 表格转卡片、Agent Diff 逐块接受；此前第五批补 P1-06 真机矩阵、P5-02 截图、P5-04 Tauri E2E、P5-05 无 Node 子进程记录并修掉 Tauri 事件 payload 解包）。
 - 用户可见面：启动模式 10 页里 **巡检已接真实快照 + 告警确认/静默、角色库可填 Agent / 可写回人设、设置已接模型/沙箱、平台页已接适配器连接状态、启动台有宿主进程指标**；
-  平台已有适配器端点 / 连接数 / 最近活动 / 启动握手耗时，仍无实时心跳 RTT；开发 8 个 surface **8 个都有真实数据**（四个原未接入面已补齐）；模板 11 **可创建**、角色 6 **可写回**。
+  平台已有适配器端点 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT；开发 8 个 surface **8 个都有真实数据**（四个原未接入面已补齐）；模板 11 **可创建**、角色 6 **可写回**。
 - 后端：`InspectionSnapshot` / `HostSettingsView` / `AdapterView` / `BotProfileView` / `HostProcessView` 已落地（命令数 47、生成物 67）；
   仍没有 `StudioProjectView` 聚合命令（已决策用现有快照组合）、发布命令（ADR-0009 明确不做）。
 - 验收：DoD 16 项**全部勾选**；生产无 Node 由依赖检查 + Tauri 运行时子进程树证明（只有 `msedgewebview2.exe` / `conhost.exe`，无 `node.exe`）。
@@ -48,7 +48,7 @@ P5-02 的 390 截图也来自这条路径。
 | Bot 实例 | 基本可用 | 列表、筛选、启停可用；详情页有概览 / 能力 / 作业等待 / 会话 / 日志五个页签，并接 `bot_profile` 的人设与项目卡与运行态宿主 PID（注明同进程）；端口/延迟仍无来源 |
 | 巡检告警 | 基本可用 | `inspection_snapshot` 只读聚合 + 5s 轮询 + 手动重启；告警确认/静默已持久化（`inspection_alert_states`），没有自动恢复 |
 | 运行日志 | 基本可用 | `RunLog` 自带级别开关 + 关键词过滤 + 跟随最新；与底部日志共用 `runStore.logs`，没有第二个订阅 |
-| 平台接入 | 基本可用 | `adapter_list` 给每个 Bot 的适配器连接状态 + 脱敏端点 / 连接数 / 最近活动 / 启动握手耗时；QQ 与 local 没有的读数明确写“不适用”。实时心跳 RTT 与凭据内容仍无读模型 |
+| 平台接入 | 基本可用 | `adapter_list` 给每个 Bot 的适配器连接状态 + 脱敏端点 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT；QQ 不报连接数，local 没有心跳读数；没有的读数明确写“不适用”。凭据内容仍不进读模型 |
 | 能力中心 | 基本可用 | 来自真实 `hbot.json`，展示声明 / 授权 / 装配三层 |
 | 启动侧角色库 | 基本可用 | 角色卡可把说明填入 Agent 草稿，也可带 `manifestHash` 写回项目 `hbot.json` 的 `persona`；写回冲突显式报错 |
 | 设置 | 基本可用 | 主题 + 模型/沙箱表单（`settings_get/settings_set`）；布局只读值与设备设置仍分散在其他面 |
@@ -100,8 +100,8 @@ P5-02 的 390 截图也来自这条路径。
 `BotProfileView`（2026-11-26 第四批）已落地：`bot_profile` 读 Bot 身份 + 当前项目清单的 `persona` / 能力 / 入口 / `manifestHash`，`bot_persona_set` 带 `baseHash` 写回 `hbot.json`。
 `HostProcessView` 同批落地：`host_process` 返回宿主 PID / 名称 / CPU / RSS / 虚拟内存 / 运行时长；端口与网络延迟仍没有来源。
 `AdapterView`（2026-11-26 第三批，第六批扩展）已落地：`adapter_list` 从 `BotAdapter::health()` 取
-连接状态 + 脱敏端点 + 连接数 + 最近活动 + 启动握手耗时；OneBot / QQ / local 三个生产适配器都覆写。
-实时心跳 RTT 与凭据内容仍没有来源；QQ 不报连接数、local 只报最近活动，UI 写“不适用”。
+连接状态 + 脱敏端点 + 连接数 + 最近活动 + 启动握手耗时 + 协议心跳 RTT；OneBot / QQ / local 三个生产适配器都覆写。
+心跳 RTT 已有来源：OneBot 客户端主动 WS ping/pong，QQ op:1/op:11 ACK；local 与没有心跳的平台仍写“不适用”。凭据内容永远不进读模型。
 `InspectionSnapshot`（第二批）与 `HostSettingsView/Patch` 已落地；
 `BotRuntimeView` 已有 `bot_runtime` 命令与 `bot.runtime` 事件，核心只填
 `BotSnapshot` / `started_at` / `OutboxStats` 真有的字段，并加 `host_pid = std::process::id()`（未运行 None，UI 明确写“与宿主同进程”）；端口 / 延迟 /
@@ -115,7 +115,7 @@ P5-02 的 390 截图也来自这条路径。
 - `docs/12` DoD 16 项**全部勾选**。
 - 本轮实测（2026-11-26 第四批 + 本批收口）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、
   `cargo test --workspace --tests`、`cargo run -p xtask -- deps`、`cargo run -p xtask -- gen --check`（67 个生成文件 + 3 个示例
-  `hbot.d.ts` 一致）全绿；web `tsc --noEmit`、IPC no-any、`vitest run` **77 文件 / 913 用例**、`vite build` 通过（入口 347.62 kB / gzip 111.86 kB）。
+  `hbot.d.ts` 一致）全绿；web `tsc --noEmit`、IPC no-any、`vitest run` **77 文件 / 913 用例**、`vite build` 通过（入口 347.62 kB / gzip 111.85 kB）。
 - 全量 `cargo test --workspace` 只在 `hbot-desktop` rustdoc 步骤失败（Windows `os error 206` 命令行过长），
   不是断言失败；`hbot-desktop` 没有实际 doctest。
 - Tauri 2 真壳 E2E：`botdeck-acceptance` 项目启动台 → 工坊 → 项目 → 代码（打开 / 编辑 / 保存）→ 启动 Bot（真实 `conversationId = 7c1e4e4c-f6a8-8c04-b0ab-afe1b11dd542`）→ 返回启动台（在线实例 1 / 运行中）→ 停止（回到 stopped）。
@@ -126,7 +126,7 @@ P5-02 的 390 截图也来自这条路径。
 
 1. **P0 已补平**：视觉基线、契约矩阵、`hub-api`、ADR-0008 均已落地。
 2. **运行面**：`BotRuntimeView`、BotDetail、日志过滤、共享状态测试已完成；
-   平台 `AdapterView` 已补（`adapter_list` + 适配器 `health()` 的端点/连接数/最近活动/握手耗时）；实时心跳 RTT 与凭据仍无来源。
+   平台 `AdapterView` 已补（`adapter_list` + 适配器 `health()` 的端点/连接数/最近活动/握手耗时/协议心跳 RTT）；凭据仍无来源且不应有来源。
 3. **设置与巡检已完成**：`settings_get/settings_set`、`inspection_snapshot`、告警确认/静默
    （`inspection_alert_set` + `inspection_alert_states`）与页面都已接；没有自动恢复。
 4. **工坊四面的真实数据已完成**：蓝图/编排/评测/发布都有真实来源；发布仍无发布通道。
@@ -144,3 +144,5 @@ P5-02 的 390 截图也来自这条路径。
 - 设置：`apps/web/src/features/settings/settings-view.tsx`
 - 契约：`crates/hbot-rpc/src/dto/command.rs`、`apps/web/src/generated/`
 - 生成物核对：`cargo run -p xtask -- gen --check`
+
+

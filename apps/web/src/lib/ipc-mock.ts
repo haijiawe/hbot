@@ -1161,6 +1161,7 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
           connections: null,
           lastActivityAgeSec: running ? 12 : null,
           connectLatencyMs: null,
+          heartbeatRttMs: null,
         },
       ]
     }

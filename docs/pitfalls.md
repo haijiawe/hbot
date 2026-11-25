@@ -1179,10 +1179,11 @@ Promise 里，UI 上不显示任何错误。「状态看起来对」是 `run-sto
 
 规则：
 
-- 适配器只报它**真的能读**的信号：OneBot 的 WS 连接数、最近活动、握手耗时；QQ 的脱敏 `api_base()`、
-  最近活动、握手耗时；local 只报最近活动。
+- 适配器只报它**真的能读**的信号：OneBot 的 WS 连接数、最近活动、握手耗时、主动 ping/pong；QQ 的脱敏 `api_base()`、
+  最近活动、握手耗时、op:1/op:11 ACK RTT；local 只报最近活动。
 - 没有长连接的平台 `connections = None`，UI 写「不适用」，不要写 `0`，更不要写 `1`。
 - `connect_latency_ms` 是**启动 probe** 的握手耗时，不是实时 RTT；字段注释与 UI 文案都要写清。
+- `heartbeat_rtt_ms` 只来自协议往返（OneBot 主动 WS ping/pong / QQ op:1→op:11）；没有心跳的平台保持 `None`，不要拿握手耗时凑数。
 
 ## 165. 响应式浮层只加定位、不改 `display`，会被旧媒体查询的 `display: none` 压住
 
