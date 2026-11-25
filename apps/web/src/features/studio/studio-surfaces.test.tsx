@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+/**
+ * 工坊四个工作面（蓝图 / 编排 / 评测 / 发布自检）的渲染测试。
+ *
+ * 这里只钉“接到真实 store 之后显示什么、不显示什么假动作”；数据源本身由
+ * `bot-manifest` / `replay-panel` / `jobs-board-view` 自己的测试覆盖。
+ */
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ManifestView } from '../../lib/bot-manifest'
+import { useAgentStore } from '../../stores/agent-store'
+import { useRunStore } from '../../stores/run-store'
+import { useWorkspaceStore } from '../../stores/workspace-store'
+import {
+  BlueprintSurface,
+  EvaluationSurface,
+  OrchestrationSurface,
+  ReleaseSurface,
+  StudioRoleLibrary,
+} from './studio-pages'
+
+const MANIFEST: ManifestView = {
+  name: 'hbot-demo',
+  entry: 'src/main.ts',
+  platform: 'local',
+  platformWs: '',
+  httpHosts: ['api.example.com'],
+  device: { sub: ['screen'], apps: [] },
+  limits: { handlerMs: 2000, heapMb: 32, maxPendingJobs: null, quotaMb: 0 },
+  capabilities: [
+    { id: 'ai', label: '模型调用', declared: true, detail: '', source: 'capabilities.ai' },
+    { id: 'state.kv', label: '状态 KV', declared: false, detail: '', source: 'capabilities.state.kv' },
+  ],
+  declaredCount: 1,
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  useWorkspaceStore.setState({
+    projectRoot: 'C:/work/demo',
+    rootName: 'demo',
+    manifest: MANIFEST,
+    manifestError: null,
+    botsFile: null,
+    files: [
+      {
+        name: 'src',
+        path: 'src',
+        kind: 'dir',
+        children: [{ name: 'main.ts', path: 'src/main.ts', kind: 'file' }],
+      },
+      { name: 'hbot.json', path: 'hbot.json', kind: 'file' },
+    ],
+    // `useBotHealth` 会重读清单；测试里固定住清单，别让 mock 的示例 JSON 覆盖它。
+    refreshManifest: async () => undefined,
+    refreshBotsFile: async () => undefined,
+  })
+  useRunStore.setState({
+    bots: [
+      { botId: 'bot-1', name: '客服助手', platform: 'local', status: 'stopped', updatedAt: 1000 },
+    ],
+    runtimes: {},
+    botId: 'bot-1',
+    status: 'stopped',
+    logs: [],
+    busy: false,
+    error: null,
+    hydrated: true,
+    live: false,
+  })
+  useAgentStore.setState({ draft: '' })
+})
+
+afterEach(cleanup)
+
+describe('工坊工作面', () => {
+  it('蓝图从清单、权限、预算与 Bot 列表推导，不画流程图', () => {
+    render(<BlueprintSurface onOpenCode={() => undefined} />)
+
+    expect(screen.getByText('蓝图摘要')).toBeTruthy()
+    expect(screen.getByText('模型调用')).toBeTruthy()
+    expect(screen.getByText('api.example.com')).toBeTruthy()
+    expect(screen.getByText('客服助手')).toBeTruthy()
+    expect(screen.queryByText(/拖拽节点|流程画布/)).toBeNull()
+  })
+
+  it('编排是真实的作业队列，不是节点画布', () => {
+    render(<OrchestrationSurface />)
+
+    expect(screen.getByText('作业与等待')).toBeTruthy()
+    expect(screen.getByText(/不是节点画布/)).toBeTruthy()
+  })
+
+  it('评测接的是回放/夹具，不是空面板', () => {
+    render(<EvaluationSurface />)
+
+    expect(screen.getByText('回放与夹具')).toBeTruthy()
+    expect(screen.getByText(/用当前代码重跑历史入站/)).toBeTruthy()
+  })
+
+  it('发布面只做自检，明确没有发布通道', () => {
+    render(<ReleaseSurface onOpenCode={() => undefined} />)
+
+    expect(screen.getByText('发布前自检')).toBeTruthy()
+    expect(screen.getByText('发布通道')).toBeTruthy()
+    expect(screen.getByText(/没有发布 command\/DTO/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^发布$/ })).toBeNull()
+  })
+
+  it('角色卡把角色说明填进 Agent 草稿，而不是伪造“已应用”', () => {
+    render(<StudioRoleLibrary onBack={() => undefined} />)
+
+    const buttons = screen.getAllByRole('button', { name: '填入 Agent 草稿' })
+    const first = buttons[0]
+    expect(first).toBeTruthy()
+    if (!first) return
+    fireEvent.click(first)
+
+    expect(screen.getByRole('button', { name: '已填入 Agent' })).toBeTruthy()
+    const draft = useAgentStore.getState().draft
+    expect(draft.startsWith('你是「')).toBe(true)
+    expect(draft).toContain('不要引入 Node 运行时')
+  })
+})

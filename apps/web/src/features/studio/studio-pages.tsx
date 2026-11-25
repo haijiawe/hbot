@@ -1,0 +1,961 @@
+/**
+ * 开发模式：Bot 工坊。
+ *
+ * 工坊只围绕当前真实项目：`workspaceStore.projectRoot` + `manifest` + `files` + `bots`。
+ * 八个工作面全部保留；没有后端读模型的面显示“未接入”，不拿演示项目/假模板填空。
+ */
+
+import { useEffect, useMemo, useState } from 'react'
+import { BotDeckIcon } from '../../app/botdeck-icons'
+import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
+import type { ManifestView } from '../../lib/bot-manifest'
+import { limitsSummary } from '../../lib/bot-manifest'
+import { getHostSettings } from '../../lib/hub-api'
+import type { HostSettingsView } from '../../lib/ipc'
+import {
+  countFiles,
+  flattenFiles,
+  platformLabel,
+  projectName,
+  projectPath,
+} from '../../lib/project-facts'
+import { useBotHealth } from '../../lib/use-bot-health'
+import { useAgentStore } from '../../stores/agent-store'
+import { useRunStore } from '../../stores/run-store'
+import { useWorkspaceStore } from '../../stores/workspace-store'
+import { CapabilitiesView } from '../workbench/capabilities-view'
+import { JobsBoardView } from '../workbench/jobs-board-view'
+import { RunLog } from '../run/run-log'
+import { ReplayPanel } from '../replay/replay-panel'
+import { STUDIO_ROLES, STUDIO_TEMPLATES } from './studio-catalog'
+
+/** 开发模式下的三个入口：工坊总览，以及两个只读目录页。 */
+export type StudioPage = 'overview' | 'templates' | 'roles'
+
+export type StudioSurface =
+  | 'blueprint'
+  | 'workbench'
+  | 'capability'
+  | 'orchestration'
+  | 'evaluation'
+  | 'release'
+  | 'observe'
+  | 'engineering'
+
+const SURFACES: { key: StudioSurface; label: string; icon: Parameters<typeof BotDeckIcon>[0]['name'] }[] = [
+  { key: 'blueprint', label: '蓝图', icon: 'docs' },
+  { key: 'workbench', label: '工作窗口', icon: 'grid' },
+  { key: 'capability', label: '能力', icon: 'layers' },
+  { key: 'orchestration', label: '编排', icon: 'board' },
+  { key: 'evaluation', label: '评测', icon: 'check' },
+  { key: 'release', label: '发布', icon: 'arrow' },
+  { key: 'observe', label: '观测', icon: 'logs' },
+  { key: 'engineering', label: '工程', icon: 'code' },
+]
+
+const STEPS = ['需求', '蓝图', '生成', '校验', '试跑', '发布'] as const
+
+function StudioEmptyProject() {
+  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  return (
+    <div className="bd-page bd-page--studio">
+      <section className="bd-hero bd-hero--empty">
+        <span className="bd-eyebrow">
+          <BotDeckIcon name="spark" size={13} />
+          BOT STUDIO
+        </span>
+        <h1>从一句话，到一个能跑的 Bot。</h1>
+        <p>
+          工坊围绕当前项目工作：清单、入口、Bot 登记与代码都在同一个项目根里。
+          先打开或创建一个项目，再让 Agent 从蓝图推进。
+        </p>
+        <div className="bd-hero__actions">
+          <button
+            type="button"
+            className="bd-btn bd-btn--primary bd-btn--lg"
+            onClick={() => showProjectDialog('create')}
+          >
+            <BotDeckIcon name="plus" size={15} />
+            新建 Bot 项目
+          </button>
+          <button type="button" className="bd-btn bd-btn--lg" onClick={() => showProjectDialog('open')}>
+            <BotDeckIcon name="folder" size={15} />
+            打开已有项目
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function ProjectFacts({ manifest }: { manifest: ManifestView | null }) {
+  const facts = [
+    { label: '清单', value: manifest === null ? '未读取' : manifest.name },
+    { label: '入口', value: manifest === null ? '—' : manifest.entry },
+    { label: '平台', value: manifest === null ? '—' : manifest.platform },
+    { label: '能力', value: manifest === null ? '—' : `${manifest.declaredCount} 项` },
+  ]
+  return (
+    <dl className="bd-facts">
+      {facts.map((fact) => (
+        <div key={fact.label}>
+          <dt>{fact.label}</dt>
+          <dd title={fact.value}>{fact.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function HealthList({ health }: { health: ReturnType<typeof useBotHealth> }) {
+  return (
+    <div className="bd-check-list">
+      {health.health.map((item) => (
+        <div key={item.id} className="bd-check-row" data-state={item.state}>
+          <span className="bd-check-row__icon">
+            {item.state === 'ok' ? (
+              <BotDeckIcon name="check" size={12} />
+            ) : item.state === 'warn' ? (
+              <BotDeckIcon name="alert" size={12} />
+            ) : (
+              <span className="bd-check-idle" />
+            )}
+          </span>
+          <div>
+            <b>{item.label}</b>
+            <small>{item.detail}</small>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function StudioHome({
+  page = 'overview',
+  onPage,
+  onOpenProject,
+  onOpenCode,
+}: {
+  page?: StudioPage
+  onPage: (page: StudioPage) => void
+  onOpenProject: () => void
+  onOpenCode: (path?: string) => void
+}) {
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const rootName = useWorkspaceStore((state) => state.rootName)
+  const files = useWorkspaceStore((state) => state.files)
+  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  const bots = useRunStore((state) => state.bots)
+  const health = useBotHealth()
+
+  if (page === 'templates') return <StudioTemplateLibrary onBack={() => onPage('overview')} />
+  if (page === 'roles') return <StudioRoleLibrary onBack={() => onPage('overview')} />
+  if (projectRoot === null) return <StudioEmptyProject />
+
+  const name = projectName(rootName, projectRoot)
+  const fileCount = countFiles(files)
+  const running = bots.filter((bot) => isRunning(bot.status)).length
+  const ready = health.counts.total > 0 ? `${health.counts.ok}/${health.counts.total}` : '—'
+
+  return (
+    <div className="bd-page bd-page--studio">
+      <section className="bd-hero">
+        <div className="bd-hero__copy">
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="spark" size={13} />
+            BOT STUDIO · CONSTRAINED DEVELOPMENT
+          </span>
+          <h1>从一句话，到一个能跑的 Bot。</h1>
+          <p>
+            当前项目 <b>{name}</b>。清单与入口决定它能做什么，Agent 的每一步都落在项目文件里；
+            运行面与开发面共用同一份 Rust 核心。
+          </p>
+          <div className="bd-flow" aria-label="工坊流程">
+            {STEPS.slice(0, 5).map((step, index) => (
+              <span key={step} className="bd-flow__step" data-active={index === 0}>
+                <b>{String(index + 1).padStart(2, '0')}</b>
+                {step}
+                {index < 4 ? <BotDeckIcon name="chevron" size={10} /> : null}
+              </span>
+            ))}
+          </div>
+        </div>
+        <aside className="bd-hero__side">
+          <button type="button" className="bd-btn bd-btn--primary bd-btn--lg" onClick={onOpenProject}>
+            <BotDeckIcon name="project" size={15} />
+            打开工坊项目
+          </button>
+          <button type="button" className="bd-btn bd-btn--lg" onClick={() => onOpenCode()}>
+            <BotDeckIcon name="code" size={15} />
+            代码编辑器
+          </button>
+          <p className="bd-hero__note">
+            <BotDeckIcon name="shield" size={13} />
+            清单校验通过前不接生产流量
+          </p>
+        </aside>
+      </section>
+
+      <div className="bd-kpis">
+        <article className="bd-kpi bd-kpi--accent">
+          <div className="bd-kpi__head"><span>开发项目</span><BotDeckIcon name="project" size={16} /></div>
+          <b>1</b>
+          <p>当前打开的项目根</p>
+        </article>
+        <article className="bd-kpi bd-kpi--plain">
+          <div className="bd-kpi__head"><span>项目文件</span><BotDeckIcon name="file" size={16} /></div>
+          <b>{fileCount}</b>
+          <p>资源管理器快照</p>
+        </article>
+        <article className="bd-kpi bd-kpi--ok">
+          <div className="bd-kpi__head"><span>Bot</span><BotDeckIcon name="bot" size={16} /></div>
+          <b>{bots.length}</b>
+          <p>{running} 个在跑</p>
+        </article>
+        <article className="bd-kpi bd-kpi--warn">
+          <div className="bd-kpi__head"><span>健康项</span><BotDeckIcon name="check" size={16} /></div>
+          <b>{ready}</b>
+          <p>{health.worst === 'ok' ? '全部通过' : health.worst === 'warn' ? '有警告' : '待完成'}</p>
+        </article>
+      </div>
+
+      <section className="bd-section">
+        <div className="bd-section__head">
+          <div>
+            <h2>当前工坊项目</h2>
+            <p>项目卡进入项目页；代码编辑是项目里的子工作区，不是第三个顶层模式。</p>
+          </div>
+          <span className="bd-chip bd-chip--ok">本地项目</span>
+        </div>
+        <button type="button" className="bd-project-card" onClick={onOpenProject}>
+          <div className="bd-project-card__top">
+            <span className="bd-project-code">HB</span>
+            <span className="bd-chip bd-chip--ok">
+              <span className="status-dot status-dot--running" aria-hidden="true" />
+              已打开
+            </span>
+          </div>
+          <h3>{name}</h3>
+          <p className="bd-project-card__path" title={projectPath(projectRoot)}>{projectPath(projectRoot)}</p>
+          <div className="bd-project-card__meta">
+            <span>{health.manifest === null ? '清单待生成' : '清单已读取'}</span>
+            <span className="bd-dot-sep" />
+            <span>{bots.length} 个 Bot</span>
+            <span className="bd-dot-sep" />
+            <span>{fileCount} 个文件</span>
+          </div>
+          <div className="bd-project-card__foot">
+            <span>当前项目已打开</span>
+            <BotDeckIcon name="arrow" size={13} />
+          </div>
+        </button>
+      </section>
+
+      <section className="bd-section">
+        <div className="bd-section__head">
+          <div>
+            <h2>工坊能力</h2>
+            <p>模板库与角色库是产品目录，可读但不可创建；应用人设等写入口等 Rust 读模型。</p>
+          </div>
+        </div>
+        <div className="bd-studio-tools">
+          <button type="button" className="bd-tool-card" onClick={() => showProjectDialog('create')}>
+            <span className="bd-tool-icon"><BotDeckIcon name="plus" size={18} /></span>
+            <div><b>新建 Bot 项目</b><small>核心脚手架：hbot.json + src/main.ts + bots.json</small></div>
+            <BotDeckIcon name="arrow" size={12} />
+          </button>
+          <button type="button" className="bd-tool-card" onClick={onOpenProject}>
+            <span className="bd-tool-icon"><BotDeckIcon name="template" size={18} /></span>
+            <div><b>项目工作面</b><small>蓝图 / 能力 / 编排 / 评测 / 发布 / 观测 / 工程</small></div>
+            <BotDeckIcon name="arrow" size={12} />
+          </button>
+          <button type="button" className="bd-tool-card" onClick={() => onOpenCode()}>
+            <span className="bd-tool-icon"><BotDeckIcon name="code" size={18} /></span>
+            <div><b>代码编辑</b><small>Monaco + Agent Diff + 问题面板</small></div>
+            <BotDeckIcon name="arrow" size={12} />
+          </button>
+          <button type="button" className="bd-tool-card" onClick={() => onPage('templates')}>
+            <span className="bd-tool-icon"><BotDeckIcon name="template" size={18} /></span>
+            <div><b>模板库</b><small>{STUDIO_TEMPLATES.length} 个业务原型 · 只读目录</small></div>
+            <BotDeckIcon name="arrow" size={12} />
+          </button>
+          <button type="button" className="bd-tool-card" onClick={() => onPage('roles')}>
+            <span className="bd-tool-icon"><BotDeckIcon name="users" size={18} /></span>
+            <div><b>角色库</b><small>{STUDIO_ROLES.length} 个角色卡 · 只读目录</small></div>
+            <BotDeckIcon name="arrow" size={12} />
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function StudioCatalogHead({
+  eyebrow,
+  icon,
+  title,
+  detail,
+  count,
+  onBack,
+}: {
+  eyebrow: string
+  icon: Parameters<typeof BotDeckIcon>[0]['name']
+  title: string
+  detail: string
+  count: string
+  onBack: () => void
+}) {
+  return (
+    <header className="bd-catalog-head">
+      <div>
+        <span className="bd-eyebrow">
+          <BotDeckIcon name={icon} size={13} />
+          {eyebrow}
+        </span>
+        <h1>{title}</h1>
+        <p>{detail}</p>
+      </div>
+      <div className="bd-catalog-head__side">
+        <span className="bd-chip bd-chip--ok">{count}</span>
+        <button type="button" className="bd-btn" onClick={onBack}>
+          <BotDeckIcon name="chevron" size={12} />
+          返回工坊总览
+        </button>
+      </div>
+    </header>
+  )
+}
+
+function StudioTemplateLibrary({ onBack }: { onBack: () => void }) {
+  return (
+    <div className="bd-page bd-page--catalog">
+      <StudioCatalogHead
+        eyebrow="BOT STUDIO · TEMPLATE LIBRARY"
+        icon="template"
+        title="模板库"
+        detail="按业务原型挑起点；目录只读，创建流程还没有接到 Rust 核心，点卡片不会生成项目。"
+        count={`${STUDIO_TEMPLATES.length} 个模板 · 只读`}
+        onBack={onBack}
+      />
+      <div className="bd-catalog-note">
+        <BotDeckIcon name="shield" size={14} />
+        这里只展示产品目录，不写入 `hbot.json`、不创建 Bot、不伪造“已生成”状态。
+      </div>
+      <section className="bd-catalog-grid" aria-label="模板列表">
+        {STUDIO_TEMPLATES.map((template) => (
+          <article key={template.id} className="bd-catalog-card" data-kind="template" style={{ borderTopColor: template.color }}>
+            <div className="bd-catalog-card__top">
+              <span className="bd-catalog-code" style={{ background: template.color }}>{template.code}</span>
+              <span className="bd-chip">{template.tags[0]}</span>
+            </div>
+            <h2>{template.name}</h2>
+            <p>{template.desc}</p>
+            <dl className="bd-catalog-meta">
+              <div><dt>适用</dt><dd>{template.bestFor}</dd></div>
+              <div><dt>标签</dt><dd>{template.tags.join(' · ')}</dd></div>
+            </dl>
+            <footer className="bd-catalog-card__foot">
+              <span>目录条目</span>
+              <span className="bd-chip">创建未接入</span>
+            </footer>
+          </article>
+        ))}
+      </section>
+    </div>
+  )
+}
+
+export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
+  const setDraft = useAgentStore((state) => state.setDraft)
+  const categories = useMemo(
+    () => ['全部', ...Array.from(new Set(STUDIO_ROLES.map((role) => role.category)))],
+    [],
+  )
+  const [category, setCategory] = useState('全部')
+  const [filled, setFilled] = useState<string | null>(null)
+  const roles = category === '全部' ? STUDIO_ROLES : STUDIO_ROLES.filter((role) => role.category === category)
+
+  /**
+   * 把角色说明填进 Agent 草稿。
+   *
+   * 这不是“应用角色到 Bot”：hbot 的清单还没有 persona 字段，运行时也没有读取人设的入口。
+   * 能真实做的是把角色卡翻成一段可编辑的 Agent 指令，让用户自己审阅后再发；不伪造
+   * “已应用到 Bot”的状态。
+   */
+  const fillDraft = (role: (typeof STUDIO_ROLES)[number]) => {
+    setDraft(
+      [
+        `你是「${role.name}」（${role.title} · ${role.category}）。`,
+        `职责：${role.summary}`,
+        `边界：${role.boundaries.join('；')}`,
+        `渠道：${role.channels.join('、')}`,
+        '请先阅读当前项目的 hbot.json 与 src/main.ts，再给出符合这些边界的实现方案；不要越过边界，也不要引入 Node 运行时。',
+      ].join('\n'),
+    )
+    setFilled(role.id)
+  }
+
+  return (
+    <div className="bd-page bd-page--catalog">
+      <StudioCatalogHead
+        eyebrow="BOT STUDIO · ROLE LIBRARY"
+        icon="users"
+        title="角色库"
+        detail="角色卡是产品目录：人设、职责与边界可读。可以一键填入 Agent 草稿；直接写进 Bot 人设需要清单新增 persona 字段（当前未定）。"
+        count={`${STUDIO_ROLES.length} 个角色 · 可填入 Agent`}
+        onBack={onBack}
+      />
+      <div className="bd-catalog-toolbar" role="tablist" aria-label="角色分类">
+        {categories.map((item) => (
+          <button
+            key={item}
+            type="button"
+            role="tab"
+            aria-selected={category === item}
+            data-active={category === item}
+            className="bd-filter"
+            onClick={() => setCategory(item)}
+          >
+            {item}
+          </button>
+        ))}
+        <span className="bd-catalog-toolbar__count">{roles.length} 个</span>
+      </div>
+      <section className="bd-catalog-grid" aria-label="角色列表">
+        {roles.map((role) => (
+          <article key={role.id} className="bd-catalog-card" data-kind="role" style={{ borderTopColor: role.color }}>
+            <div className="bd-catalog-card__top">
+              <span className="bd-role-avatar" style={{ background: role.color }}>{role.name.slice(0, 1)}</span>
+              <span className="bd-chip">{role.category} · {role.title}</span>
+            </div>
+            <h2>{role.name}</h2>
+            <p>{role.summary}</p>
+            <dl className="bd-catalog-meta">
+              <div><dt>边界</dt><dd>{role.boundaries.slice(0, 2).join('；')}</dd></div>
+              <div><dt>渠道</dt><dd>{role.channels.join(' · ')}</dd></div>
+            </dl>
+            <footer className="bd-catalog-card__foot">
+              <span>{role.tags.join(' · ')}</span>
+              <button
+                type="button"
+                className="bd-btn bd-btn--sm"
+                onClick={() => fillDraft(role)}
+              >
+                {filled === role.id ? '已填入 Agent' : '填入 Agent 草稿'}
+              </button>
+            </footer>
+          </article>
+        ))}
+      </section>
+    </div>
+  )
+}
+
+function WorkbenchSurface({
+  onOpenCode,
+}: {
+  onOpenCode: (path?: string) => void
+}) {
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const files = useWorkspaceStore((state) => state.files)
+  const bots = useRunStore((state) => state.bots)
+  const health = useBotHealth()
+  const fileCount = countFiles(files)
+
+  return (
+    <div className="bd-workbench">
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>项目状态</h2>
+            <p>当前项目根、清单与入口；不补不存在的字段。</p>
+          </div>
+          <button type="button" className="bd-link" onClick={() => onOpenCode()}>
+            打开代码 <BotDeckIcon name="arrow" size={12} />
+          </button>
+        </header>
+        <ProjectFacts manifest={health.manifest} />
+        <p className="bd-note" title={projectRoot === null ? '' : projectPath(projectRoot)}>
+          {projectRoot === null ? '—' : projectPath(projectRoot)}
+        </p>
+      </section>
+
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>健康检查</h2>
+            <p>{health.counts.ok}/{health.counts.total} 项通过；判定来自清单、入口与 Bot 列表。</p>
+          </div>
+          <span className={'bd-chip bd-chip--' + (health.worst === 'ok' ? 'ok' : health.worst === 'warn' ? 'warn' : 'danger')}>
+            {health.worst === 'ok' ? '通过' : health.worst === 'warn' ? '警告' : '待完成'}
+          </span>
+        </header>
+        <HealthList health={health} />
+      </section>
+
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div><h2>Bot 登记</h2><p>来自 `bot.list` 的当前项目 Bot。</p></div>
+        </header>
+        {bots.length === 0 ? (
+          <p className="bd-inline-empty">还没有 Bot。清单与入口就绪后由核心拉起。</p>
+        ) : (
+          <ul className="bd-mini-bots">
+            {bots.map((bot) => (
+              <li key={bot.botId}>
+                <span className={statusDotClass(bot.status)} aria-hidden="true" />
+                <b>{bot.name}</b>
+                <small>{platformLabel(bot.platform)} · {BOT_STATUS_LABEL[bot.status]}</small>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div><h2>工程摘要</h2><p>文件树里真实的文件数量与入口。</p></div>
+        </header>
+        <div className="bd-summary-row">
+          <span><b>{fileCount}</b> 个文件</span>
+          <span><b>{health.entryPath || '—'}</b> 入口</span>
+          <span><b>{health.manifest ? health.manifest.declaredCount : '—'}</b> 能力</span>
+        </div>
+        <button type="button" className="bd-btn bd-btn--sm" onClick={() => onOpenCode()}>
+          <BotDeckIcon name="code" size={13} />
+          进入代码编辑
+        </button>
+      </section>
+    </div>
+  )
+}
+
+function EngineeringSurface({ onOpenCode }: { onOpenCode: (path?: string) => void }) {
+  const files = useWorkspaceStore((state) => state.files)
+  const activePath = useWorkspaceStore((state) => state.activePath)
+  const openFile = useWorkspaceStore((state) => state.openFile)
+  const rows = useMemo(() => flattenFiles(files), [files])
+
+  async function open(path: string): Promise<void> {
+    await openFile(path)
+    onOpenCode(path)
+  }
+
+  return (
+    <div className="bd-engineering">
+      <div className="bd-file-list">
+        {rows.length === 0 ? (
+          <p className="bd-inline-empty">文件树为空；先刷新资源管理器或打开项目。</p>
+        ) : (
+          rows.map((file) => (
+            <button
+              key={file.path}
+              type="button"
+              className="bd-file-row"
+              data-active={file.path === activePath}
+              style={{ paddingLeft: 10 + file.depth * 12 }}
+              onClick={() => void open(file.path)}
+            >
+              <BotDeckIcon name="file" size={13} />
+              <span>{file.name}</span>
+              <small>{file.path}</small>
+              <BotDeckIcon name="chevron" size={11} />
+            </button>
+          ))
+        )}
+      </div>
+      <aside className="bd-engineering__side">
+        <b>代码编辑是子工作区</b>
+        <p>工程面保留项目文件清单；点文件进入单壳内的代码工作区，顶部仍属于「开发」。</p>
+        <button type="button" className="bd-btn bd-btn--primary" onClick={() => onOpenCode()}>
+          <BotDeckIcon name="code" size={14} />
+          打开代码编辑器
+        </button>
+      </aside>
+    </div>
+  )
+}
+
+export function BlueprintSurface({ onOpenCode }: { onOpenCode: (path?: string) => void }) {
+  const health = useBotHealth()
+  const files = useWorkspaceStore((state) => state.files)
+  const bots = useRunStore((state) => state.bots)
+  const paths = useMemo(() => new Set(flattenFiles(files).map((file) => file.path)), [files])
+  const manifest = health.manifest
+
+  const openIfPresent = (path: string) => {
+    if (paths.has(path)) onOpenCode(path)
+  }
+
+  if (manifest === null) {
+    return (
+      <section className="bd-card bd-card--center">
+        <b>蓝图读不出来</b>
+        <p>{health.manifestError ?? '还没有读到 hbot.json；先在工作窗口生成或修复清单。'}</p>
+      </section>
+    )
+  }
+
+  const declared = manifest.capabilities.filter((row) => row.declared)
+
+  return (
+    <div className="bd-workbench">
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>蓝图摘要</h2>
+            <p>全部从当前项目的 `hbot.json`、文件树与 `bot.list` 推导；不是流程图，也不是演示稿。</p>
+          </div>
+          <span className="bd-chip bd-chip--ok">{declared.length} 项能力</span>
+        </header>
+        <ProjectFacts manifest={manifest} />
+        <div className="bd-summary-row">
+          <span><b>{manifest.platform || '—'}</b> 平台</span>
+          <span><b>{manifest.httpHosts.length}</b> HTTP 源</span>
+          <span><b>{manifest.device?.sub.length ?? 0}</b> 设备子能力</span>
+        </div>
+        <div className="bd-hero__actions">
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            disabled={!paths.has(manifest.entry)}
+            onClick={() => openIfPresent(manifest.entry)}
+          >
+            打开入口 {manifest.entry}
+          </button>
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            disabled={!paths.has('hbot.json')}
+            onClick={() => openIfPresent('hbot.json')}
+          >
+            编辑 hbot.json
+          </button>
+        </div>
+      </section>
+
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div><h2>能力声明</h2><p>声明不等于授权：宿主装配与运行时授权仍按三层求交。</p></div>
+        </header>
+        <dl className="bd-facts">
+          {manifest.capabilities.map((row) => (
+            <div key={row.id}>
+              <dt>{row.label}</dt>
+              <dd title={row.source}>
+                {row.declared ? (row.detail.length > 0 ? row.detail : '已声明') : '—'}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div><h2>权限与预算</h2><p>来自 `permissions` 与 `limits`；未知键在读取清单时已被拒绝。</p></div>
+        </header>
+        <dl className="bd-facts">
+          <div>
+            <dt>HTTP 源</dt>
+            <dd title={manifest.httpHosts.join('、')}>
+              {manifest.httpHosts.length === 0 ? '未声明' : manifest.httpHosts.join('、')}
+            </dd>
+          </div>
+          <div>
+            <dt>设备授权</dt>
+            <dd>
+              {manifest.device === null || manifest.device.sub.length === 0
+                ? '未声明'
+                : manifest.device.sub.join(' / ')}
+            </dd>
+          </div>
+          <div>
+            <dt>预算</dt>
+            <dd>{limitsSummary(manifest) || '全部使用宿主默认值'}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div><h2>Bot 映射</h2><p>来自 `bots.json` 与 `bot.list`；声明了但没启动也会列出。</p></div>
+        </header>
+        {bots.length === 0 ? (
+          <p className="bd-inline-empty">还没有登记 Bot。</p>
+        ) : (
+          <ul className="bd-mini-bots">
+            {bots.map((bot) => (
+              <li key={bot.botId}>
+                <span className={statusDotClass(bot.status)} aria-hidden="true" />
+                <b>{bot.name}</b>
+                <small>{platformLabel(bot.platform)} · {BOT_STATUS_LABEL[bot.status]}</small>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
+export function OrchestrationSurface() {
+  return (
+    <section className="bd-card bd-card--embed">
+      <header className="bd-card__head">
+        <div>
+          <h2>作业与等待</h2>
+          <p>
+            这是 hbot 真实的作业队列与会话等待（`bot_jobs` / `bot_waits`）；它不是节点画布，
+            也没有流程解释器 —— 编排在这套产品里就是「谁在排队、谁在等会话」。
+          </p>
+        </div>
+      </header>
+      <JobsBoardView />
+    </section>
+  )
+}
+
+export function EvaluationSurface() {
+  return (
+    <section className="bd-card bd-card--embed">
+      <header className="bd-card__head">
+        <div>
+          <h2>回放与夹具</h2>
+          <p>用当前代码重跑历史入站，逐条比对回复；存成夹具后可以脱离数据库回归。</p>
+        </div>
+      </header>
+      <ReplayPanel />
+    </section>
+  )
+}
+
+export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => void }) {
+  const health = useBotHealth()
+  const bots = useRunStore((state) => state.bots)
+  const files = useWorkspaceStore((state) => state.files)
+  const paths = useMemo(() => new Set(flattenFiles(files).map((file) => file.path)), [files])
+  const [settings, setSettings] = useState<HostSettingsView | null>(null)
+  const [settingsError, setSettingsError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void getHostSettings()
+      .then((next) => {
+        if (active) setSettings(next)
+      })
+      .catch((reason: unknown) => {
+        if (active) setSettingsError(reason instanceof Error ? reason.message : String(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const manifest = health.manifest
+  const modelReady =
+    settings !== null &&
+    (settings.apiKeyPresent || settings.envOverrides.some((name) => name.includes('API_KEY')))
+  const ran = bots.some((bot) => bot.updatedAt > 0)
+  const checks = [
+    {
+      label: '清单可解析',
+      state: manifest === null ? 'todo' : 'ok',
+      detail: manifest === null ? (health.manifestError ?? '还没有 hbot.json') : `${manifest.name} · ${manifest.entry}`,
+    },
+    {
+      label: '入口文件存在',
+      state: health.entrySource === null ? 'warn' : 'ok',
+      detail: health.entrySource === null ? '入口还没读到（可以先写清单、后建文件）' : health.entryPath,
+    },
+    {
+      label: 'Bot 已登记',
+      state: bots.length > 0 ? 'ok' : 'warn',
+      detail: bots.length > 0 ? `${bots.length} 个` : 'bots.json 里还没有 Bot',
+    },
+    {
+      label: '至少启动过一次',
+      state: ran ? 'ok' : 'warn',
+      detail: ran ? '有历史状态时间戳' : '还没启动过，建议先试跑',
+    },
+    {
+      label: '模型可用',
+      state: modelReady ? 'ok' : 'warn',
+      detail:
+        settingsError !== null
+          ? `读设置失败：${settingsError}`
+          : settings === null
+            ? '正在读宿主设置…'
+            : modelReady
+              ? `provider ${settings.provider} · ${settings.model}`
+              : '未发现 apiKey / HBOT_LLM_API_KEY',
+    },
+    {
+      label: '发布通道',
+      state: 'todo',
+      detail: 'hbot 没有发布 command/DTO；这里只做发布前自检，不提供假发布按钮',
+    },
+  ] as const
+
+  return (
+    <div className="bd-workbench">
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>发布前自检</h2>
+            <p>判据全部来自当前项目与宿主设置；没有“已发布”状态，也没有上传/托管命令。</p>
+          </div>
+          <span className={`bd-chip bd-chip--${health.worst === 'ok' ? 'ok' : health.worst === 'warn' ? 'warn' : 'danger'}`}>
+            健康 {health.counts.ok}/{health.counts.total}
+          </span>
+        </header>
+        <ul className="bd-release-list">
+          {checks.map((check) => (
+            <li key={check.label} data-state={check.state}>
+              <span className="bd-release-list__dot" aria-hidden="true" />
+              <b>{check.label}</b>
+              <small>{check.detail}</small>
+            </li>
+          ))}
+        </ul>
+        <div className="bd-hero__actions">
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            disabled={!paths.has('hbot.json')}
+            onClick={() => onOpenCode('hbot.json')}
+          >
+            检查 hbot.json
+          </button>
+          <button type="button" className="bd-btn bd-btn--sm" onClick={() => onOpenCode()}>
+            打开代码
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+export function StudioProjectPage({
+  surface,
+  onSurface,
+  onOpenCode,
+  onStudioHome,
+}: {
+  surface: StudioSurface
+  onSurface: (surface: StudioSurface) => void
+  onOpenCode: (path?: string) => void
+  onStudioHome: () => void
+}) {
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const rootName = useWorkspaceStore((state) => state.rootName)
+  const files = useWorkspaceStore((state) => state.files)
+  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  const bots = useRunStore((state) => state.bots)
+  const status = useRunStore((state) => state.status)
+  const busy = useRunStore((state) => state.busy)
+  const start = useRunStore((state) => state.start)
+  const stop = useRunStore((state) => state.stop)
+  const health = useBotHealth()
+  const [surfaceState, setSurfaceState] = useState<StudioSurface>('workbench')
+  const activeSurface = surface ?? surfaceState
+
+  if (projectRoot === null) return <StudioEmptyProject />
+
+  const name = projectName(rootName, projectRoot)
+  const fileCount = countFiles(files)
+  const action = primaryAction(status)
+  const running = isRunning(status)
+  const noBot = bots.length === 0
+  const activeStep = health.manifest === null ? 0 : bots.length > 0 ? 4 : 2
+
+  function choose(next: StudioSurface): void {
+    setSurfaceState(next)
+    onSurface(next)
+  }
+
+  return (
+    <div className="bd-page bd-page--project">
+      <nav className="bd-breadcrumb" aria-label="面包屑">
+        <button type="button" onClick={onStudioHome}>Bot 工坊</button>
+        <BotDeckIcon name="chevron" size={10} />
+        <span>{name}</span>
+        <span className="bd-breadcrumb__badge">工坊项目</span>
+      </nav>
+
+      <header className="bd-project-head">
+        <div className="bd-project-head__main">
+          <span className="bd-project-avatar">HB</span>
+          <div>
+            <h1>{name}</h1>
+            <p>{projectPath(projectRoot)} · {fileCount} 个文件 · {bots.length} 个 Bot</p>
+            <div className="bd-project-tags">
+              <span className="bd-chip bd-chip--ok">清单 {health.manifest === null ? '待生成' : '已读取'}</span>
+              <span className="bd-chip">入口 {health.entryPath || '未声明'}</span>
+              <span className="bd-chip">健康 {health.counts.ok}/{health.counts.total}</span>
+            </div>
+          </div>
+        </div>
+        <div className="bd-project-head__actions">
+          <button
+            type="button"
+            className="bd-btn bd-btn--primary"
+            disabled={busy || action.disabled || noBot}
+            title={noBot ? '项目里还没有 Bot：先在 bots.json 里登记一条' : undefined}
+            onClick={() => (running ? void stop() : void start())}
+          >
+            <BotDeckIcon name="play" size={14} />
+            {action.label} Bot
+          </button>
+          <button type="button" className="bd-btn" onClick={() => showProjectDialog('open')}>
+            切换项目
+          </button>
+          <button type="button" className="bd-btn" onClick={() => onOpenCode()}>
+            <BotDeckIcon name="code" size={14} />
+            代码编辑
+          </button>
+        </div>
+      </header>
+
+      <div className="bd-stepper" aria-label="工坊步骤">
+        {STEPS.map((step, index) => (
+          <span key={step} className="bd-stepper__item" data-active={index === activeStep} data-done={index < activeStep}>
+            <b>{String(index + 1).padStart(2, '0')}</b>
+            {step}
+            {index < STEPS.length - 1 ? <BotDeckIcon name="chevron" size={10} /> : null}
+          </span>
+        ))}
+      </div>
+
+      <nav className="bd-surface-tabs" aria-label="工坊工作面">
+        {SURFACES.map((item) => (
+          <button key={item.key} type="button" data-active={activeSurface === item.key} onClick={() => choose(item.key)}>
+            <BotDeckIcon name={item.icon} size={14} />
+            <span>{item.label}</span>
+            {item.key === 'engineering' ? <i>{fileCount}</i> : null}
+            {item.key === 'capability' ? <i>{health.manifest?.declaredCount ?? '—'}</i> : null}
+          </button>
+        ))}
+      </nav>
+
+      <div className="bd-surface">
+        {activeSurface === 'workbench' ? <WorkbenchSurface onOpenCode={onOpenCode} /> : null}
+        {activeSurface === 'capability' ? (
+          <section className="bd-card bd-card--embed">
+            <CapabilitiesView />
+          </section>
+        ) : null}
+        {activeSurface === 'observe' ? (
+          <section className="bd-card bd-card--logs">
+            <RunLog />
+          </section>
+        ) : null}
+        {activeSurface === 'engineering' ? <EngineeringSurface onOpenCode={onOpenCode} /> : null}
+        {activeSurface === 'blueprint' ? <BlueprintSurface onOpenCode={onOpenCode} /> : null}
+        {activeSurface === 'orchestration' ? <OrchestrationSurface /> : null}
+        {activeSurface === 'evaluation' ? <EvaluationSurface /> : null}
+        {activeSurface === 'release' ? <ReleaseSurface onOpenCode={onOpenCode} /> : null}
+      </div>
+    </div>
+  )
+}

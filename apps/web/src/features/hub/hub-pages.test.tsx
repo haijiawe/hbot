@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+/**
+ * 启动台空态（`EmptyProject`）的最近项目入口。
+ *
+ * 只证明“真实的最近列表会渲染出来、路径去掉 Windows 规范化前缀、时间可读”；
+ * 点击后的打开动作由 `project-actions.test.ts` 的门闩用例覆盖，这里不重复 mock IPC。
+ */
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { EmptyProject, HubBots, HubOverview, HubPlatforms } from './hub-pages'
+import { HubInspection } from './hub-inspection'
+import { RECENT_PROJECTS_STORAGE_KEY } from '../../lib/recent-projects'
+import { useRunStore } from '../../stores/run-store'
+import { useWorkspaceStore } from '../../stores/workspace-store'
+
+beforeEach(() => {
+  localStorage.clear()
+  useWorkspaceStore.setState({ projectRoot: null, projectDialog: null })
+  useRunStore.setState({
+    bots: [],
+    runtimes: {},
+    botId: '',
+    status: 'stopped',
+    logs: [],
+    busy: false,
+    error: null,
+    hydrated: true,
+    live: false,
+  })
+})
+
+afterEach(cleanup)
+
+describe('EmptyProject', () => {
+  it('没有最近项目时只给打开入口，不渲染空列表', () => {
+    render(<EmptyProject />)
+
+    expect(screen.getByRole('heading', { name: '还没有打开项目' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '最近打开的项目' })).toBeNull()
+    expect(screen.getByRole('button', { name: '打开项目…' })).toBeTruthy()
+  })
+
+  it('有最近项目时列出名字、去前缀路径与时间', () => {
+    localStorage.setItem(
+      RECENT_PROJECTS_STORAGE_KEY,
+      JSON.stringify([
+        { path: '\\\\?\\E:\\GitHub\\项目\\chat', name: '聊天示例', at: 1000 },
+      ]),
+    )
+    render(<EmptyProject />)
+
+    expect(screen.getByRole('region', { name: '最近打开的项目' })).toBeTruthy()
+    expect(screen.getByText('聊天示例')).toBeTruthy()
+    expect(screen.getByText('E:\\GitHub\\项目\\chat')).toBeTruthy()
+  })
+
+  it('最近列表最多显示 3 条；整行是按钮，点击目标明确', () => {
+    localStorage.setItem(
+      RECENT_PROJECTS_STORAGE_KEY,
+      JSON.stringify(
+        Array.from({ length: 5 }, (_, index) => ({
+          path: `C:/work/p${index}`,
+          name: `p${index}`,
+          at: index,
+        })),
+      ),
+    )
+    render(<EmptyProject />)
+
+    const buttons = screen.getAllByRole('button').filter((button) => button.textContent?.startsWith('p'))
+    expect(buttons).toHaveLength(3)
+    expect(screen.getByRole('button', { name: /p4/ })).toBeTruthy()
+  })
+
+  it('当前项目 0 Bot 时，空态说清“登记表”与“新建独立项目”是两件事', () => {
+    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
+    render(<HubOverview page="overview" onNavigate={() => undefined} />)
+
+    expect(screen.getByText(/这个项目还没有登记 Bot/)).toBeTruthy()
+    expect(screen.getByText('新建独立项目')).toBeTruthy()
+    expect(screen.queryByText('新建 Bot 项目')).toBeNull()
+  })
+})
+
+describe('HubPlatforms', () => {
+  it('平台卡只把 supervisor 事件订阅与真实运行指标画出来，不画假心跳', () => {
+    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
+    useRunStore.setState({
+      bots: [
+        { botId: 'bot-1', name: '客服助手', platform: 'local', status: 'running', updatedAt: 1000 },
+        { botId: 'bot-2', name: '备用', platform: 'local', status: 'stopped', updatedAt: 1000 },
+      ],
+      runtimes: {
+        'bot-1': {
+          botId: 'bot-1',
+          name: '客服助手',
+          platform: 'local',
+          status: 'running',
+          startedAt: 1,
+          uptimeSec: 61,
+          queueDepth: 2,
+          startupSteps: ['reading'],
+          consecutiveFailures: 0,
+          degraded: false,
+          restoredOutbound: 0,
+          outboxSent: 1,
+          outboxRetried: 0,
+          outboxFailed: 0,
+        },
+      },
+    })
+    render(<HubPlatforms />)
+
+    expect(screen.getByText(/2 个 Bot · 1 个订阅中/)).toBeTruthy()
+    expect(screen.getByText(/订阅中 · 1 分 · 队列 2/)).toBeTruthy()
+    expect(screen.getByText(/心跳 \/ 连接数 \/ 凭据仍没有核心来源/)).toBeTruthy()
+  })
+})
+
+describe('HubBots', () => {
+  it('Bot 卡的详情入口进入详情页，返回后回到列表', () => {
+    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
+    useRunStore.setState({
+      bots: [
+        {
+          botId: 'bot-1',
+          name: '客服助手',
+          platform: 'local',
+          status: 'stopped',
+          updatedAt: 1000,
+        },
+      ],
+      selectBot: () => undefined,
+    })
+    render(<HubBots page="bots" onNavigate={() => undefined} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '查看 客服助手 详情' }))
+    expect(screen.getByText('BOT DETAIL')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /返回列表/ }))
+    expect(screen.getByRole('heading', { name: 'Bot 实例' })).toBeTruthy()
+  })
+})
+
+describe('HubInspection', () => {
+  it('渲染真实快照计数；没有告警时不画确认/静默按钮', async () => {
+    render(<HubInspection onNavigate={() => undefined} />)
+
+    // mock 后端（浏览器 dev 路径）有一条 `演示 bot`，快照来自同一份 mock 状态。
+    expect(await screen.findByText('演示 bot')).toBeTruthy()
+    expect(screen.getByText(/错误 0/)).toBeTruthy()
+    expect(screen.getByText(/告警可确认或静默/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '重启' })).toBeTruthy()
+    // 没有 error / 连续失败时 alertPhase=clear，不画确认/静默/恢复按钮。
+    expect(screen.queryByRole('button', { name: /^确认$|^静默 1h$|^恢复告警$/ })).toBeNull()
+  })
+})

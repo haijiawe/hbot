@@ -1,0 +1,604 @@
+/**
+ * UI 与核心之间唯一的 IPC 入口（docs/06-ide.md §8：所有动作都是 dispatch(command)）。
+ *
+ * 契约的唯一真源是 `crates/hbot-rpc/src/dto/`（command.rs / event.rs），经 ts-rs 生成到 `src/generated/`。
+ * 本文件是 UI 侧的命令表（`workspace.tree` 这类命令 wire 上还没有，属于 M0 手写层），
+ * 两种后端的形状差异集中在 `ipc-tauri.ts` / `ipc-mock.ts` 两个适配层里，
+ * `dispatch()` 本身不写第二份命令表。
+ *
+ * 三种运行形态，按优先级：
+ * 1. `window.__TAURI_INTERNALS__` 存在 → 真桌面壳：`invoke('dispatch', …)` + `hbot://event` 事件；
+ * 2. `window.__HBOT__` 存在 → 旧的注入式桥（`hbot serve` WS 桥，M0 遗留）；
+ * 3. 都没有 → 纯浏览器 dev 走 `ipc-mock.ts` 的内存后端。
+ *
+ * 运行态一律由事件驱动：`bot.start` / `bot.stop` 只表示"命令被接受"，状态改由
+ * `bot.status` 事件推进（`isRunningEvent` 那种"用返回值改状态"的路径已删除）。
+ */
+
+import type {
+  AdapterView as AdapterViewDto,
+  BotRuntimeView as BotRuntimeViewDto,
+  BotStatus as BotStatusDto,
+  BotSummary as BotSummaryDto,
+  ConversationSummary as ConversationSummaryDto,
+  DebugBreakpoint as DebugBreakpointDto,
+  DeviceSettings as DeviceSettingsDto,
+  DeviceStatus as DeviceStatusDto,
+  Diagnostic as DiagnosticDto,
+  DirListing as DirListingDto,
+  Event as CoreEventDto,
+  FixtureRunReport as FixtureRunReportDto,
+  HostSettingsPatch as HostSettingsPatchDto,
+  HostSettingsView as HostSettingsViewDto,
+  InspectionBotView as InspectionBotViewDto,
+  InspectionSnapshot as InspectionSnapshotDto,
+  InspectionAlertAction as InspectionAlertActionDto,
+  JobView as JobViewDto,
+  ProjectOpenResult as ProjectOpenResultDto,
+  ProjectSummary as ProjectSummaryDto,
+  ReplayReport as ReplayReportDto,
+  RunLog as RunLogDto,
+  SavedFixture as SavedFixtureDto,
+  StepKind as StepKindDto,
+  WaitView as WaitViewDto,
+} from '../generated'
+import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tauri'
+import { mockDispatch, subscribeMockEvents } from './ipc-mock'
+
+export { IpcError, isUnimplementedError } from './ipc-tauri'
+
+export type FileNodeKind = 'file' | 'dir'
+
+/** 项目文件树节点；`path` 是项目内相对路径，统一用 `/`。 */
+export interface FileNode {
+  name: string
+  path: string
+  kind: FileNodeKind
+  children?: FileNode[]
+}
+
+export interface ReadFileResult {
+  path: string
+  content: string
+  /** 磁盘版本号，用于检测外部改动（M1 接入 watcher）。 */
+  version: number
+}
+
+export interface WriteFileResult {
+  path: string
+  version: number
+}
+
+/**
+ * 日志面板的级别（四档）。
+ *
+ * 契约里的 `LogLevel` 有五档（多一个 `trace`）；面板没有 trace 档，
+ * 事件接入时把 `trace` 折成 `debug`（见 `run-store.ts` 的 `ingestEvent`）。
+ */
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
+
+/** 运行日志的一行；`at` 是 epoch 毫秒。 */
+export interface LogLine {
+  level: LogLevel
+  source: string
+  message: string
+  at: number
+}
+
+/** bot 列表的一行（`bot_list` 的 `data`；生成物，勿手改）。 */
+export type BotSummary = BotSummaryDto
+
+/**
+ * 平台适配器健康度（`adapter_list` 的 `data` 元素；生成物，勿手改）。
+ *
+ * `connected: null` = 这个平台没有连接概念，不是“断开”。
+ */
+export type AdapterView = AdapterViewDto
+
+/**
+ * 一个 bot 的运行态读模型（wire `bot_runtime` / 事件 `bot.runtime`；生成物，勿手改）。
+ *
+ * 可空字段是"核心没有这份数据"（未运行或当前平台不采集），不是 0：界面显示 `—`。
+ */
+export type BotRuntimeView = BotRuntimeViewDto
+
+/**
+ * 宿主模型/沙箱设置的安全投影（`settings_get` / `settings_set` 的 `data`；生成物，勿手改）。
+ *
+ * `apiKey` 只给存在性，`envOverrides` 只给变量名：界面不得尝试从这两个字段里还原密钥值。
+ */
+export type HostSettingsView = HostSettingsViewDto
+
+/** 设置页可写的字段；`apiKey` 不在其中，密钥只能由用户手工写文件/环境变量。 */
+export type HostSettingsPatch = HostSettingsPatchDto
+
+/**
+ * 巡检快照（`inspection_snapshot` 的 `data`；生成物，勿手改）。
+ *
+ * 聚合：`window` 是每个 bot 参与统计的最近日志条数，`failing` 包含“有 error 日志
+ * 但没在跑”的 bot；`alertPhase` 是已持久化的确认/静默状态，不是自动恢复。
+ */
+export type InspectionSnapshot = InspectionSnapshotDto
+
+/** 巡检快照里的单 bot 行；`null` 的运行指标表示“核心没有这份数据”，不是 0。 */
+export type InspectionBotView = InspectionBotViewDto
+
+/** 告警处置动作（`inspection_alert_set` 的 `action`）。 */
+export type InspectionAlertAction = InspectionAlertActionDto
+
+/**
+ * 某个 bot 已登记的会话（`bot_conversations` 的 `data` 元素；生成物，勿手改）。
+ *
+ * `kind` 是**开放字符串**（`private` / `group` / `channel`），不要按枚举穷举。
+ * 试跑要用的是 `conversationId`（`bot_inject` 的目标），不是平台侧的 `externalId`。
+ */
+export type ConversationSummary = ConversationSummaryDto
+
+/**
+ * 一条后台作业的只读快照（`bot_jobs` 的 `data` 元素；生成物，勿手改）。
+ *
+ * `state` 是**开放字符串**（`pending` / `running` / `done` / `failed` / `cancelled`）：
+ * 状态集合还会长，面板遇到不认识的值按原样显示，不能 throw。
+ */
+export type JobView = JobViewDto
+
+/**
+ * 一条会话等待的只读快照（`bot_waits` 的 `data` 元素；生成物，勿手改）。
+ *
+ * `state` / `scope` 与 `JobView.state` 同一口径：开放字符串，不认识的按原样显示。
+ */
+export type WaitView = WaitViewDto
+
+/**
+ * 一条诊断（问题面板的一行）。
+ *
+ * `path` 为空串表示项目级诊断（没有具体文件），这类条目**不能跳转**；`line` 为 0
+ * 表示核心不知道位置（见 `crates/hbot-rpc/src/app/commands/files.rs` 的 `diagnostics`）。
+ */
+export type Diagnostic = DiagnosticDto
+
+/** 诊断的严重级；顺序即问题面板的排序优先级（越靠前越严重）。 */
+export const DIAGNOSTIC_SEVERITY_ORDER: readonly DiagnosticDto['severity'][] = [
+  'error',
+  'warning',
+  'info',
+  'hint',
+]
+
+/**
+ * bot 运行状态。
+ *
+ * 直接复用生成的枚举（`stopped | starting | running | stopping | degraded`）：
+ * 契约里**没有** `error` 态 —— 出错由 `bot.status` 事件的 `error` 文本表达，
+ * 状态本身仍是一个合法的运行态（启动失败即 `stopped` + 错误原因）。
+ */
+export type BotStatus = BotStatusDto
+
+/** `agent.send` 的返回：核心新建会话时回传 ID，UI 必须存下来续用同一个会话。 */
+export interface AgentSendResult {
+  /** 会话 ID：命令里传了就回显，传 `null` 时由核心分配。 */
+  sessionId: string
+}
+
+/**
+ * 全局搜索没有"结果类型"：`search_start` 的返回是 `data: null`，命中由
+ * `file.search { searchId, matches }` 事件推来，所以在 `CommandOutputs` 里是 `null`，
+ * 累加与分组在 `stores/search-store.ts`（事件经 `app/use-core-events.ts` 扇出）。
+ */
+
+/**
+ * `project_open` 的结果（生成物 `src/generated/ProjectOpenResult.ts`，勿手改）。
+ *
+ * **只有路径**：打开一个已存在的目录不要求它已经有 `hbot.json`（脚手架是
+ * `project_create` 的事），所以核心不回 `name` / `entry` —— 需要摘要的是
+ * `project.create` 的 `ProjectSummary`，别在这里编造项目名。
+ *
+ * 核心现在回 `{ path }` 对象；旧后端/旧快照可能仍回裸字符串，那一档的兼容由
+ * `ipc-tauri.ts` 的 `projectOpenResult` 归一，本文件只认归一后的形状。
+ */
+export type ProjectOpenResult = ProjectOpenResultDto
+
+/** 每个命令的入参（不含 `type` 字段）。 */
+export interface CommandInputs {
+  'workspace.tree': { root?: string }
+  'fs.read': { path: string }
+  'fs.write': { path: string; content: string }
+  /**
+   * 开始一次全局搜索。
+   *
+   * 返回 `data: null`：命中**不**经返回值，而是 `file.search` 事件；`searchId` 也只随
+   * 该事件到达（命令本身不回传 ID）。`globs` 是 gitignore 语义的 override 列表
+   * （`*.ts` 只搜 TS、`!vendor/**` 排除），由 `stores/search-store.ts` 的 `parseGlobs` 拆。
+   */
+  'search.start': { query: string; regex: boolean; globs: string[] }
+  /** 取消一次搜索（best-effort；核心随即停止推事件，不会补一条"结果"）。 */
+  'search.cancel': { searchId: string }
+  /**
+   * 请求诊断（问题面板的数据来源）。
+   *
+   * `path: null` = 整个项目；核心随后**必定**推一条 `diagnostics` 事件
+   * （`items` 为空也推），`data` 里则是同一批条目。UI 以事件为准
+   * （`stores/workspace-store.ts` 的 `ingestEvent`），命令的返回值只用于
+   * 首帧兜底，避免"命令成功但事件丢了"时面板永远空着。
+   */
+  diagnostics: { path: string | null }
+  /** 列出当前项目的 bot（无字段；`data` 是 `BotSummary[]`）。 */
+  'bot.list': Record<never, never>
+  /**
+   * 读一个 bot 的运行态读模型（wire `bot_runtime`）。
+   *
+   * 未运行也返回对象（状态/名字/平台必填，指标字段为 `null`）；只有既不在库里、
+   * 也不在 `bots.json` 声明里的 id 才报 `-32001`。
+   */
+  'bot.runtime': { botId: string }
+  /** 当前项目每个 bot 的适配器连接状态（wire `adapter_list`）；不联网、不读凭据。 */
+  adapter_list: Record<never, never>
+  'bot.start': { botId: string }
+  'bot.stop': { botId: string }
+  /**
+   * 列出某个 bot 已登记的会话（wire `bot_conversations`）。
+   *
+   * 键名直接用 wire 的 snake_case（`generated/Command.ts` 的 `"bot_conversations"`）：
+   * 试跑这条链路是照着契约新加的，没有再绕一层点号别名。
+   *
+   * **空数组是合法结果**（这个 bot 还没有会话），所以它走 `callWire` 而不是
+   * `callWireVoid` —— 与 `diagnostics` 同一个先例：能返回数据的调用不能吞掉 `data`。
+   */
+  bot_conversations: { botId: string }
+  /**
+   * 往某个会话注入一条模拟消息（wire `bot_inject`）。
+   *
+   * 本地平台（`platform: "local"`）不联网、`subscribe()` 永不发事件：bot 代码的
+   * `ctx.reply(text)` 会被**逐行**写成 run log，每行前缀 `[reply] `（真源是
+   * `crates/hbot-adapters/src/platforms/local/mod.rs` 的 `REPLY_PREFIX`），所以这条
+   * 命令只回 `data: null`，试跑的"回复"要从 `run.log` 事件里读（见 `features/tryrun/replies.ts`）。
+   */
+  bot_inject: { botId: string; conversationId: string; text: string }
+  /**
+   * 列出某个 bot 最近的**后台作业**（wire `bot_jobs`）。
+   *
+   * 这是一份**只读快照**：新→旧、`limit` 由核心夹到 200（`MAX_VIEW_LIMIT`），
+   * 不派发作业、不改状态、也不结算超时 —— 所以轮询它是安全的。
+   * **空数组是合法结果**（这个 bot 还没跑过作业），不能当成"没有数据"的错误。
+   */
+  bot_jobs: { botId: string; limit: number }
+  /**
+   * 列出某个 bot 最近的**会话等待**（wire `bot_waits`）。口径与 `bot_jobs` 完全一致。
+   */
+  bot_waits: { botId: string; limit: number }
+  /**
+   * 读巡检快照（wire `inspection_snapshot`）。
+   *
+   * 只读聚合：当前项目的 bot 列表 + 每个 bot 的运行指标 + 最近 200 条日志的错误/警告
+   * 计数。不派发恢复、不写告警；没有打开项目时 `-32002`。
+   */
+  inspection_snapshot: Record<never, never>
+  /**
+   * 处置一个 Bot 的巡检告警（wire `inspection_alert_set`）。
+   *
+   * `ack` 记录确认时间；`silence` 必须带 1–1440 分钟；`clear` 同时清掉两者。
+   * 状态落 `inspection_alert_states`，重启后仍在；新的 error 会让确认/静默重新打开。
+   */
+  inspection_alert_set: {
+    botId: string
+    action: InspectionAlertAction
+    silenceMinutes?: number | null
+  }
+  /**
+   * 读宿主模型/沙箱设置（`agent.json` 的安全投影）。
+   *
+   * 文件不存在不是错误：返回默认值 + 空字段，设置页据此显示“未配置”。`apiKey`
+   * 只返回存在性；环境变量覆盖只返回变量名。
+   */
+  settings_get: Record<never, never>
+  /**
+   * 写宿主模型/沙箱设置。只改给出的字段；校验失败 `-32002`，不会就近取合法值。
+   *
+   * 不接收 `apiKey`：密钥只能由用户手工写 `agent.json` / 环境变量。
+   */
+  settings_set: { settings: HostSettingsPatchDto }
+  /**
+   * 读运行日志。
+   *
+   * `botId: null` = 全项目日志（含没有 bot 归属的 Agent 行，`source: 'agent'`）；
+   * 传具体 bot ID 时只看该 bot 的行。
+   */
+  'logs.tail': { botId: string | null; limit: number }
+  /**
+   * 发一条消息给 Agent。
+   *
+   * `sessionId: null` = 新建会话（核心分配 ID 并回传）；之后必须一直带同一个 ID，
+   * 否则每句话都会开一个新会话（历史清零）。
+   */
+  'agent.send': { text: string; sessionId: string | null }
+  'agent.cancel': { sessionId: string }
+  'agent.approve': { approvalId: string; decision: 'approve' | 'deny'; always: boolean }
+  'edit.apply': { editId: string; acceptHunks: number[] }
+  'edit.reject': { editId: string }
+  /**
+   * 同步一个文件的断点（**全量覆盖**语义）。
+   *
+   * `breakpoints` 是该文件当前全部断点（行号 1-based，`condition` 为同步 JS 表达式
+   * 或 `null`；空数组 = 移除该文件的断点）。契约见 docs/02-architecture.md §6.5.1
+   * 的 `Breakpoints::set`。
+   */
+  'debug.set-breakpoints': { botId: string; file: string; breakpoints: DebugBreakpointDto[] }
+  /** 继续运行到下一个断点（暂停期间核心阻塞等这一条）。 */
+  'debug.resume': { botId: string }
+  /** 单步：`over` 跳过 / `into` 进入 / `out` 跳出。 */
+  'debug.step': { botId: string; kind: StepKindDto }
+  /**
+   * 打开一个已存在的项目（wire `project_open`）。
+   *
+   * `path` 是用户粘贴的绝对路径；核心负责规范化并切换 workspace，成功后
+   * `workspace.tree` / `fs.read` 立刻指向新项目。失败：`-32002`（路径空 / 不存在 /
+   * 不是目录）。**不改变任何磁盘内容**。
+   */
+  'project.open': { path: string }
+  /**
+   * 新建项目（wire `project_create`）。
+   *
+   * 目录不存在就连父目录一起建、空目录直接用；非空目录或同路径已登记 → `-32003`；
+   * `name` / `path` 为空、目标是文件 → `-32002`。
+   */
+  'project.create': { path: string; name: string }
+  /**
+   * 列宿主目录（wire `dir_list`）：「打开项目 / 新建项目」的目录选择器用。
+   *
+   * 与 `workspace.tree` 的区别是**不挂在项目上** —— 选项目的时候还没有项目。所以
+   * `path` 是绝对路径、`null` / 空串表示「起点列表」（家目录 / 当前工作目录）；
+   * 只读一层、不递归、不读文件内容。`parent` 为 `null` 表示已经在根上。
+   */
+  'dir.list': { path: string | null }
+  /**
+   * 读设备会话状态（wire `device_status`，docs/09-device-capability.md §8.1）。
+   *
+   * `botId` 是设备会话的归属单位；读到的是核心的快照，之后以 `device.status` 事件为准。
+   */
+  deviceStatus: { botId: string }
+  /**
+   * 开始一次设备会话（wire `device_grant`）。
+   *
+   * `sub` 是子能力（`screen` / `ocr` / `input` / `window` / `clipboard`，开放字符串），
+   * `allowedApps` 是进程名白名单（**空数组 = 全拒**，不是"无限制"），`minutes` 为 `null`
+   * 时用核心默认值，上限 30 分钟（不合法的 sub 或 minutes 超出范围 → `-32002`）。
+   */
+  deviceGrant: { botId: string; sub: string[]; allowedApps: string[]; minutes: number | null }
+  /** 撤销当前 bot 的设备会话（wire `device_revoke`，幂等；没有会话时也算成功）。 */
+  deviceRevoke: { botId: string }
+  /**
+   * Agent 主动请求设备能力（wire `device_request`）。
+   *
+   * 只落库 + 推 `device.request` 事件给界面，**不**发放任何权限：用户在界面上点「允许」
+   * 之后才会走 `deviceGrant`。
+   */
+  deviceRequest: { botId: string; sub: string[]; reason: string }
+  /**
+   * 读**宿主级**设备设置（wire `device_settings_get`）。
+   *
+   * 没有 `botId`：设置属于这台机器（`<data_dir>/device.json`），不属于某次会话；
+   * 另一个窗口改了之后以 `device.settings` 事件为准。
+   */
+  deviceSettingsGet: Record<never, never>
+  /**
+   * 写宿主级设备设置（wire `device_settings_set`，**全量覆盖**而不是补丁）。
+   *
+   * 契约里校验失败一律 `-32002`（不认识的能力名、`maxMinutes` 超 30、
+   * `defaultMinutes > maxMinutes`、应用名空串），核心不会"就近取一个合法值"响应用户。
+   */
+  deviceSettingsSet: { settings: DeviceSettingsDto }
+  /**
+   * 用当前代码重跑历史入站事件（wire `replay_run`）。
+   *
+   * 回放**不联网、不写库**：核心另起一个全新 isolate 逐条 dispatch，回复只收集在内存里。
+   * `from` 是 Unix 毫秒下限（`null` = 不限），`limit` 是条数上限（`null` = 全量；
+   * **`0` 是 `-32002`，不等于"全量"**，界面上要自己先拦住，别把 0 发给核心）。
+   */
+  replay_run: { botId: string; from: number | null; limit: number | null }
+  /**
+   * 把一批历史入站存成夹具文件（wire `replay_save_fixture`）。
+   *
+   * 夹具 = 一个 JSON 数组，元素就是 isolate 收到的那份事件（`botId` / `externalId` /
+   * `text` / `receivedAt` … 十个键）。存下来之后 `fixtureRun` 可以在**不查库**的情况下
+   * 重跑同一批事件，所以它是回归用例：改了 handler 再跑一遍，看回复还在不在。
+   *
+   * `path` 按项目根解析，**只能落在项目内**（`..`、盘符、项目外绝对路径都是 `-32002`）；
+   * 默认位置是 `.hbot/fixtures/<bot>-<时间>.json`（`.hbot/` 是运行数据目录，夹具放那儿
+   * 不会被当成源码）。`from` / `limit` 与 `replay_run` 同义，`limit: 0` 同样是 `-32002`。
+   */
+  replaySaveFixture: { botId: string; from: number | null; limit: number | null; path: string }
+  /**
+   * 把一份夹具从头跑一遍（wire `fixture_run`）。
+   *
+   * **不查库、不写库、不联网**：只读 `path` 那个文件，拿当前代码逐条 dispatch，
+   * 回复收集在内存里。所以库里没有这个 bot 也照样能跑 —— 这正是它作为回归用例的用处。
+   * `botId` 只是日志里的归属标记，不参与任何查询；路径校验与 `replaySaveFixture` 同一套。
+   */
+  fixtureRun: { botId: string; path: string }
+}
+
+export type CommandType = keyof CommandInputs
+
+/** 可分发命令的判别联合：`{ type: 'fs.read', path: '...' }`。 */
+export type Command = {
+  [K in CommandType]: { type: K } & CommandInputs[K]
+}[CommandType]
+
+/** 每个命令的结果。 */
+export interface CommandOutputs {
+  'workspace.tree': FileNode[]
+  'fs.read': ReadFileResult
+  'fs.write': WriteFileResult
+  /** 搜"启停"只回 `data: null`；命中见 `file.search` 事件（上面的说明）。 */
+  'search.start': null
+  'search.cancel': null
+  /** 诊断条目；条目为空表示"没有诊断"，与"命令失败"是两件事（失败会抛 `IpcError`）。 */
+  diagnostics: Diagnostic[]
+  'bot.list': BotSummary[]
+  /** 单个 bot 的运行指标；未运行时的可空字段见 `BotRuntimeView`。 */
+  'bot.runtime': BotRuntimeViewDto
+  /** 适配器健康度；`connected: null` = 该平台没有连接概念。 */
+  adapter_list: AdapterViewDto[]
+  /** 启停只回"命令已接受"（`data: null`）；状态看 `bot.status` 事件。 */
+  'bot.start': null
+  'bot.stop': null
+  /** 会话列表；**空数组是合法结果**（还没登记过会话），不能当成"没有数据"的错误。 */
+  bot_conversations: ConversationSummary[]
+  /** 注入只回"命令已接受"（`data: null`）；bot 的回复走 `run.log` 事件。 */
+  bot_inject: null
+  /** 作业快照（新→旧）；**空数组是合法结果**。 */
+  bot_jobs: JobViewDto[]
+  /** 等待快照（新→旧）；同样空数组合法。 */
+  bot_waits: WaitViewDto[]
+  /** 巡检快照（只读聚合）；`bots: []` 是合法结果（项目里还没有 bot）。 */
+  inspection_snapshot: InspectionSnapshotDto
+  /** 告警处置只回"命令已接受"（`data: null`）；状态看下一次 `inspection_snapshot`。 */
+  inspection_alert_set: null
+  /** 日志行（核心按从旧到新返回，最新一行在末尾；面板按原顺序渲染）。 */
+  'logs.tail': RunLogDto[]
+  'agent.send': AgentSendResult
+  'agent.cancel': null
+  'agent.approve': null
+  'edit.apply': null
+  'edit.reject': null
+  'debug.set-breakpoints': null
+  'debug.resume': null
+  'debug.step': null
+  /** 规范化后的项目根（见 `ProjectOpenResult`：核心只回路径）。 */
+  'project.open': ProjectOpenResult
+  /** 新建出来的项目摘要（`path` 是规范化根，`entry` 形如 `src/main.ts`）。 */
+  'project.create': ProjectSummaryDto
+  /** 一层目录 + 往上走的路（`path` 空串 = 起点列表，此时 `parent` 为 `null`）。 */
+  'dir.list': DirListingDto
+  /**
+   * 当前会话状态。`state: 'none'`（从未开始）是**正常返回值**，不是错误；
+   * `remainingMs` 是倒计时的唯一起点（别用 `deadline` 减本机时钟）。
+   */
+  deviceStatus: DeviceStatusDto
+  /** 授权成功后的会话（拿它覆盖 `status`，不必再等一次 `device.status`）。 */
+  deviceGrant: DeviceStatusDto
+  /** 撤销只回"命令已接受"（`data: null`）；状态以随后的 `device.status` 事件为准。 */
+  deviceRevoke: null
+  /** 请求只回"已经转给用户"（`data: null`）；结果走 `device.request` 事件与后续授权。 */
+  deviceRequest: null
+  /**
+   * 宿主级设置。`capabilities` 空 = 全拒、`allowedApps` 空 = **不设上限**（语义故意相反）。
+   */
+  deviceSettingsGet: DeviceSettingsDto
+  /**
+   * 写入后的**生效设置**（`DeviceSettings` 的 dto 注释写明了它是 set 的 `data`）：
+   * 核心可能沿用默认值或规范化大小写，界面用它覆盖本地那份，不再猜。
+   */
+  deviceSettingsSet: DeviceSettingsDto
+  /** 宿主模型/沙箱设置的安全投影（密钥只给存在性）。 */
+  settings_get: HostSettingsViewDto
+  /** 写入后的设置视图；有环境变量覆盖时以 `envOverrides` 为准。 */
+  settings_set: HostSettingsViewDto
+  /**
+   * 回放报告：`entries` 是逐条事件的对账结果，`*Events` / `same` / `extra` / … 是它的汇总。
+   * 报告是**一次性**返回值（回放没有事件流），所以失败只可能是一条 `IpcError`。
+   */
+  replay_run: ReplayReportDto
+  /**
+   * 存好的夹具：`path` 是核心回显的（规范化后的）项目内路径，`events` 是写进去的事件条数。
+   * 界面拿 `events` 告诉用户"存了几条"，不要自己数 —— 截断（`limit`）发生在核心那边。
+   */
+  replaySaveFixture: SavedFixtureDto
+  /**
+   * 夹具重跑报告：`entries` 是逐条明细（`index` / `externalId` / `replies` / `error`），
+   * `errors` 是抛错条数。与 `ReplayReport` 不同，它**没有历史可比**（夹具里只有入站），
+   * 所以只有"回了什么"和"哪条炸了"，没有一致/有差异这一档。
+   */
+  fixtureRun: FixtureRunReportDto
+}
+
+export type CommandResult<T extends Command> = CommandOutputs[T['type']]
+
+/**
+ * 旧的真实后端接入点（M0 遗留）：页面加载前挂 `window.__HBOT__ = { dispatch }`。
+ *
+ * Tauri 桌面壳不再走这条路径 —— 它由 `ipc-tauri.ts` 直接对 `__TAURI_INTERNALS__` 说话。
+ */
+export interface HbotBridge {
+  dispatch(command: Command): Promise<unknown>
+}
+
+declare global {
+  interface Window {
+    __HBOT__?: HbotBridge
+  }
+}
+
+/** 是否已接入真实后端（Tauri IPC 或 `hbot serve` 注入的桥）。 */
+export function hasBridge(): boolean {
+  if (isTauriRuntime()) return true
+  return typeof window !== 'undefined' && window.__HBOT__ !== undefined
+}
+
+export function runtimeMode(): 'tauri' | 'mock' {
+  return hasBridge() ? 'tauri' : 'mock'
+}
+
+/** 核心推送的事件（`crates/hbot-rpc/src/dto/event.rs` 的生成物，勿手改）。 */
+export type CoreEvent = CoreEventDto
+
+export type CoreEventHandler = (event: CoreEvent) => void
+
+/**
+ * 订阅核心事件（`hbot://event`），返回取消订阅函数。
+ *
+ * 消费者都在 `app/use-core-events.ts` 一处订阅后扇出：`run-store`（`bot.status` / `run.log`）、
+ * `agent-store`（`agent.*` / `approval.request`）、`search-store`（`file.search`）——
+ * store 之间不许互相 import（AGENTS.md §0.10）。
+ *
+ * 纯浏览器 dev 没有 `hbot://event` 通道，但 mock 后端有自己的事件总线（`search_start`
+ * 会推 `file.search`），所以 mock 分支订阅的是它而不是空订阅 —— 否则搜索面板在唯一
+ * 能跑的模式下永远是空的。旧桥（`window.__HBOT__`）本来就不产出事件，仍由 Tauri 分支
+ * 之外的路径落到空订阅。
+ * 订阅失败会 `console.error` 留痕，而不是让整个 IDE 静默失去实时性。
+ */
+export function onEvent(handler: CoreEventHandler): () => void {
+  if (!isTauriRuntime()) return subscribeMockEvents(handler)
+
+  let unsubscribe: (() => void) | undefined
+  let cancelled = false
+
+  void subscribeCoreEvents(handler)
+    .then((off) => {
+      if (cancelled) {
+        off()
+        return
+      }
+      unsubscribe = off
+    })
+    .catch((error: unknown) => {
+      // 桌面端最常见的原因是 `crates/hbot-desktop/capabilities/default.json` 缺 `core:default`：
+      // 那时 `plugin:event|listen` 被 ACL 拒，事件一条都到不了，而 UI 上一切看起来正常（坑 162）。
+      console.error('[ipc] 订阅核心事件失败（桌面端通常是 capabilities 缺 core:default）', error)
+    })
+
+  return () => {
+    cancelled = true
+    unsubscribe?.()
+  }
+}
+
+/**
+ * 唯一分发入口。UI 任何动作都必须经这里，不直接 fetch / invoke / 改多个 store。
+ *
+ * 错误一律抛 `IpcError`（带 `code` / `detail`），调用方的 catch 会把它变成
+ * 用户可见的错误条；**不存在"出错但返回空结果"的分支** —— 未实现的命令由
+ * `ipc-tauri.ts` 抛「该功能未上线」，绝不返回空数据让界面显示成成功。
+ */
+export async function dispatch<T extends Command>(command: T): Promise<CommandOutputs[T['type']]> {
+  const bridge = typeof window === 'undefined' ? undefined : window.__HBOT__
+  if (bridge) {
+    const result = await bridge.dispatch(command)
+    return result as CommandOutputs[T['type']]
+  }
+  if (isTauriRuntime()) {
+    return (await dispatchViaTauri(command)) as CommandOutputs[T['type']]
+  }
+  // mock 返回的是命令结果联合类型；按 T 收窄由调用方的判别字段保证。
+  return (await mockDispatch(command)) as CommandOutputs[T['type']]
+}

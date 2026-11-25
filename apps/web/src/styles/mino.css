@@ -1,0 +1,915 @@
+/* Mino 形态的外壳与卡片体系（docs/11-ui-language-bot-workbench.md）。
+ *
+ * 这一层只改视觉，不改尺寸：宽度/高度仍由 lib/layout.ts 写到 .ide 上的 CSS 变量决定，
+ * 所以拖动分栏、折叠、持久化偏好都不受影响。
+ *
+ * 取舍：Mino 是单栏工作台（246px 侧栏 + 1180px 内容），我们是四栏 IDE
+ * （活动栏 48 / 侧栏 280 / 编辑区 / Agent 栏）。照搬的是它的**语言**
+ * ——暖色纸面、18px 卡片、橙色强调、字距很宽的小标题、品牌块——
+ * 而不是它的留白尺度：328px 宽的侧栏里塞 20px 内边距 + 卡片投影就只剩骨架了。
+ */
+
+/* ---------- 外壳 ---------- */
+
+.ide {
+  background: var(--bg);
+}
+
+.activity-bar {
+  gap: 4px;
+  padding: 10px 0 8px;
+  background: var(--bg-panel);
+}
+
+/* 品牌块：Mino 的 .brand-mark（42px / 13px 圆角 / 橙渐变 / 白字 800）。
+ * 活动栏只有 48px，所以缩到 34px，圆角同步收到 11px。 */
+.activity-bar__brand {
+  width: 34px;
+  height: 34px;
+  margin-bottom: 8px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: linear-gradient(145deg, var(--accent-bright), var(--accent-fill));
+  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--accent-bright) 80%, transparent);
+  /* 浅色下就是白字；深色渐变是浅橙，白字只有 2.0，--accent-fg 在那里是深墨 8.40。 */
+  color: var(--accent-fg);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+/* 圆角只由 app.css 的同名规则给（`--radius-control`）。同一个属性两处各写一份时，
+ * 改了一处看着没生效（坑 151）；这里只负责活动栏里的尺寸与字号。 */
+.activity-bar__button {
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+}
+
+/* 选中项用整块 accent-soft 底 + accent-on-soft 字（Mino 的 .nav-item.active），
+ * 不再画左侧竖条 —— 两套指示器并存会显得脏。
+ * 字不能用 --accent：压在 accent-soft 上只有 4.14（要 4.5），--accent-on-soft 是 4.61（压面板上 4.99）。 */
+.activity-bar__button--active {
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+}
+
+.activity-bar__button--active::before {
+  display: none;
+}
+
+.activity-bar__footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 6px;
+}
+
+.activity-bar__separator {
+  margin: 5px 0;
+}
+
+.sidebar,
+.agent-bar {
+  background: var(--bg-panel);
+}
+
+/* ---------- 侧栏里的面（page） ---------- */
+
+.wb-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 14px 24px;
+}
+
+/* 顶栏：宽字距小标题 + 一句人话标题 + 阶段徽标（Mino 的 .topbar 缩到侧栏宽度）。 */
+.wb-head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 2px 2px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+}
+
+.wb-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.wb-pill {
+  align-self: flex-start;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ---------- 卡片 ---------- */
+
+.wb-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.wb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.wb-card__title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+}
+
+.wb-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.wb-kv__key {
+  flex: 0 0 auto;
+  color: var(--fg-dim);
+}
+
+.wb-kv__value {
+  min-width: 0;
+  text-align: right;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 列表 ---------- */
+
+.wb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wb-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-row);
+  background: var(--bg-hover);
+  text-align: left;
+}
+
+.wb-item--button:hover {
+  border-color: var(--border-strong);
+}
+
+.wb-item--active {
+  border-color: transparent;
+  background: var(--accent-soft);
+}
+
+.wb-item__main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wb-item__name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-item__meta {
+  font-size: 11px;
+  color: var(--fg-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-tag {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--fg-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.wb-tag--on {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+}
+
+/* ---------- 按钮 ---------- */
+
+.wb-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wb-btn {
+  padding: 6px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wb-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.wb-btn:disabled {
+  opacity: 0.5;
+}
+
+.wb-btn--primary {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--accent-fg);
+}
+
+.wb-btn--primary:hover:not(:disabled) {
+  border-color: var(--accent-fill-hover);
+  background: var(--accent-fill-hover);
+}
+
+/* ---------- 说明、清单、错误 ---------- */
+
+.wb-note {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--fg-dim);
+}
+
+.wb-error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger-text);
+  overflow-wrap: anywhere;
+}
+
+.wb-empty {
+  padding: 10px 2px;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.wb-check {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+
+.wb-check--done {
+  color: var(--fg);
+}
+
+/* 「还没做到」的判据（home-view 的 checklist 直接用了这个修饰符，样式表里一直没有规则）。 */
+.wb-check--muted {
+  color: var(--fg-dim);
+}
+
+.wb-check__mark {
+  flex: 0 0 auto;
+  color: var(--fg-dim);
+}
+
+.wb-check--done .wb-check__mark {
+  color: var(--ok-text);
+}
+
+/* 能力行：一行一个判据（名字 / 声明标记 / 细节）。 */
+.wb-cap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-cap:last-child {
+  border-bottom: none;
+}
+
+.wb-cap__name {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.wb-cap--on .wb-cap__name {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.wb-cap__detail {
+  grid-column: 1 / -1;
+  padding-left: 14px;
+  font-size: 11px;
+  color: var(--fg-dim);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 空状态（Mino 的 topbar + content 形态） ---------- */
+
+.wb-page--center {
+  align-items: center;
+  justify-content: center;
+}
+
+.wb-hero {
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wb-sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--fg-muted);
+}
+
+.wb-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.wb-keys li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wb-kbd {
+  flex: 0 0 auto;
+  min-width: 78px;
+  padding: 3px 8px;
+  text-align: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-panel);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* ---------- 底部面板：页签改成 Mino 的胶囊 ---------- */
+
+.bottom-panel {
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+}
+
+.bottom-panel__header {
+  min-height: 40px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-tab {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--fg-muted);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.panel-tab:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.panel-tab--active {
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
+  border-bottom-color: transparent;
+  font-weight: 600;
+}
+
+.panel-tab__count {
+  border-radius: var(--radius-pill);
+  background: var(--bg-active);
+  font-size: 10px;
+}
+
+/* ---------- 整页面（看板 / 文档 / 日志） ----------
+ *
+ * 这三面由主区域承载（侧栏只放清单与统计），所以它们的容器要吃掉整个高度：
+ * `.wb-page--editor` 让正文自己滚动，而不是被 `.wb-page` 的 padding 夹在中间。
+ * 尺寸全部相对：列宽用 `minmax`，字号跟 `--font-ui`，不写死 px 以外的单位。
+ */
+
+.wb-page--editor {
+  gap: 10px;
+}
+
+/* 表单行：Mino 的 .form-row（输入 + 下拉 + 按钮排一行）。 */
+.wb-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-input,
+.wb-textarea {
+  min-width: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.wb-input {
+  flex: 1 1 200px;
+}
+
+.wb-input:focus-visible,
+.wb-textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* 正文编辑器：占满剩余高度，等宽字体（Markdown / JSON 都是对着读的东西）。 */
+.wb-textarea {
+  flex: 1 1 auto;
+  min-height: 240px;
+  resize: none;
+  font-family: var(--font-mono);
+  line-height: 1.6;
+  tab-size: 2;
+}
+
+/* 看板：三列等宽，窄屏自动折成一列（同 Mino 的响应式）。 */
+.wb-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.wb-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 120px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+}
+
+.wb-column__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+}
+
+.wb-column__count {
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-active);
+  color: var(--fg-muted);
+  font-size: 10px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-column__empty {
+  margin: 0;
+  padding: 10px 0;
+  text-align: center;
+  color: var(--fg-dim);
+  font-size: 11px;
+}
+
+/* 卡片：Mino 的 .task。左缘一条状态色是唯一"颜色编码"，其余保持纸面。 */
+.wb-task {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-row);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.wb-task__title {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.wb-task__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 10px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-task__error {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-row);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger-text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* 状态标签：ok / bad / neutral 三档，与 `jobOutcome` 一一对应。
+ * 底色 16%→10%：16% 的混底把字压到 3.93（ok）/ 4.23（bad），10% + 文字档是 5.65 / 5.63。
+ * 10% 是「还能看出是绿/红块」与「字读得清」的交点，别再往上加。 */
+.wb-tag--ok {
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  color: var(--ok-text);
+}
+
+.wb-tag--bad {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger-text);
+}
+
+.wb-tag--neutral {
+  background: var(--bg-active);
+  color: var(--fg-muted);
+}
+
+/* ---------- 首页（2026-11-21 改造：bot 的身份 / 能不能跑 / 现在怎么样） ----------
+ *
+ * 首页是第一屏，判据只有一条：**用户从上往下读完，就知道下一步该点哪儿**。
+ * 所以四段严格按"这是谁 → 能不能跑 → 现在什么样 → 该做什么"排，没有任何并列卡片。
+ */
+.wb-home {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  max-width: 900px;
+}
+
+/* 身份段：名字最大，其余是次要键值。这里不放按钮（按钮在下一段，紧挨着"为什么能跑"）。 */
+.wb-home__hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 身份段：名字一行、事实一行。这一组属性在这个文件里只定义这一次 ——
+ * 此前两处各写一半（flex-wrap/baseline 与 column/flex-start 打架），
+ * 改其中一处看着生效其实被另一处盖掉。 */
+.wb-home__identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.wb-home__name {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.wb-home__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.wb-btn--lg {
+  padding: 9px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: var(--radius-control);
+}
+
+/* 健康检查：每行 = 一项能不能跑的判据。颜色只在左侧记号上，文字保持纸面。 */
+.wb-health {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+}
+
+.wb-health__row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-row);
+}
+
+.wb-health__row:hover {
+  background: var(--bg-hover);
+}
+
+.wb-health__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent-fg);
+  background: var(--fg-dim);
+}
+
+.wb-health__row--ok .wb-health__mark {
+  background: var(--ok);
+}
+
+.wb-health__row--warn .wb-health__mark {
+  background: var(--warn);
+}
+
+.wb-health__row--todo .wb-health__mark {
+  background: var(--danger);
+}
+
+.wb-health__main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wb-health__label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.wb-health__detail {
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+/* 数字段：四个数并列，失败数染红。 */
+.wb-home__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wb-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+}
+
+/* 统计数字：这两个选择器整个文件只定义一次（此前两处各写一半：
+ * 字号来自这里、accent 色来自那里，改一处永远只改到一半）。 */
+.wb-stat__num {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-stat__label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+}
+
+.wb-stat--bad {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+
+.wb-stat--bad .wb-stat__num {
+  color: var(--danger-text);
+}
+
+/* 日志尾部：等宽、单行截断，全文在 title 上。 */
+.wb-home__logs {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.wb-home__log {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  gap: 8px;
+  padding: 1px 0;
+  border-left: 2px solid transparent;
+  padding-left: 6px;
+}
+
+.wb-home__log--error {
+  border-left-color: var(--danger);
+}
+
+.wb-home__log--warn {
+  border-left-color: var(--warn);
+}
+
+.wb-home__log--info {
+  border-left-color: var(--fg-dim);
+}
+
+.wb-home__log-level {
+  color: var(--fg-dim);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.wb-home__log-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态栏的 bot 药丸是 `<button>`（第二启停入口），需要抹掉浏览器默认外观。 */
+.status-bar__bot--action {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-bar__bot--action:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.status-bar__bot-action {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Agent 栏新增：上下文条与建议 chips。 */
+.agent__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.agent__context-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fg-dim);
+}
+
+.agent__context-item {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-active);
+  font-weight: 600;
+}
+
+.agent__context-item--muted {
+  background: transparent;
+  border: 1px solid var(--border);
+  font-weight: 400;
+  color: var(--fg-dim);
+}
+
+.agent__suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.agent__chip {
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.agent__chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wb-home__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.wb-home__facts .wb-kv {
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* 窄窗口（<1100px）下卡片单列，避免 84px 的格子里塞 24px 数字。
+ * 这段必须在 `.wb-stat__num` 的基础规则（文首）之后：同权重下后写者赢，
+ * 早先它写在基础规则前面，于是窄屏的 20px 从来没生效过（坑 151）。 */
+@media (max-width: 1100px) {
+  .wb-cards {
+    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  }
+
+  .wb-stat__num {
+    font-size: 20px;
+  }
+}

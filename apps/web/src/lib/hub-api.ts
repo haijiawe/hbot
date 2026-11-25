@@ -1,0 +1,60 @@
+/**
+ * 启动台 / 工坊的语义读入口（P0-08）。
+ *
+ * 这不是第二套契约：类型仍来自 `lib/ipc.ts`，底层仍是 `dispatch`。它只把
+ * “启动台会用到哪几条读命令”收在一处，页面不各自拼 wire 命令名；写命令也先
+ * 在这里过一遍，避免每个面板自己解释 `apiKey` / `envOverrides` 的语义。
+ *
+ * 不缓存、不持有 store：调用方拿返回值自己决定放进哪个 store。浏览器 dev 时
+ * `dispatch` 自动走 `ipc-mock`，这些函数不需要另一套 mock 分支。
+ */
+
+import type {
+  AdapterView,
+  BotRuntimeView,
+  BotSummary,
+  HostSettingsPatch,
+  HostSettingsView,
+  InspectionAlertAction,
+  InspectionSnapshot,
+} from './ipc'
+import { dispatch } from './ipc'
+
+/** 当前项目的 Bot 列表（`bot_list`；空数组 = 项目里还没有登记 Bot）。 */
+export function listBots(): Promise<BotSummary[]> {
+  return dispatch({ type: 'bot.list' })
+}
+
+/** 一个 Bot 的运行态读模型（未运行也返回对象，指标字段为 null）。 */
+export function getBotRuntime(botId: string): Promise<BotRuntimeView> {
+  return dispatch({ type: 'bot.runtime', botId })
+}
+
+/** 当前项目每个 Bot 的适配器健康度（不联网、不读凭据）。 */
+export function listAdapters(): Promise<AdapterView[]> {
+  return dispatch({ type: 'adapter_list' })
+}
+
+/** 宿主模型/沙箱设置的安全投影（`apiKey` 只给存在性）。 */
+export function getHostSettings(): Promise<HostSettingsView> {
+  return dispatch({ type: 'settings_get' })
+}
+
+/** 写宿主模型/沙箱设置；只发允许字段，密钥不在 patch 类型里。 */
+export function setHostSettings(settings: HostSettingsPatch): Promise<HostSettingsView> {
+  return dispatch({ type: 'settings_set', settings })
+}
+
+/** 巡检快照：只读聚合，页面不需要自己拼 `bot_list` + 日志。 */
+export function getInspectionSnapshot(): Promise<InspectionSnapshot> {
+  return dispatch({ type: 'inspection_snapshot' })
+}
+
+/** 确认 / 静默 / 清除一个 Bot 的巡检告警；结果由下一次快照读回。 */
+export function setInspectionAlert(
+  botId: string,
+  action: InspectionAlertAction,
+  silenceMinutes: number | null = null,
+): Promise<null> {
+  return dispatch({ type: 'inspection_alert_set', botId, action, silenceMinutes })
+}

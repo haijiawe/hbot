@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+/**
+ * 巡检告警处置：确认 / 静默 / 恢复都走 `inspection_alert_set`，成功后重读快照。
+ *
+ * 这里用 mock 的 `hub-api` 精确控制快照，不依赖 demo 数据里必须有一条 error。
+ */
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HubInspection } from './hub-inspection'
+
+const state = vi.hoisted(() => ({
+  phase: 'open' as 'open' | 'acknowledged' | 'silenced',
+  acknowledgedAt: null as number | null,
+  silencedUntil: null as number | null,
+}))
+
+vi.mock('../../lib/hub-api', () => ({
+  getInspectionSnapshot: vi.fn(async () => ({
+    generatedAt: 1_700_000_000_000,
+    window: 200,
+    bots: [
+      {
+        botId: 'bot-1',
+        name: '演示 bot',
+        platform: 'local',
+        status: 'stopped',
+        uptimeSec: null,
+        queueDepth: null,
+        consecutiveFailures: 2,
+        degraded: true,
+        restoredOutbound: null,
+        recentErrors: 3,
+        recentWarnings: 1,
+        recentLogs: 40,
+        lastLogAt: 1_700_000_000_000,
+        lastErrorAt: 1_699_999_999_000,
+        alertPhase: state.phase,
+        acknowledgedAt: state.acknowledgedAt,
+        silencedUntil: state.silencedUntil,
+      },
+    ],
+    running: 0,
+    degraded: 1,
+    failing: 1,
+  })),
+  setInspectionAlert: vi.fn(
+    async (_botId: string, action: 'ack' | 'silence' | 'clear', minutes: number | null) => {
+      if (action === 'ack') {
+        state.phase = 'acknowledged'
+        state.acknowledgedAt = 1_700_000_000_000
+        state.silencedUntil = null
+      } else if (action === 'silence') {
+        state.phase = 'silenced'
+        state.silencedUntil = 1_700_000_000_000 + (minutes ?? 0) * 60_000
+      } else {
+        state.phase = 'open'
+        state.acknowledgedAt = null
+        state.silencedUntil = null
+      }
+      return null
+    },
+  ),
+}))
+
+afterEach(() => {
+  cleanup()
+  state.phase = 'open'
+  state.acknowledgedAt = null
+  state.silencedUntil = null
+})
+
+describe('HubInspection 告警处置', () => {
+  it('确认后显示已确认，恢复后回到未处置；静默显示截止时间', async () => {
+    render(<HubInspection onNavigate={() => undefined} />)
+
+    expect(await screen.findByText('未处置')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '确认' }))
+    await waitFor(() => expect(screen.getByText(/已确认/)).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: '恢复告警' }))
+    await waitFor(() => expect(screen.getByText('未处置')).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: '静默 1h' }))
+    await waitFor(() => expect(screen.getByText(/静默至/)).toBeTruthy())
+  })
+})

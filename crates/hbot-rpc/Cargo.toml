@@ -1,0 +1,38 @@
+[package]
+name = "hbot-rpc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+hbot-core = { path = "../hbot-core" }
+hbot-store = { path = "../hbot-store" }
+hbot-workspace = { path = "../hbot-workspace" }
+hbot-code = { path = "../hbot-code" }
+hbot-bot = { path = "../hbot-bot" }
+hbot-adapters = { path = "../hbot-adapters" }
+hbot-agent = { path = "../hbot-agent" }
+hbot-command = { path = "../hbot-command" }
+hbot-device = { path = "../hbot-device" }
+# 回放（`replay_run`）：编译 + 逐条 dispatch 的内核在 hbot-replay，与 CLI 共用一份实现。
+hbot-replay = { path = "../hbot-replay" }
+async-trait.workspace = true
+anyhow.workspace = true
+uuid.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_ignored.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "sync", "time", "macros"] }
+tokio-tungstenite = { workspace = true }
+tracing.workspace = true
+ts-rs = "12"
+
+[dev-dependencies]
+futures-util.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }
+tokio-tungstenite = { workspace = true }
+# `tests/config_warnings.rs` 需要一个能写进内存的 fmt 订阅者来断言"告警有没有打出来"。
+tracing-subscriber.workspace = true

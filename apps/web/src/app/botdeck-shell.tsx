@@ -1,0 +1,304 @@
+/**
+ * BotDeck 单壳：唯一根组件。
+ *
+ * `view` 是壳内视图（hub / studio / project / code），顶层的「启动 / 开发」只由
+ * `hub` 与其余三态派生；`project` 和 `code` 都属于「开发」，不是第三、第四个顶层模式。
+ *
+ * 所有跨域副作用（主题、会话、核心事件、快捷键、Agent 栏、命令面板、项目对话框、
+ * 状态栏）都在这里收口；页面组件只读 store，不再各自挂第二套壳。
+ */
+
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { AgentPanel } from '../features/agent/agent-panel'
+import { CommandPalette, type PaletteMode } from '../features/command-palette/command-palette'
+import { ProjectDialog } from '../features/command-palette/project-dialog'
+import { openSearch } from '../features/search/open-search'
+import type { StudioPage, StudioSurface } from '../features/studio/studio-pages'
+import type { HubPage } from '../features/hub/hub-pages'
+import { requestInlineEdit } from '../lib/inline-edit'
+import { applyTheme } from '../lib/theme'
+import { botDeckStyleVars, resolveBotDeckLayout } from '../lib/layout'
+import { restoreSessionIfSameProject, startSessionPersistence } from '../lib/session-persistence'
+import { useDebugStore } from '../stores/debug-store'
+import { useDeviceStore } from '../stores/device-store'
+import { useRunStore } from '../stores/run-store'
+import { useTryRunStore } from '../stores/tryrun-store'
+import { useWorkspaceStore } from '../stores/workspace-store'
+import { ErrorBoundary } from './error-boundary'
+import { BotDeckHeader } from './botdeck-header'
+import { BotDeckSidebar, type ShellMode, type ShellView } from './botdeck-sidebar'
+import { BotDeckStatusBar } from './botdeck-status-bar'
+import { useCoreEvents } from './use-core-events'
+import { useGlobalKeybindings } from './use-global-keybindings'
+
+const NOTICE_DURATION_MS = 4000
+
+// 页面按视图懒加载：启动台/工坊/代码互斥，没必要把三套页面都塞进首屏入口。
+const HubPageView = lazy(() =>
+  import('../features/hub/hub-pages').then((module) => ({ default: module.HubPageView })),
+)
+const StudioHome = lazy(() =>
+  import('../features/studio/studio-pages').then((module) => ({ default: module.StudioHome })),
+)
+const StudioProjectPage = lazy(() =>
+  import('../features/studio/studio-pages').then((module) => ({ default: module.StudioProjectPage })),
+)
+const CodeWorkspace = lazy(() =>
+  import('../features/studio/code-workspace').then((module) => ({ default: module.CodeWorkspace })),
+)
+
+function initialView(): ShellView {
+  // 静态预览用 `?view=` 核对四种形态；生产默认仍是启动台。
+  if (typeof window === 'undefined') return 'hub'
+  const value = new URLSearchParams(window.location.search).get('view')
+  return value === 'studio' || value === 'project' || value === 'code' || value === 'hub'
+    ? value
+    : 'hub'
+}
+
+function initialStudioPage(): StudioPage {
+  if (typeof window === 'undefined') return 'overview'
+  const value = new URLSearchParams(window.location.search).get('studio')
+  return value === 'templates' || value === 'roles' ? value : 'overview'
+}
+
+export function BotDeckShell() {
+  const layout = useWorkspaceStore((state) => state.layout)
+  const theme = useWorkspaceStore((state) => state.theme)
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const projectDialog = useWorkspaceStore((state) => state.projectDialog)
+  const loadTree = useWorkspaceStore((state) => state.loadTree)
+  const toggleAgent = useWorkspaceStore((state) => state.toggleAgent)
+  const toggleBottomPanel = useWorkspaceStore((state) => state.toggleBottomPanel)
+  const setBottomPanelTab = useWorkspaceStore((state) => state.setBottomPanelTab)
+  const setSidebarView = useWorkspaceStore((state) => state.setSidebarView)
+  const openFile = useWorkspaceStore((state) => state.openFile)
+  const saveActive = useWorkspaceStore((state) => state.saveActive)
+  const saveAll = useWorkspaceStore((state) => state.saveAll)
+  const start = useRunStore((state) => state.start)
+  const stop = useRunStore((state) => state.stop)
+  const refreshBots = useRunStore((state) => state.refresh)
+  const resetBots = useRunStore((state) => state.resetProject)
+  const runBotId = useRunStore((state) => state.botId)
+  const setDebugBotId = useDebugStore((state) => state.setBotId)
+  const setDeviceBotId = useDeviceStore((state) => state.setBotId)
+  const setTryRunBotId = useTryRunStore((state) => state.setBotId)
+  const refreshDevice = useDeviceStore((state) => state.refresh)
+  const debugResume = useDebugStore((state) => state.resume)
+  const debugStep = useDebugStore((state) => state.step)
+
+  const [view, setView] = useState<ShellView>(initialView)
+  const [hubPage, setHubPage] = useState<HubPage>('overview')
+  const [studioPage, setStudioPage] = useState<StudioPage>(initialStudioPage)
+  const [studioSurface, setStudioSurface] = useState<StudioSurface>('workbench')
+  const [paletteMode, setPaletteMode] = useState<PaletteMode | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const noticeTimer = useRef<number | null>(null)
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === 'undefined' ? 1440 : window.innerWidth,
+  )
+
+  useEffect(() => {
+    function handleResize(): void {
+      setViewportWidth(window.innerWidth)
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  const resolved = resolveBotDeckLayout(layout, viewportWidth)
+  const styleVars = botDeckStyleVars(resolved)
+
+  const notify = useCallback((message: string) => {
+    setNotice(message)
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = window.setTimeout(() => setNotice(null), NOTICE_DURATION_MS)
+  }, [])
+
+  useEffect(() => {
+    applyTheme(theme)
+  }, [theme])
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (projectRoot === null) return
+    // 换项目先清上一台的选中 bot / 日志，再重播种新项目的列表；否则日志会串项目。
+    resetBots()
+    void loadTree()
+    void refreshBots()
+  }, [projectRoot, loadTree, refreshBots, resetBots])
+
+  useEffect(() => {
+    const stop = startSessionPersistence()
+    void restoreSessionIfSameProject()
+    return stop
+  }, [])
+
+  useEffect(() => {
+    setDebugBotId(runBotId)
+  }, [runBotId, setDebugBotId])
+
+  useEffect(() => {
+    setDeviceBotId(runBotId)
+    if (runBotId.length > 0) void refreshDevice(runBotId)
+  }, [runBotId, setDeviceBotId, refreshDevice])
+
+  useEffect(() => {
+    setTryRunBotId(runBotId)
+  }, [runBotId, setTryRunBotId])
+
+  useEffect(() => {
+    if (view === 'code') setSidebarView('explorer')
+  }, [view, setSidebarView])
+
+  useCoreEvents()
+
+  useGlobalKeybindings({
+    openPalette: () => setPaletteMode('commands'),
+    openQuickOpen: () => setPaletteMode('files'),
+    save: () => void saveActive(),
+    saveAll: () => void saveAll(),
+    inlineEdit: () => {
+      if (!requestInlineEdit()) notify('没有可编辑的选区：先打开一个文件，把光标放到要改的那一行。')
+    },
+    run: () => void start(),
+    stop: () => void stop(),
+    toggleAgent: () => toggleAgent(),
+    toggleBottomPanel: () => {
+      if (view === 'code') toggleBottomPanel()
+      else notify('底部面板只在代码编辑器中显示。')
+    },
+    showProblems: () => setBottomPanelTab('problems'),
+    showSearch: () => openSearch(),
+    debugContinue: () => void debugResume(),
+    debugStepOver: () => void debugStep('over'),
+    debugStepInto: () => void debugStep('into'),
+    debugStepOut: () => void debugStep('out'),
+  })
+
+  function handleMode(next: ShellMode): void {
+    if (next === 'run') setView('hub')
+    else {
+      setView('studio')
+      setStudioPage('overview')
+    }
+  }
+
+  function handleHubPage(next: HubPage): void {
+    setHubPage(next)
+    setView('hub')
+  }
+
+  function handleStudioHome(): void {
+    setView('studio')
+    setStudioPage('overview')
+    setStudioSurface('workbench')
+  }
+
+  function handleStudioPage(next: StudioPage): void {
+    setView('studio')
+    setStudioPage(next)
+  }
+
+  function handleProject(): void {
+    setView('project')
+    setStudioSurface('workbench')
+  }
+
+  function handleCode(path?: string): void {
+    setView('code')
+    setSidebarView('explorer')
+    toggleBottomPanel(false)
+    if (path !== undefined) void openFile(path)
+  }
+
+  function handleCodeTool(tab: Parameters<typeof setBottomPanelTab>[0]): void {
+    setBottomPanelTab(tab)
+    toggleBottomPanel(false)
+  }
+
+  function handleSurface(next: StudioSurface): void {
+    setStudioSurface(next)
+    setView('project')
+  }
+
+  return (
+    <div className="bd-shell" style={styleVars} data-shell="botdeck" data-view={view} data-agent={resolved.agentVisible ? 'on' : 'off'}>
+      <BotDeckHeader
+        view={view}
+        hubPage={hubPage}
+        studioPage={studioPage}
+        onOpenPalette={() => setPaletteMode('commands')}
+        onStudioHome={handleStudioHome}
+        onProject={handleProject}
+        onToggleAgent={() => toggleAgent()}
+      />
+
+      {resolved.sidebarVisible ? (
+        <BotDeckSidebar
+          view={view}
+          hubPage={hubPage}
+          studioPage={studioPage}
+          onMode={handleMode}
+          onHubPage={handleHubPage}
+          onStudioHome={handleStudioHome}
+          onStudioPage={handleStudioPage}
+          onProject={handleProject}
+          onCode={() => handleCode()}
+          onCodeTool={handleCodeTool}
+        />
+      ) : null}
+
+      <main className="bd-main" aria-label={view === 'hub' ? '启动台' : view === 'studio' ? 'Bot 工坊' : view === 'project' ? '工坊项目' : '代码编辑器'}>
+        <ErrorBoundary name="主工作区">
+          <Suspense
+            fallback={
+              <div className="bd-page" role="status">
+                <div className="bd-card bd-card--center">正在加载视图…</div>
+              </div>
+            }
+          >
+            {view === 'hub' ? <HubPageView page={hubPage} onNavigate={handleHubPage} /> : null}
+            {view === 'studio' ? (
+              <StudioHome
+                page={studioPage}
+                onPage={handleStudioPage}
+                onOpenProject={handleProject}
+                onOpenCode={handleCode}
+              />
+            ) : null}
+            {view === 'project' ? (
+              <StudioProjectPage
+                surface={studioSurface}
+                onSurface={handleSurface}
+                onOpenCode={handleCode}
+                onStudioHome={handleStudioHome}
+              />
+            ) : null}
+            {view === 'code' ? <CodeWorkspace bottomPanelVisible={resolved.bottomPanelVisible} /> : null}
+          </Suspense>
+        </ErrorBoundary>
+      </main>
+
+      {resolved.agentVisible ? (
+        <aside className="bd-agent" aria-label="Agent 栏">
+          <ErrorBoundary name="Agent">
+            <AgentPanel />
+          </ErrorBoundary>
+        </aside>
+      ) : null}
+
+      <BotDeckStatusBar view={view} studioPage={studioPage} notice={notice} />
+
+      {paletteMode !== null ? (
+        <CommandPalette mode={paletteMode} onClose={() => setPaletteMode(null)} onNotice={notify} />
+      ) : null}
+      {projectDialog !== null ? <ProjectDialog onNotice={notify} /> : null}
+    </div>
+  )
+}

@@ -1,0 +1,36 @@
+[package]
+name = "hbot-command"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# 内部实现 crate，不发布（只给 hbot-agent / 组合根用）。
+publish = false
+
+[dependencies]
+# 只依赖 hbot-core（方向是 agent → command → core），见 docs/adr/0003-command-isolation.md。
+hbot-core = { path = "../hbot-core" }
+serde = { workspace = true }
+tracing = { workspace = true }
+
+# 写隔离（WorkspaceWrite 档）要操作系统级原语，std 没有对应接口，只能引平台 crate。
+# 两者都是 target-specific：绝不进入其它平台的依赖图，也不改根 Cargo.toml 的
+# workspace.dependencies（本 crate 单独钉版本，避免替整个 workspace 选版本）。
+[target.'cfg(windows)'.dependencies]
+# 受限令牌（CreateRestrictedToken + WRITE_RESTRICTED）、DACL（SetEntriesInAclW /
+# SetNamedSecurityInfoW）与带令牌的进程创建（CreateProcessAsUserW）都在这里。
+# 只开用到的 feature。
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+
+# Linux 的写隔离（Landlock）**不引任何 crate**：它只碰 7 个符号（syscall / prctl /
+# open / fcntl / write / _exit / getuid），手写 `extern "C"` 即可（与
+# `containment_linux.rs` 从第一版起就是同一做法）。三个 syscall 号在**所有架构**上都是
+# 444/445/446（内核 5.13 统一分配），所以手写不会在非 x86_64 上写错 —— 当年引 `libc`
+# 的理由（"syscall 号随架构变化"）在这个具体场景并不成立。少一个依赖就少一份 SBOM。

@@ -1,0 +1,82 @@
+// @vitest-environment jsdom
+/**
+ * Bot 详情的最小验收：进页即选中该 bot、运行摘要只显示 runtime 真值、返回列表可退。
+ *
+ * 不在 jsdom 里渲染能力 / 作业 / 日志三个真实面：它们各自已有独立的 store/命令测试，
+ * 这里重复 mock 只会把“页面结构”和“数据链路”混成一条脆断言。
+ */
+
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BotRuntimeView, BotSummary } from '../../lib/ipc'
+import { useRunStore } from '../../stores/run-store'
+import { BotDetail } from './bot-detail'
+
+const bot: BotSummary = {
+  botId: 'bot-1',
+  name: '客服助手',
+  platform: 'local',
+  status: 'running',
+  updatedAt: Date.now(),
+}
+
+const runtime: BotRuntimeView = {
+  botId: 'bot-1',
+  name: '客服助手',
+  platform: 'local',
+  status: 'running',
+  startedAt: Date.now(),
+  uptimeSec: 65,
+  queueDepth: 2,
+  startupSteps: ['读取清单', '编译入口'],
+  consecutiveFailures: 0,
+  degraded: false,
+  restoredOutbound: 1,
+  outboxSent: 7,
+  outboxRetried: 1,
+  outboxFailed: 0,
+}
+
+beforeEach(() => {
+  useRunStore.setState({
+    bots: [bot],
+    botId: '',
+    status: 'running',
+    logs: [],
+    runtimes: { 'bot-1': runtime },
+    busy: false,
+    error: null,
+    hydrated: true,
+    live: false,
+    selectBot: () => undefined,
+  })
+})
+
+afterEach(cleanup)
+
+describe('BotDetail', () => {
+  it('运行摘要显示 runtime 真值，缺省字段不填零', () => {
+    render(<BotDetail bot={{ ...bot, status: 'stopped' }} onBack={() => undefined} />)
+
+    expect(screen.getByRole('heading', { name: '客服助手' })).toBeTruthy()
+    expect(screen.getByText('1 分')).toBeTruthy()
+    expect(screen.getByText('读取清单')).toBeTruthy()
+    expect(screen.getByText('7')).toBeTruthy()
+  })
+
+  it('返回列表走调用方传入的 onBack', () => {
+    const onBack = vi.fn()
+    render(<BotDetail bot={bot} onBack={onBack} />)
+
+    screen.getByRole('button', { name: /返回列表/ }).click()
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('页签齐全，作业与等待共用一个真实快照面', () => {
+    render(<BotDetail bot={bot} onBack={() => undefined} />)
+
+    for (const label of ['概览', '能力', '作业 / 等待', '会话', '日志']) {
+      expect(screen.getByRole('tab', { name: label })).toBeTruthy()
+    }
+  })
+})

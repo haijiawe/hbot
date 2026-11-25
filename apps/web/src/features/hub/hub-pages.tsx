@@ -1,0 +1,748 @@
+/**
+ * 启动台（`启动` 模式）。
+ *
+ * 这里只读真实 store：`runStore.bots/runtimes/status/logs`、
+ * `workspaceStore.projectRoot/files`。核心没有的字段（PID / 端口 / 延迟 / CPU）
+ * 不画；跑起来的 bot 用 `bot_runtime` 给的 uptime / 队列深度 / outbox 计数。
+ */
+
+import { useEffect, useMemo, useState } from 'react'
+import { BotDeckIcon } from '../../app/botdeck-icons'
+import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
+import { listAdapters } from '../../lib/hub-api'
+import type { AdapterView, BotStatus, BotSummary } from '../../lib/ipc'
+import { openProject } from '../../lib/project-actions'
+import {
+  countFiles,
+  formatClock,
+  formatDuration,
+  formatTime,
+  platformLabel,
+  projectName,
+  projectPath,
+  statusTone,
+} from '../../lib/project-facts'
+import { readRecentProjects } from '../../lib/recent-projects'
+import { useRunStore } from '../../stores/run-store'
+import { useWorkspaceStore } from '../../stores/workspace-store'
+import { RunLog } from '../run/run-log'
+import { CapabilitiesView } from '../workbench/capabilities-view'
+import { DocsView } from '../workbench/docs-view'
+import { JobsBoardView } from '../workbench/jobs-board-view'
+import { SettingsView } from '../settings/settings-view'
+import { BotDetail } from './bot-detail'
+import { HubInspection } from './hub-inspection'
+
+export type HubPage =
+  | 'overview'
+  | 'bots'
+  | 'inspection'
+  | 'logs'
+  | 'platforms'
+  | 'capabilities'
+  | 'roles'
+  | 'settings'
+  | 'board'
+  | 'docs'
+
+interface HubPageProps {
+  page: HubPage
+  onNavigate: (page: HubPage) => void
+} 
+
+export function EmptyProject() {
+  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  const recent = readRecentProjects()
+  return (
+    <div className="bd-empty" role="status" aria-label="还没有打开项目">
+      <div className="bd-empty__icon">
+        <BotDeckIcon name="project" size={28} />
+      </div>
+      <h2>还没有打开项目</h2>
+      <p>
+        按 <kbd>Shift</kbd> + <kbd>Ctrl</kbd> + <kbd>O</kbd> 打开项目，或从左侧栏点击「打开项目…」。
+        BotDeck 的启动台、工坊与代码编辑器都围绕同一个项目根。
+      </p>
+      {recent.length > 0 ? (
+        <section className="bd-recent" aria-label="最近打开的项目">
+          <h3 className="bd-recent__title">最近打开</h3>
+          <ul className="bd-recent__list">
+            {recent.slice(0, 3).map((item) => (
+              <li key={item.path}>
+                <button
+                  type="button"
+                  className="bd-recent__item"
+                  onClick={() => {
+                    // 打开失败会由 project-actions 写进状态栏；这里不再弹第二个错误层。
+                    void openProject(item.path).catch(() => undefined)
+                  }}
+                >
+                  <span className="bd-recent__name">{item.name}</span>
+                  <span className="bd-recent__path">{projectPath(item.path)}</span>
+                  <span className="bd-recent__time">{formatTime(item.at)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <button
+        type="button"
+        className="bd-btn bd-btn--primary"
+        onClick={() => showProjectDialog('open')}
+      >
+        打开项目…
+      </button>
+    </div>
+  )
+}
+
+/** 计数类指标：`null` = 核心没这份数据，显示 `—`；0 是真实值。 */
+function metricValue(value: number | null | undefined): string {
+  return value === null || value === undefined ? '—' : String(value)
+}
+
+function BotCard({
+  bot,
+  compact = false,
+  onOpen,
+}: {
+  bot: BotSummary
+  compact?: boolean
+  onOpen?: (botId: string) => void
+}) {
+  const botId = useRunStore((state) => state.botId)
+  const runtime = useRunStore((state) => state.runtimes[bot.botId])
+  const busy = useRunStore((state) => state.busy)
+  const selectBot = useRunStore((state) => state.selectBot)
+  const start = useRunStore((state) => state.start)
+  const stop = useRunStore((state) => state.stop)
+  const action = primaryAction(bot.status)
+
+  function toggle(): void {
+    selectBot(bot.botId)
+    if (isRunning(bot.status)) void stop()
+    else if (bot.status === 'stopped') void start()
+  }
+
+  const running = isRunning(bot.status)
+  return (
+    <article className={'bd-bot-card' + (compact ? ' bd-bot-card--compact' : '')} data-current={botId === bot.botId}>
+      <div className="bd-bot-card__top">
+        <span className="bd-bot-avatar">{bot.name.slice(0, 1).toUpperCase()}</span>
+        <div>
+          <h3>{bot.name}</h3>
+          <p>
+            <span className={statusDotClass(bot.status)} aria-hidden="true" />
+            {BOT_STATUS_LABEL[bot.status]}
+            <span className="bd-dot-sep" />
+            {platformLabel(bot.platform)}
+          </p>
+        </div>
+        <span className={'bd-chip bd-chip--' + statusTone(bot.status)}>{BOT_STATUS_LABEL[bot.status]}</span>
+      </div>
+      {compact ? null : (
+        <dl className="bd-bot-card__metrics">
+          <div>
+            <dt>运行</dt>
+            <dd>{formatDuration(runtime?.uptimeSec)}</dd>
+          </div>
+          <div>
+            <dt>队列</dt>
+            <dd>{metricValue(runtime?.queueDepth)}</dd>
+          </div>
+          <div>
+            <dt>已发</dt>
+            <dd>{metricValue(runtime?.outboxSent)}</dd>
+          </div>
+        </dl>
+      )}
+      <div className="bd-bot-card__foot">
+        <span title={String(bot.updatedAt)}>更新 {formatTime(bot.updatedAt)}</span>
+        <div className="bd-bot-card__actions">
+          {onOpen ? (
+            <button
+              type="button"
+              className="bd-link"
+              onClick={() => onOpen(bot.botId)}
+              aria-label={`查看 ${bot.name} 详情`}
+            >
+              详情 <BotDeckIcon name="arrow" size={12} />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={'bd-btn bd-btn--sm' + (running ? '' : ' bd-btn--primary')}
+            disabled={busy || action.disabled}
+            onClick={toggle}
+            aria-label={running ? `停止 ${bot.name}` : `启动 ${bot.name}`}
+          >
+            <BotDeckIcon name={running ? 'panel' : 'play'} size={13} />
+            {action.label}
+          </button>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function KpiCard({
+  label,
+  value,
+  hint,
+  tone,
+  icon,
+}: {
+  label: string
+  value: string
+  hint: string
+  tone: 'accent' | 'ok' | 'warn' | 'plain'
+  icon: Parameters<typeof BotDeckIcon>[0]['name']
+}) {
+  return (
+    <article className={'bd-kpi bd-kpi--' + tone}>
+      <div className="bd-kpi__head">
+        <span>{label}</span>
+        <BotDeckIcon name={icon} size={16} />
+      </div>
+      <b>{value}</b>
+      <p>{hint}</p>
+    </article>
+  )
+}
+
+export function HubOverview({ onNavigate }: HubPageProps) {
+  const bots = useRunStore((state) => state.bots)
+  const status = useRunStore((state) => state.status)
+  const logs = useRunStore((state) => state.logs)
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const rootName = useWorkspaceStore((state) => state.rootName)
+  const files = useWorkspaceStore((state) => state.files)
+  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+
+  const online = bots.filter((bot) => isRunning(bot.status)).length
+  const fileCount = countFiles(files)
+  const recent = logs.slice(-5).reverse()
+
+  if (projectRoot === null) return <EmptyProject />
+
+  return (
+    <div className="bd-page bd-page--hub">
+      <div className="bd-page__head">
+        <div>
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="spark" size={13} />
+            MAIN CLUSTER · RUN CONSOLE
+          </span>
+          <h1 className="bd-title">启动台</h1>
+          <p className="bd-sub">
+            {projectName(rootName, projectRoot)} · {bots.length} 个 Bot，{online} 个在跑。
+            没有接的指标不会被编出来。
+          </p>
+        </div>
+        <div className="bd-page__actions">
+          <button type="button" className="bd-btn" onClick={() => showProjectDialog('open')}>
+            <BotDeckIcon name="folder" size={14} />
+            打开项目
+          </button>
+          <button
+            type="button"
+            className="bd-btn bd-btn--primary"
+            onClick={() => onNavigate('bots')}
+          >
+            <BotDeckIcon name="bot" size={14} />
+            管理 Bot
+          </button>
+        </div>
+      </div>
+
+      <div className="bd-kpis">
+        <KpiCard
+          label="在线实例"
+          value={String(online)}
+          hint={bots.length === 0 ? '还没有 Bot' : `共 ${bots.length} 个 Bot`}
+          tone="ok"
+          icon="play"
+        />
+        <KpiCard
+          label="接入 Bot"
+          value={String(bots.length)}
+          hint="来自 bot.list"
+          tone="accent"
+          icon="bot"
+        />
+        <KpiCard
+          label="当前运行态"
+          value={BOT_STATUS_LABEL[status]}
+          hint={status === 'running' ? '核心正在推进' : '由当前选中 Bot 决定'}
+          tone="plain"
+          icon="panel"
+        />
+        <KpiCard
+          label="项目文件"
+          value={String(fileCount)}
+          hint="资源管理器真实快照"
+          tone="warn"
+          icon="file"
+        />
+      </div>
+
+      <div className="bd-columns bd-columns--hub">
+        <section className="bd-card bd-card--span">
+          <header className="bd-card__head">
+            <div>
+              <h2>Bot 集群</h2>
+              <p>状态来自事件与 bot.list；PID / 延迟 / 消息量尚未由核心提供。</p>
+            </div>
+            <button type="button" className="bd-link" onClick={() => onNavigate('bots')}>
+              全部 Bot <BotDeckIcon name="arrow" size={12} />
+            </button>
+          </header>
+          {bots.length === 0 ? (
+            <div className="bd-inline-empty">
+              <p>
+                这个项目还没有登记 Bot。<code>bots.json</code> 是登记表；也可以新建一个独立的
+                Bot 项目。
+              </p>
+              <button
+                type="button"
+                className="bd-btn bd-btn--sm"
+                onClick={() => showProjectDialog('create')}
+              >
+                <BotDeckIcon name="plus" size={13} />
+                新建独立项目
+              </button>
+            </div>
+          ) : (
+            <div className="bd-bot-grid">
+              {bots.slice(0, 4).map((bot) => (
+                <BotCard key={bot.botId} bot={bot} compact />
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="bd-card">
+          <header className="bd-card__head">
+            <div>
+              <h2>最近日志</h2>
+              <p>runStore 环形缓冲的尾部；完整日志在「运行日志」。</p>
+            </div>
+            <button type="button" className="bd-link" onClick={() => onNavigate('logs')}>
+              打开日志 <BotDeckIcon name="arrow" size={12} />
+            </button>
+          </header>
+          {recent.length === 0 ? (
+            <div className="bd-inline-empty">
+              <p>还没有运行日志。</p>
+              <span>启动一个 Bot 后会在这里出现。</span>
+            </div>
+          ) : (
+            <ul className="bd-log-list">
+              {recent.map((line, index) => (
+                <li key={`${line.at}-${index}`} data-level={line.level}>
+                  <time>{formatClock(line.at)}</time>
+                  <span>{line.source}</span>
+                  <p>{line.message}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="bd-card">
+          <header className="bd-card__head">
+            <div>
+              <h2>快速入口</h2>
+              <p>只列当前已有数据面的入口；未接入的不假装可点。</p>
+            </div>
+          </header>
+          <div className="bd-quick">
+            <button type="button" onClick={() => onNavigate('capabilities')}>
+              <BotDeckIcon name="layers" size={16} />
+              <span>
+                <b>能力</b>
+                <small>hbot.json 清单</small>
+              </span>
+            </button>
+            <button type="button" onClick={() => onNavigate('platforms')}>
+              <BotDeckIcon name="plug" size={16} />
+              <span>
+                <b>平台接入</b>
+                <small>已加载 Bot 的平台</small>
+              </span>
+            </button>
+            <button type="button" onClick={() => onNavigate('board')}>
+              <BotDeckIcon name="board" size={16} />
+              <span>
+                <b>作业看板</b>
+                <small>定时器与等待</small>
+              </span>
+            </button>
+            <button type="button" onClick={() => onNavigate('docs')}>
+              <BotDeckIcon name="docs" size={16} />
+              <span>
+                <b>设计文档</b>
+                <small>项目 docs/</small>
+              </span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+export function HubBots({ onNavigate }: HubPageProps) {
+  const bots = useRunStore((state) => state.bots)
+  const hydrated = useRunStore((state) => state.hydrated)
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const [filter, setFilter] = useState<'all' | BotStatus>('all')
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const visible = useMemo(
+    () => bots.filter((bot) => (filter === 'all' ? true : bot.status === filter)),
+    [bots, filter],
+  )
+  const detail = detailId === null ? undefined : bots.find((bot) => bot.botId === detailId)
+  const counts = useMemo(() => {
+    const table: Record<string, number> = { all: bots.length }
+    for (const bot of bots) table[bot.status] = (table[bot.status] ?? 0) + 1
+    return table
+  }, [bots])
+
+  if (projectRoot === null) return <EmptyProject />
+  if (detail) return <BotDetail bot={detail} onBack={() => setDetailId(null)} />
+
+  return (
+    <div className="bd-page">
+      <div className="bd-page__head">
+        <div>
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="bot" size={13} />
+            BOT INSTANCES
+          </span>
+          <h1 className="bd-title">Bot 实例</h1>
+          <p className="bd-sub">启停走同一条 runStore 命令；卡片上的指标只显示后端确实给出的字段。</p>
+        </div>
+        <div className="bd-page__actions">
+          <button type="button" className="bd-btn" onClick={() => onNavigate('overview')}>
+            <BotDeckIcon name="home" size={14} />
+            返回启动台
+          </button>
+        </div>
+      </div>
+
+      <div className="bd-filters" role="tablist" aria-label="Bot 状态筛选">
+        {(['all', 'running', 'stopped', 'degraded', 'starting', 'stopping'] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={filter === key}
+            data-active={filter === key}
+            onClick={() => setFilter(key)}
+          >
+            {key === 'all' ? '全部' : BOT_STATUS_LABEL[key]}
+            <span>{counts[key] ?? 0}</span>
+          </button>
+        ))}
+      </div>
+
+      {!hydrated ? (
+        <div className="bd-card bd-card--center">正在读取 bot 列表…</div>
+      ) : visible.length === 0 ? (
+        <div className="bd-card bd-card--center">
+          <p>这个筛选下还没有 Bot。</p>
+          <span>切换到「全部」，或先从工坊创建一个 Bot 项目。</span>
+        </div>
+      ) : (
+        <div className="bd-bot-grid bd-bot-grid--full">
+          {visible.map((bot) => (
+            <BotCard key={bot.botId} bot={bot} onOpen={setDetailId} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function HubLogs() {
+  const bots = useRunStore((state) => state.bots)
+  const botId = useRunStore((state) => state.botId)
+  const loadLogs = useRunStore((state) => state.loadLogs)
+  const clearLogs = useRunStore((state) => state.clearLogs)
+  const selected = bots.find((bot) => bot.botId === botId)
+
+  return (
+    <div className="bd-page bd-page--logs">
+      <div className="bd-page__head">
+        <div>
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="logs" size={13} />
+            RUN LOG
+          </span>
+          <h1 className="bd-title">运行日志</h1>
+          <p className="bd-sub">
+            {selected ? `${selected.name} · ${selected.botId}` : '当前没有选中 Bot'}
+          </p>
+        </div>
+        <div className="bd-page__actions">
+          <button type="button" className="bd-btn" onClick={() => void loadLogs()}>
+            刷新
+          </button>
+          <button type="button" className="bd-btn" onClick={clearLogs}>
+            清空视图
+          </button>
+        </div>
+      </div>
+      <section className="bd-card bd-card--logs">
+        <RunLog />
+      </section>
+    </div>
+  )
+}
+
+export function HubPlatforms() {
+  const bots = useRunStore((state) => state.bots)
+  const runtimes = useRunStore((state) => state.runtimes)
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const [adapters, setAdapters] = useState<Record<string, AdapterView>>({})
+  const [adapterError, setAdapterError] = useState<string | null>(null)
+  useEffect(() => {
+    if (projectRoot === null) {
+      setAdapters({})
+      setAdapterError(null)
+      return
+    }
+    let active = true
+    void listAdapters()
+      .then((rows) => {
+        if (!active) return
+        setAdapters(Object.fromEntries(rows.map((row) => [row.botId, row])))
+        setAdapterError(null)
+      })
+      .catch((reason: unknown) => {
+        if (active) setAdapterError(reason instanceof Error ? reason.message : String(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [projectRoot])
+  const groups = useMemo(() => {
+    const map = new Map<string, BotSummary[]>()
+    for (const bot of bots) {
+      const list = map.get(bot.platform) ?? []
+      list.push(bot)
+      map.set(bot.platform, list)
+    }
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  }, [bots])
+
+  if (projectRoot === null) return <EmptyProject />
+
+  return (
+    <div className="bd-page">
+      <div className="bd-page__head">
+        <div>
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="plug" size={13} />
+            PLATFORM ADAPTERS
+          </span>
+          <h1 className="bd-title">平台接入</h1>
+          <p className="bd-sub">
+            已登记 Bot 的 `platform`，加上适配器自报的连接状态（`adapter_list`）。
+            心跳、连接数与凭据内容仍由适配器私有，核心没有读模型；这里不画假心跳。
+          </p>
+        </div>
+      </div>
+      {adapterError !== null ? (
+        <div className="bd-card bd-card--danger" role="alert">
+          读取适配器状态失败：{adapterError}
+        </div>
+      ) : null}
+      {groups.length === 0 ? (
+        <div className="bd-card bd-card--center">还没有 Bot，因此没有可展示的平台。</div>
+      ) : (
+        <div className="bd-platform-grid">
+          {groups.map(([platform, list]) => {
+            const running = list.filter((bot) => runtimes[bot.botId] !== undefined).length
+            const connected = list.filter((bot) => adapters[bot.botId]?.connected === true).length
+            return (
+              <section className="bd-card bd-platform" key={platform}>
+                <header className="bd-platform__head">
+                  <span className="bd-platform__icon">
+                    <BotDeckIcon name="plug" size={18} />
+                  </span>
+                  <div>
+                    <h2>{platformLabel(platform)}</h2>
+                    <p>{platform} · {list.length} 个 Bot · {running} 个订阅中 · {connected} 个已连接</p>
+                  </div>
+                </header>
+                <ul>
+                  {list.map((bot) => {
+                    const runtime = runtimes[bot.botId]
+                    const adapter = adapters[bot.botId]
+                    const connection =
+                      adapter === undefined
+                        ? '连接状态未知'
+                        : adapter.connected === null
+                          ? '该平台没有连接概念'
+                          : adapter.connected
+                            ? '已连接'
+                            : '未连接'
+                    return (
+                      <li key={bot.botId}>
+                        <span className={statusDotClass(bot.status)} aria-hidden="true" />
+                        <b>{bot.name}</b>
+                        <small>
+                          {runtime
+                            ? `订阅中 · ${formatDuration(runtime.uptimeSec)} · 队列 ${runtime.queueDepth ?? '—'}`
+                            : BOT_STATUS_LABEL[bot.status]}
+                          {' · '}
+                          {connection}
+                        </small>
+                        {adapter?.detail ? <small>{adapter.detail}</small> : null}
+                      </li>
+                    )
+                  })}
+                </ul>
+                <p className="bd-note">
+                  连接状态由适配器 `health()` 自报；心跳 / 连接数 / 凭据仍没有核心来源。
+                </p>
+              </section>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function HubCapabilitiesPage() {
+  return (
+    <div className="bd-page">
+      <div className="bd-page__head">
+        <div>
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="layers" size={13} />
+            CAPABILITIES
+          </span>
+          <h1 className="bd-title">能力中心</h1>
+          <p className="bd-sub">来自当前项目 `hbot.json` 的真实清单；不是演示目录。</p>
+        </div>
+      </div>
+      <section className="bd-card bd-card--embed">
+        <CapabilitiesView />
+      </section>
+    </div>
+  )
+}
+
+export function HubSettingsPage() {
+  return (
+    <div className="bd-page">
+      <div className="bd-page__head">
+        <div>
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="settings" size={13} />
+            SETTINGS
+          </span>
+          <h1 className="bd-title">设置</h1>
+          <p className="bd-sub">运行模式、主题、布局与设备设置。</p>
+        </div>
+      </div>
+      <section className="bd-card bd-card--embed">
+        <SettingsView />
+      </section>
+    </div>
+  )
+}
+
+export function HubBoardPage() {
+  return (
+    <div className="bd-page">
+      <div className="bd-page__head">
+        <div>
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="board" size={13} />
+            JOBS & WAITS
+          </span>
+          <h1 className="bd-title">作业看板</h1>
+          <p className="bd-sub">定时器、等待与运行中的任务；来自 job snapshot。</p>
+        </div>
+      </div>
+      <JobsBoardView />
+    </div>
+  )
+}
+
+export function HubDocsPage() {
+  return (
+    <div className="bd-page bd-page--docs">
+      <div className="bd-page__head">
+        <div>
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="docs" size={13} />
+            PROJECT DOCS
+          </span>
+          <h1 className="bd-title">设计文档</h1>
+          <p className="bd-sub">项目 `docs/` 下的 Markdown；与磁盘同一份内容。</p>
+        </div>
+      </div>
+      <DocsView />
+    </div>
+  )
+}
+
+export function HubUnavailable({ title, detail }: { title: string; detail: string }) {
+  return (
+    <div className="bd-page">
+      <div className="bd-page__head">
+        <div>
+          <span className="bd-eyebrow">
+            <BotDeckIcon name="alert" size={13} />
+            NOT CONNECTED
+          </span>
+          <h1 className="bd-title">{title}</h1>
+          <p className="bd-sub">{detail}</p>
+        </div>
+      </div>
+      <div className="bd-card bd-card--center">
+        <p>该工作面还没有接到 hbot 后端读模型。</p>
+        <span>先保留入口，不显示编造的统计或按钮。</span>
+      </div>
+    </div>
+  )
+}
+
+export function HubPageView({ page, onNavigate }: HubPageProps) {
+  switch (page) {
+    case 'overview':
+      return <HubOverview page={page} onNavigate={onNavigate} />
+    case 'bots':
+      return <HubBots page={page} onNavigate={onNavigate} />
+    case 'logs':
+      return <HubLogs />
+    case 'platforms':
+      return <HubPlatforms />
+    case 'capabilities':
+      return <HubCapabilitiesPage />
+    case 'settings':
+      return <HubSettingsPage />
+    case 'board':
+      return <HubBoardPage />
+    case 'docs':
+      return <HubDocsPage />
+    case 'inspection':
+      return <HubInspection onNavigate={onNavigate} />
+    case 'roles':
+      return (
+        <HubUnavailable
+          title="角色库"
+          detail="角色库不是当前 hbot 项目的真实文件；没有角色读模型时不显示假角色。"
+        />
+      )
+    default:
+      return null
+  }
+}
