@@ -91,12 +91,12 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 - 壳层要负责共享组件的唯一挂载点；任何“在代码面再挂一个 Agent/状态栏”的改动都会制造第二套界面。
 - 工坊面必须持续接真实数据；一旦某个面退回静态卡片，就会违反 D7。
 - `BotDeckShell` 是唯一根，路由与视图切换的测试必须覆盖“切视图不丢状态”。
-- 桌面 `minWidth=960`；390×844 的抽屉、Agent 底浮层与表格卡片已在浏览器预览走通，作为未来移动宿主的响应式基线，不要求桌面窗口缩到 390。
+- 桌面 `minWidth=390`；390×844 的抽屉、Agent 底浮层与表格卡片已在真实 Tauri 小窗走通。
 
 ### 验收锚点
 
 - `apps/web/src/app/botdeck-shell.tsx` 是唯一根；
-- `docs/12-hub-ui-migration.md` 的 DoD 与 `docs/13-botdeck-gap-audit.md` 的 **32 / 0 / 0** 计数（390×844 响应式已落浏览器预览；P1-06 与 P5-02/P5-04 已真机验收）；
+- `docs/12-hub-ui-migration.md` 的 DoD 与 `docs/13-botdeck-gap-audit.md` 的 **32 / 0 / 0** 计数（390×844 响应式已在真实 Tauri 小窗验收；P1-06 与 P5-02/P5-04 已真机验收）；
 - `cargo run -p xtask -- gen --check` 通过（67 个生成文件）；
 - web `tsc --noEmit`、IPC no-any、`vitest run`（77 文件 / 913 用例）与 `vite build` 通过。
 

@@ -2801,7 +2801,7 @@ html[data-theme='dark'] .bd-surface-tabs button[data-active='true'] {
 
 /* ---------- 窄屏抽屉（< 760px） ----------
  *
- * 桌面 Tauri 最小窗口 960 不会进入这一档；这里服务浏览器预览与手机视口。
+ * 桌面 Tauri 窗口可缩到 390；这里同时服务桌面小窗与手机视口。
  * 侧栏从网格列变成浮层，主区始终拿满宽度；Agent 栏在 layout.ts 强制退出网格，
  * 由壳按「底 drawer」渲染，窄屏仍然能打开 Agent 发消息。
  */

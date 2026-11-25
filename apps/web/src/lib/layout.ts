@@ -43,8 +43,8 @@ export const BOTDECK_SIDEBAR_DEFAULT_WIDTH = 236
 /**
  * 单壳窄屏断点：低于它侧栏改成抽屉浮层、Agent 栏强制折叠。
  *
- * 760 是「平板竖屏 / 手机横屏」交界；桌面 Tauri 的最小窗口 960 不受影响，
- * 这条只服务浏览器预览与未来移动宿主。
+ * 760 是「平板竖屏 / 手机横屏」交界；桌面 Tauri 窗口也能缩到 390，
+ * 窄屏规则同样服务桌面小窗与未来移动宿主。
  */
 export const BOTDECK_COMPACT_BREAKPOINT = 760
 

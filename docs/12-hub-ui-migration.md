@@ -1,6 +1,6 @@
 # 12 BotDeck 单壳迁移执行计划（启动台 + Bot 工坊 + 代码编辑面）
 
-- 状态：**P0 8/8、P1 7/7、P2 5/5、P3 3/3、P4 4/4、P5 5/5 闭环**。合计 **32 闭环 / 0 不适用 / 0 半成品 / 0 未开工**。390×844 由浏览器预览与未来移动宿主消费；桌面 Tauri 的 `minWidth=960` 不变。完整缺口审计见 [`docs/13-botdeck-gap-audit.md`](13-botdeck-gap-audit.md)
+- 状态：**P0 8/8、P1 7/7、P2 5/5、P3 3/3、P4 4/4、P5 5/5 闭环**。合计 **32 闭环 / 0 不适用 / 0 半成品 / 0 未开工**。390×844 在桌面 Tauri 小窗与浏览器预览均走通；桌面 Tauri 的 `minWidth=390`。完整缺口审计见 [`docs/13-botdeck-gap-audit.md`](13-botdeck-gap-audit.md)
 - 日期：2026-11-26（第六批收口：适配器端点/连接数/最近活动/连接耗时、宿主 PID、启动自动重开、删除旧 IDE 壳、390 抽屉 + Agent 底浮层 + 表格转卡片、Agent Diff 逐块接受；此前第五批已补 P1-06 真机矩阵、P5-02 截图、P5-04 Tauri E2E、P5-05 无 Node 子进程记录并修复 Tauri 事件 `payload` 解包）
 - 修订：本版修正“IDE 取代开发模式”的错误；**BotDeck 的「启动 / 开发」两个模式保留，开发模式仍是 Bot 工坊，IDE 只是工坊项目里的代码编辑面。**
 - 范围：`apps/web`、`crates/hbot-rpc`、`crates/hbot-code`，以及为读模型补字段所需的 `crates/hbot-bot` / `crates/hbot-adapters` 只读接口
@@ -38,7 +38,7 @@
 **本轮已补完 / 仍无来源的边界：**
 
 - **P1-06 代码功能矩阵已真机走查**：文件树 / 打开多文件 / 切标签 / 脏标记 / 保存 / 搜索 / 问题 / 调试 / 设备 / 回放 / 试跑逐项通过；Agent Diff 的逐块接受已从“整卡接受”改为逐块复选框（当时 14 条 `diff-card` 单测 + 2 条 `edit-undo` 集成；第六批增至 15 条），真机发消息仍需配置真实模型。
-- **P5-02 视觉对比已完成**：当前构建的 1440×900 明暗、1024×768 明暗、工坊 1440/1024 浅深共 6 张截图；390×844 追加窄屏启动台、导航抽屉、Agent 底浮层、巡检表格卡片四张。390 服务浏览器预览 / 未来移动宿主，桌面 Tauri 仍保持 `minWidth=960`。
+- **P5-02 视觉对比已完成**：当前构建的 1440×900 明暗、1024×768 明暗、工坊 1440/1024 浅深共 6 张截图；390×844 追加窄屏启动台、导航抽屉、Agent 底浮层、巡检表格卡片；桌面 Tauri 小窗按 390×844 内容宽重截启动台 / 抽屉 / Agent。桌面 Tauri 的 `minWidth=390`。
 - **P5-04 Tauri E2E 已完成**：启动台 → 工坊 → 项目 → 代码（打开 / 编辑 / 保存）→ 启动 Bot → 返回启动台 → 停止；真实 `conversationId = 7c1e4e4c-f6a8-8c04-b0ab-afe1b11dd542`。
 - **P5-05 无 Node 子进程已实测**：Tauri 运行时子进程只有 `msedgewebview2.exe` 与 `conhost.exe`，无 `node.exe`。
 - 巡检告警的确认 / 静默已持久化（`inspection_alert_states`）；没有自动恢复，新的 error 会让告警重新打开。
@@ -142,7 +142,7 @@
 - **宿主 PID**：`BotRuntimeView.host_pid` 由运行时填 `std::process::id()`，未运行 `None`；详情页显示“宿主 PID”并注明“与宿主同进程，不是每 Bot 独立进程”。`host_process` 的宿主级 CPU / 内存 / 运行时长保持原样。
 - **启动自动重开**：`WorkspacePrefs.autoReopenLastProject` 默认 `false`，只有显式 `true` 才开；启动最多尝试一次最近项目，失败不重试。设置页新增「启动行为」开关。
 - **删除旧 IDE 壳残件**：`app/App.tsx`、`App.test.tsx`、`activity-bar.tsx`、`status-bar.tsx`、`status-bar.test.tsx` 删除；新增 `botdeck-status-bar.test.tsx` 承接错误 / notice 覆盖。全仓只剩 `BotDeckShell` 一个根。
-- **390 窄屏补齐 P5-01**：`BOTDECK_COMPACT_BREAKPOINT=760`；窄屏侧栏改浮层抽屉（汉堡按钮、遮罩、Esc、导航后自动收），Agent 改底部浮层（仍能发消息，顶栏按钮可开关），巡检表转卡片（保留 `<table>` 语义，`data-label` 逐格显示）。桌面 Tauri `minWidth=960` 不变，390 由浏览器预览 / 未来移动宿主消费。
+- **390 窄屏补齐 P5-01**：`BOTDECK_COMPACT_BREAKPOINT=760`；窄屏侧栏改浮层抽屉（汉堡按钮、遮罩、Esc、导航后自动收），Agent 改底部浮层（仍能发消息，顶栏按钮可开关），巡检表转卡片（保留 `<table>` 语义，`data-label` 逐格显示）。桌面 Tauri `minWidth=390`，390 在桌面小窗与浏览器预览均走通。
 - **Agent Diff 逐块接受**：`DiffCard` 总块数大于一时渲染逐块复选框（默认全选，按 `editId` 记住取消，只有一块时不渲染），`agent-store.acceptEdit(hooks, selectedHunks?)` 过滤未知索引、空集不派发；`acceptEditInEditor(selectedHunks?)` 与 AgentPanel 接线。覆盖 15 条 `diff-card` + 2 条 `edit-undo` 集成测试。
 
 ---
@@ -179,7 +179,7 @@
 - [x] 所有新增 DTO 从 `crates/hbot-rpc/src/dto` 生成到 `apps/web/src/generated`；没有手写副本（`cargo run -p xtask -- gen --check` 通过，67 个文件）。
 - [x] `pnpm --dir apps/web run check`、`cargo xtask gen --check`、`cargo test -p hbot-rpc`、`cargo clippy -p hbot-rpc -- -D warnings` 全绿（本机无 `pnpm`，用等价的 `tsc --noEmit` + IPC no-any + `vitest run` **913** 用例 + `vite build` 执行；Rust 侧已扩到 workspace clippy/tests，见 §0.9）。
 - [x] Tauri 真机走通：启动台 → 开发工坊 → 打开项目 → 代码编辑器 → 编辑/保存 → 运行 → 返回启动台；Agent Diff 的真实模型发送待配置密钥。
-- [x] 1440×900、1024×768、960×720 三档截图通过；明暗两套主题都检查。`390×844` 在浏览器预览走通启动台 / 导航抽屉 / Agent 底浮层 / 巡检表格卡片；桌面 `tauri.conf.json` 的 `minWidth=960` 不变，390 作为未来移动宿主的响应式基线。
+- [x] 1440×900、1024×768、960×720 三档截图通过；明暗两套主题都检查。`390×844` 在桌面 Tauri 小窗与浏览器预览均走通启动台 / 导航抽屉 / Agent 底浮层 / 巡检表格卡片；桌面 `tauri.conf.json` 的 `minWidth=390`。
 
 ---
 
