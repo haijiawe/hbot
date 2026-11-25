@@ -276,15 +276,16 @@ describe('项目对话框：焦点陷阱（批次 8 ④）', () => {
     renderDialog()
     act(() => useWorkspaceStore.setState({ projectDialog: 'create' }))
 
-    // 新建模式五个控件（路径、浏览…、名称、取消、创建）：连按 8 次 Tab，焦点必须一直在这五个里。
+    // 新建模式六个控件（路径、浏览…、名称、模板、取消、创建）：连按 9 次 Tab，焦点必须一直在这六个里。
     const inside = new Set<Element>([
       screen.getByLabelText('项目路径'),
       screen.getByRole('button', { name: '浏览…' }),
       screen.getByLabelText('项目名称'),
+      screen.getByLabelText('起始模板'),
       screen.getByRole('button', { name: '取消' }),
       screen.getByRole('button', { name: '创建' }),
     ])
-    for (let index = 0; index < 8; index += 1) {
+    for (let index = 0; index < 9; index += 1) {
       await user.tab()
       if (document.activeElement === null) throw new Error('焦点落到 null')
       expect(inside.has(document.activeElement)).toBe(true)

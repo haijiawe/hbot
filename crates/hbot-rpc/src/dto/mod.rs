@@ -30,7 +30,7 @@
 //! # 命令 → `data` 形状
 //!
 //! [`Command`] 的返回值统一是 `Response::Ok { data }`；`data` 为空时是 `null`。
-//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。44 条命令都已落地
+//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。47 条命令都已落地
 //! （`crates/hbot-rpc/src/app/commands/`）；**加字段/改形状必须同时改这一行**，
 //! 否则 UI 侧看到的就只是生成物，而这份"唯一真源"会悄悄说谎。
 //!
@@ -59,6 +59,9 @@
 //! | `BotInject` | `null` |
 //! | `BotList` | `Vec<`[`BotSummary`]`>`（UI 启动时的运行态播种） |
 //! | `BotRuntime` | [`BotRuntimeView`]（单个 bot 的运行指标；未运行时的可空字段见 DTO 注释） |
+//! | `BotProfile` | [`BotProfileView`]（身份 + 当前项目 `hbot.json` 的人设/能力；清单错误放在 `manifestError`） |
+//! | `BotPersonaSet` | [`BotProfileView`]（写回后的新人设；`baseHash` 不匹配时 `-32003`） |
+//! | `HostProcess` | [`HostProcessView`]（宿主进程 PID / CPU / 内存；不是每 bot 一个进程） |
 //! | `AdapterList` | `Vec<`[`AdapterView`]`>`（当前项目每个 bot 一条；`connected` 来自适配器自报，`null` = 该平台没有连接概念） |
 //! | `InspectionSnapshot` | [`InspectionSnapshot`]（只读聚合：运行态 + 最近 200 条日志的错误/警告计数 + 确认/静默状态；不派发恢复） |
 //! | `InspectionAlertSet` | `null`（确认/静默写入 `inspection_alert_states`；`clear` 清掉两者） |
@@ -85,12 +88,12 @@ pub mod event;
 
 pub use command::Command;
 pub use common::{
-    AdapterView, ApiError, AppInfo, BotRuntimeView, BotSummary, ConversationSummary,
-    DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity,
-    DiffHunk, DirEntry, DirListing, EditFile, FileChangeKind, FileContent, FixtureEntry,
-    FixtureRunReport, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
-    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, LogLevel,
-    ProjectOpenResult, ProjectSummary, ReplayEntry, ReplayReplyChange, ReplayReport, Response,
-    RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, WaitView,
+    AdapterView, ApiError, AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary,
+    ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic,
+    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, FileChangeKind, FileContent,
+    FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView,
+    InspectionAlertAction, InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView,
+    LogLevel, ProjectOpenResult, ProjectSummary, ReplayEntry, ReplayReplyChange, ReplayReport,
+    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, WaitView,
 };
 pub use event::Event;

@@ -39,8 +39,8 @@ export interface BotDeckHeaderProps {
 
 const STUDIO_TITLES: Record<StudioPage, { title: string; sub: string }> = {
   overview: { title: 'Bot 工坊', sub: '造 Bot 与发布 · 开发模式' },
-  templates: { title: '模板库', sub: '业务原型目录 · 只读' },
-  roles: { title: '角色库', sub: '人设与边界目录 · 只读' },
+  templates: { title: '模板库', sub: '业务原型目录 · 可从模板创建' },
+  roles: { title: '角色库', sub: '人设与边界目录 · 可写回 Bot' },
 }
 
 export function BotDeckHeader({

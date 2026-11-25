@@ -2,15 +2,16 @@
  * 启动台（`启动` 模式）。
  *
  * 这里只读真实 store：`runStore.bots/runtimes/status/logs`、
- * `workspaceStore.projectRoot/files`。核心没有的字段（PID / 端口 / 延迟 / CPU）
- * 不画；跑起来的 bot 用 `bot_runtime` 给的 uptime / 队列深度 / outbox 计数。
+ * `workspaceStore.projectRoot/files`。核心没有的字段（端口 / 延迟 / 每 Bot PID）
+ * 不画；跑起来的 bot 用 `bot_runtime` 给的 uptime / 队列深度 / outbox 计数，
+ * 宿主进程指标来自 `host_process`（CPU / 内存 / 运行时长，5 秒刷新一次）。
  */
 
 import { useEffect, useMemo, useState } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
-import { listAdapters } from '../../lib/hub-api'
-import type { AdapterView, BotStatus, BotSummary } from '../../lib/ipc'
+import { getHostProcess, listAdapters } from '../../lib/hub-api'
+import type { AdapterView, BotStatus, BotSummary, HostProcessView } from '../../lib/ipc'
 import { openProject } from '../../lib/project-actions'
 import {
   countFiles,
@@ -186,6 +187,13 @@ function BotCard({
   )
 }
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—'
+  const mb = bytes / (1024 * 1024)
+  if (mb < 1024) return `${mb.toFixed(1)} MB`
+  return `${(mb / 1024).toFixed(2)} GB`
+}
+
 function KpiCard({
   label,
   value,
@@ -219,6 +227,35 @@ export function HubOverview({ onNavigate }: HubPageProps) {
   const rootName = useWorkspaceStore((state) => state.rootName)
   const files = useWorkspaceStore((state) => state.files)
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  const [host, setHost] = useState<HostProcessView | null>(null)
+  const [hostError, setHostError] = useState<string | null>(null)
+
+  // 宿主进程指标：Bot 与桌面壳同进程；端口 / 延迟没有来源，保持不显示。
+  useEffect(() => {
+    if (projectRoot === null) {
+      setHost(null)
+      setHostError(null)
+      return
+    }
+    let active = true
+    const refresh = () => {
+      void getHostProcess()
+        .then((view) => {
+          if (!active) return
+          setHost(view)
+          setHostError(null)
+        })
+        .catch((reason: unknown) => {
+          if (active) setHostError(reason instanceof Error ? reason.message : String(reason))
+        })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 5000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [projectRoot])
 
   const online = bots.filter((bot) => isRunning(bot.status)).length
   const fileCount = countFiles(files)
@@ -286,6 +323,26 @@ export function HubOverview({ onNavigate }: HubPageProps) {
           icon="file"
         />
       </div>
+
+      <section className="bd-host-strip" aria-label="宿主进程指标">
+        <div>
+          <span>宿主进程</span>
+          <b>{host === null ? '—' : `${host.name} · PID ${host.pid}`}</b>
+        </div>
+        <div>
+          <span>CPU</span>
+          <b>{host === null ? '—' : `${host.cpuPercent.toFixed(1)}%`}</b>
+        </div>
+        <div>
+          <span>内存</span>
+          <b>{host === null ? '—' : formatBytes(host.memoryBytes)}</b>
+        </div>
+        <div>
+          <span>运行时长</span>
+          <b>{host === null ? '—' : formatDuration(host.uptimeSec)}</b>
+        </div>
+        {hostError === null ? null : <p className="bd-host-strip__error">{hostError}</p>}
+      </section>
 
       <div className="bd-columns bd-columns--hub">
         <section className="bd-card bd-card--span">

@@ -149,6 +149,8 @@ export interface WorkspaceState {
    * （同 `reveal`），否则得给面板加一堆回调 props。
    */
   projectDialog: ProjectDialogMode | null
+  /** 新建项目时预选的模板 id（`null` = 标准脚手架）；由模板库「从模板创建」传入。 */
+  projectTemplate: string | null
   /**
    * 最近一次成功应用的「应用前快照」（`null` = 没有可撤销的应用）。
    *
@@ -161,8 +163,8 @@ export interface WorkspaceState {
   loadTree: () => Promise<void>
   /** 记下当前项目根（`project_open` 成功后由 `lib/session-persistence.ts` 调用）。 */
   setProjectRoot: (root: string | null) => void
-  /** 打开项目对话框（`'open'` 打开已有项目 / `'create'` 新建项目）。 */
-  showProjectDialog: (mode: ProjectDialogMode) => void
+  /** 打开项目对话框（`'create'` 时可带模板 id，模板库据此预选）。 */
+  showProjectDialog: (mode: ProjectDialogMode, template?: string | null) => void
   /** 关掉项目对话框（确定成功 / 取消 / Esc）。 */
   closeProjectDialog: () => void
   /**
@@ -379,6 +381,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   botsFile: null,
   botsFileError: null,
   projectDialog: null,
+  projectTemplate: null,
   lastApply: null,
 
   async loadTree() {
@@ -400,12 +403,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     }))
   },
 
-  showProjectDialog(mode) {
-    set({ projectDialog: mode })
+  showProjectDialog(mode, template = null) {
+    set({ projectDialog: mode, projectTemplate: mode === 'create' ? template : null })
   },
 
   closeProjectDialog() {
-    set({ projectDialog: null })
+    set({ projectDialog: null, projectTemplate: null })
   },
 
   reportError(message) {

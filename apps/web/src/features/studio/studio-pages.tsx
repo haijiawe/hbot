@@ -10,7 +10,8 @@ import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import type { ManifestView } from '../../lib/bot-manifest'
 import { limitsSummary } from '../../lib/bot-manifest'
-import { getHostSettings } from '../../lib/hub-api'
+import { errorMessage } from '../../lib/format'
+import { getBotProfile, getHostSettings, setBotPersona } from '../../lib/hub-api'
 import type { HostSettingsView } from '../../lib/ipc'
 import {
   countFiles,
@@ -29,7 +30,7 @@ import { RunLog } from '../run/run-log'
 import { ReplayPanel } from '../replay/replay-panel'
 import { STUDIO_ROLES, STUDIO_TEMPLATES } from './studio-catalog'
 
-/** 开发模式下的三个入口：工坊总览，以及两个只读目录页。 */
+/** 开发模式下的三个入口：工坊总览，以及模板 / 角色两个目录页。 */
 export type StudioPage = 'overview' | 'templates' | 'roles'
 
 export type StudioSurface =
@@ -256,7 +257,7 @@ export function StudioHome({
         <div className="bd-section__head">
           <div>
             <h2>工坊能力</h2>
-            <p>模板库与角色库是产品目录，可读但不可创建；应用人设等写入口等 Rust 读模型。</p>
+            <p>模板可生成真实项目骨架；角色可填入 Agent 草稿，也可带哈希写回当前项目的人设。</p>
           </div>
         </div>
         <div className="bd-studio-tools">
@@ -277,12 +278,12 @@ export function StudioHome({
           </button>
           <button type="button" className="bd-tool-card" onClick={() => onPage('templates')}>
             <span className="bd-tool-icon"><BotDeckIcon name="template" size={18} /></span>
-            <div><b>模板库</b><small>{STUDIO_TEMPLATES.length} 个业务原型 · 只读目录</small></div>
+            <div><b>模板库</b><small>{STUDIO_TEMPLATES.length} 个业务原型 · 可从模板创建</small></div>
             <BotDeckIcon name="arrow" size={12} />
           </button>
           <button type="button" className="bd-tool-card" onClick={() => onPage('roles')}>
             <span className="bd-tool-icon"><BotDeckIcon name="users" size={18} /></span>
-            <div><b>角色库</b><small>{STUDIO_ROLES.length} 个角色卡 · 只读目录</small></div>
+            <div><b>角色库</b><small>{STUDIO_ROLES.length} 个角色卡 · 可写回人设</small></div>
             <BotDeckIcon name="arrow" size={12} />
           </button>
         </div>
@@ -328,19 +329,20 @@ function StudioCatalogHead({
 }
 
 function StudioTemplateLibrary({ onBack }: { onBack: () => void }) {
+  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
   return (
     <div className="bd-page bd-page--catalog">
       <StudioCatalogHead
         eyebrow="BOT STUDIO · TEMPLATE LIBRARY"
         icon="template"
         title="模板库"
-        detail="按业务原型挑起点；目录只读，创建流程还没有接到 Rust 核心，点卡片不会生成项目。"
-        count={`${STUDIO_TEMPLATES.length} 个模板 · 只读`}
+        detail="按业务原型挑起点；点「从模板创建」会调 Rust 核心的 project_create，生成可运行的 hbot.json + src/main.ts。"
+        count={`${STUDIO_TEMPLATES.length} 个模板 · 可创建`}
         onBack={onBack}
       />
       <div className="bd-catalog-note">
         <BotDeckIcon name="shield" size={14} />
-        这里只展示产品目录，不写入 `hbot.json`、不创建 Bot、不伪造“已生成”状态。
+        模板只决定起始代码与能力声明，不授予任何额外权限；voice / multi-agent / realtime / node 是文本骨架，宿主暂无对应能力。
       </div>
       <section className="bd-catalog-grid" aria-label="模板列表">
         {STUDIO_TEMPLATES.map((template) => (
@@ -356,8 +358,14 @@ function StudioTemplateLibrary({ onBack }: { onBack: () => void }) {
               <div><dt>标签</dt><dd>{template.tags.join(' · ')}</dd></div>
             </dl>
             <footer className="bd-catalog-card__foot">
-              <span>目录条目</span>
-              <span className="bd-chip">创建未接入</span>
+              <span>模板 · {template.id}</span>
+              <button
+                type="button"
+                className="bd-btn bd-btn--sm"
+                onClick={() => showProjectDialog('create', template.id)}
+              >
+                从模板创建
+              </button>
             </footer>
           </article>
         ))}
@@ -368,20 +376,68 @@ function StudioTemplateLibrary({ onBack }: { onBack: () => void }) {
 
 export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
   const setDraft = useAgentStore((state) => state.setDraft)
+  const bots = useRunStore((state) => state.bots)
   const categories = useMemo(
     () => ['全部', ...Array.from(new Set(STUDIO_ROLES.map((role) => role.category)))],
     [],
   )
   const [category, setCategory] = useState('全部')
   const [filled, setFilled] = useState<string | null>(null)
+  const [target, setTarget] = useState('')
+  const [applying, setApplying] = useState<string | null>(null)
+  const [applied, setApplied] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const roles = category === '全部' ? STUDIO_ROLES : STUDIO_ROLES.filter((role) => role.category === category)
+
+  // Bot 列表是异步读来的：先给一个默认目标，用户仍可切换。
+  useEffect(() => {
+    if (bots.length === 0) {
+      setTarget('')
+      return
+    }
+    setTarget((current) => (bots.some((bot) => bot.botId === current) ? current : bots[0]?.botId ?? ''))
+  }, [bots])
+
+  /** 把角色卡的真实字段写回选中 Bot 的 `hbot.json`（带 baseHash，外部改动会被拒绝）。 */
+  const applyRole = async (role: (typeof STUDIO_ROLES)[number]) => {
+    if (target.length === 0) {
+      setNotice('当前项目还没有 Bot：先在启动台启动 / 登记一个 Bot，再写回人设。')
+      return
+    }
+    setApplying(role.id)
+    setNotice(null)
+    try {
+      const profile = await getBotProfile(target)
+      if (profile.manifestError !== null) {
+        throw new Error(`hbot.json 读不了：${profile.manifestError}`)
+      }
+      await setBotPersona(
+        target,
+        {
+          name: role.name,
+          title: role.title,
+          summary: role.summary,
+          boundaries: role.boundaries,
+          channels: role.channels,
+          tags: role.tags,
+          source: role.id,
+        },
+        profile.manifestHash,
+      )
+      setApplied(role.id)
+      setNotice(`已写回「${role.name}」→ ${profile.projectName ?? target} 的 hbot.json。`)
+    } catch (error) {
+      setNotice(`写回失败：${errorMessage(error)}`)
+    } finally {
+      setApplying(null)
+    }
+  }
 
   /**
    * 把角色说明填进 Agent 草稿。
    *
-   * 这不是“应用角色到 Bot”：hbot 的清单还没有 persona 字段，运行时也没有读取人设的入口。
-   * 能真实做的是把角色卡翻成一段可编辑的 Agent 指令，让用户自己审阅后再发；不伪造
-   * “已应用到 Bot”的状态。
+   * 这不是“应用角色到 Bot”：能真实做的是把角色卡翻成一段可编辑的 Agent 指令，
+   * 让用户自己审阅后再发；不伪造“已应用到 Bot”的状态。真正的写回走「写回 Bot 人设」。
    */
   const fillDraft = (role: (typeof STUDIO_ROLES)[number]) => {
     setDraft(
@@ -402,10 +458,24 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
         eyebrow="BOT STUDIO · ROLE LIBRARY"
         icon="users"
         title="角色库"
-        detail="角色卡是产品目录：人设、职责与边界可读。可以一键填入 Agent 草稿；直接写进 Bot 人设需要清单新增 persona 字段（当前未定）。"
-        count={`${STUDIO_ROLES.length} 个角色 · 可填入 Agent`}
+        detail="角色卡是产品目录：可以填入 Agent 草稿，也可以把真实人设写回选中 Bot 的 hbot.json（清单 persona 字段）。"
+        count={`${STUDIO_ROLES.length} 个角色 · 可写回人设`}
         onBack={onBack}
       />
+      <div className="bd-catalog-toolbar">
+        <label className="bd-catalog-target">
+          <span>目标 Bot</span>
+          <select value={target} onChange={(event) => setTarget(event.target.value)} aria-label="目标 Bot">
+            {bots.length === 0 ? <option value="">（当前项目没有 Bot）</option> : null}
+            {bots.map((bot) => (
+              <option key={bot.botId} value={bot.botId}>
+                {bot.name} · {bot.platform}
+              </option>
+            ))}
+          </select>
+        </label>
+        {notice === null ? null : <p className="bd-catalog-notice" role="status">{notice}</p>}
+      </div>
       <div className="bd-catalog-toolbar" role="tablist" aria-label="角色分类">
         {categories.map((item) => (
           <button
@@ -437,13 +507,23 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
             </dl>
             <footer className="bd-catalog-card__foot">
               <span>{role.tags.join(' · ')}</span>
-              <button
-                type="button"
-                className="bd-btn bd-btn--sm"
-                onClick={() => fillDraft(role)}
-              >
-                {filled === role.id ? '已填入 Agent' : '填入 Agent 草稿'}
-              </button>
+              <div className="bd-catalog-card__actions">
+                <button
+                  type="button"
+                  className="bd-btn bd-btn--sm"
+                  onClick={() => fillDraft(role)}
+                >
+                  {filled === role.id ? '已填入 Agent' : '填入 Agent 草稿'}
+                </button>
+                <button
+                  type="button"
+                  className="bd-btn bd-btn--sm bd-btn--primary"
+                  disabled={applying !== null}
+                  onClick={() => void applyRole(role)}
+                >
+                  {applying === role.id ? '写入中…' : applied === role.id ? '已写回人设' : '写回 Bot 人设'}
+                </button>
+              </div>
             </footer>
           </article>
         ))}

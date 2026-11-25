@@ -17,6 +17,8 @@
 
 import type {
   AdapterView as AdapterViewDto,
+  BotPersona as BotPersonaDto,
+  BotProfileView as BotProfileViewDto,
   BotRuntimeView as BotRuntimeViewDto,
   BotStatus as BotStatusDto,
   BotSummary as BotSummaryDto,
@@ -28,6 +30,7 @@ import type {
   DirListing as DirListingDto,
   Event as CoreEventDto,
   FixtureRunReport as FixtureRunReportDto,
+  HostProcessView as HostProcessViewDto,
   HostSettingsPatch as HostSettingsPatchDto,
   HostSettingsView as HostSettingsViewDto,
   InspectionBotView as InspectionBotViewDto,
@@ -101,6 +104,15 @@ export type AdapterView = AdapterViewDto
  * 可空字段是"核心没有这份数据"（未运行或当前平台不采集），不是 0：界面显示 `—`。
  */
 export type BotRuntimeView = BotRuntimeViewDto
+
+/** 一个 Bot 的项目级资料（`bot_profile` / `bot_persona_set` 的 `data`；生成物，勿手改）。 */
+export type BotProfileView = BotProfileViewDto
+
+/** 清单里的 `persona` 读模型；只描述身份与边界，不授予能力。 */
+export type BotPersona = BotPersonaDto
+
+/** 宿主进程指标（`host_process`）；Bot 与桌面壳同进程，不是每个 Bot 一个 PID。 */
+export type HostProcessView = HostProcessViewDto
 
 /**
  * 宿主模型/沙箱设置的安全投影（`settings_get` / `settings_set` 的 `data`；生成物，勿手改）。
@@ -231,6 +243,25 @@ export interface CommandInputs {
    * 也不在 `bots.json` 声明里的 id 才报 `-32001`。
    */
   'bot.runtime': { botId: string }
+  /**
+   * 读一个 bot 的项目级资料（wire `bot_profile`）。
+   *
+   * 身份来自 `bot_list`，人设与能力来自当前项目 `hbot.json`。清单读不了时
+   * `manifestError` 有值、`persona` 为 `null`，不会伪造默认人设。
+   */
+  'bot.profile': { botId: string }
+  /**
+   * 把角色库选中的人设写回 `hbot.json`（wire `bot_persona_set`）。
+   *
+   * `baseHash` 是上次 `bot.profile` 返回的 `manifestHash`；带上它时外部改动会被拒绝。
+   */
+  'bot.persona-set': {
+    botId: string
+    persona: BotPersona
+    baseHash?: string | null
+  }
+  /** 宿主进程 CPU / 内存 / 运行时长（wire `host_process`）；未提供端口与延迟。 */
+  host_process: Record<never, never>
   /** 当前项目每个 bot 的适配器连接状态（wire `adapter_list`）；不联网、不读凭据。 */
   adapter_list: Record<never, never>
   'bot.start': { botId: string }
@@ -341,7 +372,7 @@ export interface CommandInputs {
    * 目录不存在就连父目录一起建、空目录直接用；非空目录或同路径已登记 → `-32003`；
    * `name` / `path` 为空、目标是文件 → `-32002`。
    */
-  'project.create': { path: string; name: string }
+  'project.create': { path: string; name: string; template?: string | null }
   /**
    * 列宿主目录（wire `dir_list`）：「打开项目 / 新建项目」的目录选择器用。
    *
@@ -437,6 +468,9 @@ export interface CommandOutputs {
   'bot.list': BotSummary[]
   /** 单个 bot 的运行指标；未运行时的可空字段见 `BotRuntimeView`。 */
   'bot.runtime': BotRuntimeViewDto
+  'bot.profile': BotProfileViewDto
+  'bot.persona-set': BotProfileViewDto
+  host_process: HostProcessViewDto
   /** 适配器健康度；`connected: null` = 该平台没有连接概念。 */
   adapter_list: AdapterViewDto[]
   /** 启停只回"命令已接受"（`data: null`）；状态看 `bot.status` 事件。 */

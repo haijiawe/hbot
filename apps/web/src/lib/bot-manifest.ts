@@ -69,6 +69,17 @@ export interface DeviceGrant {
   apps: string[]
 }
 
+/** 清单里的人设（`persona`，角色库写回的形状）。 */
+export interface ManifestPersona {
+  name: string
+  title: string
+  summary: string
+  boundaries: string[]
+  channels: string[]
+  tags: string[]
+  source: string
+}
+
 /** 清单视图。 */
 export interface ManifestView {
   name: string
@@ -82,6 +93,8 @@ export interface ManifestView {
   httpHosts: string[]
   /** 设备授权（`permissions.device`）；`null` = 没声明。 */
   device: DeviceGrant | null
+  /** 人设（`persona`）；`null` = 没声明。 */
+  persona: ManifestPersona | null
   limits: { handlerMs: number | null; heapMb: number | null; maxPendingJobs: number | null; quotaMb: number | null }
   capabilities: CapabilityRow[]
   /** 声明了几项能力（`declared` 为真的行数）。 */
@@ -155,7 +168,7 @@ const DEFAULT_ENTRY = 'src/main.ts'
 const ONE_BOT_KIND = 'onebot11'
 
 // 各层的已知字段。抄自 `deny_unknown_fields` 的结构体定义；少一个就是假红灯，多一个就是假绿灯。
-const ROOT_FIELDS = ['name', 'entry', 'platform', 'permissions', 'limits', 'capabilities']
+const ROOT_FIELDS = ['name', 'entry', 'platform', 'permissions', 'limits', 'capabilities', 'persona']
 const PLATFORM_FIELDS = ['kind', 'ws']
 const LIMITS_FIELDS = ['handlerMs', 'heapMb', 'maxPendingJobs', 'quotaMb']
 const CAPABILITY_FIELDS = ['state', 'ai', 'timer', 'jobs', 'send', 'notify', 'webhook']
@@ -165,6 +178,7 @@ const PERMISSION_FIELDS = ['http', 'device']
 const DEVICE_FIELDS = ['sub', 'apps']
 const NOTIFY_FIELDS = ['conversation', 'kind']
 const WEBHOOK_FIELDS = ['path', 'secretEnv', 'timeoutMs']
+const PERSONA_FIELDS = ['name', 'title', 'summary', 'boundaries', 'channels', 'tags', 'source']
 
 /** 一个 UTF-8 字节数（Rust 的 `str::len()` 是字节而不是字符）。 */
 const encoder = new TextEncoder()
@@ -738,6 +752,27 @@ function checkCapabilities(issues: ManifestIssue[], value: unknown): void {
   if (webhook !== undefined) checkWebhooks(issues, optionalList(issues, capabilities, 'webhook', path))
 }
 
+/** 人设块（`Manifest::persona`，角色库写回的形状）。 */
+function checkPersona(issues: ManifestIssue[], value: unknown): void {
+  const path = 'persona'
+  const persona = record(value)
+  if (persona === null) {
+    pushType(issues, path, '对象', value)
+    return
+  }
+  checkUnknown(issues, persona, PERSONA_FIELDS, path)
+  const name = requireText(issues, persona, 'name', path)
+  if (name !== null && name.trim().length === 0) {
+    issues.push({ path: 'persona.name', message: '人设名不能为空', suggestion: '' })
+  }
+  for (const key of ['title', 'summary', 'source']) optionalText(issues, persona, key, path)
+  for (const key of ['boundaries', 'channels', 'tags']) {
+    optionalList(issues, persona, key, path).forEach((item, index) => {
+      if (typeof item !== 'string') pushType(issues, path + '.' + key + '[' + index + ']', '字符串', item)
+    })
+  }
+}
+
 /** 授权块（`manifest.rs:310-329`）。 */
 function checkPermissions(issues: ManifestIssue[], value: unknown): void {
   const path = 'permissions'
@@ -889,6 +924,7 @@ function checkManifest(root: Record<string, unknown>): ManifestIssue[] {
   if (root.limits !== undefined) checkLimits(issues, root.limits)
   if (root.capabilities !== undefined) checkCapabilities(issues, root.capabilities)
   if (root.permissions !== undefined) checkPermissions(issues, root.permissions)
+  if (root.persona !== undefined) checkPersona(issues, root.persona)
   const entry = optionalText(issues, root, 'entry', '')
   checkEntry(issues, entry === null ? DEFAULT_ENTRY : entry)
   return issues
@@ -953,6 +989,23 @@ function deviceOf(permissions: Record<string, unknown>): DeviceGrant | null {
     apps.push(item)
   }
   return { sub: subs, apps }
+}
+
+/** 人设：`persona`；没声明返回 `null`，数组只保留字符串项。 */
+function personaOf(value: unknown): ManifestPersona | null {
+  const persona = record(value)
+  if (persona === null) return null
+  const listOf = (input: unknown): string[] =>
+    Array.isArray(input) ? input.filter((item): item is string => typeof item === 'string') : []
+  return {
+    name: text(persona.name),
+    title: text(persona.title),
+    summary: text(persona.summary),
+    boundaries: listOf(persona.boundaries),
+    channels: listOf(persona.channels),
+    tags: listOf(persona.tags),
+    source: text(persona.source),
+  }
 }
 
 /**
@@ -1023,6 +1076,7 @@ function viewOf(root: Record<string, unknown>): ManifestView {
     platformWs: text(platform.ws),
     httpHosts: httpHostsOf(permissions.http),
     device: deviceOf(permissions),
+    persona: personaOf(root.persona),
     limits: {
       handlerMs: num(limits.handlerMs),
       heapMb: num(limits.heapMb),

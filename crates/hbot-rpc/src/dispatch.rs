@@ -115,10 +115,20 @@ impl Dispatcher {
             Command::ProjectOpen { path } => {
                 crate::app::commands::system::project_open(state, path.clone()).await
             }
-            Command::ProjectCreate { path, name } => {
-                crate::app::commands::system::project_create(state, path.clone(), name.clone())
-                    .await
+            Command::ProjectCreate {
+                path,
+                name,
+                template,
+            } => {
+                crate::app::commands::system::project_create(
+                    state,
+                    path.clone(),
+                    name.clone(),
+                    template.clone(),
+                )
+                .await
             }
+            Command::HostProcess => crate::app::commands::system::host_process(),
             Command::DirList { .. } => crate::app::commands::dirs::handle(state, command).await,
             Command::FileRead { .. }
             | Command::FileWrite { .. }
@@ -136,6 +146,8 @@ impl Dispatcher {
             | Command::BotInject { .. }
             | Command::BotList
             | Command::BotRuntime { .. }
+            | Command::BotProfile { .. }
+            | Command::BotPersonaSet { .. }
             | Command::AdapterList
             | Command::BotConversations { .. }
             | Command::BotJobs { .. }
@@ -255,6 +267,7 @@ mod tests {
             Command::ProjectCreate {
                 path: "C:\\work\\created".to_owned(),
                 name: "created".to_owned(),
+                template: None,
             },
             Command::AgentSend {
                 session_id: Some(parse(SESSION)),

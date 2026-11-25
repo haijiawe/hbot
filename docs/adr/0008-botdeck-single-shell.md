@@ -47,7 +47,7 @@ hbot 现有 `apps/web` 是 IDE 形态：活动栏、Bot 工作台、Agent 栏、
 ### D5 一套技术栈、一套契约、一套状态边界
 
 - Rust + Tauri 2 + React 19/TS + Vite 8 + Zustand 5；
-- 所有 IPC 仍走 `lib/ipc.ts` 的 `dispatch`，底层是 `crates/hbot-rpc/src/dto` 生成的 44 条命令 / 64 个生成文件；
+- 所有 IPC 仍走 `lib/ipc.ts` 的 `dispatch`，底层是 `crates/hbot-rpc/src/dto` 生成的 47 条命令 / 67 个生成文件；
 - 三个主 store 仍是 `workspace` / `agent` / `run`，工坊与代码视图只放本地 UI 状态；
 - 视觉令牌集中在 `styles/theme.css` 与 `styles/hub.css`（后者 scope 到 `[data-shell='botdeck']`），组件样式不写死十六进制色值。
 
@@ -57,7 +57,11 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 
 ### D7 没有来源的能力明确标缺
 
-`AdapterView`、`BotProfileView`、`StudioProjectView` 三个读模型，以及 PID / 端口 / 延迟 / CPU / 内存、告警持久化、模板脚手架、persona 字段，在未落地前不画可点击的假入口。缺什么、为什么缺，写在 `docs/13-botdeck-gap-audit.md`。
+已落地 `AdapterView`、`BotProfileView`、`HostProcessView`、告警持久化、模板脚手架与 `persona` 字段；PID / 宿主 CPU / 内存来自 `host_process`，端口、网络延迟、适配器心跳/连接数仍没有来源，UI 显示 `—` 或“未接入”，不补 0。
+
+工坊项目页的 `StudioProjectView` 不新增 Rust 命令：项目名、文件数、清单、Bot、健康与工作面已经分别由 `workspace.tree` / `bot.list` / `bot_runtime` / 前端 `useBotHealth` 的真实快照组合，重复造一个聚合 DTO 只会让口径出现第二份。发布面明确只做自检，见 [ADR-0009](0009-release-domain-deferred.md)。
+
+缺什么、为什么缺，写在 `docs/13-botdeck-gap-audit.md`。
 
 ---
 
@@ -92,18 +96,18 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 ### 验收锚点
 
 - `apps/web/src/app/botdeck-shell.tsx` 是唯一根；
-- `docs/12-hub-ui-migration.md` 的 DoD 与 `docs/13-botdeck-gap-audit.md` 的 21 / 7 / 4 计数；
-- `cargo run -p xtask -- gen --check` 通过（64 个生成文件）；
-- web `tsc --noEmit`、IPC no-any、`vitest run` 与 `vite build` 通过。
+- `docs/12-hub-ui-migration.md` 的 DoD 与 `docs/13-botdeck-gap-audit.md` 的 31 / 1 / 0 计数（1 为 390×844 手机视口，按 `minWidth=960` 口径不适用；P1-06 与 P5-02/P5-04 已真机验收）；
+- `cargo run -p xtask -- gen --check` 通过（67 个生成文件）；
+- web `tsc --noEmit`、IPC no-any、`vitest run`（78 文件 / 909 用例）与 `vite build` 通过。
 
 ---
 
 ## 5. 未决
 
-以下不改变本 ADR 的壳决策，但需要产品另定：
+以下不改变本 ADR 的壳决策：
 
 1. 重启应用是否自动恢复上次项目；
-2. 模板是否建真实 Rust 脚手架生成命令；
-3. 角色是否给 `hbot.json` 加 persona 字段；
-4. 发布 / 评测 / 编排 / 蓝图是否另开域；
-5. `AdapterView` 是给 `BotAdapter` 加连接状态接口，还是只暴露 supervisor 订阅态。
+2. 端口与网络延迟仍没有核心来源，是否另做网络探针；
+3. 适配器心跳与连接数是否另加读模型。
+
+已定：模板建真实脚手架（11 个模板）、角色写 `hbot.json` 的 `persona` 字段、`AdapterView` 走适配器 `health()`；发布域明确不做，见 ADR-0009；评测/编排/蓝图继续复用现有回放、`bot_jobs`/`bot_waits` 与清单，不另开域。

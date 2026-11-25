@@ -44,6 +44,7 @@
 import type {
   AdapterView,
   ApiError,
+  BotProfileView,
   BotRuntimeView,
   BotSummary,
   Command as WireCommand,
@@ -56,6 +57,7 @@ import type {
   Event as CoreEvent,
   FileContent,
   FixtureRunReport,
+  HostProcessView,
   HostSettingsView,
   InspectionSnapshot,
   JobView,
@@ -201,8 +203,13 @@ async function listenWire(
 ): Promise<() => void> {
   const internals = typeof window === 'undefined' ? undefined : window.__TAURI_INTERNALS__
   if (internals) {
-    const handlerId = internals.transformCallback((payload) => handler(payload), false)
-    await internals.invoke('plugin:event|listen', {
+    // Tauri 2 的 event 插件把整个 `{ event, id, payload }` 交给回调，真正的核心事件
+    // 在 `.payload` 里。只解一层，同时兼容旧桥直接给 payload 的形状。
+    const handlerId = internals.transformCallback((raw: unknown) => {
+      const payload = isRecord(raw) && 'payload' in raw ? raw.payload : raw
+      handler(payload)
+    }, false)
+    const eventId = await internals.invoke('plugin:event|listen', {
       event,
       target: { kind: 'Any' },
       handler: handlerId,
@@ -215,7 +222,7 @@ async function listenWire(
       // 取消订阅是 fire-and-forget：窗口正在关闭时 unlisten 失败很正常，
       // 但失败要留痕（不能静默吞掉，否则事件泄漏永远查不出来）。
       void internals
-        .invoke('plugin:event|unlisten', { event, eventId: handlerId })
+        .invoke('plugin:event|unlisten', { event, eventId })
         .catch((error: unknown) => {
           console.warn(`[ipc] 取消订阅 ${event} 失败`, error)
         })
@@ -459,6 +466,20 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         type: 'bot_runtime',
         botId: command.botId,
       })
+    case 'bot.profile':
+      return callWire<BotProfileView>('bot_profile', {
+        type: 'bot_profile',
+        botId: command.botId,
+      })
+    case 'bot.persona-set':
+      return callWire<BotProfileView>('bot_persona_set', {
+        type: 'bot_persona_set',
+        botId: command.botId,
+        persona: command.persona,
+        baseHash: command.baseHash ?? null,
+      })
+    case 'host_process':
+      return callWire<HostProcessView>('host_process', { type: 'host_process' })
     case 'adapter_list':
       return callWire<AdapterView[]>('adapter_list', { type: 'adapter_list' })
     case 'bot.start':
@@ -638,11 +659,22 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         }),
       )
     case 'project.create':
-      return callWire<ProjectSummary>('project_create', {
-        type: 'project_create',
-        path: command.path,
-        name: command.name,
-      })
+      // 老 UI 不带 template 时不补 null：wire 上是可选字段，缺省才是标准脚手架。
+      return callWire<ProjectSummary>(
+        'project_create',
+          command.template === undefined || command.template === null
+            ? {
+                type: 'project_create',
+                path: command.path,
+                name: command.name,
+              }
+            : {
+                type: 'project_create',
+                path: command.path,
+                name: command.name,
+                template: command.template,
+              },
+      )
     case 'dir.list':
       // 宿主级目录浏览：`path` 为 `null` 时核心给「起点列表」（家目录 / 当前工作目录），
       // 回来的 `parent` 为 `null` 表示已经在根上（盘符根），此时「上一级」要禁用。

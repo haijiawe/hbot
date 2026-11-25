@@ -243,4 +243,14 @@ describe('createProject', () => {
 
     expect(commandsOf('project.create')).toEqual([])
   })
+
+  it('带模板时把 template 原样交给核心', async () => {
+    startSessionPersistence({ store: createMemoryJournalStore() })
+
+    await createProject('C:/work/template-bot', 'template-bot', 'chat')
+
+    expect(commandsOf('project.create')).toEqual([
+      { path: 'C:/work/template-bot', name: 'template-bot', template: 'chat' },
+    ])
+  })
 })

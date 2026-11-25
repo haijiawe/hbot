@@ -36,6 +36,22 @@ pub fn app_info(state: &AppState) -> Response {
     }
 }
 
+/// `host_process`：宿主进程 PID / CPU / 内存。
+///
+/// 这是**宿主**进程（Bot 与桌面壳同进程），不是每 Bot 一个 PID；端口/延迟没有
+/// 通用来源，不在这里伪造。
+pub fn host_process() -> Response {
+    match crate::app::metrics::host_process() {
+        Ok(view) => match serde_json::to_value(view) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "序列化 HostProcessView 失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
 /// `project_open`：打开（或切换）项目根，返回规范化后的绝对路径。
 ///
 /// 路径必须存在且是目录：`Workspace::open` 会 canonicalize，不存在时报 `-32001`，
@@ -117,8 +133,13 @@ async fn refresh_host_dts(state: &AppState, root: &Path) {
 /// - `name` 为空 → `-32002 invalid`；
 /// - 同一路径已经在 `projects` 表里 → `-32003 conflict`（不插第二行）；
 /// - 成功后 workspace 已切到新项目，`file_list` / `file_read` 立刻可用。
-pub async fn project_create(state: &AppState, path: String, name: String) -> Response {
-    match create_project(state, path, name).await {
+pub async fn project_create(
+    state: &AppState,
+    path: String,
+    name: String,
+    template: Option<String>,
+) -> Response {
+    match create_project(state, path, name, template).await {
         Ok(summary) => match serde_json::to_value(&summary) {
             Ok(value) => Response::with_data(value),
             // `ProjectSummary` 只有字符串字段，理论上不会失败；仍然显式报错而不是
@@ -135,10 +156,23 @@ async fn create_project(
     state: &AppState,
     path: String,
     name: String,
+    template: Option<String>,
 ) -> Result<ProjectSummary, HbotError> {
     let name = name.trim().to_owned();
     if name.is_empty() {
         return Err(HbotError::invalid("project_create: name 不能为空"));
+    }
+    let template = template.map(|value| value.trim().to_owned());
+    if let Some(value) = &template {
+        if value.is_empty() {
+            return Err(HbotError::invalid("project_create: template 不能为空串"));
+        }
+        if !manifest::TEMPLATE_IDS.contains(&value.as_str()) {
+            return Err(HbotError::invalid(format!(
+                "project_create: 未知模板 `{value}`；可用模板：{}",
+                manifest::TEMPLATE_IDS.join(" / ")
+            )));
+        }
     }
 
     let raw = path.trim();
@@ -171,8 +205,9 @@ async fn create_project(
         let dir = dir.clone();
         let name = name.clone();
         let local_bot_id = local_bot_id.clone();
+        let template = template.clone();
         state
-            .blocking(move || scaffold_project(&dir, &name, &local_bot_id))
+            .blocking(move || scaffold_project(&dir, &name, &local_bot_id, template.as_deref()))
             .await?
     };
 
@@ -238,8 +273,16 @@ struct Scaffolded {
 }
 
 /// 写脚手架与 `hbot.d.ts`，返回规范化根与入口。
-fn scaffold_project(dir: &Path, name: &str, local_bot_id: &str) -> Result<Scaffolded, HbotError> {
-    let report = manifest::scaffold(dir, name).map_err(code_failed)?;
+fn scaffold_project(
+    dir: &Path,
+    name: &str,
+    local_bot_id: &str,
+    template: Option<&str>,
+) -> Result<Scaffolded, HbotError> {
+    let report = match template {
+        Some(template) => manifest::scaffold_template(dir, name, template).map_err(code_failed)?,
+        None => manifest::scaffold(dir, name).map_err(code_failed)?,
+    };
     // `scaffold` 内部虽然也写了 `hbot.d.ts`，但"声明文件必须与当前生成器一致"
     // 这条不变量只由 `dts` 模块决定；再调一次 `write_host_dts`（原子写、幂等）
     // 让这条不变量只有一个来源。
@@ -400,6 +443,7 @@ mod tests {
             state,
             path.display().to_string(),
             name.to_owned(),
+            None,
         ))
     }
 

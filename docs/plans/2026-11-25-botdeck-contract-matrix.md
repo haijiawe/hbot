@@ -1,8 +1,8 @@
 # BotDeck ↔ hbot 契约矩阵（P0-02）
 
-> 日期：2026-11-26。目的：BotDeck 每个页面上的字段，必须能指出 hbot 的哪条命令/事件/本地文件是来源；没有来源的写“缺”，不用假数据补位。
+> 日期：2026-11-26（第五批收口）。目的：BotDeck 每个页面上的字段，必须能指出 hbot 的哪条命令/事件/本地文件是来源；没有来源的写“缺”，不用假数据补位。
 >
-> 当前契约：`Command` 44 条、`Event` 点分事件、生成物 `apps/web/src/generated` 64 个文件；唯一真源 `crates/hbot-rpc/src/dto/`。改字段的顺序固定：`dto` → `cargo xtask gen` → `apps/web` 消费点。
+> 当前契约：`Command` 47 条、`Event` 点分事件、生成物 `apps/web/src/generated` 67 个文件；唯一真源 `crates/hbot-rpc/src/dto/`。改字段的顺序固定：`dto` → `cargo xtask gen` → `apps/web` 消费点。
 
 ## 1. 启动台（hub）
 
@@ -12,7 +12,8 @@
 | 最近项目 | 本地 `localStorage` `hbot.recent-projects.v1`（`lib/recent-projects.ts`） | 已有（本地） |
 | Bot 列表（id/name/platform/status/updatedAt） | `bot_list` → `BotSummary` | 已有 |
 | Bot 运行指标（运行时长 / 队列 / 已发 / 重试 / 失败 / 启动步骤 / 连续失败 / 降级 / 恢复待发） | `bot_runtime` → `BotRuntimeView`；`bot.runtime` 启动成功推一次，之后 UI 5s 轮询 | 已有 |
-| PID / 端口 / 延迟 / CPU / 内存 | 无来源（`BotSnapshot` 不含） | **缺**：UI 显示 `—`，不补 0 |
+| PID / CPU / 内存 / 运行时长（宿主进程） | `host_process` → `HostProcessView`（同进程，5s 轮询） | 已有 |
+| Bot 端口 / 网络延迟 | 无来源（`BotSnapshot` 不含，宿主指标也不含） | **缺**：UI 显示 `—`，不补 0 |
 | 消息流 | `run.log` / `logs_tail` → `RunLog` | 已有 |
 | 平台分组 | `BotSummary.platform` + `adapter_list` 的适配器连接状态 | 已有；心跳 / 连接数仍缺 |
 | 预览模式 / 只看失败 | `RunLog` + `lib/log-filter.ts`（纯前端） | 已有 |
@@ -36,7 +37,7 @@
 | 作业 / 等待 | `bot_jobs` / `bot_waits` → `JobView` / `WaitView` | 已有 |
 | 会话 | `bot_conversations` → `ConversationSummary` | 已有 |
 | 日志 | `logs_tail` / `run.log` → `RunLog`（级别 + 关键词 + 跟随） | 已有 |
-| 单 Bot 人设 / 模型 / 知识 / 工具配置 | 无单 Bot 配置读模型；`agent.json` 是宿主级 | **缺**：不伪造 |
+| 单 Bot 人设 / 模型 / 知识 / 工具配置 | `bot_profile` → `BotProfileView`（人设来自项目 `hbot.json`，多 Bot 共享；模型仍是宿主级 `agent.json`） | 人设已有；单 Bot 模型/知识/工具仍缺，不伪造 |
 
 ## 4. 平台接入（platforms）
 
@@ -55,8 +56,8 @@
 |---|---|---|
 | 能力清单 | 项目 `hbot.json` → `Manifest.capabilities`（`CapabilitiesView`） | 已有 |
 | 12 个能力槽位 / 声明状态 / 未装配原因 | 清单 + 宿主装配错误码（`HBOT_*_NOT_DECLARED` / `HBOT_*_UNAVAILABLE`） | 已有 |
-| 角色库 6 卡（名字 / 分类 / 边界 / 渠道 / 标签） | `features/studio/studio-catalog.ts` 静态目录 | 只读 |
-| 应用角色到 Bot | 无写入口；`hbot.json` 没有 persona 字段 | **缺**：不写假人设 |
+| 角色库 6 卡（名字 / 分类 / 边界 / 渠道 / 标签） | `features/studio/studio-catalog.ts` 静态目录 | 可填 Agent 草稿、可写回 `persona` |
+| 应用角色到 Bot | `bot_persona_set`（带 `baseHash`）→ 当前项目 `hbot.json` 的 `persona` | 已有；冲突显式报错 |
 | 设计文档 | 项目 `docs/` 下 Markdown（`DocsView`） | 已有 |
 
 ## 6. 设置（settings）
@@ -81,9 +82,10 @@
 | 项目身份 / 路径 | `workspaceStore.projectRoot` + `projectPath()` | 已有 |
 | 文件数 / 能力数 / Bot 数 | `workspaceStore.files` / `hbot.json` / `bot_list` | 已有 |
 | 8 个 surface 卡 | `features/studio/studio-pages.tsx` 本地导航 | 已有 |
-| 模板库 11 卡 | `studio-catalog.ts` 静态目录 | 只读；创建未接入 |
-| 角色库 6 卡 | 同上 | 只读；应用未接入 |
-| 蓝图 / 编排 / 评测 / 发布 4 个面 | `SurfaceUnavailable` | **缺**：无后端域模型，不画假画布/假发布 |
+| 模板库 11 卡 | `studio-catalog.ts` 静态目录 + `project_create.template` / `scaffold_template` | 可创建真实项目 |
+| 角色库 6 卡 | 同上 + `bot_persona_set` | 可填草稿 / 可写回人设 |
+| 蓝图 / 编排 / 评测 3 个面 | 清单 + `bot.list` / `bot_jobs` / `bot_waits` / 回放与夹具 | 已有；不是假画布 |
+| 发布面 | 发布前自检（清单/入口/Bot/启动历史/模型存在性/通道） | 明确不做发布域，ADR-0009 |
 | 工作台（workbench）/ 能力 / 观察 / 工程 | 现有 IDE 面板与 store | 基本可用 |
 | 项目健康 / 6 步 stepper | `project-facts` 本地计算 + `bot_list` | 已有 |
 
@@ -100,11 +102,11 @@
 
 ## 9. 明确没有来源的字段（汇总）
 
-1. PID / 端口 / 延迟 / CPU / 内存 / 进程树。
+1. Bot 端口 / 网络延迟 / 进程树；宿主 PID / CPU / 内存 / 运行时长已有 `host_process`。
 2. 平台适配器连接心跳、连接数、凭据状态、适配器目录（连接状态已由 `adapter_list` 给出）。
 3. 巡检心跳；告警确认/静默已落地，自动恢复仍不做。
-4. 单 Bot 的人设 / 模型 / 知识 / 工具配置。
-5. 模板创建、角色应用、发布 / 评测 / 编排 / 蓝图域模型。
+4. 单 Bot 的模型 / 知识 / 工具配置（项目级人设已由 `bot_profile` / `bot_persona_set` 提供）。
+5. 发布域模型（ADR-0009 明确不做）；`StudioProjectView` 聚合命令不新增，页面用现有快照组合。
 6. 代码功能矩阵的逐项验收记录（P1-06）。
 
 这些字段在 UI 上一律显示“未接入 / 缺”或 `—`，不得用 0、假对象、假成功顶替。

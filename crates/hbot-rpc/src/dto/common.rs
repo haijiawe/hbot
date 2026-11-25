@@ -114,6 +114,80 @@ pub struct AdapterView {
     pub detail: Option<String>,
 }
 
+/// 一个人设读模型（`hbot.json` 的 `persona`，由 `bot_profile` 返回、`bot_persona_set` 写入）。
+///
+/// 人设只描述身份与边界，不授予能力；能力仍由 `capabilities` / `permissions` 决定。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotPersona {
+    /// 展示名。
+    pub name: String,
+    /// 一句话职位。
+    pub title: String,
+    /// 自我介绍 / 行为约束摘要。
+    pub summary: String,
+    /// 明确不做什么。
+    pub boundaries: Vec<String>,
+    /// 主要接入渠道（只做展示）。
+    pub channels: Vec<String>,
+    /// 检索标签。
+    pub tags: Vec<String>,
+    /// 角色卡来源 id。
+    pub source: Option<String>,
+}
+
+/// 一个 Bot 的项目级资料视图（`bot_profile` 的 `data`）。
+///
+/// 身份字段来自 `bot_list`，人设与能力来自当前项目 `hbot.json`。`manifest_error`
+/// 不为空时表示清单存在但读不了；此时 `persona` / `capabilities` 为空，不猜默认值。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotProfileView {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 展示名。
+    pub name: String,
+    /// 平台。
+    pub platform: String,
+    /// 当前状态。
+    pub status: BotStatus,
+    /// 当前项目根；没有打开项目时为 `null`。
+    pub project_root: Option<String>,
+    /// `hbot.json` 的项目名；没有清单时为 `null`。
+    pub project_name: Option<String>,
+    /// 入口模块（项目相对路径）；没有清单时为 `null`。
+    pub entry: Option<String>,
+    /// 人设；清单没有 `persona` 时为 `null`。
+    pub persona: Option<BotPersona>,
+    /// 已声明能力（`ai`、`kv`、`history`、`jobs:<name>` 等）；没有清单时为空。
+    pub capabilities: Vec<String>,
+    /// 清单读取错误；成功时为 `null`。
+    pub manifest_error: Option<String>,
+    /// 清单文件的内容哈希；没有清单时为 `null`。写回人设时作为 `baseHash`，防止覆盖外部改动。
+    pub manifest_hash: Option<String>,
+}
+
+/// 宿主进程指标（`host_process` 的 `data`）。
+///
+/// Bot 与桌面壳在同一个进程里，所以这里给的是**宿主进程**的指标，不是每个 Bot
+/// 各自一个 PID。端口 / 网络延迟没有通用来源，不在这个视图里伪造。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HostProcessView {
+    /// 宿主进程 PID。
+    pub pid: u32,
+    /// 进程名。
+    pub name: String,
+    /// CPU 占用百分比（首次采样可能为 0，下一次刷新才有区间值）。
+    pub cpu_percent: f32,
+    /// 常驻内存字节数。
+    pub memory_bytes: u64,
+    /// 虚拟内存字节数。
+    pub virtual_memory_bytes: u64,
+    /// 进程已运行秒数。
+    pub uptime_sec: u64,
+}
+
 /// 一个 bot 的运行态读模型（`bot_runtime` 的 `data`，也随 `bot.runtime` 事件推送）。
 ///
 /// 只放当前核心**真的能给出**的字段：`BotSnapshot` 的启动步骤、队列深度、连续失败、

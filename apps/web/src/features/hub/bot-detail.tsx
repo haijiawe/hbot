@@ -9,11 +9,12 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import type { ConversationSummary } from '../../lib/ipc'
+import type { BotProfileView, ConversationSummary } from '../../lib/ipc'
 import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
+import { getBotProfile } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
@@ -105,8 +106,27 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
   const start = useRunStore((state) => state.start)
   const stop = useRunStore((state) => state.stop)
   const [tab, setTab] = useState<DetailTab>('overview')
+  const [profile, setProfile] = useState<BotProfileView | null>(null)
+  const [profileError, setProfileError] = useState<string | null>(null)
   const action = primaryAction(bot.status)
   const running = isRunning(bot.status)
+
+  // 资料读模型：人设来自当前项目 hbot.json；清单读不了时显示 manifestError，不猜默认值。
+  useEffect(() => {
+    let active = true
+    setProfile(null)
+    setProfileError(null)
+    void getBotProfile(bot.botId)
+      .then((view) => {
+        if (active) setProfile(view)
+      })
+      .catch((error: unknown) => {
+        if (active) setProfileError(errorMessage(error))
+      })
+    return () => {
+      active = false
+    }
+  }, [bot.botId])
 
   // 进详情即切换当前 bot：日志、作业、等待都依赖这一个选中项。
   useEffect(() => {
@@ -167,6 +187,39 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
 
       {tab === 'overview' ? (
         <div className="bd-detail-overview">
+          <section className="bd-card">
+            <header className="bd-card__head">
+              <div>
+                <h2>人设与项目</h2>
+                <p>来自 bot_profile；人设写在当前项目 hbot.json 的 persona，多个 Bot 共享。</p>
+              </div>
+              {profile?.manifestError ? <span className="bd-chip bd-chip--bad">清单读不了</span> : null}
+            </header>
+            {profileError !== null ? (
+              <p className="inline-error" role="alert">{profileError}</p>
+            ) : profile === null ? (
+              <p className="bd-inline-empty">正在读取资料…</p>
+            ) : profile.manifestError !== null ? (
+              <p className="inline-error" role="alert">{profile.manifestError}</p>
+            ) : profile.persona === null ? (
+              <p className="bd-inline-empty">这份 hbot.json 没有 persona。可以在开发 → 角色库选一个角色写回。</p>
+            ) : (
+              <>
+                <dl className="bd-detail-metrics">
+                  <div><dt>人设</dt><dd>{profile.persona.name}</dd></div>
+                  <div><dt>职位</dt><dd>{profile.persona.title || '—'}</dd></div>
+                  <div><dt>项目</dt><dd>{profile.projectName ?? '—'}</dd></div>
+                  <div><dt>入口</dt><dd>{profile.entry ?? '—'}</dd></div>
+                </dl>
+                <p className="bd-note">{profile.persona.summary || '没有填写简介。'}</p>
+                {profile.persona.boundaries.length > 0 ? (
+                  <p className="bd-note">边界：{profile.persona.boundaries.join('；')}</p>
+                ) : null}
+                <p className="bd-note">已声明能力 {profile.capabilities.length} 项 · 清单哈希 {profile.manifestHash ?? '—'}</p>
+              </>
+            )}
+          </section>
+
           <section className="bd-card">
             <header className="bd-card__head">
               <div>

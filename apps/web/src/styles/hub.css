@@ -1157,6 +1157,30 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
 .bd-kpi--plain { border-top: 2px solid var(--bd-line-strong); }
 .bd-kpi--bad { border-top: 2px solid var(--bd-danger); }
 
+.bd-host-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 22px;
+  margin: 0 0 15px;
+  padding: 9px 13px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface);
+  color: var(--bd-ink-3);
+  font-size: 9px;
+}
+.bd-host-strip b {
+  margin-left: 6px;
+  color: var(--bd-ink-2);
+  font-size: 10px;
+  font-weight: 600;
+}
+.bd-host-strip__error {
+  margin: 0;
+  color: var(--bd-danger);
+}
+
 .bd-kpi > span {
   display: block;
   color: var(--bd-ink-3);
@@ -2487,6 +2511,33 @@ html[data-theme='dark'] .bd-surface-tabs button[data-active='true'] {
   border-top: 1px solid var(--bd-line);
   color: var(--bd-ink-3);
   font-size: 8px;
+}
+.bd-catalog-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bd-catalog-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bd-ink-2);
+  font-size: 10px;
+}
+.bd-catalog-target select {
+  height: 26px;
+  min-width: 150px;
+  padding: 0 8px;
+  border: 1px solid var(--bd-line-strong);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font: inherit;
+}
+.bd-catalog-notice {
+  margin: 0;
+  color: var(--bd-ink-2);
+  font-size: 10px;
 }
 
 .bd-surface-empty {

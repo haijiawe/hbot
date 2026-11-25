@@ -25,7 +25,10 @@ use hbot_rpc::app::AppState;
 use hbot_rpc::app::ids::UuidIds;
 use hbot_rpc::app::runtime::AdapterFactory;
 use hbot_rpc::app::runtime::config::BotConfig;
-use hbot_rpc::dto::{AdapterView, BotRuntimeView, Command, Event, Response};
+use hbot_rpc::dto::{
+    AdapterView, BotPersona, BotProfileView, BotRuntimeView, Command, Event, HostProcessView,
+    Response,
+};
 use tokio::sync::mpsc;
 
 const BOT_UUID: &str = "22222222-2222-4222-8222-222222222222";
@@ -1414,6 +1417,116 @@ async fn message_id_is_the_stored_inbound_row_key_and_matches_on_replay() {
         1,
         "重复投递不该再多一条 inbound 行"
     );
+
+    harness.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
+// 10. 资料读模型：`bot_profile` / `bot_persona_set` / `host_process`
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn bot_profile_persona_and_host_process_come_from_real_sources() {
+    let harness = Harness::new(
+        "profile",
+        HANDLER_REPLY,
+        Some(&Harness::config_json()),
+        false,
+    )
+    .await;
+    let project = harness._dir.path().join("project");
+    std::fs::write(
+        project.join("hbot.json"),
+        r#"{"name":"资料项目","platform":{"kind":"local"},
+           "capabilities":{"state":{"kv":true}},
+           "persona":{"name":"小退","title":"售后客服","summary":"先查订单再答复",
+             "boundaries":["不承诺退款时效"],"channels":["local"],"tags":["售后"]}}"#,
+    )
+    .expect("写清单");
+
+    let profile = match harness
+        .dispatcher
+        .dispatch(Command::BotProfile {
+            bot_id: harness.bot,
+        })
+        .await
+    {
+        Response::Ok { data } => {
+            serde_json::from_value::<BotProfileView>(data.expect("profile 必须有 data"))
+                .expect("profile 形状必须匹配 DTO")
+        }
+        Response::Error { error } => panic!("bot_profile 失败 {}：{}", error.code, error.message),
+    };
+    assert_eq!(profile.project_name.as_deref(), Some("资料项目"));
+    assert_eq!(profile.entry.as_deref(), Some("src/main.ts"));
+    assert!(profile.manifest_hash.is_some(), "写回人设需要内容哈希");
+    assert!(profile.manifest_error.is_none());
+    let persona = profile.persona.expect("清单里有人设");
+    assert_eq!(persona.name, "小退");
+    assert_eq!(profile.capabilities, vec!["kv".to_owned()]);
+
+    // 写回一张真实角色卡；成功后返回新的 profile（哈希已经变了）。
+    let new_persona = BotPersona {
+        name: "阿巡".to_owned(),
+        title: "社群值班".to_owned(),
+        summary: "先看群规再答复".to_owned(),
+        boundaries: vec!["不踢人".to_owned()],
+        channels: vec!["local".to_owned()],
+        tags: vec!["社群".to_owned()],
+        source: Some("role-community-admin".to_owned()),
+    };
+    let updated = match harness
+        .dispatcher
+        .dispatch(Command::BotPersonaSet {
+            bot_id: harness.bot,
+            persona: new_persona.clone(),
+            base_hash: profile.manifest_hash.clone(),
+        })
+        .await
+    {
+        Response::Ok { data } => {
+            serde_json::from_value::<BotProfileView>(data.expect("写回也要回 data"))
+                .expect("profile 形状必须匹配 DTO")
+        }
+        Response::Error { error } => {
+            panic!("bot_persona_set 失败 {}：{}", error.code, error.message)
+        }
+    };
+    let written = updated.persona.expect("写回后必须读得到");
+    assert_eq!(written.name, "阿巡");
+    assert_eq!(written.source.as_deref(), Some("role-community-admin"));
+    assert_ne!(updated.manifest_hash, profile.manifest_hash);
+
+    // 旧哈希再写一次必须被拒绝，而不是静默覆盖外部改动。
+    let stale = match harness
+        .dispatcher
+        .dispatch(Command::BotPersonaSet {
+            bot_id: harness.bot,
+            persona: new_persona,
+            base_hash: profile.manifest_hash,
+        })
+        .await
+    {
+        Response::Error { error } => error,
+        Response::Ok { .. } => panic!("旧 baseHash 必须拒绝"),
+    };
+    assert!(
+        stale.message.contains("hbot.json") || stale.message.contains("哈希"),
+        "拒绝原因要点名清单/哈希：{}",
+        stale.message
+    );
+
+    // 宿主进程指标来自本进程，不是每个 Bot 编一个 PID。
+    let host = match harness.dispatcher.dispatch(Command::HostProcess).await {
+        Response::Ok { data } => {
+            serde_json::from_value::<HostProcessView>(data.expect("host_process 必须有 data"))
+                .expect("host_process 形状必须匹配 DTO")
+        }
+        Response::Error { error } => panic!("host_process 失败 {}：{}", error.code, error.message),
+    };
+    assert_eq!(host.pid, std::process::id());
+    assert!(!host.name.is_empty(), "进程名不能为空");
+    assert!(host.memory_bytes > 0, "内存不能是 0");
 
     harness.shutdown().await;
 }

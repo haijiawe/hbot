@@ -97,18 +97,18 @@ describe('BotDeckShell：启动 / 开发', () => {
     expect(screen.getAllByText(/demo/).length).toBeGreaterThan(0)
   })
 
-  it('模板库只读、角色库可填入 Agent，都留在开发模式内', async () => {
+  it('模板库可创建、角色库可写回人设，都留在开发模式内', async () => {
     const user = userEvent.setup()
     render(<BotDeckShell />)
 
     await user.click(screen.getByRole('tab', { name: /开发/ }))
     const sidebar = screen.getByLabelText('BotDeck 导航')
     await user.click(within(sidebar).getByRole('button', { name: /模板库/ }))
-    expect(await screen.findByText('11 个模板 · 只读')).toBeTruthy()
-    expect(screen.getAllByText('创建未接入').length).toBeGreaterThan(0)
+    expect(await screen.findByText('11 个模板 · 可创建')).toBeTruthy()
+    expect(screen.getAllByText('从模板创建').length).toBeGreaterThan(0)
 
     await user.click(within(sidebar).getByRole('button', { name: /角色库/ }))
-    expect(await screen.findByText('6 个角色 · 可填入 Agent')).toBeTruthy()
+    expect(await screen.findByText('6 个角色 · 可写回人设')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '填入 Agent 草稿' }).length).toBeGreaterThan(0)
     expect(document.querySelector('.editor-area')).toBeNull()
   })

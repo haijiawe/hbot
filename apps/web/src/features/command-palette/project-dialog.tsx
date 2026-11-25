@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../lib/focus-trap'
 import { errorMessage } from '../../lib/format'
 import { createProject, openProject } from '../../lib/project-actions'
+import { PROJECT_TEMPLATES } from '../../lib/project-templates'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { DirectoryBrowser } from './directory-browser'
 
@@ -28,9 +29,11 @@ interface ProjectDialogProps {
 
 export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   const mode = useWorkspaceStore((state) => state.projectDialog)
+  const initialTemplate = useWorkspaceStore((state) => state.projectTemplate)
   const close = useWorkspaceStore((state) => state.closeProjectDialog)
   const [path, setPath] = useState('')
   const [name, setName] = useState('')
+  const [template, setTemplate] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [browsing, setBrowsing] = useState(false)
@@ -40,10 +43,11 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   useEffect(() => {
     setPath('')
     setName('')
+    setTemplate(initialTemplate ?? '')
     setError(null)
     setBusy(false)
     setBrowsing(false)
-  }, [mode])
+  }, [mode, initialTemplate])
 
   // 打开/关闭由 `mode` 驱动：关闭时 active=false，陷阱只做清理（把焦点还回去）。
   // Esc 两级：浏览器展开时先收起（对话框与已填路径都留着）。
@@ -74,7 +78,9 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
     setBusy(true)
     setError(null)
     try {
-      const root = creating ? await createProject(path, name) : await openProject(path)
+      const root = creating
+        ? await createProject(path, name, template.length > 0 ? template : null)
+        : await openProject(path)
       close()
       onNotice?.(creating ? `已新建项目：${root}` : `已打开项目：${root}`)
     } catch (failure) {
@@ -149,6 +155,28 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
               onChange={(event) => setName(event.target.value)}
             />
             <span className="project-dialog__hint">名称写进 hbot.json，目录为空或不存在时由核心创建。</span>
+          </label>
+        ) : null}
+
+        {creating ? (
+          <label className="project-dialog__field">
+            <span className="project-dialog__label">起始模板</span>
+            <select
+              className="project-dialog__input"
+              value={template}
+              aria-label="起始模板"
+              onChange={(event) => setTemplate(event.target.value)}
+            >
+              <option value="">标准脚手架（空白对话 Bot）</option>
+              {PROJECT_TEMPLATES.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+            <span className="project-dialog__hint">
+              模板决定 src/main.ts 的起始代码与 hbot.json 的能力声明；创建后仍可编辑。
+            </span>
           </label>
         ) : null}
 

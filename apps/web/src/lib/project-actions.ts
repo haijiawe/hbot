@@ -63,7 +63,11 @@ export async function openProject(path: string): Promise<string> {
  * "别把空字符串发出去"的本地拦截（少一次往返，且错误文案更早出现）。
  * 返回新项目的规范化根。
  */
-export async function createProject(path: string, name: string): Promise<string> {
+export async function createProject(
+  path: string,
+  name: string,
+  template: string | null = null,
+): Promise<string> {
   const target = path.trim()
   const projectName = name.trim()
   if (target.length === 0) throw failure('新建项目失败：项目路径不能为空。')
@@ -72,11 +76,19 @@ export async function createProject(path: string, name: string): Promise<string>
   let created = target
   try {
     await switchProject(target, async (chosen) => {
-      const summary = await dispatch({
-        type: 'project.create',
-        path: chosen,
-        name: projectName,
-      })
+      const summary =
+        template === null
+          ? await dispatch({
+              type: 'project.create',
+              path: chosen,
+              name: projectName,
+            })
+          : await dispatch({
+              type: 'project.create',
+              path: chosen,
+              name: projectName,
+              template,
+            })
       created = summary.path
       return summary.path
     })

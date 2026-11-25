@@ -78,6 +78,7 @@ impl Harness {
             .dispatch(Command::ProjectCreate {
                 path: path.display().to_string(),
                 name: name.to_owned(),
+                template: None,
             })
             .await;
         match response {
@@ -238,6 +239,7 @@ async fn creating_the_same_project_twice_is_a_conflict() {
         .dispatch(Command::ProjectCreate {
             path: path.display().to_string(),
             name: "重复项目".to_owned(),
+            template: None,
         })
         .await;
     match response {

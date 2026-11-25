@@ -83,7 +83,8 @@ pub use http::{HttpConfig, HttpRequest, HttpResponse, HttpTransport, TransportEr
 pub use jobs::MAX_DECLARED_JOBS;
 pub use limits::{DEFAULT_HANDLER_TIMEOUT, DEFAULT_MEMORY_BYTES, Limits};
 pub use manifest::{
-    DevicePermissions, Manifest, ManifestLimits, Permissions, PlatformSpec, ScaffoldReport,
+    DevicePermissions, Manifest, ManifestLimits, Permissions, Persona, PlatformSpec,
+    ScaffoldReport, TEMPLATE_IDS, scaffold, scaffold_template, validate_persona,
 };
 pub use permissions::{PermissionError, authorize};
 pub use runtime::{EventOutcome, HostOutput, MemoryReport, Sandbox};

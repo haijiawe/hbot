@@ -10,6 +10,7 @@
 import type { ApprovalDecision } from "./ApprovalDecision";
 import type { ApprovalId } from "./ApprovalId";
 import type { BotId } from "./BotId";
+import type { BotPersona } from "./BotPersona";
 import type { ConversationId } from "./ConversationId";
 import type { DebugBreakpoint } from "./DebugBreakpoint";
 import type { DeviceSettings } from "./DeviceSettings";
@@ -32,7 +33,13 @@ path: string,
 /**
  * 展示名，写进 `hbot.json` 的 `name`；空字符串回 `-32002`。
  */
-name: string, } | { "type": "dir_list", 
+name: string, 
+/**
+ * 模板 id（`chat` / `agent` / `workflow` 等）；缺省为标准脚手架。
+ *
+ * 未知 id 回 `-32002`，不会静默退回默认模板。
+ */
+template?: string | null, } | { "type": "dir_list", 
 /**
  * 绝对路径；`None` / 空串表示「起点」。
  */
@@ -158,9 +165,25 @@ conversationId: ConversationId,
  */
 text: string, } | { "type": "bot_list" } | { "type": "bot_runtime", 
 /**
+ * Bot ID.
+ */
+botId: BotId, } | { "type": "bot_profile", 
+/**
  * Bot ID。
  */
-botId: BotId, } | { "type": "adapter_list" } | { "type": "inspection_snapshot" } | { "type": "inspection_alert_set", 
+botId: BotId, } | { "type": "bot_persona_set", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 新人设。
+ */
+persona: BotPersona, 
+/**
+ * 期望的 `hbot.json` 内容哈希；`None` 表示使用已记住的哈希。
+ */
+baseHash: string | null, } | { "type": "host_process" } | { "type": "adapter_list" } | { "type": "inspection_snapshot" } | { "type": "inspection_alert_set", 
 /**
  * Bot ID。
  */

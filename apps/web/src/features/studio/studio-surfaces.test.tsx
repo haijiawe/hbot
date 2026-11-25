@@ -6,9 +6,10 @@
  * `bot-manifest` / `replay-panel` / `jobs-board-view` 自己的测试覆盖。
  */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ManifestView } from '../../lib/bot-manifest'
+import { getBotProfile, setBotPersona } from '../../lib/hub-api'
 import { useAgentStore } from '../../stores/agent-store'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
@@ -20,6 +21,28 @@ import {
   StudioRoleLibrary,
 } from './studio-pages'
 
+vi.mock('../../lib/hub-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/hub-api')>()
+  const profile = {
+    botId: 'bot-1',
+    name: '客服助手',
+    platform: 'local',
+    status: 'stopped',
+    projectRoot: 'C:/work/demo',
+    projectName: 'demo',
+    entry: 'src/main.ts',
+    persona: null,
+    capabilities: ['ai'],
+    manifestError: null,
+    manifestHash: 'hash-1',
+  }
+  return {
+    ...actual,
+    getBotProfile: vi.fn(async () => profile),
+    setBotPersona: vi.fn(async () => profile),
+  }
+})
+
 const MANIFEST: ManifestView = {
   name: 'hbot-demo',
   entry: 'src/main.ts',
@@ -27,6 +50,7 @@ const MANIFEST: ManifestView = {
   platformWs: '',
   httpHosts: ['api.example.com'],
   device: { sub: ['screen'], apps: [] },
+  persona: null,
   limits: { handlerMs: 2000, heapMb: 32, maxPendingJobs: null, quotaMb: 0 },
   capabilities: [
     { id: 'ai', label: '模型调用', declared: true, detail: '', source: 'capabilities.ai' },
@@ -121,5 +145,26 @@ describe('工坊工作面', () => {
     const draft = useAgentStore.getState().draft
     expect(draft.startsWith('你是「')).toBe(true)
     expect(draft).toContain('不要引入 Node 运行时')
+  })
+
+  it('写回人设读取当前清单哈希，并把角色真实字段交给命令', async () => {
+    vi.mocked(getBotProfile).mockClear()
+    vi.mocked(setBotPersona).mockClear()
+    render(<StudioRoleLibrary onBack={() => undefined} />)
+
+    const buttons = screen.getAllByRole('button', { name: '写回 Bot 人设' })
+    const first = buttons[0]
+    expect(first).toBeTruthy()
+    if (!first) return
+    fireEvent.click(first)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '已写回人设' })).toBeTruthy())
+    expect(getBotProfile).toHaveBeenCalledWith('bot-1')
+    const call = vi.mocked(setBotPersona).mock.calls[0]
+    expect(call?.[0]).toBe('bot-1')
+    expect(call?.[1]).toMatchObject({ source: expect.any(String) })
+    expect(Array.isArray(call?.[1].boundaries)).toBe(true)
+    expect(call?.[2]).toBe('hash-1')
+    expect(screen.getByRole('status').textContent).toContain('已写回')
   })
 })

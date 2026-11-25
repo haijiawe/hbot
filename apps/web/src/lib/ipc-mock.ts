@@ -17,6 +17,8 @@
  */
 
 import type {
+  BotPersona,
+  BotProfileView,
   DebugBreakpoint,
   DeviceSettings,
   DirEntry,
@@ -24,6 +26,7 @@ import type {
   DeviceStatus,
   Event as CoreEvent,
   FixtureRunReport,
+  HostProcessView,
   HostSettingsView,
   InspectionSnapshot,
   JobView,
@@ -494,6 +497,47 @@ function mockBotRuntime(): BotRuntimeView {
     outboxSent: running ? mockOutbox.sent : null,
     outboxRetried: running ? mockOutbox.retried : null,
     outboxFailed: running ? mockOutbox.failed : null,
+  }
+}
+
+/** mock 的清单人设：`null` = 清单没有 `persona`（与真机“不伪造默认人设”同口径）。 */
+let mockPersona: BotPersona | null = {
+  name: BOT_NAME,
+  title: '演示客服',
+  summary: '把用户问题整理成可执行的下一步，不承诺做不到的事。',
+  boundaries: ['不代替用户做付款操作'],
+  channels: ['local'],
+  tags: ['demo', 'support'],
+  source: null,
+}
+let mockManifestHash = 'mock-manifest-hash'
+
+/** mock 的项目级资料：身份来自 demo bot，人设来自上面的内存状态。 */
+function mockBotProfile(): BotProfileView {
+  return {
+    botId: BOT_ID,
+    name: BOT_NAME,
+    platform: BOT_PLATFORM,
+    status: mockStatus,
+    projectRoot: '/mock/project',
+    projectName: '演示项目',
+    entry: 'src/main.ts',
+    persona: mockPersona,
+    capabilities: ['history', 'kv', 'ai'],
+    manifestError: null,
+    manifestHash: mockManifestHash,
+  }
+}
+
+/** mock 的宿主进程指标：进程同壳，这里给的是浏览器进程的占位值（不是每个 Bot 的 PID）。 */
+function mockHostProcess(): HostProcessView {
+  return {
+    pid: 4242,
+    name: 'hbot-mock',
+    cpuPercent: 1.5,
+    memoryBytes: 64 * 1024 * 1024,
+    virtualMemoryBytes: 256 * 1024 * 1024,
+    uptimeSec: Math.max(1, Math.floor(performance.now() / 1000)),
   }
 }
 
@@ -1084,6 +1128,24 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
     case 'bot.runtime':
       if (command.botId !== BOT_ID) throw new Error(`bot_runtime: 未知 bot（${command.botId}）`)
       return mockBotRuntime()
+
+    case 'bot.profile':
+      if (command.botId !== BOT_ID) throw new Error(`bot_profile: 未知 bot（${command.botId}）`)
+      return mockBotProfile()
+
+    case 'bot.persona-set': {
+      if (command.botId !== BOT_ID) throw new Error(`bot_persona_set: 未知 bot（${command.botId}）`)
+      if (command.persona.name.trim().length === 0) throw new Error('bot_persona_set: 人设名不能为空')
+      if (command.baseHash !== undefined && command.baseHash !== null && command.baseHash !== mockManifestHash) {
+        throw new Error('bot_persona_set: hbot.json 已被外部改动（baseHash 不匹配）')
+      }
+      mockPersona = command.persona
+      mockManifestHash = `mock-manifest-${Date.now()}`
+      return mockBotProfile()
+    }
+
+    case 'host_process':
+      return mockHostProcess()
 
     case 'adapter_list': {
       const runtime = mockBotRuntime()

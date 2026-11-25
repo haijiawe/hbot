@@ -42,6 +42,11 @@ pub enum Command {
         path: String,
         /// 展示名，写进 `hbot.json` 的 `name`；空字符串回 `-32002`。
         name: String,
+        /// 模板 id（`chat` / `agent` / `workflow` 等）；缺省为标准脚手架。
+        ///
+        /// 未知 id 回 `-32002`，不会静默退回默认模板。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        template: Option<String>,
     },
 
     /// 列宿主目录（一层），供「打开项目 / 新建项目」的目录选择器用。
@@ -203,9 +208,40 @@ pub enum Command {
     /// 平台必填，指标字段为 `null`），这样 UI 不必区分"没有这个 bot"和"这个 bot 停了"；
     /// 只有 bot 既不在库里、也不在 `bots.json` 声明里时才返回 `-32001`。
     BotRuntime {
+        /// Bot ID.
+        bot_id: BotId,
+    },
+
+    /// 读一个 bot 的项目级资料（`bot_profile`）。
+    ///
+    /// `data` 是 [`BotProfileView`](super::BotProfileView)：身份来自 `bot_list`，
+    /// 人设与能力来自当前项目的 `hbot.json`；清单读不了时返回 `manifestError`，
+    /// 不伪造空人设。
+    BotProfile {
         /// Bot ID。
         bot_id: BotId,
     },
+
+    /// 把人设写回当前项目的 `hbot.json`（`bot_persona_set`）。
+    ///
+    /// 写入前校验字段长度与空项；`baseHash` 用于拒绝覆盖外部改动，缺省时使用
+    /// 最近一次 `bot_profile` / `file_read` 记住的哈希。成功后返回新的
+    /// [`BotProfileView`](super::BotProfileView)。
+    BotPersonaSet {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 新人设。
+        persona: super::BotPersona,
+        /// 期望的 `hbot.json` 内容哈希；`None` 表示使用已记住的哈希。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
+    /// 读宿主进程指标（`host_process`）。
+    ///
+    /// `data` 是 [`HostProcessView`](super::HostProcessView)。Bot 与桌面壳同进程，
+    /// 所以这是宿主进程的 PID / CPU / 内存；端口与网络延迟不在这个视图里伪造。
+    HostProcess,
 
     /// 读平台适配器健康度（`adapter_list`）。
     ///
@@ -486,6 +522,9 @@ impl Command {
             Self::BotInject { .. } => "bot_inject",
             Self::BotList => "bot_list",
             Self::BotRuntime { .. } => "bot_runtime",
+            Self::BotProfile { .. } => "bot_profile",
+            Self::BotPersonaSet { .. } => "bot_persona_set",
+            Self::HostProcess => "host_process",
             Self::InspectionSnapshot => "inspection_snapshot",
             Self::AdapterList => "adapter_list",
             Self::InspectionAlertSet { .. } => "inspection_alert_set",

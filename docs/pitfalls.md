@@ -1153,3 +1153,20 @@ Promise 里，UI 上不显示任何错误。「状态看起来对」是 `run-sto
   并在文案里直接点出「桌面端通常是缺 `capabilities` 里的 `core:default`」），
   否则这类 ACL 问题永远是「UI 一片正常，功能全哑」。
 - 冒烟清单里「事件能到」要单列一条：S14 桌面验收 11 项当时全 PASS，恰恰漏了它。
+
+## 163. Tauri 2 的事件回调给的是 `{ event, id, payload }`，不是 payload 本身
+
+2026-11-26。能力文件修好（坑 162）之后事件仍然全哑：`plugin:event|listen` 成功挂上、Rust 侧也真的
+`emit`，但 `use-core-events` 一个事件都收不到。原因是 `apps/web/src/lib/ipc-tauri.ts` 的 `listenWire`
+把 `transformCallback` 收到的**外层事件对象**直接交给 `isCoreEvent`，外层顶层没有 `type` 字段，
+于是每条都被当成「无法识别的事件」丢弃；表现是搜索面板永远停在「正在搜索…」、问题/日志/状态刷新
+全只剩命令快照。
+
+规则：
+
+- Tauri 2 的 listener 回调形状是 `{ event, id, payload }`；`transformCallback` 只负责给你这个对象，
+  **不会**替你解包。订阅层必须显式取 `.payload`，再交给业务的事件判别函数。
+- 兼容旧桥 / mock 时可以「有 `payload` 才解一层」，但不要反过来把外层对象也当合法事件；
+  两套形状都要有单测（本仓 `apps/web/src/lib/ipc-tauri.event.test.ts`）。
+- 验收事件通道不能只看 `bot.status` 这类**同时有命令快照兜底**的事件：必须找一条只有事件通道
+  才能到达 UI 的路径（全局搜索 `file.search` 是最便宜的探针）。搜索能出结果 = 事件通道真的通了。

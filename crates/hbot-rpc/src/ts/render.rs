@@ -14,13 +14,14 @@ use ts_rs::{Config, TS};
 
 use super::{GeneratedFile, HEADER, INDEX_FILE, TsGenError};
 use crate::dto::{
-    AdapterView, ApiError, AppInfo, BotRuntimeView, BotSummary, Command, ConversationSummary,
-    DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity,
-    DiffHunk, DirEntry, DirListing, EditFile, Event, FileChangeKind, FileContent, FixtureEntry,
-    FixtureRunReport, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
-    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, LogLevel,
-    ProjectOpenResult, ProjectSummary, ReplayEntry, ReplayReplyChange, ReplayReport, Response,
-    RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, WaitView,
+    AdapterView, ApiError, AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary,
+    Command, ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus,
+    Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, Event,
+    FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
+    HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
+    InspectionBotView, InspectionSnapshot, JobView, LogLevel, ProjectOpenResult, ProjectSummary,
+    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
+    SearchMatch, StackFrame, StepKind, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -73,6 +74,11 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         BotSummary,
         // `bot_runtime` / `bot.runtime` 的载荷：单个 bot 的运行指标。
         BotRuntimeView,
+        // `bot_profile` 的载荷：身份 + 项目 hbot.json 的人设/能力。
+        BotProfileView,
+        BotPersona,
+        // `host_process` 的载荷：宿主进程 PID / CPU / 内存。
+        HostProcessView,
         // `adapter_list` 的行：适配器自报的连接状态。
         AdapterView,
         // `inspection_snapshot` 的载荷：只读聚合，含每 bot 最近日志计数。

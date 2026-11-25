@@ -35,6 +35,7 @@ use hbot_bot::{
     BotSnapshot, BotSpec, ConversationRef, Inbox, InjectOutcome, PlatformEvent, Supervisor,
     SupervisorDeps,
 };
+use hbot_code::manifest::{self, MANIFEST_FILE, Persona};
 use hbot_core::{
     BotId, BotStatus, ConversationId, ConversationKind, EventSink, HbotError, Timestamp,
 };
@@ -62,8 +63,8 @@ use crate::app::runtime::waits::StoreWaitQueue;
 use crate::app::runtime::{AdapterPorts, conversation_kind_from_str, conversation_kind_str};
 use crate::app::store_failed;
 use crate::dto::{
-    AdapterView, BotRuntimeView, BotSummary, Command, ConversationSummary, Event, JobView,
-    LogLevel, Response, RunLog, WaitView,
+    AdapterView, BotPersona, BotProfileView, BotRuntimeView, BotSummary, Command,
+    ConversationSummary, Event, JobView, LogLevel, Response, RunLog, WaitView,
 };
 
 /// `bot_inject` 伪造的发送者 id。
@@ -93,6 +94,12 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
         Command::LogsTail { bot_id, limit } => logs_tail(state, bot_id, limit).await,
         Command::BotList => bot_list(state).await,
         Command::BotRuntime { bot_id } => bot_runtime(state, bot_id).await,
+        Command::BotProfile { bot_id } => bot_profile(state, bot_id).await,
+        Command::BotPersonaSet {
+            bot_id,
+            persona,
+            base_hash,
+        } => bot_persona_set(state, bot_id, persona, base_hash).await,
         Command::AdapterList => adapter_list(state).await,
         Command::BotConversations { bot_id } => bot_conversations(state, bot_id).await,
         Command::BotJobs { bot_id, limit } => bot_jobs(state, bot_id, limit).await,
@@ -844,6 +851,194 @@ pub(crate) async fn collect_summaries(state: &AppState) -> Result<Vec<BotSummary
     }
 
     Ok(summaries)
+}
+
+/// `bot_profile`：身份来自摘要，人设/能力来自当前项目 `hbot.json`。
+///
+/// 清单存在但读不了时返回 `manifestError`，`persona` / `capabilities` 为空；
+/// 不伪造空人设，也不把宿主级模型配置混成单 Bot 配置。
+pub async fn bot_profile(state: &AppState, bot_id: BotId) -> Response {
+    let summaries = match collect_summaries(state).await {
+        Ok(summaries) => summaries,
+        Err(error) => return failed(error),
+    };
+    let Some(summary) = summaries.into_iter().find(|item| item.bot_id == bot_id) else {
+        return failed(HbotError::not_found("bot", bot_id.to_string()));
+    };
+    let Some(root) = state.project_root() else {
+        return failed(HbotError::invalid(
+            "没有打开的项目：bot_profile 需要当前项目的 hbot.json",
+        ));
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+
+    let root_for_load = root.clone();
+    let loaded = state
+        .blocking(move || {
+            let manifest = manifest::load(&root_for_load);
+            let hash = workspace
+                .read_file(Path::new(MANIFEST_FILE), 1_048_576)
+                .ok()
+                .map(|file| file.hash);
+            Ok((manifest, hash))
+        })
+        .await;
+
+    let (manifest, manifest_hash) = match loaded {
+        Ok(value) => value,
+        Err(error) => return failed(error),
+    };
+    let (project_name, entry, persona, capabilities, manifest_error) = match manifest {
+        Ok(manifest) => (
+            Some(manifest.name.clone()),
+            Some(manifest.entry_name()),
+            manifest.persona.as_ref().map(persona_to_dto),
+            capabilities_of(&manifest),
+            None,
+        ),
+        Err(error) => (None, None, None, Vec::new(), Some(error.to_string())),
+    };
+
+    let view = BotProfileView {
+        bot_id: summary.bot_id,
+        name: summary.name,
+        platform: summary.platform,
+        status: summary.status,
+        project_root: Some(root.display().to_string()),
+        project_name,
+        entry,
+        persona,
+        capabilities,
+        manifest_error,
+        manifest_hash,
+    };
+    match serde_json::to_value(view) {
+        Ok(value) => Response::with_data(value),
+        Err(error) => failed(HbotError::internal(format!(
+            "序列化 BotProfileView 失败：{error}"
+        ))),
+    }
+}
+
+/// `bot_persona_set`：校验人设后写回 `hbot.json`，再返回新的资料视图。
+pub async fn bot_persona_set(
+    state: &AppState,
+    bot_id: BotId,
+    persona: BotPersona,
+    base_hash: Option<String>,
+) -> Response {
+    let persona = Persona {
+        name: persona.name.trim().to_owned(),
+        title: persona.title.trim().to_owned(),
+        summary: persona.summary.trim().to_owned(),
+        boundaries: persona
+            .boundaries
+            .into_iter()
+            .map(|value| value.trim().to_owned())
+            .collect(),
+        channels: persona
+            .channels
+            .into_iter()
+            .map(|value| value.trim().to_owned())
+            .collect(),
+        tags: persona
+            .tags
+            .into_iter()
+            .map(|value| value.trim().to_owned())
+            .collect(),
+        source: persona.source.map(|value| value.trim().to_owned()),
+    };
+    if let Err(message) = hbot_code::validate_persona(&persona) {
+        return failed(HbotError::invalid(message));
+    }
+
+    let Some(root) = state.project_root() else {
+        return failed(HbotError::invalid(
+            "没有打开的项目：人设要写回当前项目的 hbot.json",
+        ));
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let root_for_write = root.clone();
+    let result = state
+        .blocking(move || -> Result<(), HbotError> {
+            let mut manifest = manifest::load(&root_for_write)
+                .map_err(|error| HbotError::invalid(error.to_string()))?;
+            manifest.persona = Some(persona);
+            let text = serde_json::to_string_pretty(&manifest)
+                .map_err(|error| HbotError::internal(format!("序列化 hbot.json 失败：{error}")))?;
+            workspace.write_file(
+                Path::new(MANIFEST_FILE),
+                &(text + "\n"),
+                base_hash.as_deref(),
+            )?;
+            Ok(())
+        })
+        .await;
+    match result {
+        Ok(()) => bot_profile(state, bot_id).await,
+        Err(error) => failed(error),
+    }
+}
+
+fn persona_to_dto(persona: &Persona) -> BotPersona {
+    BotPersona {
+        name: persona.name.clone(),
+        title: persona.title.clone(),
+        summary: persona.summary.clone(),
+        boundaries: persona.boundaries.clone(),
+        channels: persona.channels.clone(),
+        tags: persona.tags.clone(),
+        source: persona.source.clone(),
+    }
+}
+
+fn capabilities_of(manifest: &manifest::Manifest) -> Vec<String> {
+    let capabilities = &manifest.capabilities;
+    let mut out = Vec::new();
+    if capabilities.ai {
+        out.push("ai".to_owned());
+    }
+    if capabilities.kv() {
+        out.push("kv".to_owned());
+    }
+    if capabilities.history() {
+        out.push("history".to_owned());
+    }
+    if capabilities.sql() {
+        out.push("sql".to_owned());
+    }
+    if capabilities.session() {
+        out.push("session".to_owned());
+    }
+    let files = capabilities.files();
+    if files.read {
+        out.push("files.read".to_owned());
+    }
+    if files.write {
+        out.push("files.write".to_owned());
+    }
+    if capabilities.send {
+        out.push("send".to_owned());
+    }
+    if capabilities.notify.is_some() {
+        out.push("notify".to_owned());
+    }
+    for spec in &capabilities.timer {
+        out.push(format!("timer:{}", spec.name));
+    }
+    for spec in &capabilities.jobs {
+        out.push(format!("job:{}", spec.name));
+    }
+    for route in &capabilities.webhook {
+        out.push(format!("webhook:{}", route.path));
+    }
+    out
 }
 
 /// 读一个 bot 的运行态读模型（`bot_runtime`）。

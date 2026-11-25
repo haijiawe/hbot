@@ -46,6 +46,7 @@ fn app_project_and_agent_commands_use_camel_case_fields() {
         Command::ProjectCreate {
             path: "E:\\demo-new".to_string(),
             name: "演示项目".to_string(),
+            template: None,
         },
         json!({
             "type": "project_create",
@@ -448,6 +449,7 @@ fn command_fields_never_serialize_as_snake_case() {
         Command::ProjectCreate {
             path: "p".to_string(),
             name: "n".to_string(),
+            template: None,
         },
         Command::AgentSend {
             session_id: Some(session()),

@@ -42,6 +42,7 @@ pub mod device;
 pub mod events;
 pub mod files;
 pub mod ids;
+pub mod metrics;
 pub mod runtime;
 pub mod search;
 pub mod settings;

@@ -22,10 +22,10 @@ pub mod ws;
 pub use app::{AppState, EventBus};
 pub use dispatch::Dispatcher;
 pub use dto::{
-    AdapterView, ApiError, AppInfo, BotRuntimeView, BotSummary, Command, DebugBreakpoint,
-    DebugScope, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, Event,
-    FileChangeKind, FileContent, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
-    InspectionAlertPhase, InspectionSnapshot, LogLevel, ProjectSummary, Response, RiskLevel,
-    RunLog, SearchMatch, StackFrame, StepKind,
+    AdapterView, ApiError, AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary,
+    Command, DebugBreakpoint, DebugScope, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry,
+    DirListing, EditFile, Event, FileChangeKind, FileContent, HostProcessView, HostSettingsPatch,
+    HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionSnapshot, LogLevel,
+    ProjectSummary, Response, RiskLevel, RunLog, SearchMatch, StackFrame, StepKind,
 };
 pub use ws::{WsConfig, WsHandle, WsMetrics, WsServer, serve};

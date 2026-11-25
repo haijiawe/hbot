@@ -11,8 +11,11 @@
 
 import type {
   AdapterView,
+  BotPersona,
+  BotProfileView,
   BotRuntimeView,
   BotSummary,
+  HostProcessView,
   HostSettingsPatch,
   HostSettingsView,
   InspectionAlertAction,
@@ -33,6 +36,25 @@ export function getBotRuntime(botId: string): Promise<BotRuntimeView> {
 /** 当前项目每个 Bot 的适配器健康度（不联网、不读凭据）。 */
 export function listAdapters(): Promise<AdapterView[]> {
   return dispatch({ type: 'adapter_list' })
+}
+
+/** 一个 Bot 的项目级资料：人设 + 已声明能力；清单读不了时带 `manifestError`。 */
+export function getBotProfile(botId: string): Promise<BotProfileView> {
+  return dispatch({ type: 'bot.profile', botId })
+}
+
+/** 把角色库选中的人设写回 `hbot.json`；`baseHash` 用来拒绝覆盖外部改动。 */
+export function setBotPersona(
+  botId: string,
+  persona: BotPersona,
+  baseHash: string | null = null,
+): Promise<BotProfileView> {
+  return dispatch({ type: 'bot.persona-set', botId, persona, baseHash })
+}
+
+/** 宿主进程指标；Bot 与桌面壳同进程，没有每 Bot 的 PID。 */
+export function getHostProcess(): Promise<HostProcessView> {
+  return dispatch({ type: 'host_process' })
 }
 
 /** 宿主模型/沙箱设置的安全投影（`apiKey` 只给存在性）。 */
