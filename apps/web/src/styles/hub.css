@@ -2798,3 +2798,166 @@ html[data-theme='dark'] .bd-surface-tabs button[data-active='true'] {
     font-size: 24px;
   }
 }
+
+/* ---------- 窄屏抽屉（< 760px） ----------
+ *
+ * 桌面 Tauri 最小窗口 960 不会进入这一档；这里服务浏览器预览与手机视口。
+ * 侧栏从网格列变成浮层，主区始终拿满宽度；Agent 栏在 layout.ts 强制退出网格，
+ * 由壳按「底 drawer」渲染，窄屏仍然能打开 Agent 发消息。
+ */
+
+.bd-shell[data-compact='on'],
+.bd-shell[data-compact='on'][data-agent='on'],
+.bd-shell[data-compact='on'][data-agent='off'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bd-shell[data-compact='on'] .bd-main {
+  grid-column: 1;
+}
+
+.bd-shell[data-compact='on'] .bd-sidebar {
+  position: fixed;
+  top: var(--bd-header-height);
+  bottom: var(--bd-statusbar-height);
+  left: 0;
+  width: min(var(--sidebar-width), calc(100vw - 56px));
+  z-index: 6;
+  border-right: 1px solid var(--bd-line-strong);
+  box-shadow: 18px 0 40px -18px rgba(17, 24, 39, 0.35);
+}
+
+.bd-drawer-backdrop {
+  position: fixed;
+  inset: var(--bd-header-height) 0 var(--bd-statusbar-height) 0;
+  z-index: 5;
+  padding: 0;
+  border: 0;
+  background: rgba(17, 24, 39, 0.38);
+  cursor: pointer;
+}
+
+html[data-theme='dark'] .bd-drawer-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.bd-shell[data-compact='on'] .bd-header {
+  gap: 8px;
+  padding: 0 10px 0 12px;
+}
+
+.bd-shell[data-compact='on'] .bd-header__brand {
+  gap: 8px;
+  min-width: 0;
+}
+
+.bd-shell[data-compact='on'] .bd-header__brand > div {
+  min-width: 0;
+}
+
+.bd-shell[data-compact='on'] .bd-header__crumbs {
+  display: none;
+}
+
+.bd-shell[data-compact='on'] .bd-header h1 {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bd-shell[data-compact='on'] .bd-header p {
+  display: none;
+}
+
+.bd-shell[data-compact='on'] .bd-header__actions {
+  gap: 4px;
+}
+
+.bd-shell[data-compact='on'] .bd-header__actions .bd-btn {
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.bd-shell[data-compact='on'] .bd-statusbar__right {
+  display: none;
+}
+
+/* 窄屏 Agent 浮层：从底部升起，不占网格列；关闭按钮在顶栏，点遮罩或 Esc 也收起。 */
+.bd-shell[data-compact='on'] .bd-agent--sheet {
+  position: fixed;
+  right: 0;
+  bottom: var(--bd-statusbar-height);
+  left: 0;
+  z-index: 6;
+  display: flex;
+  height: min(72vh, 620px);
+  border-top: 1px solid var(--bd-line-strong);
+  background: var(--bd-surface);
+  box-shadow: 0 -18px 40px -24px rgba(17, 24, 39, 0.45);
+}
+
+.bd-shell[data-compact='on'] .bd-agent--sheet .agent {
+  width: 100%;
+}
+
+/* 窄屏巡检表转卡片：保留 <table> 语义，视觉上每行一张卡，避免 9 列横向滚动。 */
+.bd-shell[data-compact='on'] .bd-table-card {
+  padding: 8px;
+  overflow: visible;
+}
+
+.bd-shell[data-compact='on'] .bd-table,
+.bd-shell[data-compact='on'] .bd-table tbody,
+.bd-shell[data-compact='on'] .bd-table tr,
+.bd-shell[data-compact='on'] .bd-table td {
+  display: block;
+}
+
+.bd-shell[data-compact='on'] .bd-table thead {
+  display: none;
+}
+
+.bd-shell[data-compact='on'] .bd-table tbody tr {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface-soft);
+}
+
+.bd-shell[data-compact='on'] .bd-table tbody tr:last-child {
+  margin-bottom: 0;
+}
+
+.bd-shell[data-compact='on'] .bd-table td {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 4px 0;
+  border: 0;
+}
+
+.bd-shell[data-compact='on'] .bd-table td::before {
+  flex: 0 0 72px;
+  color: var(--bd-ink-3);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  content: attr(data-label);
+}
+
+.bd-shell[data-compact='on'] .bd-table td b,
+.bd-shell[data-compact='on'] .bd-table td small {
+  display: inline;
+  margin: 0;
+}
+
+.bd-shell[data-compact='on'] .bd-table__row--risky td:first-child {
+  box-shadow: none;
+}
+
+.bd-shell[data-compact='on'] .bd-table__row--risky {
+  border-color: var(--bd-danger);
+}

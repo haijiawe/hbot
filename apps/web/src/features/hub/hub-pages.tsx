@@ -349,7 +349,7 @@ export function HubOverview({ onNavigate }: HubPageProps) {
           <header className="bd-card__head">
             <div>
               <h2>Bot 集群</h2>
-              <p>状态来自事件与 bot.list；PID / 延迟 / 消息量尚未由核心提供。</p>
+              <p>状态来自事件与 bot.list；单 Bot PID / 延迟 / 消息量尚未由核心提供。</p>
             </div>
             <button type="button" className="bd-link" onClick={() => onNavigate('bots')}>
               全部 Bot <BotDeckIcon name="arrow" size={12} />
@@ -608,7 +608,8 @@ export function HubPlatforms() {
           <h1 className="bd-title">平台接入</h1>
           <p className="bd-sub">
             已登记 Bot 的 `platform`，加上适配器自报的连接状态（`adapter_list`）。
-            心跳、连接数与凭据内容仍由适配器私有，核心没有读模型；这里不画假心跳。
+            端点只显示脱敏后的 scheme/host/path（去 userinfo、query、fragment），连接数与最近活动按适配器真实可读的信号展示；
+            没有这个读数的平台明确写“不适用”，不画假心跳。
           </p>
         </div>
       </div>
@@ -647,6 +648,22 @@ export function HubPlatforms() {
                           : adapter.connected
                             ? '已连接'
                             : '未连接'
+                    const connections =
+                      adapter === undefined
+                        ? '连接数 —'
+                        : adapter.connections === null
+                          ? '连接数 不适用'
+                          : `连接 ${adapter.connections} 条`
+                    const activity =
+                      adapter === undefined
+                        ? '最近活动 —'
+                        : adapter.lastActivityAgeSec === null
+                          ? '最近活动 暂无'
+                          : `最近活动 ${formatDuration(adapter.lastActivityAgeSec)}前`
+                    const latency =
+                      adapter === undefined || adapter.connectLatencyMs === null
+                        ? '连接耗时 不适用'
+                        : `连接耗时 ${adapter.connectLatencyMs} ms`
                     return (
                       <li key={bot.botId}>
                         <span className={statusDotClass(bot.status)} aria-hidden="true" />
@@ -658,13 +675,16 @@ export function HubPlatforms() {
                           {' · '}
                           {connection}
                         </small>
+                        {adapter?.endpoint ? <small>端点 {adapter.endpoint}</small> : null}
+                        <small>{connections} · {activity} · {latency}</small>
                         {adapter?.detail ? <small>{adapter.detail}</small> : null}
                       </li>
                     )
                   })}
                 </ul>
                 <p className="bd-note">
-                  连接状态由适配器 `health()` 自报；心跳 / 连接数 / 凭据仍没有核心来源。
+                  连接状态、端点、连接数与最近活动都由适配器 `health()` 自报；没有这个
+                  读数的平台写“不适用”，凭据内容永远不进 UI。
                 </p>
               </section>
             )

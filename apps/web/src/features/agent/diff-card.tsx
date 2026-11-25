@@ -27,6 +27,13 @@ function lineKind(line: string): 'add' | 'del' | 'context' {
   return 'context'
 }
 
+/** 这张卡片里所有块序号（核心的 `accept_hunks` 只认序号，不认文件）。 */
+function allHunkIndices(edit: PendingEdit): number[] {
+  return [...new Set(edit.files.flatMap((file) => file.hunks.map((hunk) => hunk.index)))].sort(
+    (left, right) => left - right,
+  )
+}
+
 interface DiffCardProps {
   edit: PendingEdit
   /**
@@ -36,7 +43,7 @@ interface DiffCardProps {
    * —— 用户必须知道"我手上还有没存的字"，否则接受之后会以为自己刚才的编辑丢了。
    */
   dirtyPaths: readonly string[]
-  onAccept: () => void
+  onAccept: (acceptHunks: number[]) => void
   onReject: () => void
   /**
    * 撤销这张卡片已经应用过的改动（回到应用前）。
@@ -66,6 +73,23 @@ export function DiffCard({ edit, dirtyPaths, onAccept, onReject, onUndo }: DiffC
   const visible = expanded ? lines : lines.slice(0, DIFF_PREVIEW_LINES)
   const hidden = lines.length - visible.length
 
+  // 逐块选择也按 editId 存：同一组件实例换卡片时必须回到“全选”，
+  // 不能把上一张的取消勾选状态带过来。
+  const [selectionFor, setSelectionFor] = useState<{ editId: string; excluded: number[] } | null>(
+    null,
+  )
+  const excluded =
+    selectionFor?.editId === edit.editId ? new Set(selectionFor.excluded) : new Set<number>()
+  const hunkIndices = allHunkIndices(edit)
+  const selectedIndices = hunkIndices.filter((index) => !excluded.has(index))
+
+  function toggleHunk(index: number): void {
+    const next = new Set(excluded)
+    if (next.has(index)) next.delete(index)
+    else next.add(index)
+    setSelectionFor({ editId: edit.editId, excluded: [...next] })
+  }
+
   return (
     <article className={`diff-card diff-card--${edit.status}`} aria-label={`改动待审阅：${title}`}>
       <header className="diff-card__header">
@@ -78,19 +102,46 @@ export function DiffCard({ edit, dirtyPaths, onAccept, onReject, onUndo }: DiffC
       <ul className="diff-card__files" aria-label="改动的文件">
         {edit.files.map((file) => (
           <li key={file.path} className="diff-card__file">
-            <span className="diff-card__path" title={file.path}>
-              {file.path}
-            </span>
-            {dirty.has(file.path) ? (
-              <span
-                className="diff-card__dirty"
-                role="note"
-                aria-label={`${file.path} 有未保存改动`}
-              >
-                有未保存改动
+            <div className="diff-card__file-head">
+              <span className="diff-card__path" title={file.path}>
+                {file.path}
               </span>
+              {dirty.has(file.path) ? (
+                <span
+                  className="diff-card__dirty"
+                  role="note"
+                  aria-label={`${file.path} 有未保存改动`}
+                >
+                  有未保存改动
+                </span>
+              ) : null}
+              <span className="diff-card__file-hunks">{file.hunks.length} 块</span>
+            </div>
+            {/* 逐块勾选：取消的块不会进入 `accept_hunks`，核心就不会把它写进文件。
+                单块卡片不渲染这排复选框（只有一块时"全选/全不选"就是整张卡片）。 */}
+            {pending && hunkIndices.length > 1 ? (
+              <ul className="diff-card__hunks" aria-label={`${file.path} 的改动块`}>
+                {file.hunks.map((hunk) => {
+                  const checked = !excluded.has(hunk.index)
+                  return (
+                    <li key={hunk.index}>
+                      <label className="diff-card__hunk">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleHunk(hunk.index)}
+                          aria-label={`接受第 ${hunk.index + 1} 块：${file.path}`}
+                        />
+                        <span>
+                          第 {hunk.index + 1} 块 · 旧文件第 {hunk.oldStart} 行起 ·{' '}
+                          {hunk.lines.length} 行 diff
+                        </span>
+                      </label>
+                    </li>
+                  )
+                })}
+              </ul>
             ) : null}
-            <span className="diff-card__file-hunks">{file.hunks.length} 块</span>
           </li>
         ))}
       </ul>
@@ -139,11 +190,12 @@ export function DiffCard({ edit, dirtyPaths, onAccept, onReject, onUndo }: DiffC
         <button
           type="button"
           className="button button--primary"
-          disabled={!pending}
-          onClick={onAccept}
+          disabled={!pending || selectedIndices.length === 0}
+          onClick={() => onAccept(selectedIndices)}
           aria-label={`接受对 ${title} 的改动`}
         >
           接受
+          {hunkIndices.length > 1 ? `（${selectedIndices.length}/${hunkIndices.length} 块）` : ''}
         </button>
         <button
           type="button"

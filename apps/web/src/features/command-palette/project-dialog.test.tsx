@@ -63,7 +63,7 @@ function commandsOf<T extends Command['type']>(type: T): Record<string, unknown>
     .map(({ type: _type, ...rest }) => rest)
 }
 
-/** 与 `app/App.tsx` 相同的组合：面板 + 对话框同时挂载，靠 store 里的状态切换。 */
+/** 与单壳相同的组合：面板 + 对话框同时挂载，靠 store 里的状态切换。 */
 function renderShell() {
   const onClose = vi.fn()
   const onNotice = vi.fn()

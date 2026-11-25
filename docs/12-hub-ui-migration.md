@@ -1,7 +1,7 @@
 # 12 BotDeck 单壳迁移执行计划（启动台 + Bot 工坊 + 代码编辑面）
 
-- 状态：**P0 8/8、P1 7/7、P2 5/5、P3 3/3、P4 4/4 闭环；P5 4/5 闭环、1 项按产品口径不适用（390×844 手机视口）**。合计 **31 闭环 / 1 不适用 / 0 半成品 / 0 未开工**。完整缺口审计见 [`docs/13-botdeck-gap-audit.md`](13-botdeck-gap-audit.md)
-- 日期：2026-11-26（第五批收口：P1-06 代码矩阵真机走查、P5-02 三档截图、P5-04 Tauri E2E、P5-05 无 Node 子进程记录；修复 Tauri 事件 `payload` 解包）
+- 状态：**P0 8/8、P1 7/7、P2 5/5、P3 3/3、P4 4/4、P5 5/5 闭环**。合计 **32 闭环 / 0 不适用 / 0 半成品 / 0 未开工**。390×844 由浏览器预览与未来移动宿主消费；桌面 Tauri 的 `minWidth=960` 不变。完整缺口审计见 [`docs/13-botdeck-gap-audit.md`](13-botdeck-gap-audit.md)
+- 日期：2026-11-26（第六批收口：适配器端点/连接数/最近活动/连接耗时、宿主 PID、启动自动重开、删除旧 IDE 壳、390 抽屉 + Agent 底浮层 + 表格转卡片、Agent Diff 逐块接受；此前第五批已补 P1-06 真机矩阵、P5-02 截图、P5-04 Tauri E2E、P5-05 无 Node 子进程记录并修复 Tauri 事件 `payload` 解包）
 - 修订：本版修正“IDE 取代开发模式”的错误；**BotDeck 的「启动 / 开发」两个模式保留，开发模式仍是 Bot 工坊，IDE 只是工坊项目里的代码编辑面。**
 - 范围：`apps/web`、`crates/hbot-rpc`、`crates/hbot-code`，以及为读模型补字段所需的 `crates/hbot-bot` / `crates/hbot-adapters` 只读接口
 - 已定：**BotDeck 是 hbot 的唯一壳；启动 = 运行控制台，开发 = Bot 工坊；代码编辑器是开发模式内的子工作区，不是第三套界面。**
@@ -11,7 +11,7 @@
 
 ---
 
-## 0. 当前落地状态（2026-11-26，P0–P4 全部闭环，P5 只余手机视口按口径不适用）
+## 0. 当前落地状态（2026-11-26，P0–P5 全部闭环）
 
 **已完成（生产代码已改，不再只是静态预览）：**
 
@@ -27,24 +27,24 @@
 - `apps/web/src/styles/hub.css`：只 scope 到 `[data-shell='botdeck']`，把 Mino 变量映射到 BotDeck 冷色；旧 IDE 样式不被污染。
 - `apps/web/src/main.tsx` 挂 `BotDeckShell`；旧 `App` 只做兼容转出，不是第二套壳。
 - `apps/web/src/lib/layout.ts` 增加 `resolveBotDeckLayout` / `botDeckStyleVars`，header 64、statusbar 26、单壳侧栏尺度都有单一来源。
-- 新增测试：`botdeck-shell.test.tsx`（默认启动台 / 开发进入工坊 / 模板与角色目录 / 不挂编辑器 / 打开项目后重播种 Bot 列表）、`layout.test.ts` 的单壳布局用例、`run-store.test.ts` 的换项目清理用例；当前全量 web 测试 **78 个文件 / 909 个用例**通过，`tsc --noEmit`、IPC no-any 检查与 `vite build` 通过。
+- 新增测试：`botdeck-shell.test.tsx`（默认启动台 / 开发进入工坊 / 模板与角色目录 / 不挂编辑器 / 打开项目后重播种 Bot 列表）、`layout.test.ts` 的单壳布局用例、`run-store.test.ts` 的换项目清理用例；当前全量 web 测试 **77 个文件 / 913 个用例**通过，`tsc --noEmit`、IPC no-any 检查与 `vite build` 通过。
 - **2026-11-26 第四批 web 增量**：模板库「从模板创建」、角色写回人设、Bot 详情人设卡、启动台宿主指标条；`project.template` 为空时不发字段以兼容旧 UI；受影响测试与全量 **909** 用例通过。新增 `BotPersona` / `BotProfileView` / `HostProcessView` 三个生成 DTO，生成物 67 个文件。
 - 首屏入口按视图拆包（2026-11-26 第四批最后一次 `vite build`）：`index` **344.63 kB / gzip 110.98 kB**，`hub-pages` 43.68 kB / gzip 12.07 kB、`studio-pages` 29.56 kB / gzip 7.81 kB、`code-workspace` 5.21 kB；Monaco 仍是 lazy chunk。入口比上一版 342.57 kB 略增，来自模板/角色/宿主条的新增 UI，预算内。
 - **Tauri 真机已走通（2026-11-25）**：通过 WebView2 CDP 打开 `examples/chat`，确认项目根名从 `hbot-project` 修正为项目名 / 清单名；工坊项目页 8 个 surface、代码编辑器（Monaco 打开 `src/main.ts`）、`返回工坊项目`、启动台均可用。另用临时目录 `botdeck-acceptance` 从「新建 Bot 项目」创建脚手架，确认 `hbot.json` + `src/main.ts` + `bots.json` 落盘，刷新后 `bot.list` 读到 1 台 Bot，项目页「启动 Bot」可用；点击后状态变为运行中、`观测` 面读到真实启动日志，再从 Bot 卡停止。当时模板库 / 角色库是只读目录；本轮已接「从模板创建」与「写回人设」，真机走查时间仍早于这两项。
 - 真机走查暴露并已修复：`workspaceStore.setProjectRoot` 不更新 `rootName`（任何项目都显示 `hbot-project`）；`refreshManifest` 不采用清单 `name`（新建项目填的名称显示不出来）；打开 / 新建项目后不重播种 `bot.list`（有 bots.json 但启动按钮仍禁用）；换项目时 `runStore` 保留上一台的 `botId` / `logs`（从临时项目切回 `examples/chat` 时状态栏和最近日志仍显示旧 bot）；`exportsHook` 不识别 `export default defineBot({ onMessage })`（真实入口被判成“没有 onMessage”）；项目页能力徽标和工程摘要把“全部能力槽位（12）”当成“已声明能力（3）”；0 Bot 时头部和项目页的「启动 Bot」仍可点。
 
-**2026-11-26 中间审计（历史记录，已被后续批次覆盖）：** 上面的“已完成”是**骨架/页面级**完成，不等于 P0–P5 全量闭环。按本文件 §7 的 32 个任务重算时，当天曾记为 12 闭环 / 9 半成品 / 11 未开工；随后补 P0-07（`BotRuntimeView` + `bot_runtime` / `bot.runtime` + `runStore` 轮询）与 P1-03/P1-04（Bot 详情、日志筛选已在 `RunLog`），中间口径到过 23 闭环 / 6 半成品 / 3 未开工。**当前口径以文首“31 闭环 + 1 不适用”与 [`docs/13-botdeck-gap-audit.md`](13-botdeck-gap-audit.md) 为准。**
+**2026-11-26 中间审计（历史记录，已被后续批次覆盖）：** 上面的“已完成”是**骨架/页面级**完成，不等于 P0–P5 全量闭环。按本文件 §7 的 32 个任务重算时，当天曾记为 12 闭环 / 9 半成品 / 11 未开工；随后补 P0-07（`BotRuntimeView` + `bot_runtime` / `bot.runtime` + `runStore` 轮询）与 P1-03/P1-04（Bot 详情、日志筛选已在 `RunLog`），中间口径到过 23 闭环 / 6 半成品 / 3 未开工。**当前口径以文首“32 闭环 / 0 不适用”与 [`docs/13-botdeck-gap-audit.md`](13-botdeck-gap-audit.md) 为准。**
 
 **本轮已补完 / 仍无来源的边界：**
 
-- **P1-06 代码功能矩阵已真机走查**：文件树 / 打开多文件 / 切标签 / 脏标记 / 保存 / 搜索 / 问题 / 调试 / 设备 / 回放 / 试跑逐项通过；Agent Diff 的逐块接受/拒绝由 11 条 `diff-card` 单元测试覆盖，真机发消息仍需配置真实模型。
-- **P5-02 视觉对比已完成**：当前构建的 1440×900 明暗、1024×768 明暗、工坊 1440/1024 浅深共 6 张截图；390×844 不属于桌面壳（Tauri `minWidth=960`），手机宿主另做。
+- **P1-06 代码功能矩阵已真机走查**：文件树 / 打开多文件 / 切标签 / 脏标记 / 保存 / 搜索 / 问题 / 调试 / 设备 / 回放 / 试跑逐项通过；Agent Diff 的逐块接受已从“整卡接受”改为逐块复选框（当时 14 条 `diff-card` 单测 + 2 条 `edit-undo` 集成；第六批增至 15 条），真机发消息仍需配置真实模型。
+- **P5-02 视觉对比已完成**：当前构建的 1440×900 明暗、1024×768 明暗、工坊 1440/1024 浅深共 6 张截图；390×844 追加窄屏启动台、导航抽屉、Agent 底浮层、巡检表格卡片四张。390 服务浏览器预览 / 未来移动宿主，桌面 Tauri 仍保持 `minWidth=960`。
 - **P5-04 Tauri E2E 已完成**：启动台 → 工坊 → 项目 → 代码（打开 / 编辑 / 保存）→ 启动 Bot → 返回启动台 → 停止；真实 `conversationId = 7c1e4e4c-f6a8-8c04-b0ab-afe1b11dd542`。
 - **P5-05 无 Node 子进程已实测**：Tauri 运行时子进程只有 `msedgewebview2.exe` 与 `conhost.exe`，无 `node.exe`。
 - 巡检告警的确认 / 静默已持久化（`inspection_alert_states`）；没有自动恢复，新的 error 会让告警重新打开。
-- 重启应用后不会自动恢复上次项目；启动台空态已能列出最近打开的项目（localStorage，点一条仍走门闩），“启动即自动重开上次项目”属于下一批产品决策。
-- `App.tsx` / `activity-bar.tsx` / `status-bar.tsx` 的旧组件是否删除仍未定；当前壳已不再挂第二套活动栏，但旧文件保留做兼容。
-- 端口 / 网络延迟、单 Bot PID / CPU / 内存、适配器心跳 / 连接数 / 凭据内容没有后端来源，继续显示 `—` 或明确写“无来源”，不补假字段。
+- 启动自动重开上次项目已做成**默认关闭**的显式开关：`WorkspacePrefs.autoReopenLastProject` 只有 `=== true` 才生效；启动时最多尝试一次 `readRecentProjects()[0]`，失败不重试、由 `openProject` 上报。设置页「启动行为」可开。
+- 旧 IDE 壳残件已删除：`app/App.tsx`、`App.test.tsx`、`activity-bar.tsx`、`status-bar.tsx`、`status-bar.test.tsx`；状态栏覆盖迁到 `botdeck-status-bar.test.tsx`，全仓不再有第二个根组件。
+- 端口 / 网络延迟、单 Bot PID / CPU / 内存、适配器心跳 / 凭据内容仍没有后端来源，继续显示 `—` 或明确写“无来源”。适配器**连接数 / 最近活动 / 连接耗时 / 脱敏端点**已有 `health()` 读模型；宿主 **PID** 已有 `host_process` 与 `BotRuntimeView.hostPid`，都标明与宿主同进程、不是每 Bot 独立进程。
 - ADR-0008 已补（`docs/adr/0008-botdeck-single-shell.md`）；发布域由 ADR-0009 明确不做。
 
 ### 0.1 P0-07 已闭环（2026-11-26）
@@ -75,7 +75,7 @@
 - `InspectionSnapshot` / `InspectionBotView`：`generatedAt,window,bots,running,degraded,failing`；每 bot 带运行指标 + 最近 200 条日志的 error/warn/total 计数。
 - `Command::InspectionSnapshot`（wire `inspection_snapshot`，当时命令数 42；P3-03 后 43、P2-01 后 44）；`app/commands/inspection.rs` 复用 `collect_summaries` + `runtime_for_summary`，不新增第二套 bot 列表逻辑。
 - Web `hub-inspection.tsx`：KPI、逐 bot 表、5s 轮询、手动刷新；对没在跑的 Bot 提供真实 `bot_start` 的「重启」，运行中的不画（避免冲突假按钮）。
-- 明确不做：告警持久化、确认/静默、自动恢复（P3-03 未开）；适配器心跳仍无来源。
+- 当时明确不做：告警持久化、确认/静默、自动恢复（P3-03 后已补确认/静默）；适配器当时只有连接状态，第六批已补端点/连接数/最近活动/握手耗时，实时心跳仍无来源。
 - 验证：`cargo test -p hbot-rpc --test commands --test inspection_snapshot`、`hub-pages.test.tsx` 7 条。
 
 ### 0.5 P4-01/03/04 四个工坊面已接真实数据（2026-11-26）
@@ -108,12 +108,12 @@
 - `Supervisor::adapter_health()` 直接问适配器，不读库、不联网。
 - `Command::AdapterList`（wire `adapter_list`，当时命令数 44；现 47）：当前项目每个 bot 一条；运行中的 bot 用适配器自报状态，未运行的 bot 明确报“未启动，没有活的适配器实例”（`connected: false`）。
 - 平台接入页改为读 `adapter_list`，显示“已连接 / 未连接 / 该平台没有连接概念 / 状态未知”，不再把 supervisor 订阅态当成连接状态。
-- 仍未做：心跳、连接数、凭据内容。适配器私有实现里没有这两个读模型，DTO 不出现假字段。
+- 第六批已补：脱敏端点、连接数、最近活动、启动 probe 连接耗时。仍未做：实时心跳 RTT 与凭据内容；适配器没有这两个读模型，DTO 不出现假字段。
 - 验证：`cargo check -p hbot-rpc`、`cargo test -p hbot-rpc --test commands`（16 条，含 `AdapterView` 键集）、`cargo test -p hbot-rpc --test bot_runtime`（13 条，含“未启动→启动后 health 接线”）、`hub-pages.test.tsx` 7 条、`tsc --noEmit`、`gen`（当时 64 文件；第四批后 67）。
 
 ### 0.9 P5 闸门与真机验收（2026-11-26 第五批收口）
 
-- Web：`tsc --noEmit`、IPC no-any、**78 文件 / 909 用例**、`vite build` 全绿。入口 `index` 344.63 kB / gzip 110.99 kB；`hub-pages` / `studio-pages` / `code-workspace` 仍是 lazy chunk。
+- Web：`tsc --noEmit`、IPC no-any、**77 文件 / 913 用例**、`vite build` 全绿。入口 `index` 347.62 kB / gzip 111.86 kB；`hub-pages` / `studio-pages` / `code-workspace` 仍是 lazy chunk。
 - Rust：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --tests`、`cargo run -p xtask -- deps`、`cargo run -p xtask -- gen --check`（**67 个生成文件 + 3 个示例 `hbot.d.ts`**）全绿；新增 47 条命令的形状表与键集测试通过。
 - 已知环境限制：完整 `cargo test --workspace` 在 `hbot-desktop` 的 rustdoc 步骤报 `os error 206`（Windows 命令行路径过长），不是测试断言失败；`hbot-desktop` 无实际 doctest 用例。
 - Tauri E2E：`botdeck-acceptance`（1 Bot / 7 文件）从启动台 → 工坊 → 项目 → 代码打开 `main.ts`、编辑并保存（磁盘确认写入后恢复备份）→ 启动 Bot（真实 `conversationId`）→ 返回启动台（在线实例 1 / 运行中）→ 停止（stopped）。
@@ -135,6 +135,15 @@
 - Web 模板库每张卡改为「从模板创建」，打开项目对话框时带上模板 id；`project_create` 的 `template` 为空时**不发字段**，兼容旧 UI/旧测试。
 - `StudioProjectView` **不新增 Rust 命令**：项目页的 name/fileCount/manifest/bots/health 已分别来自 `workspace.tree`、`bot.list`、`bot_runtime` 与前端 `useBotHealth` 的真实快照；再建一个聚合 DTO 会制造第二份口径。该决策写进 ADR-0008 D7。
 - 发布域由 [ADR-0009](adr/0009-release-domain-deferred.md) 明确“MVP 不做”，发布面只保留自检清单。
+
+### 0.12 第六批闭环（2026-11-26）：把“无来源”和“最后 1 项”做掉
+
+- **适配器健康读模型**：`AdapterHealth` 增加 `endpoint / connections / last_activity_age_sec / connect_latency_ms`；`sanitize_endpoint` 丢弃 userinfo、query、fragment。OneBot 报真实端点、`connections=1/0`、最近活动、启动 probe 握手耗时；QQ 报脱敏 `api_base()`、最近活动和握手耗时，但**不报连接数**（HTTP 轮询没有长连接，不能拿 1 冒充）；local 只报最近活动。平台页把 `null` 明确写“不适用”，不画假心跳。
+- **宿主 PID**：`BotRuntimeView.host_pid` 由运行时填 `std::process::id()`，未运行 `None`；详情页显示“宿主 PID”并注明“与宿主同进程，不是每 Bot 独立进程”。`host_process` 的宿主级 CPU / 内存 / 运行时长保持原样。
+- **启动自动重开**：`WorkspacePrefs.autoReopenLastProject` 默认 `false`，只有显式 `true` 才开；启动最多尝试一次最近项目，失败不重试。设置页新增「启动行为」开关。
+- **删除旧 IDE 壳残件**：`app/App.tsx`、`App.test.tsx`、`activity-bar.tsx`、`status-bar.tsx`、`status-bar.test.tsx` 删除；新增 `botdeck-status-bar.test.tsx` 承接错误 / notice 覆盖。全仓只剩 `BotDeckShell` 一个根。
+- **390 窄屏补齐 P5-01**：`BOTDECK_COMPACT_BREAKPOINT=760`；窄屏侧栏改浮层抽屉（汉堡按钮、遮罩、Esc、导航后自动收），Agent 改底部浮层（仍能发消息，顶栏按钮可开关），巡检表转卡片（保留 `<table>` 语义，`data-label` 逐格显示）。桌面 Tauri `minWidth=960` 不变，390 由浏览器预览 / 未来移动宿主消费。
+- **Agent Diff 逐块接受**：`DiffCard` 总块数大于一时渲染逐块复选框（默认全选，按 `editId` 记住取消，只有一块时不渲染），`agent-store.acceptEdit(hooks, selectedHunks?)` 过滤未知索引、空集不派发；`acceptEditInEditor(selectedHunks?)` 与 AgentPanel 接线。覆盖 15 条 `diff-card` + 2 条 `edit-undo` 集成测试。
 
 ---
 
@@ -168,9 +177,9 @@
 - [x] 同一份 `apps/web` 工程、同一份 `package.json`、同一份锁文件、同一套 Vite 配置。
 - [x] 所有 IPC 只走 `lib/ipc.ts` 的 `dispatch`；界面代码里没有 `fetch` / `WebSocket`。
 - [x] 所有新增 DTO 从 `crates/hbot-rpc/src/dto` 生成到 `apps/web/src/generated`；没有手写副本（`cargo run -p xtask -- gen --check` 通过，67 个文件）。
-- [x] `pnpm --dir apps/web run check`、`cargo xtask gen --check`、`cargo test -p hbot-rpc`、`cargo clippy -p hbot-rpc -- -D warnings` 全绿（本机无 `pnpm`，用等价的 `tsc --noEmit` + IPC no-any + `vitest run` **909** 用例 + `vite build` 执行；Rust 侧已扩到 workspace clippy/tests，见 §0.9）。
+- [x] `pnpm --dir apps/web run check`、`cargo xtask gen --check`、`cargo test -p hbot-rpc`、`cargo clippy -p hbot-rpc -- -D warnings` 全绿（本机无 `pnpm`，用等价的 `tsc --noEmit` + IPC no-any + `vitest run` **913** 用例 + `vite build` 执行；Rust 侧已扩到 workspace clippy/tests，见 §0.9）。
 - [x] Tauri 真机走通：启动台 → 开发工坊 → 打开项目 → 代码编辑器 → 编辑/保存 → 运行 → 返回启动台；Agent Diff 的真实模型发送待配置密钥。
-- [x] 1440×900、1024×768、960×720 三档截图通过；明暗两套主题都检查。`390×844` 不适配桌面壳（`tauri.conf.json` 的 `minWidth=960`），手机宿主另做。
+- [x] 1440×900、1024×768、960×720 三档截图通过；明暗两套主题都检查。`390×844` 在浏览器预览走通启动台 / 导航抽屉 / Agent 底浮层 / 巡检表格卡片；桌面 `tauri.conf.json` 的 `minWidth=960` 不变，390 作为未来移动宿主的响应式基线。
 
 ---
 
@@ -276,7 +285,7 @@
 | `src/components/Header.tsx` | `apps/web/src/app/botdeck-header.tsx` | 一个顶栏；启动页 / 工坊页 / 代码项目页三种标题 |
 | `apps/web/src/app/App.tsx`（hbot IDE） | `apps/web/src/features/studio/code-workspace.tsx` | 只保留编辑器 + 底部面板；作为 StudioProject 的代码编辑子工作区，不是顶层壳 |
 | `apps/web/src/app/activity-bar.tsx` | 删除或降级为 `features/studio/code-rail.tsx` | 功能并入代码导航；不再有独立 48px 活动栏 |
-| `apps/web/src/app/status-bar.tsx` | `apps/web/src/app/status-bar.tsx` 保留 | 由 BotDeck 壳统一渲染；代码工作区不再重复渲染 |
+| `apps/web/src/app/status-bar.tsx` | `apps/web/src/app/botdeck-status-bar.tsx` | 由 BotDeck 壳统一渲染；旧 `status-bar.tsx` 已删除，代码工作区不再重复渲染 |
 | `features/agent/agent-panel.tsx` | 保留并上提到壳 | 启动台 / 工坊 / 代码共用同一个 Agent 栏 |
 | `features/command-palette/command-palette.tsx` | 保留并上提到壳 | 三处共用同一个命令面板 |
 | `ProjectDialog` / `useCoreEvents` / `useGlobalKeybindings` | 上提到壳 | 只初始化一次，不因切视图重复挂载 |
@@ -300,7 +309,7 @@ hbot 的 Rust 核心是完整的，但 BotDeck 的“展示型 API”不是 1:1 
 | 读模型 | 为什么需要 | 数据来源 | 建议命令/事件 |
 |---|---|---|---|
 | `BotRuntimeView` | BotDeck 卡片要 PID、端口、延迟、uptime、消息数、成功率、重启/崩溃、CPU/内存；`BotSummary` 只有 5 个字段 | `hbot-bot` supervisor 的运行快照 + `hbot-store` 计数 | `bot_runtime` + `bot.runtime` 事件 |
-| `AdapterView` | 平台接入页要显示每个 bot 的适配器连接状态 | `BotAdapter::health()`（OneBot / QQ / local 真实字段） | `adapter_list`；已落地。心跳/连接数/凭据内容仍无来源 |
+| `AdapterView` | 平台接入页要显示每个 bot 的适配器连接状态 | `BotAdapter::health()`（OneBot / QQ / local 真实字段） | `adapter_list`；已落地端点 / 连接数 / 最近活动 / 连接耗时。实时心跳 RTT、凭据内容仍无来源 |
 | `InspectionSnapshot` | 巡检页要心跳、错误率、恢复状态、告警 | `bot.status` + `run.log` + store 聚合 | `inspection_snapshot`；首版只读 |
 | `BotProfileView` | Bot 详情要显示 persona/model/capability/safety/connection | `hbot.json` + manifest + keyring 存在性 | `bot_profile_get`；写入只开非密钥字段 |
 | `SettingsView` | 设置页要显示模型、沙箱、白名单、agent.json 路径等 | 现有 settings + keyring 存在性 | 复用现有 `settings_get`；补 `settings_set`（非密钥） |

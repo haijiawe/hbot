@@ -50,7 +50,7 @@ export interface TryRunState {
   /** 换一个 bot：会话归属跟着失效，必须重新「开始试跑」。 */
   selectBot: (botId: string) => void
   /**
-   * 外壳注入的「全局当前 bot」（`runStore.botId`，见 `app/App.tsx`）。
+   * 外壳注入的「全局当前 bot」（`runStore.botId`，见 `app/botdeck-shell.tsx`）。
    *
    * 试跑的默认目标是"首页 / 状态栏当前那台"，不是 `bot_list` 的第一台：
    * 「首页先启动 bot → 点试跑一条消息」这条主线必须落在**同一台** bot 上（任务书 §3.2）。

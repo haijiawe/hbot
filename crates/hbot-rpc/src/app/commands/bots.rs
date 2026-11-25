@@ -744,8 +744,8 @@ pub async fn bot_list(state: &AppState) -> Response {
 /// 平台适配器健康度（`adapter_list`）。
 ///
 /// 每个 bot 一条：运行中的 bot 问 supervisor 拿适配器自报的 `health()`；没运行的
-/// bot 没有活的适配器实例，回报“未启动”，不编造连接状态。心跳 / 连接数 / 凭据
-/// 内容仍没有来源，DTO 里不出现这些字段。
+/// bot 没有活的适配器实例，回报“未启动”，不编造连接状态。端点由适配器负责脱敏
+/// （丢掉 userinfo / query / token），凭据内容永远不进这个读模型。
 pub async fn adapter_list(state: &AppState) -> Response {
     let summaries = match collect_summaries(state).await {
         Ok(summaries) => summaries,
@@ -764,6 +764,10 @@ pub async fn adapter_list(state: &AppState) -> Response {
                 platform: summary.platform,
                 connected: health.connected,
                 detail: health.detail,
+                endpoint: health.endpoint,
+                connections: health.connections,
+                last_activity_age_sec: health.last_activity_age_sec,
+                connect_latency_ms: health.connect_latency_ms,
             }
         })
         .collect();
@@ -1152,6 +1156,7 @@ fn runtime_view(
         status,
         started_at: snapshot.as_ref().and(started_at),
         uptime_sec,
+        host_pid: snapshot.as_ref().map(|_| std::process::id()),
         queue_depth,
         startup_steps,
         consecutive_failures,

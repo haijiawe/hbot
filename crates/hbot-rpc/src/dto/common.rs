@@ -98,7 +98,9 @@ pub struct BotSummary {
 /// `connected` 来自适配器自报的 [`hbot_bot::AdapterHealth`]：`true` 已连上、`false`
 /// 明确断开、`null` 表示这个平台没有连接概念。`detail` 是一行脱敏说明。
 ///
-/// 心跳 / 连接数 / 凭据内容仍**没有来源**：这些在适配器私有实现里，核心不伪造。
+/// 可观测字段按适配器能力出现：OneBot 能报端点、连接数与握手耗时，QQ 只能报
+/// 端点与握手耗时，local 一个都没有。`null` 是“不适用/没读到”，不是 0，也不是
+/// 凭据；任何端点进这里之前都先脱敏。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterView {
@@ -112,6 +114,18 @@ pub struct AdapterView {
     pub connected: Option<bool>,
     /// 脱敏的诊断说明。
     pub detail: Option<String>,
+    /// 脱敏后的平台端点（不含 userinfo / query / token）；没有端点概念时为 `null`。
+    #[serde(default)]
+    pub endpoint: Option<String>,
+    /// 当前活连接数；`null` 表示该平台没有这个读数，不是 0。
+    #[serde(default)]
+    pub connections: Option<u32>,
+    /// 距离最近一次入站或成功出站的秒数；启动后还没活动过就是 `null`。
+    #[serde(default)]
+    pub last_activity_age_sec: Option<u64>,
+    /// 最近一次连接/探测耗时（毫秒）；不是实时网络 RTT。
+    #[serde(default)]
+    pub connect_latency_ms: Option<u64>,
 }
 
 /// 一个人设读模型（`hbot.json` 的 `persona`，由 `bot_profile` 返回、`bot_persona_set` 写入）。
@@ -211,6 +225,13 @@ pub struct BotRuntimeView {
     pub started_at: Option<Timestamp>,
     /// 已运行秒数；未运行时为 `null`。
     pub uptime_sec: Option<u64>,
+    /// 承载这个 Bot 的宿主进程 PID；未运行时为 `null`。
+    ///
+    /// **不是每 Bot 独立进程**：所有 Bot 都在同一个 hbot 宿主里跑（QuickJS isolate
+    /// 隔离，不是进程隔离），所以同时运行的多个 Bot 会看到同一个 PID。
+    #[serde(default)]
+    #[ts(optional)]
+    pub host_pid: Option<u32>,
     /// 会话队列当前深度；未运行时为 `null`（0 是"在跑但队列空"，不是"没跑"）。
     pub queue_depth: Option<u64>,
     /// 最近一次启动的步骤名（供启动台显示进度）；未运行时为空数组。

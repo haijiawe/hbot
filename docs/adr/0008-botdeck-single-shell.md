@@ -57,7 +57,7 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 
 ### D7 没有来源的能力明确标缺
 
-已落地 `AdapterView`、`BotProfileView`、`HostProcessView`、告警持久化、模板脚手架与 `persona` 字段；PID / 宿主 CPU / 内存来自 `host_process`，端口、网络延迟、适配器心跳/连接数仍没有来源，UI 显示 `—` 或“未接入”，不补 0。
+已落地 `AdapterView`、`BotProfileView`、`HostProcessView`、告警持久化、模板脚手架与 `persona` 字段；宿主 PID / CPU / 内存来自 `host_process`，Bot 运行态的 `host_pid` 只是同进程宿主 PID；适配器端点 / 连接数 / 最近活动 / 启动握手耗时来自 `health()`。端口、网络延迟、实时心跳 RTT 与凭据内容仍没有来源，UI 显示 `—`、写“不适用”或“未接入”，不补 0。
 
 工坊项目页的 `StudioProjectView` 不新增 Rust 命令：项目名、文件数、清单、Bot、健康与工作面已经分别由 `workspace.tree` / `bot.list` / `bot_runtime` / 前端 `useBotHealth` 的真实快照组合，重复造一个聚合 DTO 只会让口径出现第二份。发布面明确只做自检，见 [ADR-0009](0009-release-domain-deferred.md)。
 
@@ -91,14 +91,14 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 - 壳层要负责共享组件的唯一挂载点；任何“在代码面再挂一个 Agent/状态栏”的改动都会制造第二套界面。
 - 工坊面必须持续接真实数据；一旦某个面退回静态卡片，就会违反 D7。
 - `BotDeckShell` 是唯一根，路由与视图切换的测试必须覆盖“切视图不丢状态”。
-- 桌面 `minWidth=960`；390×844 不属于桌面壳验收范围，手机宿主另做。
+- 桌面 `minWidth=960`；390×844 的抽屉、Agent 底浮层与表格卡片已在浏览器预览走通，作为未来移动宿主的响应式基线，不要求桌面窗口缩到 390。
 
 ### 验收锚点
 
 - `apps/web/src/app/botdeck-shell.tsx` 是唯一根；
-- `docs/12-hub-ui-migration.md` 的 DoD 与 `docs/13-botdeck-gap-audit.md` 的 31 / 1 / 0 计数（1 为 390×844 手机视口，按 `minWidth=960` 口径不适用；P1-06 与 P5-02/P5-04 已真机验收）；
+- `docs/12-hub-ui-migration.md` 的 DoD 与 `docs/13-botdeck-gap-audit.md` 的 **32 / 0 / 0** 计数（390×844 响应式已落浏览器预览；P1-06 与 P5-02/P5-04 已真机验收）；
 - `cargo run -p xtask -- gen --check` 通过（67 个生成文件）；
-- web `tsc --noEmit`、IPC no-any、`vitest run`（78 文件 / 909 用例）与 `vite build` 通过。
+- web `tsc --noEmit`、IPC no-any、`vitest run`（77 文件 / 913 用例）与 `vite build` 通过。
 
 ---
 
@@ -106,8 +106,8 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 
 以下不改变本 ADR 的壳决策：
 
-1. 重启应用是否自动恢复上次项目；
+1. 启动自动重开上次项目已做成默认关闭的显式开关（`autoReopenLastProject`），默认值是否改为开启仍待产品确认；
 2. 端口与网络延迟仍没有核心来源，是否另做网络探针；
-3. 适配器心跳与连接数是否另加读模型。
+3. 适配器实时心跳 RTT 是否另加读模型；连接数 / 最近活动 / 连接耗时已有 `health()` 读数。
 
 已定：模板建真实脚手架（11 个模板）、角色写 `hbot.json` 的 `persona` 字段、`AdapterView` 走适配器 `health()`；发布域明确不做，见 ADR-0009；评测/编排/蓝图继续复用现有回放、`bot_jobs`/`bot_waits` 与清单，不另开域。

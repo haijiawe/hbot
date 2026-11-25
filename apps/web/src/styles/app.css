@@ -845,7 +845,7 @@ body.is-resizing {
   color: var(--fg-dim);
 }
 
-/* 一次编辑可能跨多个文件：逐文件列路径 + 块数，整份接受由核心落盘。 */
+/* 一次编辑可能跨多个文件：逐文件列路径 + 块数；多块时再展开逐块勾选。 */
 .diff-card__files {
   list-style: none;
   margin: 6px 0 0;
@@ -855,16 +855,47 @@ body.is-resizing {
 }
 
 .diff-card__file {
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.diff-card__file-head {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 0;
-  border-bottom: 1px dashed var(--border);
 }
 
 .diff-card__file-hunks {
   flex: 0 0 auto;
   color: var(--fg-dim);
+}
+
+.diff-card__hunks {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.diff-card__hunk {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.diff-card__hunk:hover {
+  background: var(--bg-hover);
+}
+
+.diff-card__hunk input {
+  margin-top: 1px;
+  accent-color: var(--accent);
 }
 
 /* ---------- 审批卡片 ---------- */
@@ -1009,6 +1040,21 @@ body.is-resizing {
   background: var(--bg);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.settings__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.settings__toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
 }
 
 .settings__form {

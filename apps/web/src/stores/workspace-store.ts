@@ -112,6 +112,8 @@ export interface WorkspaceState {
    */
   docPath: string
   bottomPanelTab: BottomPanelTab
+  /** 启动时自动重开最近项目（显式 opt-in，默认关）。 */
+  autoReopenLastProject: boolean
   error: string | null
   /** 待执行的"跳行"意图；编辑器消费后不清空（`seq` 保证重复点击也生效）。 */
   reveal: RevealRequest | null
@@ -145,7 +147,7 @@ export interface WorkspaceState {
    * 当前打开着的项目对话框（`null` = 没有对话框）。
    *
    * 为什么放在 store 而不是命令面板的局部 state：命令面板只负责"发起"，执行完命令就
-   * 卸载了，真正渲染对话框的是 `app/App.tsx`。跨组件的界面意图一律走 store
+   * 卸载了，真正渲染对话框的是 `app/botdeck-shell.tsx`。跨组件的界面意图一律走 store
    * （同 `reveal`），否则得给面板加一堆回调 props。
    */
   projectDialog: ProjectDialogMode | null
@@ -239,6 +241,8 @@ export interface WorkspaceState {
   /** 选中文档面要编辑的文件（主区域据此 `fs.read`）。 */
   setDocPath: (path: string) => void
   setTheme: (theme: Theme) => void
+  /** 打开/关闭“启动时自动重开最近项目”；写失败走 `error` 状态栏。 */
+  setAutoReopenLastProject: (enabled: boolean) => void
   setBottomPanelTab: (tab: BottomPanelTab) => void
   setSidebarWidth: (width: number) => void
   setAgentWidth: (width: number) => void
@@ -317,7 +321,12 @@ function savePrefsError(next: WorkspacePrefs): string | null {
 /** 处理"改了布局的一部分，顺手落盘"的公共壳子。 */
 function withPrefs(
   state: WorkspaceState,
-  patch: Partial<Pick<WorkspaceState, 'layout' | 'sidebarView' | 'bottomPanelTab' | 'theme'>>,
+  patch: Partial<
+    Pick<
+      WorkspaceState,
+      'layout' | 'sidebarView' | 'bottomPanelTab' | 'theme' | 'autoReopenLastProject'
+    >
+  >,
 ): Partial<WorkspaceState> {
   const error = savePrefsError({
     version: PREFS_VERSION,
@@ -325,12 +334,14 @@ function withPrefs(
     layout: patch.layout ?? state.layout,
     sidebarView: patch.sidebarView ?? state.sidebarView,
     bottomPanelTab: patch.bottomPanelTab ?? state.bottomPanelTab,
+    autoReopenLastProject:
+      patch.autoReopenLastProject ?? state.autoReopenLastProject,
   })
   return error === null ? patch : { ...patch, error }
 }
 
 /**
- * 「整页面」判据：这几个面把主编辑区整块占掉（`app/App.tsx` 的 `renderPage`）。
+ * 「整页面」判据：这几个面把主编辑区整块占掉（单壳的页面路由）。
  *
  * 只有一份清单：`renderPage` 渲染哪几面、`openFile` 要不要先切回 `explorer`，都读这里，
  * 免得"哪些面占满编辑区"在 store 与外壳里各维护一份（任务书 §1.2 坑 148/149）。
@@ -373,6 +384,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   sidebarView: initialPrefs.sidebarView,
   docPath: '',
   bottomPanelTab: initialPrefs.bottomPanelTab,
+  autoReopenLastProject: initialPrefs.autoReopenLastProject,
   error: null,
   reveal: null,
   diagnostics: [],
@@ -728,6 +740,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
 
   setTheme(theme) {
     set((state) => withPrefs(state, { theme }))
+  },
+
+  setAutoReopenLastProject(enabled) {
+    set((state) => withPrefs(state, { autoReopenLastProject: enabled }))
   },
 
   setSidebarView(view) {

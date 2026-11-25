@@ -180,7 +180,7 @@ hbot-desktop/src/
 apps/web/
   index.html
   src/
-    app/            App.tsx、providers、错误边界、路由
+    app/            botdeck-shell.tsx、botdeck-header/sidebar/status-bar、错误边界、视图分派
     features/
       explorer/     文件树、项目切换、文件操作菜单
       editor/       Monaco、标签页、面包屑、Diff 编辑器、行内编辑

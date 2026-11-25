@@ -60,7 +60,9 @@ pub mod queue;
 mod store_ops;
 pub mod supervisor;
 
-pub use adapter::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
+pub use adapter::{
+    AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope, sanitize_endpoint,
+};
 pub use bot::BotHandle;
 pub use dedupe::{Admission, Inbox};
 pub use event::{ConversationRef, PlatformEvent};

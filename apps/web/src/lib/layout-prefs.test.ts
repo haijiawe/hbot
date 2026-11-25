@@ -53,6 +53,15 @@ describe('prefs version migration', () => {
     expect(prefs.bottomPanelTab).toBe('device')
   })
 
+  it('does not auto-open a project unless the save explicitly opted in', () => {
+    expect(sanitizePrefs({ version: PREFS_VERSION, sidebarView: 'home' }).autoReopenLastProject)
+      .toBe(false)
+    expect(sanitizePrefs({ version: PREFS_VERSION, autoReopenLastProject: 'yes' }).autoReopenLastProject)
+      .toBe(false)
+    expect(sanitizePrefs({ version: PREFS_VERSION, autoReopenLastProject: true }).autoReopenLastProject)
+      .toBe(true)
+  })
+
   it('falls back to the defaults for a broken save', () => {
     const prefs = readPrefs(storageWith('{not json'))
     expect(prefs).toEqual(DEFAULT_WORKSPACE_PREFS)

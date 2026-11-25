@@ -102,6 +102,100 @@ describe('DiffCard：未保存改动的提示', () => {
   })
 })
 
+describe('DiffCard：逐块接受', () => {
+  /** 单文件、两块；用来钉“取消勾选的块不交给核心”。 */
+  function makeTwoHunkEdit(): PendingEdit {
+    return {
+      editId: 'edit-two',
+      status: 'pending',
+      files: [
+        {
+          path: 'src/a.ts',
+          hunks: [
+            { index: 0, oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-a', '+A'] },
+            { index: 1, oldStart: 3, oldLines: 1, newStart: 3, newLines: 1, lines: ['-c', '+C'] },
+          ],
+        },
+      ],
+    }
+  }
+
+  it('默认全选；取消一块后只把剩下的块交给 onAccept', () => {
+    const onAccept = vi.fn()
+    render(
+      <DiffCard
+        edit={makeTwoHunkEdit()}
+        dirtyPaths={[]}
+        onAccept={onAccept}
+        onReject={noop}
+        onUndo={noop}
+      />,
+    )
+
+    expect((screen.getByLabelText('接受第 1 块：src/a.ts') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText('接受第 2 块：src/a.ts') as HTMLInputElement).checked).toBe(true)
+
+    fireEvent.click(screen.getByLabelText('接受第 1 块：src/a.ts'))
+    fireEvent.click(screen.getByRole('button', { name: '接受对 src/a.ts 的改动' }))
+
+    expect(onAccept).toHaveBeenCalledWith([1])
+    expect(screen.getByText('接受（1/2 块）')).toBeTruthy()
+  })
+
+  it('一块都不勾时接受按钮禁用：不能把“全拒绝”伪装成一次成功应用', () => {
+    render(
+      <DiffCard
+        edit={makeTwoHunkEdit()}
+        dirtyPaths={[]}
+        onAccept={noop}
+        onReject={noop}
+        onUndo={noop}
+      />,
+    )
+
+    fireEvent.click(screen.getByLabelText('接受第 1 块：src/a.ts'))
+    fireEvent.click(screen.getByLabelText('接受第 2 块：src/a.ts'))
+
+    const button = screen.getByRole('button', {
+      name: '接受对 src/a.ts 的改动',
+    }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+  })
+
+  it('两个文件各一块时也能逐块取消：勾选按总块数渲染，不是按单文件块数', () => {
+    const onAccept = vi.fn()
+    render(
+      <DiffCard
+        edit={makeEdit(['src/a.ts', 'src/b.ts'])}
+        dirtyPaths={[]}
+        onAccept={onAccept}
+        onReject={noop}
+        onUndo={noop}
+      />,
+    )
+
+    fireEvent.click(screen.getByLabelText('接受第 2 块：src/b.ts'))
+    fireEvent.click(screen.getByRole('button', { name: '接受对 src/a.ts、src/b.ts 的改动' }))
+
+    expect(onAccept).toHaveBeenCalledWith([0])
+    expect(screen.getByText('接受（1/2 块）')).toBeTruthy()
+  })
+
+  it('单块卡片不渲染逐块勾选（整张接受就是唯一那块）', () => {
+    render(
+      <DiffCard
+        edit={makeEdit(['src/a.ts'])}
+        dirtyPaths={[]}
+        onAccept={noop}
+        onReject={noop}
+        onUndo={noop}
+      />,
+    )
+    expect(screen.queryByLabelText('接受第 1 块：src/a.ts')).toBeNull()
+    expect(screen.queryByLabelText('src/a.ts 的改动块')).toBeNull()
+  })
+})
+
 describe('DiffCard：撤销这次应用', () => {
   it('只有已接受的卡片能点「撤销这次应用」，点了就调 onUndo', () => {
     const onUndo = vi.fn()

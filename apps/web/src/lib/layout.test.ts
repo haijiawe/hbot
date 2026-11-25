@@ -179,4 +179,27 @@ describe('resolveBotDeckLayout（单壳）', () => {
     expect(resolved.agentVisible).toBe(true)
     expect(editorWidthOf(resolved, viewportWidth)).toBeGreaterThanOrEqual(EDITOR_MIN_WIDTH)
   })
+
+  it('390×844 进入窄屏：Agent 强制折叠，侧栏变抽屉但仍保留宽度', () => {
+    const resolved = resolveBotDeckLayout(state(), 390)
+    expect(resolved.compact).toBe(true)
+    expect(resolved.agentVisible).toBe(false)
+    expect(resolved.agentWidth).toBe(0)
+    expect(resolved.sidebarVisible).toBe(true)
+    // 抽屉是浮层，不占主区网格列；主区拿满 390。
+    expect(resolved.sidebarWidth).toBeGreaterThan(0)
+    expect(resolved.sidebarWidth).toBeLessThanOrEqual(300)
+  })
+
+  it('390 下即使桌面偏好折叠过侧栏，抽屉仍有可读宽度（0 会让抽屉变成一条线）', () => {
+    const resolved = resolveBotDeckLayout(state({ sidebarCollapsed: true }), 390)
+    expect(resolved.compact).toBe(true)
+    expect(resolved.sidebarVisible).toBe(false)
+    expect(resolved.sidebarWidth).toBeGreaterThan(0)
+  })
+
+  it('760 是窄屏断点：下方抽屉，760 及以上保持常规列', () => {
+    expect(resolveBotDeckLayout(state(), 759).compact).toBe(true)
+    expect(resolveBotDeckLayout(state(), 760).compact).toBe(false)
+  })
 })

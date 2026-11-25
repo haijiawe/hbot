@@ -14,7 +14,14 @@ import { DEFAULT_LAYOUT } from '../lib/layout'
 import { useRunStore } from '../stores/run-store'
 import { useWorkspaceStore } from '../stores/workspace-store'
 
-const { dispatchMock } = vi.hoisted(() => ({ dispatchMock: vi.fn() }))
+const { dispatchMock, openProjectMock, recentProjectsMock } = vi.hoisted(() => ({
+  dispatchMock: vi.fn(),
+  openProjectMock: vi.fn(async () => {}),
+  recentProjectsMock: vi.fn(() => [] as { path: string; name: string; at: number }[]),
+}))
+
+vi.mock('../lib/project-actions', () => ({ openProject: openProjectMock }))
+vi.mock('../lib/recent-projects', () => ({ readRecentProjects: recentProjectsMock }))
 
 vi.mock('../lib/session-persistence', () => ({
   startSessionPersistence: () => () => {},
@@ -27,8 +34,12 @@ vi.mock('../lib/ipc', async (importOriginal) => {
 })
 
 beforeEach(() => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
   window.history.replaceState({}, '', '/')
   dispatchMock.mockReset()
+  openProjectMock.mockClear()
+  recentProjectsMock.mockReset()
+  recentProjectsMock.mockReturnValue([])
   dispatchMock.mockImplementation(async (command: { type: string }) => {
     if (command.type === 'workspace.tree') return []
     if (command.type === 'bot.list') {
@@ -50,6 +61,7 @@ beforeEach(() => {
     error: null,
     diagnostics: [],
     layout: DEFAULT_LAYOUT,
+    autoReopenLastProject: false,
   })
   useRunStore.setState({
     bots: [],
@@ -135,5 +147,82 @@ describe('BotDeckShell：启动 / 开发', () => {
     expect(state.contents['src/main.ts']).toBe('草稿内容')
     expect(state.saved['src/main.ts']).toBe('磁盘内容')
     expect(state.tabs.find((tab) => tab.path === 'src/main.ts')?.dirty).toBe(true)
+  })
+
+  it('390 窄屏默认收抽屉，菜单打开、遮罩关闭；主区不被侧栏挤掉', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    const user = userEvent.setup()
+    render(<BotDeckShell />)
+
+    expect(screen.queryByLabelText('BotDeck 导航')).toBeNull()
+    expect(document.querySelector('.bd-shell')?.getAttribute('data-compact')).toBe('on')
+
+    await user.click(screen.getByLabelText('打开导航抽屉'))
+    expect(screen.getByLabelText('BotDeck 导航').getAttribute('data-overlay')).toBe('on')
+    expect(screen.getByLabelText('关闭导航抽屉')).toBeTruthy()
+
+    await user.click(screen.getByLabelText('关闭导航抽屉'))
+    expect(screen.queryByLabelText('BotDeck 导航')).toBeNull()
+
+    // 窄屏里点导航项要顺手收起抽屉，不能让它盖着刚打开的目标页。
+    await user.click(screen.getByLabelText('打开导航抽屉'))
+    await user.click(within(screen.getByLabelText('BotDeck 导航')).getByRole('button', { name: /Bot 实例/ }))
+    expect(screen.queryByLabelText('BotDeck 导航')).toBeNull()
+  })
+
+  it('390 下折叠侧栏的桌面偏好不妨碍抽屉：打开有宽度，关闭不改偏好', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    useWorkspaceStore.setState({ layout: { ...DEFAULT_LAYOUT, sidebarCollapsed: true } })
+    const user = userEvent.setup()
+    render(<BotDeckShell />)
+
+    await user.click(screen.getByLabelText('打开导航抽屉'))
+    expect(screen.getByLabelText('BotDeck 导航').getAttribute('data-overlay')).toBe('on')
+    expect(useWorkspaceStore.getState().layout.sidebarWidth).toBeGreaterThan(0)
+
+    await user.click(screen.getByLabelText('关闭导航抽屉'))
+    expect(screen.queryByLabelText('BotDeck 导航')).toBeNull()
+    expect(useWorkspaceStore.getState().layout.sidebarCollapsed).toBe(true)
+  })
+
+  it('390 窄屏 Agent 是底部浮层：能打开、能发消息，遮罩 / Esc 都能收起', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    const user = userEvent.setup()
+    render(<BotDeckShell />)
+
+    expect(screen.queryByLabelText('Agent 栏')).toBeNull()
+    await user.click(screen.getByLabelText('打开 Agent 面板'))
+    const agent = screen.getByRole('dialog', { name: 'Agent 栏' })
+    expect(agent.className).toContain('bd-agent--sheet')
+    expect(within(agent).getByLabelText('给 Agent 的消息')).toBeTruthy()
+    expect(screen.getByLabelText('关闭 Agent 面板')).toBeTruthy()
+
+    await user.click(screen.getByLabelText('关闭 Agent 面板'))
+    expect(screen.queryByLabelText('Agent 栏')).toBeNull()
+
+    await user.click(screen.getByLabelText('打开 Agent 面板'))
+    await user.keyboard('{Escape}')
+    expect(screen.queryByLabelText('Agent 栏')).toBeNull()
+  })
+
+  it('默认不自动打开最近项目：启动台就是启动台', async () => {
+    recentProjectsMock.mockReturnValue([{ path: 'C:/work/last', name: 'last', at: 1 }])
+    render(<BotDeckShell />)
+
+    await waitFor(() => expect(screen.getByLabelText('还没有打开项目')).toBeTruthy())
+    expect(openProjectMock).not.toHaveBeenCalled()
+  })
+
+  it('显式打开偏好后只尝试一次最近项目；成功后留下项目根', async () => {
+    recentProjectsMock.mockReturnValue([{ path: 'C:/work/last', name: 'last', at: 1 }])
+    useWorkspaceStore.setState({ autoReopenLastProject: true })
+    openProjectMock.mockImplementation(async () => {
+      useWorkspaceStore.setState({ projectRoot: 'C:/work/last', rootName: 'last' })
+    })
+    render(<BotDeckShell />)
+
+    await waitFor(() => expect(openProjectMock).toHaveBeenCalledTimes(1))
+    expect(openProjectMock).toHaveBeenCalledWith('C:/work/last')
+    expect(useWorkspaceStore.getState().projectRoot).toBe('C:/work/last')
   })
 })

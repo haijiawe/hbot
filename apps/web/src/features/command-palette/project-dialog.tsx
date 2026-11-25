@@ -6,7 +6,7 @@
  * 选择器的理由见那个文件头：桌面壳没有 dialog 插件，自己写 COM 要 unsafe。
  *
  * 状态在 `stores/workspace-store.ts` 的 `projectDialog`（命令面板只负责"发起"，
- * 面板执行完命令就卸载了，真正的渲染在 `app/App.tsx`）。
+ * 面板执行完命令就卸载了，真正的渲染在 `app/botdeck-shell.tsx`）。
  *
  * 焦点（批次 8 ④）：交给 `lib/focus-trap.ts` 的 `useFocusTrap` —— 打开时焦点进第一个
  * 可聚焦元素（项目路径输入框）、Tab/Shift+Tab 在对话框内循环、Esc 关闭、关闭后把焦点

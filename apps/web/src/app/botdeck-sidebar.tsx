@@ -31,6 +31,8 @@ export interface BotDeckSidebarProps {
   onProject: () => void
   onCode: () => void
   onCodeTool: (tab: BottomPanelTab) => void
+  /** 窄屏抽屉：绝对定位浮层，不占主网格列。 */
+  overlay?: boolean
 }
 
 interface NavItem {
@@ -78,6 +80,7 @@ export function BotDeckSidebar({
   onProject,
   onCode,
   onCodeTool,
+  overlay = false,
 }: BotDeckSidebarProps) {
   const theme = useWorkspaceStore((state) => state.theme)
   const setTheme = useWorkspaceStore((state) => state.setTheme)
@@ -90,7 +93,12 @@ export function BotDeckSidebar({
   const dev = view !== 'hub'
 
   return (
-    <aside className="bd-sidebar" aria-label="BotDeck 导航" data-mode={dev ? 'dev' : 'run'}>
+    <aside
+      className="bd-sidebar"
+      aria-label="BotDeck 导航"
+      data-mode={dev ? 'dev' : 'run'}
+      data-overlay={overlay ? 'on' : 'off'}
+    >
       <header className="bd-sidebar__brand">
         <span className="bd-brand-mark">BD</span>
         <span>

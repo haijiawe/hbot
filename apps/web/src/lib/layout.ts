@@ -40,6 +40,14 @@ export const BOTDECK_SIDEBAR_MIN_WIDTH = 220
 export const BOTDECK_SIDEBAR_MAX_WIDTH = 300
 export const BOTDECK_SIDEBAR_DEFAULT_WIDTH = 236
 
+/**
+ * 单壳窄屏断点：低于它侧栏改成抽屉浮层、Agent 栏强制折叠。
+ *
+ * 760 是「平板竖屏 / 手机横屏」交界；桌面 Tauri 的最小窗口 960 不受影响，
+ * 这条只服务浏览器预览与未来移动宿主。
+ */
+export const BOTDECK_COMPACT_BREAKPOINT = 760
+
 /** BotDeck 的 Agent 栏沿用 IDE 的最小/最大宽度，默认更窄一点。 */
 export const BOTDECK_AGENT_DEFAULT_WIDTH = 372
 
@@ -273,18 +281,29 @@ export interface BotDeckResolvedLayout {
   sidebarVisible: boolean
   agentVisible: boolean
   bottomPanelVisible: boolean
+  /** 窄屏：侧栏变抽屉浮层、Agent 栏无论如何不占列。 */
+  compact: boolean
 }
 
 export function resolveBotDeckLayout(
   state: LayoutState,
   viewportWidth?: number,
 ): BotDeckResolvedLayout {
+  const compact =
+    typeof viewportWidth === 'number' &&
+    Number.isFinite(viewportWidth) &&
+    viewportWidth < BOTDECK_COMPACT_BREAKPOINT
   const sidebarVisible = !state.sidebarCollapsed
-  const sidebarWidth = sidebarVisible ? clampBotDeckSidebarWidth(state.sidebarWidth) : 0
+  // 抽屉是临时浮层，用户桌面端把侧栏折叠过也必须有可读宽度；不能沿用 0。
+  const sidebarWidth = compact || sidebarVisible ? clampBotDeckSidebarWidth(state.sidebarWidth) : 0
   let agentVisible = !state.agentCollapsed
   let agentWidth = agentVisible ? clampAgentWidth(state.agentWidth) : 0
 
-  if (agentVisible && typeof viewportWidth === 'number' && Number.isFinite(viewportWidth)) {
+  if (compact) {
+    // 窄屏先保内容：Agent 栏一律让位，侧栏不占网格列（由壳按抽屉浮层渲染）。
+    agentVisible = false
+    agentWidth = 0
+  } else if (agentVisible && typeof viewportWidth === 'number' && Number.isFinite(viewportWidth)) {
     // 单壳没有活动栏：视口 − 侧栏 − 编辑区下限 − 两条分隔线。
     const freeForAgent =
       viewportWidth - sidebarWidth - EDITOR_MIN_WIDTH - DIVIDER_SIZE * 2
@@ -308,6 +327,7 @@ export function resolveBotDeckLayout(
     sidebarVisible,
     agentVisible,
     bottomPanelVisible: !state.bottomPanelCollapsed,
+    compact,
   }
 }
 

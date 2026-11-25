@@ -35,6 +35,11 @@ export interface BotDeckHeaderProps {
   onStudioHome: () => void
   onProject: () => void
   onToggleAgent: () => void
+  /** 窄屏时菜单按钮打开抽屉；宽屏时折叠/展开侧栏列。 */
+  onToggleSidebar: () => void
+  compact: boolean
+  /** 窄屏 Agent 浮层是否已打开；只影响按钮文案，不改变桌面栏的折叠语义。 */
+  agentOpen?: boolean
 }
 
 const STUDIO_TITLES: Record<StudioPage, { title: string; sub: string }> = {
@@ -51,6 +56,9 @@ export function BotDeckHeader({
   onStudioHome,
   onProject,
   onToggleAgent,
+  onToggleSidebar,
+  compact,
+  agentOpen = false,
 }: BotDeckHeaderProps) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const rootName = useWorkspaceStore((state) => state.rootName)
@@ -125,10 +133,25 @@ export function BotDeckHeader({
       </div>
 
       <div className="bd-header__actions">
+        <button
+          type="button"
+          className="bd-icon-btn bd-sidebar-toggle"
+          onClick={onToggleSidebar}
+          aria-label={compact ? '打开导航抽屉' : '显示 / 隐藏导航'}
+          title={compact ? '打开导航抽屉' : '显示 / 隐藏导航'}
+        >
+          <BotDeckIcon name="menu" size={16} />
+        </button>
         <button type="button" className="bd-icon-btn" onClick={onOpenPalette} aria-label="打开命令面板" title="Ctrl / Cmd + Shift + P">
           <BotDeckIcon name="search" size={16} />
         </button>
-        <button type="button" className="bd-icon-btn" onClick={onToggleAgent} aria-label="显示 / 隐藏 Agent 栏" title="Ctrl / Cmd + Shift + A">
+        <button
+          type="button"
+          className="bd-icon-btn"
+          onClick={onToggleAgent}
+          aria-label={compact ? (agentOpen ? '关闭 Agent 面板' : '打开 Agent 面板') : '显示 / 隐藏 Agent 栏'}
+          title={compact ? (agentOpen ? '关闭 Agent 面板' : '打开 Agent 面板') : 'Ctrl / Cmd + Shift + A'}
+        >
           <BotDeckIcon name="panel" size={16} />
         </button>
 

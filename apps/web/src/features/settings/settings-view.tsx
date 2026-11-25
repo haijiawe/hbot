@@ -146,6 +146,10 @@ export function SettingsView() {
   const mode = runtimeMode()
   const theme = useWorkspaceStore((state) => state.theme)
   const setTheme = useWorkspaceStore((state) => state.setTheme)
+  const autoReopenLastProject = useWorkspaceStore((state) => state.autoReopenLastProject)
+  const setAutoReopenLastProject = useWorkspaceStore(
+    (state) => state.setAutoReopenLastProject,
+  )
 
   // 偏好（三态）存自己的键，渲染值（二元）在 store 里 —— 见 lib/theme.ts 顶部注释。
   const [preference, setPreference] = useState<ThemePreference>(() => readThemePreference())
@@ -266,6 +270,24 @@ export function SettingsView() {
             本地存储写不进去（隐私模式或配额满）：这次选择只在本次会话生效。
           </p>
         )}
+
+        <div className="settings__group" aria-label="启动行为">
+          <header className="settings__group-head">
+            <h3>启动行为</h3>
+            <p>
+              自动重开只读最近项目列表的第一条；路径失效、清单坏掉或门闩拦住时，
+              停在启动台并在状态栏给出原因，不重试、不伪造打开成功。
+            </p>
+          </header>
+          <label className="settings__toggle">
+            <input
+              type="checkbox"
+              checked={autoReopenLastProject}
+              onChange={(event) => setAutoReopenLastProject(event.target.checked)}
+            />
+            <span>启动时自动打开最近项目（默认关闭）</span>
+          </label>
+        </div>
 
         <div className="settings__group" aria-label="模型与沙箱">
           <header className="settings__group-head">

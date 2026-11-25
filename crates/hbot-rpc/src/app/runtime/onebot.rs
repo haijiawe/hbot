@@ -48,7 +48,7 @@
 //!   `None` = 主动消息，**不**伪造引用段。
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use hbot_adapters::AdapterError;
@@ -99,6 +99,10 @@ pub struct OneBotAdapter {
     subscriber: Mutex<Option<mpsc::Receiver<PlatformEvent>>>,
     /// 读者任务的句柄；`Drop` 时 abort（client 在任务里，随之关闭连接）。
     reader: Mutex<Option<JoinHandle<()>>>,
+    /// 最近一次入站 / 成功出站的时刻；读者任务与 `send` 共用，用于“最近活动”。
+    last_activity: Arc<Mutex<Option<Instant>>>,
+    /// 最近一次启动探测的连接耗时（毫秒）；只测握手，不是实时 RTT。
+    connect_latency: Mutex<Option<Duration>>,
 }
 
 impl OneBotAdapter {
@@ -132,6 +136,8 @@ impl OneBotAdapter {
             events_tx: Mutex::new(Some(tx)),
             subscriber: Mutex::new(Some(rx)),
             reader: Mutex::new(None),
+            last_activity: Arc::new(Mutex::new(None)),
+            connect_latency: Mutex::new(None),
         })
     }
 
@@ -177,10 +183,19 @@ impl BotAdapter for OneBotAdapter {
     }
 
     fn health(&self) -> hbot_bot::AdapterHealth {
+        let endpoint = hbot_bot::sanitize_endpoint(&self.ws_url);
         if lock(&self.actions).is_some() {
             hbot_bot::AdapterHealth::connected("动作句柄就绪，事件读任务在跑")
+                .with_endpoint(endpoint)
+                .with_connections(Some(1))
+                .with_last_activity(*lock(&self.last_activity))
+                .with_connect_latency(*lock(&self.connect_latency))
         } else {
             hbot_bot::AdapterHealth::disconnected("尚未订阅，未连接 OneBot 端点")
+                .with_endpoint(endpoint)
+                .with_connections(Some(0))
+                .with_last_activity(*lock(&self.last_activity))
+                .with_connect_latency(*lock(&self.connect_latency))
         }
     }
 
@@ -196,15 +211,18 @@ impl BotAdapter for OneBotAdapter {
         // 事件。连上的这条连接**不关闭**——直接交给常驻客户端做第一次会话（probe →
         // handoff），所以一次 `bot_start` 对平台只开一条 WS 连接。失败就当场报错，让
         // `bot_start` 带着一句人话失败（而不是"启动成功 + 后台无限重连的 warn"）。
+        let probe_started = Instant::now();
         let session = probe_startup(&self.probe).await?;
+        *lock(&self.connect_latency) = Some(probe_started.elapsed());
 
         let mut client = OneBotClient::start_with_session(self.config.clone(), session)
             .map_err(HbotError::from)?;
         *lock(&self.actions) = Some(client.action_handle());
 
         let self_id = self.self_id;
+        let last_activity = Arc::clone(&self.last_activity);
         let reader = tokio::spawn(async move {
-            read_events(&mut client, &events_tx, self_id).await;
+            read_events(&mut client, &events_tx, self_id, &last_activity).await;
             // 事件流结束（连接被关闭 / 订阅者消失）：显式关闭客户端，让重连任务收尾。
             client.shutdown().await;
         });
@@ -244,15 +262,21 @@ impl BotAdapter for OneBotAdapter {
             Address::Group(group_id) => actions.send_group_message(group_id, message).await,
             Address::Private(user_id) => actions.send_private_message(user_id, message).await,
         };
-        sent.map(|_response| ()).map_err(|error| {
-            tracing::warn!(
-                outbound = %envelope.id,
-                conversation = %envelope.conversation_id,
-                error = %error,
-                "onebot 发送失败"
-            );
-            HbotError::from(error)
-        })
+        match sent {
+            Ok(_response) => {
+                *lock(&self.last_activity) = Some(Instant::now());
+                Ok(())
+            }
+            Err(error) => {
+                tracing::warn!(
+                    outbound = %envelope.id,
+                    conversation = %envelope.conversation_id,
+                    error = %error,
+                    "onebot 发送失败"
+                );
+                Err(HbotError::from(error))
+            }
+        }
     }
 }
 
@@ -446,8 +470,10 @@ async fn read_events(
     client: &mut OneBotClient,
     tx: &mpsc::Sender<PlatformEvent>,
     self_id: Option<i64>,
+    last_activity: &Mutex<Option<Instant>>,
 ) {
     while let Some(event) = client.next_event().await {
+        *lock(last_activity) = Some(Instant::now());
         if let Some(expected) = self_id
             && let Some(actual) = event.bot_platform_id
             && actual != expected

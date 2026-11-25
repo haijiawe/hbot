@@ -123,8 +123,13 @@ impl BotAdapter for FakeAdapter {
         // 订阅取走 receiver 之后视为已连接：用于 `adapter_list` 的接线测试。
         if self.subscriber.lock().expect("订阅锁").is_none() {
             hbot_bot::AdapterHealth::connected("fake 已订阅")
+                .with_endpoint("ws://127.0.0.1:3001/")
+                .with_connections(Some(1))
+                .with_connect_latency(Some(Duration::from_millis(7)))
         } else {
             hbot_bot::AdapterHealth::disconnected("fake 尚未订阅")
+                .with_endpoint("ws://127.0.0.1:3001/")
+                .with_connections(Some(0))
         }
     }
 
@@ -435,6 +440,7 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
     assert!(before.started_at.is_none());
     assert!(before.uptime_sec.is_none());
     assert!(before.queue_depth.is_none());
+    assert!(before.host_pid.is_none(), "未运行不能报宿主 PID");
     assert!(before.startup_steps.is_empty());
     assert!(
         before.outbox_sent.is_none(),
@@ -453,6 +459,11 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
     assert_eq!(running.status, BotStatus::Running);
     assert!(running.started_at.is_some());
     assert!(running.uptime_sec.is_some());
+    assert_eq!(
+        running.host_pid,
+        Some(std::process::id()),
+        "同进程宿主 PID 来自真实 process id"
+    );
     assert!(running.queue_depth.is_some());
     assert!(running.startup_steps.iter().any(|step| step == "reading"));
     assert!(running.outbox_sent.is_some());
@@ -493,6 +504,10 @@ async fn adapter_list_reports_stopped_then_adapter_health() {
         before[0].detail.as_deref(),
         Some("未启动：本进程没有活的适配器实例")
     );
+    assert_eq!(before[0].endpoint, None, "未启动时没有活的端点可报");
+    assert_eq!(before[0].connections, None);
+    assert_eq!(before[0].last_activity_age_sec, None);
+    assert_eq!(before[0].connect_latency_ms, None);
 
     assert_ok(&harness.start().await);
     let running = match harness.adapters().await {
@@ -507,6 +522,10 @@ async fn adapter_list_reports_stopped_then_adapter_health() {
         "启动后应问 supervisor 拿适配器自报的 health"
     );
     assert_eq!(running[0].detail.as_deref(), Some("fake 已订阅"));
+    assert_eq!(running[0].endpoint.as_deref(), Some("ws://127.0.0.1:3001/"));
+    assert_eq!(running[0].connections, Some(1));
+    assert_eq!(running[0].connect_latency_ms, Some(7));
+    assert_eq!(running[0].last_activity_age_sec, None);
 
     harness.shutdown().await;
 }

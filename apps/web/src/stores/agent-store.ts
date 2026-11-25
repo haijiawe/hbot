@@ -77,7 +77,13 @@ export interface AgentState {
   send: (text: string) => Promise<void>
   ingestEvent: (event: CoreEvent) => void
   answerApproval: (decision: ApprovalDecisionInput, always: boolean) => Promise<void>
-  acceptEdit: (hooks?: EditApplyHooks) => Promise<void>
+  /**
+   * 接受待审编辑。
+   *
+   * `selectedHunks` 是用户逐块勾选后要落的块序号；不传 = 全部接受（旧调用点口径）。
+   * 空数组与“一块都没选”同义：不派发 `edit.apply`（核心把空列表当“全部拒绝”）。
+   */
+  acceptEdit: (hooks?: EditApplyHooks, selectedHunks?: readonly number[]) => Promise<void>
   rejectEdit: () => Promise<void>
   /**
    * 撤销**已经接受**的这次应用（回到应用前的文本）。
@@ -254,13 +260,19 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
     }
   },
 
-  async acceptEdit(hooks) {
+  async acceptEdit(hooks, selectedHunks) {
     const edit = get().edit
     if (!edit || edit.status !== 'pending') return
 
     // 落盘前先按**缓冲区**校验（用户有未保存改动时，hunk 必须以屏幕上的文本为准）。
     // precheck 只返回"仍然要接受的块"：对不上缓冲区的文件整份剔掉，其余照常落盘。
-    let acceptHunks = allHunkIndices(edit.files)
+    const known = new Set(allHunkIndices(edit.files))
+    let acceptHunks =
+      selectedHunks === undefined
+        ? [...known]
+        : [...new Set(selectedHunks.filter((index) => known.has(index)))].sort(
+            (left, right) => left - right,
+          )
     if (hooks?.precheck) {
       const planned = hooks.precheck({
         editId: edit.editId,

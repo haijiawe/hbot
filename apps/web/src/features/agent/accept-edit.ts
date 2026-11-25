@@ -174,8 +174,8 @@ function normalizeEol(text: string): string {
  *
  * 与 `useAgentStore.getState().acceptEdit()` 的区别只有 hooks；状态改动仍走 store。
  */
-export async function acceptEditInEditor(): Promise<void> {
-  await useAgentStore.getState().acceptEdit(createEditApplyHooks())
+export async function acceptEditInEditor(selectedHunks?: readonly number[]): Promise<void> {
+  await useAgentStore.getState().acceptEdit(createEditApplyHooks(), selectedHunks)
 }
 
 /**

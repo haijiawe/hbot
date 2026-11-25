@@ -49,7 +49,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use hbot_adapters::AdapterError;
@@ -137,6 +137,10 @@ pub struct QqAdapter {
     /// 事件流是一次性交付口：第二次 `subscribe` 必须报错，不能返回一个永远收不到事件的
     /// channel（那会让 supervisor 看起来 Running 却一条消息都收不到）。
     subscribed: AtomicBool,
+    /// 最近一次入站 / 成功出站的时刻；常驻读者任务与 `send` 共用。
+    last_activity: Arc<Mutex<Option<Instant>>>,
+    /// 最近一次启动 token 探测耗时（毫秒）；不是网关心跳 RTT。
+    connect_latency: Mutex<Option<Duration>>,
 }
 
 impl QqAdapter {
@@ -156,6 +160,8 @@ impl QqAdapter {
             reply: Mutex::new(None),
             reader: Mutex::new(None),
             subscribed: AtomicBool::new(false),
+            last_activity: Arc::new(Mutex::new(None)),
+            connect_latency: Mutex::new(None),
         })
     }
 
@@ -217,11 +223,20 @@ impl BotAdapter for QqAdapter {
 
     fn health(&self) -> hbot_bot::AdapterHealth {
         // 有被动回复端口 = `subscribe()` 已取到 token 并填好发送路径；网关连接由
-        // `QqClient` 自己监督重连，这里只报“发送路径是否就绪”。
+        // `QqClient` 自己监督重连，这里只报“发送路径是否就绪”。QQ 没有可读的
+        // WS 连接数（客户端内部私有），所以 `connections` 保持 `None`，不用 1
+        // 冒充“一条长连接”。
+        let endpoint = hbot_bot::sanitize_endpoint(self.config.api_base());
         if lock(&self.reply).is_some() {
             hbot_bot::AdapterHealth::connected("被动回复端口就绪，网关由客户端监督重连")
+                .with_endpoint(endpoint)
+                .with_last_activity(*lock(&self.last_activity))
+                .with_connect_latency(*lock(&self.connect_latency))
         } else {
             hbot_bot::AdapterHealth::disconnected("尚未订阅，未取得网关 token")
+                .with_endpoint(endpoint)
+                .with_last_activity(*lock(&self.last_activity))
+                .with_connect_latency(*lock(&self.connect_latency))
         }
     }
 
@@ -236,7 +251,9 @@ impl BotAdapter for QqAdapter {
         // 启动前探测：`bot_start` 走到这里时配置与数据库行都已就位，但**还没**开始消费
         // 事件。此刻探一次 access token，成功就继续；失败当场报错，让 `bot_start` 带着
         // 一句人话失败（而不是"启动成功 + 后台无限重连的 warn"）。
+        let probe_started = Instant::now();
         probe_startup(&self.config).await?;
+        *lock(&self.connect_latency) = Some(probe_started.elapsed());
 
         // 探测过了才连：配置错时不要留下半个后台监督任务。
         let mut client = QqClient::start(self.config.clone()).map_err(|error| {
@@ -252,8 +269,9 @@ impl BotAdapter for QqAdapter {
         *lock(&self.reply) = Some(Arc::new(client.sender()));
 
         let (tx, rx) = mpsc::channel::<PlatformEvent>(ADAPTER_EVENT_CAPACITY);
+        let last_activity = Arc::clone(&self.last_activity);
         let reader = tokio::spawn(async move {
-            read_events(&mut client, &tx).await;
+            read_events(&mut client, &tx, &last_activity).await;
             // 事件流结束（网关关闭 / 订阅者消失）：显式收尾。
             client.stop().await;
         });
@@ -277,10 +295,13 @@ impl BotAdapter for QqAdapter {
 
         // `send` 只回 `()`：回执里的 message_id / msg_seq 属于适配器层，进程里没有
         // 第二个消费者（outbox 记录的是我们自己的 OutboundId）。
-        dispatch_passive_reply(reply.as_ref(), &envelope)
-            .await
-            .map(|_receipt| ())
-            .map_err(|error| {
+        let sent = dispatch_passive_reply(reply.as_ref(), &envelope).await;
+        match sent {
+            Ok(_receipt) => {
+                *lock(&self.last_activity) = Some(Instant::now());
+                Ok(())
+            }
+            Err(error) => {
                 tracing::warn!(
                     outbound = %envelope.id,
                     conversation = %envelope.conversation_id,
@@ -288,8 +309,9 @@ impl BotAdapter for QqAdapter {
                     error = %error,
                     "qq 官方适配器发送失败"
                 );
-                error
-            })
+                Err(error)
+            }
+        }
     }
 }
 
@@ -526,8 +548,13 @@ fn passive_required(kind: ConversationKind) -> HbotError {
 /// 唯一的事件读者：独占 `QqClient` 的可变所有权，把归一化事件转成 [`PlatformEvent`]。
 ///
 /// 通道满了就在这里 await —— 这是**有意的背压**（§4.1：暂停读取，不丢消息）。
-async fn read_events(client: &mut QqClient, tx: &mpsc::Sender<PlatformEvent>) {
+async fn read_events(
+    client: &mut QqClient,
+    tx: &mpsc::Sender<PlatformEvent>,
+    last_activity: &Mutex<Option<Instant>>,
+) {
     while let Some(event) = client.next_event().await {
+        *lock(last_activity) = Some(Instant::now());
         let platform_event = platform_event_of(&event);
         if tx.send(platform_event).await.is_err() {
             // 订阅者消失（适配器被换掉 / supervisor 停了）：退出去收尾。

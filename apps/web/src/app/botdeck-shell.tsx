@@ -18,6 +18,8 @@ import type { HubPage } from '../features/hub/hub-pages'
 import { requestInlineEdit } from '../lib/inline-edit'
 import { applyTheme } from '../lib/theme'
 import { botDeckStyleVars, resolveBotDeckLayout } from '../lib/layout'
+import { openProject } from '../lib/project-actions'
+import { readRecentProjects } from '../lib/recent-projects'
 import { restoreSessionIfSameProject, startSessionPersistence } from '../lib/session-persistence'
 import { useDebugStore } from '../stores/debug-store'
 import { useDeviceStore } from '../stores/device-store'
@@ -66,9 +68,11 @@ export function BotDeckShell() {
   const layout = useWorkspaceStore((state) => state.layout)
   const theme = useWorkspaceStore((state) => state.theme)
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const autoReopenLastProject = useWorkspaceStore((state) => state.autoReopenLastProject)
   const projectDialog = useWorkspaceStore((state) => state.projectDialog)
   const loadTree = useWorkspaceStore((state) => state.loadTree)
   const toggleAgent = useWorkspaceStore((state) => state.toggleAgent)
+  const toggleSidebar = useWorkspaceStore((state) => state.toggleSidebar)
   const toggleBottomPanel = useWorkspaceStore((state) => state.toggleBottomPanel)
   const setBottomPanelTab = useWorkspaceStore((state) => state.setBottomPanelTab)
   const setSidebarView = useWorkspaceStore((state) => state.setSidebarView)
@@ -93,7 +97,10 @@ export function BotDeckShell() {
   const [studioSurface, setStudioSurface] = useState<StudioSurface>('workbench')
   const [paletteMode, setPaletteMode] = useState<PaletteMode | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [agentDrawerOpen, setAgentDrawerOpen] = useState(false)
   const noticeTimer = useRef<number | null>(null)
+  const reopenAttempted = useRef(false)
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === 'undefined' ? 1440 : window.innerWidth,
   )
@@ -108,6 +115,31 @@ export function BotDeckShell() {
 
   const resolved = resolveBotDeckLayout(layout, viewportWidth)
   const styleVars = botDeckStyleVars(resolved)
+
+  useEffect(() => {
+    if (!drawerOpen && !agentDrawerOpen) return
+    function handleKey(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        setDrawerOpen(false)
+        setAgentDrawerOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [drawerOpen, agentDrawerOpen])
+
+  // 拉宽到桌面布局时两个浮层都没有意义，立刻收回，避免它们继续盖住主区。
+  useEffect(() => {
+    if (!resolved.compact) {
+      setDrawerOpen(false)
+      setAgentDrawerOpen(false)
+    }
+  }, [resolved.compact])
+
+  // 换页面就收起 Agent 浮层；窄屏下它盖住主区，不能跟着跳到下一个页面。
+  useEffect(() => {
+    setAgentDrawerOpen(false)
+  }, [view, hubPage, studioPage, studioSurface])
 
   const notify = useCallback((message: string) => {
     setNotice(message)
@@ -138,6 +170,19 @@ export function BotDeckShell() {
     void restoreSessionIfSameProject()
     return stop
   }, [])
+
+  // 启动自动重开最近项目：只在用户显式打开偏好时做，且整次启动最多尝试一次。
+  // 失败不重试、不弹假成功：`openProject` 自己把原因写进状态栏，项目仍停在启动台。
+  useEffect(() => {
+    if (reopenAttempted.current) return
+    reopenAttempted.current = true
+    if (!autoReopenLastProject || projectRoot !== null) return
+    const last = readRecentProjects()[0]
+    if (!last) return
+    void openProject(last.path).catch(() => {
+      // 失败已由 openProject 上报；这里只负责不再重试。
+    })
+  }, [autoReopenLastProject, projectRoot])
 
   useEffect(() => {
     setDebugBotId(runBotId)
@@ -182,6 +227,7 @@ export function BotDeckShell() {
   })
 
   function handleMode(next: ShellMode): void {
+    setDrawerOpen(false)
     if (next === 'run') setView('hub')
     else {
       setView('studio')
@@ -190,27 +236,32 @@ export function BotDeckShell() {
   }
 
   function handleHubPage(next: HubPage): void {
+    setDrawerOpen(false)
     setHubPage(next)
     setView('hub')
   }
 
   function handleStudioHome(): void {
+    setDrawerOpen(false)
     setView('studio')
     setStudioPage('overview')
     setStudioSurface('workbench')
   }
 
   function handleStudioPage(next: StudioPage): void {
+    setDrawerOpen(false)
     setView('studio')
     setStudioPage(next)
   }
 
   function handleProject(): void {
+    setDrawerOpen(false)
     setView('project')
     setStudioSurface('workbench')
   }
 
   function handleCode(path?: string): void {
+    setDrawerOpen(false)
     setView('code')
     setSidebarView('explorer')
     toggleBottomPanel(false)
@@ -218,17 +269,47 @@ export function BotDeckShell() {
   }
 
   function handleCodeTool(tab: Parameters<typeof setBottomPanelTab>[0]): void {
+    setDrawerOpen(false)
     setBottomPanelTab(tab)
     toggleBottomPanel(false)
   }
 
   function handleSurface(next: StudioSurface): void {
+    setDrawerOpen(false)
     setStudioSurface(next)
     setView('project')
   }
 
+  function handleToggleAgent(): void {
+    if (!resolved.compact) {
+      toggleAgent()
+      return
+    }
+    // 窄屏只有一个浮层：打开 Agent 底 drawer 时先收起导航，避免两块遮罩叠在一起。
+    setDrawerOpen(false)
+    setAgentDrawerOpen((open) => !open)
+  }
+
+  function handleToggleSidebar(): void {
+    setAgentDrawerOpen(false)
+    if (!resolved.compact) {
+      toggleSidebar()
+      return
+    }
+    // 抽屉是临时覆盖层，不写回“用户把侧栏收起来了”的持久偏好。
+    setDrawerOpen((open) => !open)
+  }
+
   return (
-    <div className="bd-shell" style={styleVars} data-shell="botdeck" data-view={view} data-agent={resolved.agentVisible ? 'on' : 'off'}>
+    <div
+      className="bd-shell"
+      style={styleVars}
+      data-shell="botdeck"
+      data-view={view}
+      data-compact={resolved.compact ? 'on' : 'off'}
+      data-agent={resolved.agentVisible ? 'on' : 'off'}
+      data-agent-drawer={agentDrawerOpen ? 'on' : 'off'}
+    >
       <BotDeckHeader
         view={view}
         hubPage={hubPage}
@@ -236,11 +317,27 @@ export function BotDeckShell() {
         onOpenPalette={() => setPaletteMode('commands')}
         onStudioHome={handleStudioHome}
         onProject={handleProject}
-        onToggleAgent={() => toggleAgent()}
+        onToggleAgent={handleToggleAgent}
+        onToggleSidebar={handleToggleSidebar}
+        compact={resolved.compact}
+        agentOpen={agentDrawerOpen}
       />
 
-      {resolved.sidebarVisible ? (
+      {resolved.compact && (drawerOpen || agentDrawerOpen) ? (
+        <button
+          type="button"
+          className="bd-drawer-backdrop"
+          aria-label={agentDrawerOpen ? '关闭 Agent 面板遮罩' : '关闭导航抽屉'}
+          onClick={() => {
+            setDrawerOpen(false)
+            setAgentDrawerOpen(false)
+          }}
+        />
+      ) : null}
+
+      {(resolved.compact ? drawerOpen : resolved.sidebarVisible) ? (
         <BotDeckSidebar
+          overlay={resolved.compact}
           view={view}
           hubPage={hubPage}
           studioPage={studioPage}
@@ -285,8 +382,13 @@ export function BotDeckShell() {
         </ErrorBoundary>
       </main>
 
-      {resolved.agentVisible ? (
-        <aside className="bd-agent" aria-label="Agent 栏">
+      {(resolved.agentVisible || (resolved.compact && agentDrawerOpen)) ? (
+        <aside
+          className={resolved.compact ? 'bd-agent bd-agent--sheet' : 'bd-agent'}
+          aria-label="Agent 栏"
+          role={resolved.compact ? 'dialog' : undefined}
+          aria-modal={resolved.compact ? true : undefined}
+        >
           <ErrorBoundary name="Agent">
             <AgentPanel />
           </ErrorBoundary>

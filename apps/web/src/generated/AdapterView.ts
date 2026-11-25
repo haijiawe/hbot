@@ -6,7 +6,9 @@
  * `connected` 来自适配器自报的 [`hbot_bot::AdapterHealth`]：`true` 已连上、`false`
  * 明确断开、`null` 表示这个平台没有连接概念。`detail` 是一行脱敏说明。
  *
- * 心跳 / 连接数 / 凭据内容仍**没有来源**：这些在适配器私有实现里，核心不伪造。
+ * 可观测字段按适配器能力出现：OneBot 能报端点、连接数与握手耗时，QQ 只能报
+ * 端点与握手耗时，local 一个都没有。`null` 是“不适用/没读到”，不是 0，也不是
+ * 凭据；任何端点进这里之前都先脱敏。
  */
 
 import type { BotId } from "./BotId";
@@ -31,4 +33,20 @@ connected: boolean | null,
 /**
  * 脱敏的诊断说明。
  */
-detail: string | null, };
+detail: string | null, 
+/**
+ * 脱敏后的平台端点（不含 userinfo / query / token）；没有端点概念时为 `null`。
+ */
+endpoint: string | null, 
+/**
+ * 当前活连接数；`null` 表示该平台没有这个读数，不是 0。
+ */
+connections: number | null, 
+/**
+ * 距离最近一次入站或成功出站的秒数；启动后还没活动过就是 `null`。
+ */
+lastActivityAgeSec: number | null, 
+/**
+ * 最近一次连接/探测耗时（毫秒）；不是实时网络 RTT。
+ */
+connectLatencyMs: number | null, };

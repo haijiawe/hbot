@@ -779,6 +779,7 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
         status: BotStatus::Running,
         started_at: Some(at()),
         uptime_sec: Some(42),
+        host_pid: Some(4321),
         queue_depth: Some(3),
         startup_steps: vec!["reading".to_string()],
         consecutive_failures: Some(0),
@@ -799,6 +800,7 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
             "botId",
             "consecutiveFailures",
             "degraded",
+            "hostPid",
             "name",
             "outboxFailed",
             "outboxRetried",
@@ -822,6 +824,7 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
             "status": "running",
             "startedAt": AT,
             "uptimeSec": 42,
+            "hostPid": 4321,
             "queueDepth": 3,
             "startupSteps": ["reading"],
             "consecutiveFailures": 0,
@@ -1007,6 +1010,10 @@ fn adapter_view_wire_shape_is_exact() {
         platform: "onebot11".to_string(),
         connected: Some(true),
         detail: Some("动作句柄就绪".to_string()),
+        endpoint: Some("ws://127.0.0.1:3001/".to_string()),
+        connections: Some(1),
+        last_activity_age_sec: None,
+        connect_latency_ms: Some(12),
     };
     let value = serde_json::to_value(&view).expect("ser");
     assert_eq!(
@@ -1017,6 +1024,10 @@ fn adapter_view_wire_shape_is_exact() {
             "platform": "onebot11",
             "connected": true,
             "detail": "动作句柄就绪",
+            "endpoint": "ws://127.0.0.1:3001/",
+            "connections": 1,
+            "lastActivityAgeSec": null,
+            "connectLatencyMs": 12,
         }),
         "AdapterView 的键集是契约"
     );

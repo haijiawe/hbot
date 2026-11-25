@@ -2,7 +2,7 @@
  * debugStore：断点（含条件）、暂停现场、调试命令的发起方。
  *
  * 职责边界（docs/06-ide.md §8、AGENTS.md §0.11）：只拥有"调试"这一块状态，**不 import
- * 任何其他 store**。botId 由外壳 `app/App.tsx` 从 runStore 注入；事件由
+ * 任何其他 store**。botId 由外壳 `app/botdeck-shell.tsx` 从 runStore 注入；事件由
  * `app/use-core-events.ts` 这一处扇出 —— 两个 store 之间没有直接引用。
  *
  * 断点同步照契约（docs/02-architecture.md §6.5.1）：

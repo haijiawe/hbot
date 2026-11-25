@@ -39,6 +39,8 @@ export interface WorkspacePrefs {
   layout: LayoutState
   sidebarView: SidebarView
   bottomPanelTab: BottomPanelTab
+  /** 启动时自动打开最近项目；默认关闭（显式 opt-in，不让首次启动就动磁盘）。 */
+  autoReopenLastProject: boolean
 }
 
 export const DEFAULT_WORKSPACE_PREFS: WorkspacePrefs = {
@@ -47,6 +49,7 @@ export const DEFAULT_WORKSPACE_PREFS: WorkspacePrefs = {
   layout: DEFAULT_LAYOUT,
   sidebarView: 'home',
   bottomPanelTab: 'logs',
+  autoReopenLastProject: false,
 }
 
 const SIDEBAR_VIEWS: readonly SidebarView[] = [
@@ -114,6 +117,8 @@ export function sanitizePrefs(raw: unknown): WorkspacePrefs {
     },
     sidebarView: sidebarView ?? DEFAULT_WORKSPACE_PREFS.sidebarView,
     bottomPanelTab: bottomPanelTab ?? DEFAULT_WORKSPACE_PREFS.bottomPanelTab,
+    // 只有明确的 `true` 才打开：老存档没有这个字段，不能因为 `undefined` 就自动动磁盘。
+    autoReopenLastProject: raw.autoReopenLastProject === true,
   }
 }
 

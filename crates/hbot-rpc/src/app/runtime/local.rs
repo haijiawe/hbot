@@ -67,6 +67,8 @@ pub struct LocalAdapter {
     events_tx: Mutex<Option<mpsc::Sender<PlatformEvent>>>,
     /// 已经订阅过的标记（订阅只能发生一次）。
     subscribed: AtomicBool,
+    /// 最近一次成功处理后出站的时刻；本地平台没有网络活动，这是唯一有意义的“活动”。
+    last_activity: Mutex<Option<std::time::Instant>>,
 }
 
 impl LocalAdapter {
@@ -87,6 +89,7 @@ impl LocalAdapter {
             clock,
             events_tx: Mutex::new(None),
             subscribed: AtomicBool::new(false),
+            last_activity: Mutex::new(None),
         }
     }
 }
@@ -98,10 +101,14 @@ impl BotAdapter for LocalAdapter {
     }
 
     fn health(&self) -> hbot_bot::AdapterHealth {
+        // 本地试跑不连平台：没有端点、没有连接数、没有握手耗时。这些字段保持
+        // `None`，UI 显示“不适用”，而不是编一个 `127.0.0.1` 或 `connections: 1`。
         if self.subscribed.load(Ordering::SeqCst) {
             hbot_bot::AdapterHealth::connected("本地试跑通道已订阅，不连任何平台")
+                .with_last_activity(*lock(&self.last_activity))
         } else {
             hbot_bot::AdapterHealth::disconnected("尚未订阅本地试跑通道")
+                .with_last_activity(*lock(&self.last_activity))
         }
     }
 
@@ -155,6 +162,7 @@ impl BotAdapter for LocalAdapter {
                 outbound = %envelope.id,
                 "local 适配器收到空回复：没有可写入的 [reply] 行"
             );
+            *lock(&self.last_activity) = Some(std::time::Instant::now());
             return Ok(());
         }
 
@@ -167,6 +175,7 @@ impl BotAdapter for LocalAdapter {
             lines,
         )
         .await;
+        *lock(&self.last_activity) = Some(std::time::Instant::now());
 
         tracing::debug!(
             bot = %self.bot_id,

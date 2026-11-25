@@ -232,6 +232,7 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
             </header>
             <dl className="bd-detail-metrics">
               <div><dt>运行时长</dt><dd>{formatDuration(runtime?.uptimeSec)}</dd></div>
+              <div><dt>宿主 PID</dt><dd>{metric(runtime?.hostPid)}</dd></div>
               <div><dt>队列深度</dt><dd>{metric(runtime?.queueDepth)}</dd></div>
               <div><dt>启动步数</dt><dd>{runtime ? String(runtime.startupSteps.length) : '—'}</dd></div>
               <div><dt>连续失败</dt><dd>{metric(runtime?.consecutiveFailures)}</dd></div>
@@ -243,6 +244,9 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
             </dl>
             <p className="bd-note">
               启动于 {runtime?.startedAt ? formatTime(runtime.startedAt) : '—'} · 更新于 {formatTime(bot.updatedAt)}
+              {runtime?.hostPid !== null && runtime?.hostPid !== undefined
+                ? ` · 与宿主同进程（PID ${runtime.hostPid}），不是每 Bot 独立进程`
+                : ''}
             </p>
           </section>
 

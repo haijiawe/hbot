@@ -72,12 +72,24 @@ impl AdapterSubscription {
 ///
 /// `connected: None` 表示**这个适配器没有连接状态可报**（例如只写 run log 的本地
 /// 试跑），不是 `false`。`detail` 是给人看的一行说明，不要放 token / cookie。
+///
+/// 可观测字段同样是“能报就报，不能报就 None”：没有端口概念的适配器不要编一个
+/// 假端口，没有独立连接的本地试跑不要报 `connections: Some(1)`。UI 按 `None`
+/// 显示“不适用”，而不是把它当成 0。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AdapterHealth {
     /// `Some(true)` 已连上平台；`Some(false)` 明确断开；`None` 没有这个概念。
     pub connected: Option<bool>,
     /// 诊断说明（例如“已订阅，动作句柄就绪”）；不含凭据。
     pub detail: Option<String>,
+    /// 脱敏后的平台端点（scheme + host + path，不含 userinfo / query / token）。
+    pub endpoint: Option<String>,
+    /// 当前活连接数。没有连接概念时为 `None`，不要用 0 冒充“不支持”。
+    pub connections: Option<u32>,
+    /// 距离最近一次入站或成功出站的秒数；启动后还没活动过就是 `None`。
+    pub last_activity_age_sec: Option<u64>,
+    /// 最近一次连接/探测耗时（毫秒）；只测到这里，不代表当前网络 RTT。
+    pub connect_latency_ms: Option<u64>,
 }
 
 impl AdapterHealth {
@@ -91,6 +103,7 @@ impl AdapterHealth {
         Self {
             connected: Some(true),
             detail: Some(detail.into()),
+            ..Self::default()
         }
     }
 
@@ -99,8 +112,55 @@ impl AdapterHealth {
         Self {
             connected: Some(false),
             detail: Some(detail.into()),
+            ..Self::default()
         }
     }
+
+    /// 附上脱敏端点；调用方负责先去掉 query / userinfo / token。
+    pub fn with_endpoint(mut self, endpoint: impl Into<String>) -> Self {
+        let endpoint = endpoint.into();
+        if !endpoint.trim().is_empty() {
+            self.endpoint = Some(endpoint);
+        }
+        self
+    }
+
+    /// 附上当前连接数；`None` 表示该平台没有这个读数。
+    pub fn with_connections(mut self, connections: Option<u32>) -> Self {
+        self.connections = connections;
+        self
+    }
+
+    /// 用“最近一次活动时刻”折算秒数；`None` 表示从未活动。
+    pub fn with_last_activity(mut self, at: Option<std::time::Instant>) -> Self {
+        self.last_activity_age_sec = at.map(|at| at.elapsed().as_secs());
+        self
+    }
+
+    /// 最近一次连接/探测耗时。
+    pub fn with_connect_latency(mut self, elapsed: Option<std::time::Duration>) -> Self {
+        self.connect_latency_ms =
+            elapsed.map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX));
+        self
+    }
+}
+
+/// 把 WebSocket / HTTP 端点脱敏成“可展示”的形态：丢掉 userinfo、query 与 fragment。
+///
+/// 为什么不能直接把配置里的 `ws_url` 交给 UI：OneBot 的 URL 可能写成
+/// `ws://user:token@host:3001/?access_token=…`，渲染一次就等于把凭据写进 DOM。
+/// 这里只保留 `scheme://host[:port]/path`。
+pub fn sanitize_endpoint(raw: &str) -> String {
+    let base = raw.split(['?', '#']).next().unwrap_or(raw).trim();
+    let Some((scheme, rest)) = base.split_once("://") else {
+        return base.to_owned();
+    };
+    let (authority, path) = match rest.split_once('/') {
+        Some((authority, path)) => (authority, format!("/{path}")),
+        None => (rest, String::new()),
+    };
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    format!("{scheme}://{host}{path}")
 }
 
 /// 平台适配器：一个 bot 一个实例，订阅入站、发送出站。
@@ -129,4 +189,41 @@ pub trait BotAdapter: Send + Sync + 'static {
 
     /// 发送一条出站消息；返回 `Err` 由 outbox 决定重试/死信。
     async fn send(&self, envelope: OutboundEnvelope) -> Result<(), HbotError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_endpoint_drops_userinfo_query_and_fragment() {
+        let raw = "ws://bot:secret-token@127.0.0.1:3001/?access_token=abc#frag";
+        assert_eq!(sanitize_endpoint(raw), "ws://127.0.0.1:3001/");
+        assert!(!sanitize_endpoint(raw).contains("secret-token"));
+        assert!(!sanitize_endpoint(raw).contains("abc"));
+    }
+
+    #[test]
+    fn sanitize_endpoint_keeps_plain_host_and_path() {
+        assert_eq!(
+            sanitize_endpoint("https://api.sgroup.qq.com/gateway"),
+            "https://api.sgroup.qq.com/gateway"
+        );
+        assert_eq!(sanitize_endpoint("127.0.0.1:3001"), "127.0.0.1:3001");
+    }
+
+    #[test]
+    fn health_builders_do_not_fake_missing_signals() {
+        let unknown = AdapterHealth::unknown();
+        assert_eq!(unknown.connections, None);
+        assert_eq!(unknown.endpoint, None);
+
+        let health = AdapterHealth::connected("已连接")
+            .with_endpoint("ws://127.0.0.1:3001/")
+            .with_connections(Some(1))
+            .with_connect_latency(Some(std::time::Duration::from_millis(42)));
+        assert_eq!(health.connections, Some(1));
+        assert_eq!(health.connect_latency_ms, Some(42));
+        assert_eq!(health.last_activity_age_sec, None);
+    }
 }

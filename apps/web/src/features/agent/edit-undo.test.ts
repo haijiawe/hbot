@@ -20,7 +20,7 @@ const core = vi.hoisted(() => {
   const disk = new Map<string, string>()
   /** 核心落盘之后磁盘应该是什么（测试按预期登记；假核心照抄）。 */
   const applied = new Map<string, string>()
-  const commands: { type: string; path?: string }[] = []
+  const commands: { type: string; path?: string; acceptHunks?: number[] }[] = []
   return { disk, applied, commands }
 })
 
@@ -282,6 +282,43 @@ describe('一次应用 = 一个 undo 组', () => {
     // 否则用户会以为磁盘也退回去了，下一次保存又把应用后的文本写一遍。
     expect(undoneState.saved['src/a.ts']).toBe('x\nY')
     expect(undoneState.tabs[0]?.dirty).toBe(true)
+  })
+})
+
+describe('逐块接受：没勾的块不写盘、也不进缓冲区', () => {
+  it('⑧ 只勾第二块：edit.apply 的 acceptHunks 只有 [1]，文本只发生这一处变化', async () => {
+    const before = 'a\nb\nc\nd'
+    const partial = 'a\nb\nc\nD'
+    const model = openInEditor('src/a.ts', before)
+    core.disk.set('src/a.ts', before)
+    core.applied.set('src/a.ts', partial)
+    ingestDiff('edit-8', [
+      { path: 'src/a.ts', hunks: [hunk(0, 2, 'b', 'B'), hunk(1, 4, 'd', 'D')] },
+    ])
+
+    await acceptEditInEditor([1])
+
+    const applyCommands = core.commands.filter((command) => command.type === 'edit.apply')
+    expect(applyCommands).toHaveLength(1)
+    expect((applyCommands[0] as { acceptHunks?: number[] }).acceptHunks).toEqual([1])
+    expect(model.getValue()).toBe(partial)
+    expect(useWorkspaceStore.getState().contents['src/a.ts']).toBe(partial)
+    // 未勾选的第一块没有混进模型历史：一次应用仍只有一个 undo 组。
+    expect(model.groups).toHaveLength(1)
+    expect(model.undo()).toBe(true)
+    expect(model.getValue()).toBe(before)
+  })
+
+  it('⑨ 一块都不勾时不派发 edit.apply：卡片留在 pending，可重新勾选', async () => {
+    openInEditor('src/a.ts', 'a\nb')
+    core.disk.set('src/a.ts', 'a\nb')
+    ingestDiff('edit-9', [{ path: 'src/a.ts', hunks: [hunk(0, 2, 'b', 'B')] }])
+
+    await acceptEditInEditor([])
+
+    expect(core.commands.filter((command) => command.type === 'edit.apply')).toHaveLength(0)
+    expect(useAgentStore.getState().edit?.status).toBe('pending')
+    expect(useAgentStore.getState().error).toContain('没有任何一块')
   })
 })
 

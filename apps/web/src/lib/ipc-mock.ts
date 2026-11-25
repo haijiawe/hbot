@@ -1157,6 +1157,10 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
           platform: BOT_PLATFORM,
           connected: running,
           detail: running ? 'mock 适配器已订阅' : '未启动：本进程没有活的适配器实例',
+          endpoint: null,
+          connections: null,
+          lastActivityAgeSec: running ? 12 : null,
+          connectLatencyMs: null,
         },
       ]
     }

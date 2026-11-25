@@ -2,7 +2,7 @@
  * 设备能力会话的状态（docs/09-device-capability.md §7 状态机 / §8 契约）。
  *
  * 三条纪律，和 `debug-store.ts` 同一个口径：
- * 1. **不 import 其它 store**（AGENTS.md §0.11）：`botId` 由 `app/App.tsx` 从 runStore 注入，
+ * 1. **不 import 其它 store**（AGENTS.md §0.11）：`botId` 由 `app/botdeck-shell.tsx` 从 runStore 注入，
  *    核心事件由 `app/use-core-events.ts` 扇出到 `ingestEvent`。
  * 2. **事件是唯一真相**（AGENTS.md §0.9 / docs/06-ide.md §1）：`revoke` / `grant` 只发命令，
  *    状态一律等 `device.status` 事件（`grant` 的返回值是"这次授权的结果"，用它覆盖 status 是

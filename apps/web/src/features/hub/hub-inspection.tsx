@@ -162,19 +162,19 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
                     const risky = bot.recentErrors > 0 || (bot.consecutiveFailures ?? 0) > 0
                     return (
                       <tr key={bot.botId} className={risky ? 'bd-table__row--risky' : undefined}>
-                        <td>
+                        <td data-label="Bot">
                           <b>{bot.name}</b>
                           <small>{platformLabel(bot.platform)}</small>
                         </td>
-                        <td>
+                        <td data-label="状态">
                           <span className={statusDotClass(bot.status)} aria-hidden="true" />
                           {BOT_STATUS_LABEL[bot.status]}
                           {bot.degraded === true ? <em className="bd-tag bd-tag--warn">降级</em> : null}
                         </td>
-                        <td>{bot.uptimeSec === null ? '—' : formatDuration(bot.uptimeSec)}</td>
-                        <td>{bot.queueDepth ?? '—'}</td>
-                        <td>{bot.consecutiveFailures ?? '—'}</td>
-                        <td>
+                        <td data-label="运行时长">{bot.uptimeSec === null ? '—' : formatDuration(bot.uptimeSec)}</td>
+                        <td data-label="队列">{bot.queueDepth ?? '—'}</td>
+                        <td data-label="连续失败">{bot.consecutiveFailures ?? '—'}</td>
+                        <td data-label="最近日志">
                           <span className={bot.recentErrors > 0 ? 'bd-num bd-num--bad' : 'bd-num'}>
                             错误 {bot.recentErrors}
                           </span>
@@ -182,8 +182,8 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
                             警告 {bot.recentWarnings} · 共 {bot.recentLogs}
                           </small>
                         </td>
-                        <td>{bot.lastLogAt === null ? '—' : formatTime(bot.lastLogAt)}</td>
-                        <td>
+                        <td data-label="最近活动">{bot.lastLogAt === null ? '—' : formatTime(bot.lastLogAt)}</td>
+                        <td data-label="告警">
                           {bot.alertPhase === 'clear' ? (
                             <span className="bd-note">—</span>
                           ) : (
@@ -229,7 +229,7 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
                             </div>
                           )}
                         </td>
-                        <td>
+                        <td data-label="操作">
                           {bot.status === 'running' ? (
                             <span className="bd-note">运行中</span>
                           ) : (
@@ -255,7 +255,7 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
             口径：<code>failing</code> = 连续失败 &gt; 0 或窗口内有 <code>error</code> 行；
             「确认 / 静默」写入 SQLite，不改变 <code>failing</code> 计数；新的 error 会把告警重新打开。
             「重启」只对没在跑的 Bot 出现（运行中的 `bot_start` 是冲突）；没有自动恢复。
-            适配器心跳、连接数、PID / 端口 / 延迟仍没有核心来源，这页不显示。
+            适配器心跳、单 Bot PID / 端口 / 延迟仍没有核心读模型，这页不显示；连接数只在「平台接入」按适配器真实信号展示。
             <button type="button" className="bd-link" onClick={() => onNavigate('logs')}>
               看原始日志
             </button>

@@ -244,7 +244,7 @@ export function AgentPanel() {
         <DiffCard
           edit={edit}
           dirtyPaths={dirtyPaths}
-          onAccept={() => void acceptEditInEditor()}
+          onAccept={(selectedHunks) => void acceptEditInEditor(selectedHunks)}
           onReject={() => void rejectEdit()}
           onUndo={() => void undoEditInEditor()}
         />

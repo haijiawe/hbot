@@ -84,7 +84,7 @@ describe('EmptyProject', () => {
 })
 
 describe('HubPlatforms', () => {
-  it('平台卡只把 supervisor 事件订阅与真实运行指标画出来，不画假心跳', () => {
+  it('平台卡只把 supervisor 事件订阅与真实运行指标画出来，不画假心跳', async () => {
     useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
     useRunStore.setState({
       bots: [
@@ -114,7 +114,10 @@ describe('HubPlatforms', () => {
 
     expect(screen.getByText(/2 个 Bot · 1 个订阅中/)).toBeTruthy()
     expect(screen.getByText(/订阅中 · 1 分 · 队列 2/)).toBeTruthy()
-    expect(screen.getByText(/心跳 \/ 连接数 \/ 凭据仍没有核心来源/)).toBeTruthy()
+    expect(screen.getByText(/端点只显示脱敏后的/)).toBeTruthy()
+    expect(await screen.findAllByText(/连接数 —/)).toHaveLength(2)
+    expect(screen.getAllByText(/最近活动 —/)).toHaveLength(2)
+    expect(screen.getAllByText(/没有这个/)).toHaveLength(2)
   })
 })
 

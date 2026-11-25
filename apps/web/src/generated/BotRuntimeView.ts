@@ -41,6 +41,13 @@ startedAt: Timestamp | null,
  */
 uptimeSec: number | null, 
 /**
+ * 承载这个 Bot 的宿主进程 PID；未运行时为 `null`。
+ *
+ * **不是每 Bot 独立进程**：所有 Bot 都在同一个 hbot 宿主里跑（QuickJS isolate
+ * 隔离，不是进程隔离），所以同时运行的多个 Bot 会看到同一个 PID。
+ */
+hostPid?: number, 
+/**
  * 会话队列当前深度；未运行时为 `null`（0 是"在跑但队列空"，不是"没跑"）。
  */
 queueDepth: number | null, 
