@@ -1315,3 +1315,14 @@ Windows Update 替换 `ntdll` / `kernel32` / `cmd.exe` 后挂起重启；但
 
 规则：任何“加密失败 → 用明文顶上”的分支都等于把保护静默降级；要降级必须让
 `HostSettingsView.apiKeyStorage` 与 UI 文案同时说清。
+
+## 175. 后台合并写：取快照和置 `writing` 必须在同一把锁里
+
+`SessionWriter` 的 `flush()` 判据是 `pending.is_some() || writing`。如果写线程先把
+`pending` 取走、释放锁，再另取一次锁置 `writing = true`，中间就有一道缝：此时
+`end_turn` 的 `flush_async` 会看到 `pending=None && writing=false` 直接返回，随后
+同步写最终状态；写线程再把旧快照落盘，最终文件回退到旧工具卡。
+
+正确做法是在同一把 `Mutex` 里 `take()` 并置 `writing=true`，再离开锁做
+序列化/DPAPI/磁盘写。`drop` 侧同理：先 `flush_timeout`，再 `stop`，等待有上限
+（坑 19）。回归测试 `end_turn_flushes_tool_snapshot_before_final_write` 钉住这条。

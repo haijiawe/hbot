@@ -19,7 +19,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use hbot_agent::{CancellationToken, ChatMessage};
 use hbot_core::{Clock, HbotError, SessionId, SystemClock, Timestamp, ToolCall};
@@ -80,14 +81,19 @@ struct SessionInner {
 
 /// 一个 Agent 会话。
 ///
-/// 有 `persist_path` 时，每次 `begin_turn` / `end_turn` 都把「历史 + 工具卡 +
-/// 标题 + 时间」写成 `<data_dir>/agent_sessions/<session_id>.json`。文件在
-/// `.hbot/` 里，`AppState::open` 会给该目录写自忽略文件；密钥仍只放在
-/// `agent.json`，不写进会话文件。
+/// 有 `persist_path` 时，`begin_turn` / `end_turn` 把「历史 + 工具卡 + 标题 +
+/// 时间」同步写成 `<data_dir>/agent_sessions/<session_id>.json`；回合内的
+/// `record_tool` 走异步合并写，只保留最新快照。文件在 `.hbot/` 里，
+/// `AppState::open` 会给该目录写自忽略文件；密钥仍只放在 `agent.json`，
+/// 不写进会话文件。
 pub struct SessionState {
     id: SessionId,
     inner: Mutex<SessionInner>,
     persist_path: Option<PathBuf>,
+    /// 工具卡更新的异步写线程；第一次 `record_tool` 时才创建。
+    writer: Mutex<Option<SessionWriter>>,
+    /// 同步写与删除的互斥门：删除不能在同步写进行中把文件删掉后被写回来。
+    write_gate: Mutex<()>,
     /// 删除后的墓碑：在跑的任务还持有 `Arc`，不能在收尾时把刚删掉的文件写回来。
     deleted: AtomicBool,
     clock: Arc<dyn Clock>,
@@ -123,6 +129,167 @@ impl PersistedSession {
             tools: inner.tools.clone(),
             last_turn_cancelled: inner.last_turn_cancelled,
         }
+    }
+}
+
+/// 异步落盘队列状态。只保存**最新一份**快照：工具卡连续更新时，旧快照直接丢掉，
+/// 不必把每一版都序列化后排队。写入仍由单线程顺序完成，不会出现两版乱序。
+struct SessionWriterState {
+    pending: Option<PersistedSession>,
+    writing: bool,
+    stop: bool,
+    finished: bool,
+}
+
+struct SessionWriterShared {
+    state: Mutex<SessionWriterState>,
+    wake: Condvar,
+}
+
+/// 一个会话的异步写线程。
+///
+/// `begin_turn` / `end_turn` 仍同步写（回合边界必须落盘）；只有 `record_tool`
+/// 走这里。工具调用密集时，多次更新会合并成最后一次快照，避免整份历史被
+/// DPAPI 加密很多遍。
+struct SessionWriter {
+    shared: Arc<SessionWriterShared>,
+}
+
+impl SessionWriter {
+    fn new(path: PathBuf) -> Option<Self> {
+        let shared = Arc::new(SessionWriterShared {
+            state: Mutex::new(SessionWriterState {
+                pending: None,
+                writing: false,
+                stop: false,
+                finished: false,
+            }),
+            wake: Condvar::new(),
+        });
+        let thread_shared = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("hbot-session-writer".to_owned())
+            .spawn(move || writer_loop(path, thread_shared))
+            .ok()?;
+        Some(Self { shared })
+    }
+
+    /// 提交一份最新快照；旧快照被覆盖，不等磁盘。
+    fn enqueue(&self, payload: PersistedSession) {
+        let mut state = lock(&self.shared.state);
+        if state.stop || state.finished {
+            return;
+        }
+        state.pending = Some(payload);
+        self.shared.wake.notify_one();
+    }
+
+    /// 等到所有已提交快照都写完（回合边界同步落盘前调用）。
+    fn flush(&self) {
+        let mut state = lock(&self.shared.state);
+        while state.pending.is_some() || state.writing {
+            if state.finished {
+                return;
+            }
+            state = self
+                .shared
+                .wake
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// Drop 里的等待必须有上限（见坑 19）；超时就放弃等待，但仍停线程。
+    fn flush_timeout(&self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        let mut state = lock(&self.shared.state);
+        while state.pending.is_some() || state.writing {
+            if state.finished {
+                return;
+            }
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                return;
+            };
+            let (next, result) = self
+                .shared
+                .wake
+                .wait_timeout(state, remaining)
+                .unwrap_or_else(PoisonError::into_inner);
+            state = next;
+            if result.timed_out() && (state.pending.is_some() || state.writing) {
+                return;
+            }
+        }
+    }
+
+    fn stop(&self) {
+        let mut state = lock(&self.shared.state);
+        state.stop = true;
+        self.shared.wake.notify_all();
+    }
+}
+
+impl Drop for SessionWriter {
+    fn drop(&mut self) {
+        // 正常关会话时把最后一份写完；最坏 2 秒，绝不无限等。
+        self.flush_timeout(Duration::from_secs(2));
+        self.stop();
+    }
+}
+
+fn writer_loop(path: PathBuf, shared: Arc<SessionWriterShared>) {
+    loop {
+        let payload = {
+            let mut state = lock(&shared.state);
+            while state.pending.is_none() && !state.stop {
+                state = shared
+                    .wake
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+            if state.stop && state.pending.is_none() {
+                state.finished = true;
+                shared.wake.notify_all();
+                return;
+            }
+            // 必须在同一把锁里把 pending 取走并置 writing，否则 flush 可能
+            // 在“已取走、还没置 writing”的缝隙里返回，让同步写和旧快照倒序。
+            state.writing = true;
+            match state.pending.take() {
+                Some(payload) => payload,
+                None => {
+                    // 理论上等待条件已保证有快照；这里只做防御，不 panic。
+                    state.writing = false;
+                    shared.wake.notify_all();
+                    continue;
+                }
+            }
+        };
+
+        let result = serde_json::to_vec_pretty(&payload)
+            .map_err(|error| HbotError::internal(format!("序列化 Agent 会话失败：{error}")))
+            .and_then(|bytes| encode_session(&bytes))
+            .and_then(|bytes| {
+                write_atomic(&path, &bytes).map_err(|error| {
+                    HbotError::internal(format!(
+                        "写 Agent 会话文件 `{}` 失败：{error}",
+                        path.display()
+                    ))
+                })
+            });
+        if let Err(error) = result {
+            // 异步写不能把回合搞崩；留痕，下一次同步写会重试。
+            tracing::warn!(path = %path.display(), %error, "异步写 Agent 会话文件失败");
+        }
+
+        let mut state = lock(&shared.state);
+        state.writing = false;
+        if state.stop && state.pending.is_none() {
+            state.finished = true;
+            shared.wake.notify_all();
+            return;
+        }
+        shared.wake.notify_all();
     }
 }
 
@@ -216,6 +383,8 @@ impl SessionState {
                 last_turn_cancelled,
             }),
             persist_path,
+            writer: Mutex::new(None),
+            write_gate: Mutex::new(()),
             deleted: AtomicBool::new(false),
             clock,
         }
@@ -283,6 +452,10 @@ impl SessionState {
     }
 
     /// 记一条工具卡；同一 call id 只保留最新一条。
+    ///
+    /// 工具卡是回合内的高频更新，走异步合并写：连续多次更新只保留最新一份
+    /// 快照，由后台线程做 DPAPI 密封和原子替换。回合结束时 `persist` 会先
+    /// `flush_async`，再同步写最终历史，所以最终文件不会落后于内存。
     pub fn record_tool(&self, call: ToolCall) {
         let mut inner = lock(&self.inner);
         if let Some(existing) = inner.tools.iter_mut().find(|item| item.id == call.id) {
@@ -291,7 +464,7 @@ impl SessionState {
             inner.tools.push(call);
         }
         inner.updated_at = self.clock.now();
-        self.persist(&inner);
+        self.persist_tool_update(&inner);
     }
 
     /// 是否有一轮正在跑。
@@ -376,12 +549,20 @@ impl SessionState {
         }
     }
 
+    /// 会话文件同步写。回合边界（`begin_turn` / `end_turn`）和旧明文迁移用它，
+    /// 保证回合状态在返回前已经落盘；异步工具卡快照先写完，避免旧快照覆盖新状态。
     fn persist(&self, inner: &SessionInner) {
         let Some(path) = &self.persist_path else {
             return;
         };
         // 被删除的会话不再写回：删除时在跑的回合还持有 Arc，收尾时的
         // `end_turn` 会把文件重新创建出来（用户看到"删了又回来"）。
+        if self.deleted.load(Ordering::Acquire) {
+            return;
+        }
+        self.flush_async();
+        // 删除路径也拿同一把门；先 flush 再拿门，避免与后台写互相等待。
+        let _gate = lock(&self.write_gate);
         if self.deleted.load(Ordering::Acquire) {
             return;
         }
@@ -405,6 +586,47 @@ impl SessionState {
             // 写盘失败不能把这一轮搞崩：历史还在内存，下一次写会重试；
             // 但必须留痕，否则用户以为“重启后会话还在”。
             tracing::warn!(path = %path.display(), %error, "写 Agent 会话文件失败");
+        }
+    }
+
+    /// 工具卡更新走异步合并写。快照在调用线程复制（保证一致），
+    /// JSON 序列化、DPAPI 密封与磁盘替换都放到后台，避免每个工具事件都
+    /// 阻塞回合线程。
+    fn persist_tool_update(&self, inner: &SessionInner) {
+        let Some(path) = &self.persist_path else {
+            return;
+        };
+        if self.deleted.load(Ordering::Acquire) {
+            return;
+        }
+        let payload = PersistedSession::from_parts(self.id, inner);
+        let mut slot = lock(&self.writer);
+        // 删除标记可能在复制快照期间置位；在 writer 锁内再查一次，保证删除的
+        // flush 之后不会再塞进旧快照。
+        if self.deleted.load(Ordering::Acquire) {
+            return;
+        }
+        if slot.is_none() {
+            match SessionWriter::new(path.clone()) {
+                Some(writer) => *slot = Some(writer),
+                None => {
+                    drop(slot);
+                    tracing::warn!("创建 Agent 会话异步写线程失败，退回同步写");
+                    self.persist(inner);
+                    return;
+                }
+            }
+        }
+        if let Some(writer) = slot.as_ref() {
+            writer.enqueue(payload);
+        }
+    }
+
+    /// 等后台工具卡写完成。删除文件、同步写回合边界前必须先调用。
+    fn flush_async(&self) {
+        let writer = lock(&self.writer);
+        if let Some(writer) = writer.as_ref() {
+            writer.flush();
         }
     }
 
@@ -688,14 +910,19 @@ impl SessionRegistry {
     /// 墓碑是必须的：删除返回后回合任务可能才收尾，`end_turn` 会重新创建文件。
     /// 文件本来就不存在也算成功。
     pub fn delete(&self, session_id: SessionId) -> Result<(), HbotError> {
-        if let Some(session) = self.get(session_id) {
+        let session = self.get(session_id);
+        if let Some(session) = &session {
             session.mark_deleted();
             session.cancel_turn();
+            // 先停掉/等到后台工具卡写完成，再删文件；否则删完可能被旧快照写回来。
+            session.flush_async();
         }
         lock(&self.sessions).remove(&session_id);
         let Some(path) = self.path_for(session_id) else {
             return Ok(());
         };
+        // 同步写可能已经在进行；拿门后删除，保证删除返回时不会再有旧写落盘。
+        let _gate = session.as_ref().map(|session| lock(&session.write_gate));
         match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -809,6 +1036,21 @@ mod tests {
 
     fn session_id() -> SessionId {
         SessionId::from_uuid(uuid::Uuid::nil())
+    }
+
+    fn tool_call(id: &str, status: ToolCallStatus) -> ToolCall {
+        ToolCall {
+            id: id.to_owned(),
+            session_id: session_id(),
+            name: "read_file".to_owned(),
+            args: serde_json::json!({ "path": "src/main.ts" }),
+            result: matches!(status, ToolCallStatus::Succeeded)
+                .then(|| serde_json::json!({ "content": "ok" })),
+            status,
+            approval: None,
+            created_at: Timestamp::from_unix_millis(10),
+            finished_at: Some(Timestamp::from_unix_millis(11)),
+        }
     }
 
     #[test]
@@ -1049,6 +1291,81 @@ mod tests {
         reloaded.delete(id).expect("删除持久化会话");
         assert!(!path.exists(), "删除后文件必须消失");
         assert!(reloaded.summaries(50).is_empty());
+    }
+
+    #[test]
+    fn tool_updates_are_coalesced_and_flushed_on_drop() {
+        let dir = TempDir::new("agent-session-tool-async");
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let id = session_id();
+        let session = registry.get_or_create(id);
+        let (_token, _history) = session.begin_turn("查一下文件").expect("第一轮");
+
+        // 同一 call id 连续更新：后台只应留下最后一版，且 drop 时必须 flush。
+        session.record_tool(tool_call("call-1", ToolCallStatus::Running));
+        session.record_tool(tool_call("call-1", ToolCallStatus::Succeeded));
+
+        let path = registry.path_for(id).expect("有持久化目录");
+        drop(session);
+        drop(registry);
+
+        let reloaded = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let view = reloaded.view(id).expect("重启后必须能回放");
+        assert_eq!(view.tools.len(), 1, "同一 call id 只能留一张卡");
+        assert_eq!(
+            view.tools[0].status,
+            ToolCallStatus::Succeeded,
+            "异步合并写必须保留最新状态"
+        );
+        assert!(view.tools[0].result.is_some(), "最后一版的 result 不能丢");
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn end_turn_flushes_tool_snapshot_before_final_write() {
+        let dir = TempDir::new("agent-session-tool-flush-order");
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let id = session_id();
+        let session = registry.get_or_create(id);
+        let (_token, _history) = session.begin_turn("查一下文件").expect("第一轮");
+        session.record_tool(tool_call("call-1", ToolCallStatus::Running));
+        session.record_tool(tool_call("call-1", ToolCallStatus::Succeeded));
+
+        // 回合收尾是同步写：必须先等后台工具卡快照写完，不能让旧快照后落盘
+        // 把最终文件和内存状态写回 Running。
+        session.end_turn(
+            Some(vec![
+                ChatMessage::user("查一下文件"),
+                ChatMessage::assistant_text("文件没问题"),
+            ]),
+            false,
+        );
+        drop(session);
+        drop(registry);
+
+        let reloaded = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let view = reloaded.view(id).expect("重启后必须能回放");
+        assert_eq!(view.messages.len(), 2);
+        assert_eq!(view.tools.len(), 1);
+        assert_eq!(view.tools[0].status, ToolCallStatus::Succeeded);
+        assert!(view.tools[0].result.is_some());
+    }
+
+    #[test]
+    fn tool_update_after_delete_does_not_resurrect_the_file() {
+        let dir = TempDir::new("agent-session-tool-delete");
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let id = session_id();
+        let session = registry.get_or_create(id);
+        let (_token, _history) = session.begin_turn("查一下文件").expect("第一轮");
+        session.record_tool(tool_call("call-1", ToolCallStatus::Running));
+
+        registry.delete(id).expect("删除");
+        // 删除返回后，在跑的回合同样可能继续记工具卡。
+        session.record_tool(tool_call("call-1", ToolCallStatus::Succeeded));
+
+        let path = dir.path().join("agent_sessions").join(format!("{id}.json"));
+        assert!(!path.exists(), "被删除的会话不能被异步工具卡写复活");
     }
 
     #[test]
