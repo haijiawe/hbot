@@ -92,9 +92,11 @@ mod tests {
         let before = thread_cpu_nanos().expect("Windows must sample thread CPU");
         let mut spin = 0_u64;
         for index in 0..10_000_000_u64 {
-            spin = spin.wrapping_add(index);
+            // `black_box` 防止优化器把整段循环折叠成常量：测试要制造**真实**的
+            // 线程 CPU 时间，否则并行跑全量时可能采到 0 而假红。
+            spin = std::hint::black_box(spin.wrapping_add(index));
         }
-        assert!(spin > 0);
+        std::hint::black_box(spin);
         let after = thread_cpu_nanos().expect("Windows must sample thread CPU");
         assert!(
             after > before,

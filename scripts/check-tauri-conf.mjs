@@ -258,6 +258,30 @@ if (check(Array.isArray(icons) && icons.length > 0, 'bundle.icon 是非空数组
   }
 }
 
+// ── 2.6 项目 runtime externalBin ─────────────────────────────────────────────
+// A 路线桌面壳只管理项目进程；真正干活的是同一个 `hbot` CLI。安装包里没有它，
+// 用户点“启动项目”必然失败（开发态 target/debug/hbot.exe 不会跟着安装包走）。
+const externalBin = bundle.externalBin
+if (check(Array.isArray(externalBin) && externalBin.length > 0,
+  'bundle.externalBin 是非空数组', Array.isArray(externalBin) ? externalBin.join(',') : String(externalBin))) {
+  check(externalBin.includes('binaries/hbot'), 'externalBin 含 binaries/hbot',
+    externalBin.join(','))
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64'
+  const triple = process.platform === 'win32'
+    ? `${arch}-pc-windows-msvc`
+    : process.platform === 'darwin'
+      ? `${arch}-apple-darwin`
+      : `${arch}-unknown-linux-gnu`
+  const suffix = process.platform === 'win32' ? '.exe' : ''
+  const sidecarAbs = resolve(crateDir, 'binaries', `hbot-${triple}${suffix}`)
+  if (!existsSync(sidecarAbs)) {
+    fail('项目 runtime sidecar 已准备', `缺 ${relative(repoRoot, sidecarAbs)}；先跑 node scripts/build-desktop.mjs`)
+  } else {
+    const bytes = statSync(sidecarAbs).size
+    ok('项目 runtime sidecar 已准备', `${relative(repoRoot, sidecarAbs)} (${(bytes / 1024 / 1024).toFixed(2)} MiB)`)
+  }
+}
+
 // ── 3. frontendDist 与前端产物 ───────────────────────────────────────────────
 if (typeof frontendDist === 'string' && frontendDist.trim() !== '') {
   const distDir = resolve(crateDir, frontendDist)

@@ -1,6 +1,7 @@
 # S5 桌面打包配置（Tauri 2 bundle）
 
 - 状态：**Windows NSIS 安装包已实测产出并冒烟通过**（真装、真起、真卸、零残留）。MSI / deb / AppImage / dmg **仍未实测**，原因逐条写在 §9。
+- **2026-11-26 A 路线修订**：桌面壳不再同进程持有 `AppState`，每个项目由宿主拉起一个 `hbot serve` 项目 runtime。因此安装包必须额外带 `hbot` CLI（`bundle.externalBin = ["binaries/hbot"]`，按下表构建成 `hbot-<target-triple>(.exe)`）；本文 §4 的旧实测数字（9.14 MiB 安装包、装完 2 个文件、25.95 MiB）**是 A 路线之前的记录，不再代表当前安装包**。当前只验证到 `node scripts/build-desktop.mjs --skip-web` 产出 release CLI + sidecar + 桌面 exe 且配置校验通过；**bundler / NSIS 安装后的项目启动尚未重跑**。
 - 日期：2026-11-16（第一次真跑 bundler 的日期）
 - 环境：Windows 11 专业版 10.0.26300 / Node v24.21.0 / pnpm 11.7.0 / rustc 1.96.0 (ac68faa20 2026-05-25) / WebView2 Runtime 157.0.4341.46 / `CARGO_TARGET_DIR=D:\hbot-target\pkg`
 - 工具版本（本轮实测）：**tauri-cli 2.12.4**（`cargo install tauri-cli --version "^2" --locked`）、tauri 2.12.5、tauri-build 2.7.4、tauri-codegen 2.7.4、**NSIS 3.13**（预置在 `%LOCALAPPDATA%\tauri\NSIS`）

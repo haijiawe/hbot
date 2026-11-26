@@ -51,6 +51,11 @@ import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tau
 import { mockDispatch, subscribeMockEvents } from './ipc-mock'
 
 export { IpcError, isUnimplementedError } from './ipc-tauri'
+export {
+  type ProjectRuntimeView,
+  listProjectRuntimes,
+  stopProjectRuntime,
+} from './ipc-tauri'
 
 export type FileNodeKind = 'file' | 'dir'
 

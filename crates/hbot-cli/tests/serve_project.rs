@@ -99,6 +99,43 @@ fn stop(mut child: Child) {
 }
 
 #[test]
+fn a_second_runtime_for_the_same_project_is_refused() {
+    let project = temp_project("writer-lock");
+    let db = project.join(".hbot").join("hbot.db");
+
+    let (first, _) = spawn_serve(&project);
+    wait_for_file(&db);
+
+    // 同一个项目目录再起一个 runtime：必须在迁移/开库之前失败，而不是两个写者。
+    let second = Command::new(env!("CARGO_BIN_EXE_hbot"))
+        .args([
+            "serve",
+            "--bind",
+            "127.0.0.1:0",
+            "--project",
+            project.to_str().expect("临时路径是 UTF-8"),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("启动第二个 hbot serve");
+
+    assert!(!second.status.success(), "第二个同项目 runtime 必须被拒绝");
+    let stderr = String::from_utf8_lossy(&second.stderr);
+    assert!(
+        stderr.contains("已被另一个 runtime 占用"),
+        "错误必须说清是项目已被占用，而不是含糊的 SQLite busy：{stderr}"
+    );
+
+    stop(first);
+    // 第一个进程退出后锁必须释放，第三个 runtime 才能起来。
+    let (third, _) = spawn_serve(&project);
+    stop(third);
+    let _ = std::fs::remove_dir_all(&project);
+}
+
+#[test]
 fn a_missing_project_is_refused_without_creating_a_folder() {
     let parent = temp_project("missing-parent");
     let missing = parent.join("does-not-exist");

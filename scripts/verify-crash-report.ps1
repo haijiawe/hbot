@@ -189,7 +189,7 @@ try {
     }
 
     # =====================================================================
-    # B. 第二次正常启动：stderr 有崩溃行，logs_tail 能读到 error/agent 行
+    # B. 第二次正常启动：stderr 有崩溃行，报告文件标记为已上报
     # =====================================================================
     Write-Step 'B. 第二次正常启动（不设 HBOT_TEST_PANIC_ON_START）'
     $bOut = Join-Path $workRoot 'b.out.log'
@@ -206,15 +206,14 @@ try {
     if (-not (Write-Check 'stderr 出现「上次运行异常退出」+ 标记' $sawCrashLine 'stderr 里查找 上次运行异常退出 与 S6-CRASH-E2E')) {
         $problems += 'b-no-stderr-crash-line'
     }
-    # `report_pending()` 在后台跑：stderr 先打「上次运行异常退出」，随后才写 logs 表、
-    # 轮询确认落库（最多 5s）、再改名。别在 stderr 第一行出现时就抢着断言后两步。
+    # A 路线：宿主没有全局业务库，崩溃摘要只落 stderr + 文件，随后把报告改名。
     $reported = Wait-Until {
         $log = Get-LogText $bErr
         $marked = @(Get-ChildItem -LiteralPath $logsDir -Filter 'crash-*.reported.log' -File -ErrorAction SilentlyContinue).Count -ge 1
-        $log.Contains('已上报上次崩溃（logs.source=agent）') -and $marked
+        $log.Contains('崩溃报告已标记为已上报') -and $marked
     } 30
     $bLog = Get-LogText $bErr
-    if (-not (Write-Check 'stderr 出现「已上报上次崩溃（logs.source=agent）」' $reported 'stderr 里查找 已上报上次崩溃')) {
+    if (-not (Write-Check 'stderr 出现「崩溃报告已标记为已上报」' $reported 'stderr 里查找 崩溃报告已标记为已上报')) {
         $problems += 'b-no-reported-line'
     }
     $reportedFiles = @(Get-ChildItem -LiteralPath $logsDir -Filter 'crash-*.reported.log' -File -ErrorAction SilentlyContinue)
@@ -222,11 +221,11 @@ try {
         $problems += 'b-not-marked'
     }
 
-    # --logs-tail 走的是同一条 logs 表读取路径（bot_id=None 的全项目视图）。
-    Write-Step 'C. --logs-tail 50：logs 表里必须查到 source=agent 的 error 行'
+    # --logs-tail 读 <data_dir>/logs/crash-*.log（宿主级，不再是跨项目 logs 表）。
+    Write-Step 'C. --logs-tail 200：最新崩溃报告必须是脱敏文本且含崩溃标记'
     $tailOut = Join-Path $workRoot 'tail.out.log'
     $tailErr = Join-Path $workRoot 'tail.err.log'
-    $tailProc = Start-IsolatedInstance $ExePath $tailOut $tailErr @('--logs-tail', '50')
+    $tailProc = Start-IsolatedInstance $ExePath $tailOut $tailErr @('--logs-tail', '200')
     $running += $tailProc
     $tailExited = $tailProc.WaitForExit(30000)
     $tailProc.Refresh()
@@ -235,28 +234,14 @@ try {
     }
     $tailText = Get-LogText $tailOut
     Write-Host "  --logs-tail 输出（前 400 字符）: $($tailText.Substring(0, [Math]::Min(400, $tailText.Length)))"
-    $tailRows = @()
-    try {
-        $tailRows = @($tailText | ConvertFrom-Json)
+    if (-not (Write-Check '崩溃报告里找到稳定标记 S6-CRASH-E2E' ($tailText.Contains($Marker)) '报告文本里查找 marker')) {
+        $problems += 'c-no-marker'
     }
-    catch {
-        $tailRows = @()
+    if (-not (Write-Check '崩溃报告里密钥被写成 <redacted>' ($tailText.Contains('api_key=<redacted>')) '报告文本里查找 api_key=<redacted>')) {
+        $problems += 'c-redacted'
     }
-    $crashRow = @($tailRows | Where-Object { $_.line -like '*上次运行异常退出*' -and $_.line -like "*$Marker*" } | Select-Object -Last 1)
-    if (-not (Write-Check 'logs_tail 里找到崩溃行' ($crashRow.Count -eq 1) ("匹配行数: " + $crashRow.Count))) {
-        $problems += 'c-no-row'
-    }
-    else {
-        $row = $crashRow[0]
-        if (-not (Write-Check '该行 level = error' ($row.level -eq 'error') ("level=" + $row.level))) {
-            $problems += 'c-level'
-        }
-        if (-not (Write-Check '该行 source = agent（bot_id=NULL 的 Agent 行）' ($row.source -eq 'agent') ("source=" + $row.source))) {
-            $problems += 'c-source'
-        }
-        if (-not (Write-Check '该行同样不含测试密钥原文' (-not $row.line.Contains($SecretLiteral)) 'logs_tail 行检查 SecretLiteral')) {
-            $problems += 'c-secret-leaked'
-        }
+    if (-not (Write-Check '崩溃报告不含测试密钥原文' (-not $tailText.Contains($SecretLiteral)) '报告文本里不得出现 SecretLiteral')) {
+        $problems += 'c-secret-leaked'
     }
 
     # 用托盘退出的同一入口收尾，确保第一个实例优雅退出（不是被 taskkill）。
@@ -290,7 +275,7 @@ finally {
 
 Write-Step '结论'
 if ($problems.Count -eq 0) {
-    Write-Host 'A/B/C 全通过：panic 落盘 crash-*.log（脱敏）、第二次启动 stderr 与 logs_tail 都能读到 error/agent 行。' -ForegroundColor Green
+    Write-Host 'A/B/C 全通过：panic 落盘 crash-*.log（脱敏）、第二次启动 stderr 有摘要、--logs-tail 读到脱敏报告（A 路线不写全局业务库）。' -ForegroundColor Green
     Write-Host "日志留在：$workRoot"
     exit 0
 }

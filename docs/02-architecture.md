@@ -35,36 +35,45 @@
 ## 2. 进程与部署形态
 
 ```text
-┌──────────────────────────── 桌面（单进程） ────────────────────────────┐
-│  Tauri 2 (Rust)                                                        │
-│    ├─ hbot-core：Agent / Bot / 代码沙箱 / SQLite / 调度                │
-│    └─ WebView：React UI（聊天、文件树、Monaco、运行日志、设置）        │
-│  命令/事件：Tauri IPC（同进程，无端口、无 token）                       │
-└────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────── 桌面宿主（无业务库） ─────────────────────┐
+│  hbot-desktop (Tauri 2, Rust)                                         │
+│    ├─ ProjectSupervisor：项目表 / 启动 / 停止 / PID / CPU / 内存       │
+│    ├─ WebView：React UI（启动台、工坊、项目、代码、Agent、日志）         │
+│    └─ 本地 Tauri 命令：app_info / project_open / project_create         │
+│       其余命令与事件：转发到 active 项目的 WS                            │
+└───────────────────────────────────────────────────────────────────────┘
+        │ spawn                                  │ WS（127.0.0.1:0 + token）
+        ▼                                        ▼
+┌──────────────── 项目 runtime A ────────────────┐  ┌──── 项目 runtime B ────┐
+│ hbot serve --project <A>                        │  │ hbot serve --project <B>│
+│   hbot-core：Agent / Bot / sandbox / SQLite     │  │  各自一个进程           │
+│   <A>/.hbot/hbot.db + bot_sql/ + logs            │  │  <B>/.hbot/hbot.db ...  │
+└─────────────────────────────────────────────────┘  └────────────────────────┘
 
 ┌──────────────────────────── Linux 后台 ────────────────────────────────┐
-│  hbot serve --project <dir> --port 0                                   │
+│  hbot serve --project <dir>                                            │
 │    ├─ 同一个 hbot-core                                                  │
 │    ├─ 本机 WS RPC（127.0.0.1 + 256-bit token）                          │
 │    └─ systemd 管理；无 WebView、无 Node                                 │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **桌面不启 sidecar**。少一个进程 = 少一套握手、鉴权、崩溃恢复、更新逻辑；内存也更低。
-- 桌面也保留一个可选的本机 RPC 端口，供浏览器调试 UI；默认关闭。
-- 同一份核心通过 `Api` trait 暴露给两种传输：`TauriTransport` 与 `WsTransport`。
+- **一个项目 = 一个运行/数据边界**：一个项目文件夹、一个 `<project>/.hbot/hbot.db`、一个 `hbot serve` 项目 runtime 进程。项目里只登记一个 Bot 时，这个进程就是“每 Bot 独立进程”。
+- 桌面宿主**不打开任何 `hbot.db`**、不跑 adapter/sandbox；它只做项目列表、进程启停、窗口/托盘/更新和状态汇总。项目之间不共享运行数据；跨项目可共享的只有插件/能力包。
+- 桌面宿主的 `app_info` / `project_open` / `project_create` 本地处理，其余命令转发给 active 项目 WS；切项目只换 WS，不停旧项目。
+- 同一份核心通过 `Api` trait 暴露给两种传输：桌面转发用的 `WsTransport` 与浏览器调试用的 `WsTransport`；UI 业务代码不感知进程边界。
 
 ### 2.1 桌面启动序列
 
 ```text
 1. 单实例检查
-2. 解析配置（全局 + 项目），初始化 tracing
-3. 打开 SQLite，跑迁移，integrity_check
-4. 构造 App（显式依赖注入，无全局单例）
-5. 启动 bot supervisor：恢复 bot 状态、注册适配器
-6. 启动调度器、文件监听、日志环形缓冲
-7. 打开窗口，注入初始快照（项目、bot 状态）
-8. UI 就绪后，恢复上次会话；不自动启动 bot，除非用户配置了“随应用启动”
+2. 解析应用配置（data_dir / desktop.json / 更新开关），初始化 tracing
+3. **不打开业务库**；构造 DesktopHost（ProjectSupervisor + active=None）
+4. 处理上次未上报的崩溃报告（stderr + 文件，不写全局 logs 表）
+5. 挂事件泵：按 active 项目过滤 WS 事件
+6. 打开窗口，注入最近项目列表（web 侧 localStorage）
+7. 用户打开/恢复项目 → ensure_project 拉起 runtime → 读 ready → WS auth
+8. UI 就绪后按项目读快照；不自动启动 Bot，除非项目配置显式开启
 ```
 
 退出：先停止接收新消息 → 等待进行中的 handler（上限 5s）→ 停适配器 → flush 日志/DB → 退出。超时才强杀子进程。
@@ -977,32 +986,38 @@ device.settings    { settings }                      // 宿主设置被改写/�
 
 ### 17.1 进程形态
 
-- **桌面**：`hbot-desktop`（Tauri 2 壳）。壳里只有窗口 / 托盘 / 单实例 / 偏好 / 崩溃文件；业务全部走 `hbot_rpc::Dispatcher`，不重复实现。
-- **后台**：`hbot serve`（`crates/hbot-cli`）—— 打印一行 ready JSON 到 stdout，等 `SIGTERM`/Ctrl-C 后优雅关闭。桌面壳与 `serve` 是**两条独立入口**，可以同时存在（各用各的数据目录时）。
-- **单实例**：桌面壳用 `tauri-plugin-single-instance` 的命名互斥量 `{identifier}-sim`。第二次启动在**插件 `setup` 阶段**就把 argv 交给已运行实例并 `exit(0)`，此时配置窗口还没创建、`AppState`（SQLite 写者）还没打开 —— 所以不会出现「两个写者」或「两个 WebView」。
+- **桌面宿主**：`hbot-desktop`（Tauri 2 壳）。壳里只有窗口 / 托盘 / 单实例 / 偏好 / 崩溃文件 / `ProjectSupervisor`；不打开业务库、不构造 `AppState`。项目命令经 active 项目 WS 转发。
+- **项目 runtime**：`hbot serve --project <root>`（`crates/hbot-cli`）—— 每个项目一个进程，各自打开 `<root>/.hbot/hbot.db`；打印 ready JSON 到 stdout；停止走 Ctrl-C / `SIGTERM` / `<root>/.hbot/desktop.stop` 三选一。桌面与 CLI 是两条独立入口，但桌面拉起的 runtime 就是同一个 `hbot serve`。
+- **单实例**：桌面壳用 `tauri-plugin-single-instance` 的命名互斥量 `{identifier}-sim`。第二次启动在**插件 `setup` 阶段**就把 argv 交给已运行实例并 `exit(0)`，此时窗口还没创建、`ProjectSupervisor` 还没拉起任何项目进程 —— 所以不会出现「两个宿主」或「两个 WebView」。同一个项目被两个宿主同时打开仍由项目 runtime 的锁/端口与后续设计约束处理，不能靠单实例代替。
 
 ### 17.2 关闭语义
 
 | 动作 | 行为 |
 |---|---|
-| 关窗（默认 `closeToTray=true`） | `prevent_close()` + `hide()`：进程留在托盘，机器人继续跑 |
-| 关窗（`closeToTray=false`） | 走优雅关闭：`BotRegistry::stop_all()` → 一次 `AppState::append_log()` 作写屏障 → `exit(0)` |
-| 托盘「退出」 | 同上的优雅关闭；`AtomicBool` 防重入 |
+| 关窗（默认 `closeToTray=true`） | `prevent_close()` + `hide()`：宿主留在托盘，项目 runtime 与 Bot 继续跑 |
+| 关窗（`closeToTray=false`） | 走优雅关闭：`shutdown_all()` 逐个写 `<project>/.hbot/desktop.stop`，等项目 runtime 自己 `state.shutdown()`；10s 超时才强杀 |
+| 托盘「退出」 | 同上；`AtomicBool` 防重入 |
 | 托盘「显示主窗口」/ 第二次启动 | `show` + `unminimize` + `set_focus`（前台是否真的切过去由 Windows 前台锁决定，见 S6 §9） |
-| 任务管理器强杀 | 无处理（OS 行为）；WebView2 用户数据目录可能被占住，立刻重启会在 `setup` panic 并留下崩溃报告 |
+| 任务管理器强杀宿主 | Windows 上项目 runtime 在宿主 Job Object 里（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），宿主句柄一关内核就收掉子进程，不会留孤儿写者；`hbot serve` 自己的 `<data_dir>/runtime.lock` 是第二道闸。WebView2 用户数据目录被占住时启动可能 panic，留下崩溃报告 |
 
-**写屏障为什么是 `append_log`**：`Store` 只有一条写线程，`submit()` 阻塞等回执，所以一次成功的写等价于「此前排队的写都已落盘」。`Store` 没有公开 `flush()`/`close()`（`StoreOp::Shutdown` 只由 `Drop` 发）。空库时没有 bot 行可指，此时只记日志、不假装排空过（`logs.bot_id` 自迁移 0003 起允许 NULL，但关闭屏障仍按 bot 存在与否决定是否写行）。
+**项目 runtime 意外退出**：宿主不把条目从进程表里删掉，而是标 `alive=false` 并记录 `last_error`；启动台“项目进程”显示“已退出 / 原因 / 重启”，其它项目不受影响。再次 `project_open` 会清掉死条目、按新 PID 重拉同一个项目库（WAL 自动恢复）；真正 `project_stop` 才删除条目并清 active。
+
+**写屏障为什么是 `append_log`**：`Store` 只有一条写线程，`submit()` 阻塞等回执，所以一次成功的写等价于「此前排队的写都已落盘」。`Store` 没有公开 `flush()`/`close()`（`StoreOp::Shutdown` 只由 `Drop` 发）。空库时没有 bot 行可指，此时只记日志、不假装排空过（`logs.bot_id` 自迁移 0003 起允许 NULL，但关闭屏障仍按 bot 存在与否决定是否写行）。A 路线下屏障发生在**项目 runtime 进程内**：桌面壳只创建 `.hbot/desktop.stop`，CLI 收到后走与 Ctrl-C 相同的 `state.shutdown()`，写屏障仍由该项目的 `AppState` 完成。
 
 ### 17.3 数据与日志位置
 
+A 路线（`docs/14-per-bot-process.md`）：**一个项目 = 一个文件夹 = 一个运行/数据边界**。项目之间不共享运行数据；跨项目可共享的只有插件/能力包。
+
 | 内容 | 路径 |
 |---|---|
-| 数据目录（唯一真源 `hbot_core::data_dir()`） | Windows `%APPDATA%\hbot`；Linux `$XDG_DATA_HOME/hbot` 否则 `~/.local/share/hbot`；macOS `~/Library/Application Support/hbot` |
-| 数据库 | `<data_dir>/hbot.db`（SQLite，WAL） |
-| 桌面偏好 | `<data_dir>/desktop.json`（`{"autostart":false,"closeToTray":true}`，无 BOM） |
+| 项目数据库（唯一业务库） | `<project>/.hbot/hbot.db`（SQLite，WAL） |
+| 项目内 Bot SQL | `<project>/.hbot/bot_sql/<bot_id>.db` |
+| 项目运行临时数据 | `<project>/.hbot/` 下的夹具、缓存；桌面停止信号是 `<project>/.hbot/desktop.stop` |
+| 宿主级数据目录（唯一真源 `hbot_core::data_dir()`） | Windows `%APPDATA%\hbot`；Linux `$XDG_DATA_HOME/hbot` 否则 `~/.local/share/hbot`；macOS `~/Library/Application Support/hbot` |
+| 宿主级偏好 | `<data_dir>/desktop.json`（`{"autostart":false,"closeToTray":true}`，无 BOM） |
 | 崩溃报告 | `<data_dir>/logs/crash-<UTC 时间戳>.log`，提示过后改名 `*.reported.log` |
-| 崩溃提示（结构化） | `<data_dir>/hbot.db` 的 `logs` 表：`level='error'`、`bot_id=NULL`、`source='agent'` |
-| 运行日志 | 桌面壳：stderr（由启动方重定向）；`serve`：stdout 一行 ready + stderr；systemd 部署时进 journald |
+| 崩溃提示（结构化） | **没有**：宿主不持有全局业务库；摘要只落 stderr + 报告文件，不写任何项目的 `logs` 表 |
+| 运行日志 | 项目 runtime：stderr（由桌面壳转 tracing）；`serve`：stdout 一行 ready + stderr；systemd 部署时进 journald |
 
 ### 17.4 运维入口
 
@@ -1010,7 +1025,8 @@ device.settings    { settings }                      // 宿主设置被改写/�
 |---|---|
 | 开/关开机自启（不用开 GUI） | `hbot-desktop --set-autostart on\|off\|toggle` |
 | 看偏好与系统实际自启状态 | `hbot-desktop --print-settings`（JSON：`settings` / `systemAutostart` / `dataDir` / `execPath`） |
-| 读日志表（含崩溃提示） | `hbot-desktop --logs-tail [n]`（`bot_id=None` 全项目视图，输出 JSON 数组） |
+| 读宿主崩溃日志 | `hbot-desktop --logs-tail [n]`（读 `<data_dir>/logs/crash-*.log` 最新一份，文本） |
+| 起一个项目 runtime | `hbot serve --project <project>`（库固定在 `<project>/.hbot/hbot.db`；缺 `--project` 时必须显式 `--data-dir`） |
 | 后台服务（Linux） | `systemctl enable --now hbot` → `journalctl -u hbot -f`；卸载与 hardening 取舍见 `packaging/README.md` |
 | 崩溃取证 | 让用户把 `<data_dir>/logs/crash-*.log` 发过来；文件里不含环境变量 dump，且过了 `redact_text`（token/密钥/长 hex 会被抹成 `<redacted>`） |
 

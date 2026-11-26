@@ -11,7 +11,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { getHostProcess, listAdapters } from '../../lib/hub-api'
-import type { AdapterView, BotStatus, BotSummary, HostProcessView } from '../../lib/ipc'
+import {
+  listProjectRuntimes,
+  stopProjectRuntime,
+  type AdapterView,
+  type BotStatus,
+  type BotSummary,
+  type HostProcessView,
+  type ProjectRuntimeView,
+} from '../../lib/ipc'
 import { openProject } from '../../lib/project-actions'
 import {
   countFiles,
@@ -101,6 +109,11 @@ export function EmptyProject() {
 /** 计数类指标：`null` = 核心没这份数据，显示 `—`；0 是真实值。 */
 function metricValue(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : String(value)
+}
+
+/** CPU 百分比：0 是真实值（刚采样或空闲），不是“没有数据”。 */
+function formatCpu(cpu: number | null | undefined): string {
+  return cpu === null || cpu === undefined ? '—' : `${cpu.toFixed(1)}%`
 }
 
 function BotCard({
@@ -257,6 +270,31 @@ export function HubOverview({ onNavigate }: HubPageProps) {
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
   const [host, setHost] = useState<HostProcessView | null>(null)
   const [hostError, setHostError] = useState<string | null>(null)
+  const [runtimes, setRuntimes] = useState<ProjectRuntimeView[]>([])
+  const [runtimesError, setRuntimesError] = useState<string | null>(null)
+
+  // 项目 runtime 列表：A 路线下一个项目一个进程；即使当前没打开项目也要能看到
+  // 后台还在跑的其他项目（所以不依赖 `projectRoot`）。
+  useEffect(() => {
+    let active = true
+    const refresh = () => {
+      void listProjectRuntimes()
+        .then((projects) => {
+          if (!active) return
+          setRuntimes(projects)
+          setRuntimesError(null)
+        })
+        .catch((reason: unknown) => {
+          if (active) setRuntimesError(reason instanceof Error ? reason.message : String(reason))
+        })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 3000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [])
 
   // 宿主进程指标：Bot 与桌面壳同进程；端口 / 延迟没有来源，保持不显示。
   useEffect(() => {
@@ -351,6 +389,109 @@ export function HubOverview({ onNavigate }: HubPageProps) {
           icon="file"
         />
       </div>
+
+      {runtimes.length === 0 && runtimesError === null ? null : (
+        <section className="bd-runtimes" aria-label="项目进程">
+          <header className="bd-runtimes__head">
+            <div>
+              <h2>项目进程</h2>
+              <p>
+                {runtimes.length} 个项目各自跑一个 runtime 进程，库与 bot_sql 都在各自
+                <code>.hbot/</code> 里；切项目不会停掉后台项目。
+              </p>
+            </div>
+            {runtimesError === null ? null : <span className="bd-runtimes__error">{runtimesError}</span>}
+          </header>
+          {runtimes.length === 0 ? (
+            <p className="bd-runtimes__empty">没有正在运行的项目进程。</p>
+          ) : (
+            <ul className="bd-runtimes__list">
+              {runtimes.map((runtime) => {
+                const isActive = projectRoot === runtime.root
+                const name = projectName('', runtime.root)
+                return (
+                  <li
+                    key={runtime.root}
+                    className={`bd-runtime${runtime.alive ? '' : ' bd-runtime--degraded'}`}
+                  >
+                    <div className="bd-runtime__main">
+                      <span className="bd-runtime__name">
+                        {name}
+                        {isActive ? <em>当前</em> : null}
+                        {runtime.alive ? null : <em className="bd-runtime__bad">已退出</em>}
+                      </span>
+                      <span className="bd-runtime__path">{projectPath(runtime.root)}</span>
+                    </div>
+                    {runtime.alive ? (
+                      <div className="bd-runtime__metrics">
+                        <span>
+                          PID <b>{runtime.pid}</b>
+                        </span>
+                        <span>
+                          CPU <b>{formatCpu(runtime.cpu_percent)}</b>
+                        </span>
+                        <span>
+                          内存 <b>{formatBytes(runtime.memory_bytes)}</b>
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="bd-runtime__reason" title={runtime.last_error ?? undefined}>
+                        {runtime.last_error ?? '进程已退出，可重启'}
+                      </span>
+                    )}
+                    <div className="bd-runtime__actions">
+                      {runtime.alive === false ? (
+                        <button
+                          type="button"
+                          className="bd-btn bd-btn--sm"
+                          onClick={() => {
+                            void openProject(runtime.root).catch(() => undefined)
+                          }}
+                        >
+                          重启
+                        </button>
+                      ) : (
+                        <>
+                          {isActive ? null : (
+                            <button
+                              type="button"
+                              className="bd-btn bd-btn--sm"
+                              onClick={() => {
+                                void openProject(runtime.root).catch(() => undefined)
+                              }}
+                            >
+                              切换
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="bd-btn bd-btn--sm"
+                            disabled={isActive}
+                            title={isActive ? '先切到别的项目，再停止这个 runtime' : undefined}
+                            onClick={() => {
+                              void stopProjectRuntime(runtime.root)
+                                .then((stopped) => {
+                                  if (stopped) {
+                                    setRuntimes((items) =>
+                                      items.filter((item) => item.root !== runtime.root),
+                                    )
+                                  }
+                                })
+                                .catch(() => undefined)
+                            }}
+                          >
+                            {isActive ? '当前项目' : '停止'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="bd-host-strip" aria-label="宿主进程指标">
         <div>

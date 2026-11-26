@@ -196,6 +196,62 @@ async function invokeWire(cmd: string, args?: Record<string, unknown>): Promise<
   })
 }
 
+/**
+ * 一个正在跑的**项目 runtime**（A 路线：一个项目 = 一个 `hbot serve --project` 进程）。
+ *
+ * 这是宿主级只读快照，不属于项目业务契约；数据来自 `project_runtimes` Tauri 命令。
+ */
+export interface ProjectRuntimeView {
+  /** 规范化后的项目根（绝对路径）。 */
+  root: string
+  /** 项目 runtime 子进程 PID。 */
+  pid: number
+  /** WebSocket 监听地址（回环）。 */
+  addr: string
+  alive: boolean
+  /** `alive === false` 时的退出原因（崩溃/被强杀）；正常停止的项目不在列表里。 */
+  last_error: string | null
+  /** CPU 百分比；sysinfo 语义（单核跑满 = 100）。 */
+  cpu_percent: number
+  /** resident memory（字节）。 */
+  memory_bytes: number
+}
+
+/** 当前在跑的项目 runtime 列表；非 Tauri 环境返回空数组（浏览器 mock 没有子进程）。 */
+export async function listProjectRuntimes(): Promise<ProjectRuntimeView[]> {
+  if (!isTauriRuntime()) return []
+  const payload = await invokeWire('project_runtimes')
+  if (!isRecord(payload) || !Array.isArray(payload.projects)) {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: 'project_runtimes 返回形状非法（缺 projects 数组）',
+      data: null,
+    })
+  }
+  return payload.projects as ProjectRuntimeView[]
+}
+
+/**
+ * 停止一个后台项目 runtime。`false` = 本来就没在跑（幂等，不是错误）。
+ *
+ * 停 active 项目会让宿主清空 active；调用方必须重新 `project.open` 才能继续用业务命令。
+ */
+export async function stopProjectRuntime(path: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false
+  const payload = await invokeWire('project_stop', { path })
+  if (!isRecord(payload)) {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: 'project_stop 返回形状非法',
+      data: null,
+    })
+  }
+  if (typeof payload.error === 'string' && payload.error.length > 0) {
+    throw new IpcError({ code: INTERNAL_CODE, message: payload.error, data: null })
+  }
+  return payload.stopped === true
+}
+
 /** 订阅一个 Tauri 事件；返回取消订阅函数。 */
 async function listenWire(
   event: string,

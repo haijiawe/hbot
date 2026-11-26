@@ -91,6 +91,8 @@ pub struct ServePlan {
     pub data_dir: Option<PathBuf>,
     /// 启动时打开的项目根；`None` 表示只起 RPC。
     pub project: Option<PathBuf>,
+    /// 宿主请求优雅退出的信号文件（桌面壳用；CLI 交互不需要）。
+    pub stop_file: Option<PathBuf>,
     /// `Origin` 白名单。
     pub origins: Vec<String>,
     /// 用户是否确认「TLS 由前置反向代理终结」。
@@ -105,6 +107,7 @@ impl ServePlan {
             token: resolve_token(args.token, token_from_env()),
             data_dir: args.data_dir,
             project: args.project,
+            stop_file: args.stop_file,
             origins: args.origins,
             allow_remote: args.allow_remote,
         }
@@ -194,11 +197,71 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
         }
     }
 
+    // A 路线没有“无项目的全局业务库”这个默认：要么打开一个项目（库在
+    // `<project>/.hbot`），要么显式给 `--data-dir`（桌面壳创建项目的临时 runtime
+    // 走这条）。两者都不给时拒绝启动，避免又悄悄落进应用级 `hbot.db`。
+    if plan.project.is_none() && plan.data_dir.is_none() {
+        anyhow::bail!(
+            "hbot serve 需要 --project <项目目录> 或显式 --data-dir <目录>：A 路线下没有全局业务库默认路径"
+        );
+    }
+
     // 真实应用状态：`hbot serve` 与桌面壳用**同一套** `Dispatcher::with_state`
     // （`docs/02-architecture.md` §2 的"一个组合根"）——后台能做的事，桌面不需要
     // 另写一遍，反之亦然。
     let data_dir = plan.resolve_data_dir();
+    // 一库一写者：锁必须早于迁移和 `AppState::open`，否则两个进程可能同时迁移/写库。
+    // 锁持有到 `run` 结束；强杀由 OS 释放，不会留下需要手工清理的陈旧锁。
+    let runtime_lock = crate::project_lock::acquire(&data_dir)
+        .with_context(|| format!("获取 runtime 写者锁失败：{}", data_dir.display()))?;
+    info!(lock = %runtime_lock.path().display(), "已获取 runtime 写者锁");
     point("plan_ready", "");
+
+    // P1：项目库第一次出现时，从旧全局库搬这个项目的行。
+    //
+    // 只读旧库、写新库；目标库已存在就跳过，所以重复启动是幂等的。旧库里
+    // `logs.bot_id IS NULL` 的 Agent 行没有项目列，无法判断归属，留在旧库备份里。
+    // 迁移失败直接拒绝启动：带着“半个项目”的库跑起来比报错更难查。
+    if let Some(project) = &plan.project {
+        let legacy = default_data_dir().join("hbot.db");
+        let target = data_dir.join("hbot.db");
+        if legacy != target {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+                .unwrap_or(0);
+            let report = hbot_store::migrate_project_from_legacy(&legacy, &target, project, now)
+                .with_context(|| {
+                    format!(
+                        "从旧全局库 {} 迁移项目 {} 失败",
+                        legacy.display(),
+                        project.display()
+                    )
+                })?;
+            if let Some(report) = report {
+                info!(
+                    project = %report.project_id,
+                    name = %report.project_name,
+                    bots = report.bots,
+                    conversations = report.conversations,
+                    inbound = report.inbound,
+                    outbound = report.outbound,
+                    logs = report.logs,
+                    device_sessions = report.device_sessions,
+                    device_audit = report.device_audit,
+                    bot_kv = report.bot_kv,
+                    bot_jobs = report.bot_jobs,
+                    bot_waits = report.bot_waits,
+                    bot_file_usage = report.bot_file_usage,
+                    inspection_alerts = report.inspection_alerts,
+                    sql_databases = report.sql_databases,
+                    skipped_agent_logs = report.skipped_agent_logs,
+                    "旧全局库已迁移到项目库"
+                );
+            }
+        }
+    }
+
     let state = hbot_rpc::AppState::open(
         &data_dir,
         Arc::new(hbot_adapters::SystemClock),
@@ -261,7 +324,7 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
     phase.done();
     point("ready_written", "");
 
-    wait_for_shutdown().await;
+    wait_for_shutdown(plan.stop_file.clone()).await;
     info!("收到关闭信号，开始收尾");
     handle.shutdown().await;
     // WS 已经关了，桥没有出口可写；不 abort 会留一个空转任务到进程退出。
@@ -303,8 +366,34 @@ fn default_data_dir() -> PathBuf {
     hbot_core::data_dir()
 }
 
-/// 等 Ctrl-C 或 SIGTERM（Unix）。两者走同一条收尾路径。
-async fn wait_for_shutdown() {
+/// 等 Ctrl-C / SIGTERM / 宿主停止文件。三者走同一条收尾路径。
+///
+/// 桌面壳在 Windows 上不能给子进程发 Ctrl-C：直接 `TerminateProcess` 会跳过
+/// `AppState::shutdown()`，bot 的 `onStop` 与 SQLite 写队列都不会收尾。因此宿主
+/// 传 `--stop-file`，收到停止请求时创建该文件；这里轮询到文件出现就退出。
+async fn wait_for_shutdown(stop_file: Option<PathBuf>) {
+    let stop = async {
+        let Some(path) = stop_file else {
+            std::future::pending::<()>().await;
+            return;
+        };
+        loop {
+            if path.exists() {
+                info!(path = %path.display(), "收到宿主停止文件，开始收尾");
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+    };
+
+    tokio::select! {
+        _ = wait_for_signal() => {}
+        _ = stop => {}
+    }
+}
+
+/// 等 Ctrl-C 或 SIGTERM（Unix）。
+async fn wait_for_signal() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};

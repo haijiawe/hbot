@@ -3,7 +3,8 @@
 - 状态：**提议（Proposed）**，等 7 天 Spike 后转 Accepted
 - 日期：2026-11-16
 - 取代：`0001-tech-stack.md`（Tauri + Node daemon + 低代码节点）
-- 相关：`docs/02-architecture.md`、`docs/03-directory.md`、`docs/04-implementation-plan.md`
+- 相关：`docs/02-architecture.md`、`docs/03-directory.md`、`docs/04-implementation-plan.md`、`docs/14-per-bot-process.md`
+- 2026-11-26 修订：A 路线把进程形态改成「Tauri 宿主 + 每项目一个 `hbot serve` 项目 runtime」；仍是 Rust 运行时、仍没有 Node sidecar。本文 §2.1–§2.3 已同步。
 
 ---
 
@@ -30,15 +31,15 @@ ADR-0001 选了 **Tauri 2 + Node 24 daemon + React**，理由是 bot 负载以 I
 
 ### 2.1 一句话
 
-**Rust 单核（Agent + Bot + 代码沙箱 + 存储）+ Tauri 2 桌面（直接链接核心，无 sidecar）+ React 19 UI；生成代码用 TypeScript，SWC 去类型后在 QuickJS isolate 里执行。**
+**Rust 单核（Agent + Bot + 代码沙箱 + 存储）+ Tauri 2 桌面宿主（只做窗口/托盘/项目进程管理，不持有业务库）+ React 19 UI；每个项目由宿主拉起一个 `hbot serve` 项目 runtime（Rust，不是 Node sidecar）；生成代码用 TypeScript，SWC 去类型后在 QuickJS isolate 里执行。**
 
 ### 2.2 具体
 
 | 层 | 选择 | 说明 |
 |---|---|---|
 | 核心 | Rust（stable，2024 edition） | 一个 `hbot-core` 库 + `hbot` 二进制 |
-| 桌面 | Tauri 2 | Rust 直接链接核心，**不用 sidecar**；只有窗口/托盘/更新/密钥 |
-| 后台 | 同一个 `hbot` 二进制 | `hbot serve` 暴露本机 WebSocket RPC；systemd 管理 |
+| 桌面 | Tauri 2 | 只做窗口/托盘/更新/密钥 + 项目进程管理；**不打开业务库、不跑 adapter/sandbox**；启动的是 Rust 项目 runtime，不是 Node sidecar |
+| 后台 | 同一个 `hbot` 二进制 | `hbot serve --project <dir>` 每个项目一个进程，各自打开 `<project>/.hbot/hbot.db`；systemd 管理 |
 | UI | React 19 + TypeScript 6 + Vite 8 + Monaco | 只做聊天、文件树、编辑器、运行/日志、设置 |
 | 契约 | Rust 类型为真源，`ts-rs` 生成 TS | 不再手写三份 IPC 契约 |
 | Agent | Rust | 循环、工具、审批、上下文、预算、LLM 客户端 |
@@ -56,22 +57,26 @@ ADR-0001 选了 **Tauri 2 + Node 24 daemon + React**，理由是 bot 负载以 I
 ### 2.3 进程形态
 
 ```text
-桌面：
-  hbot-desktop (Rust + Tauri)
-    ├─ 链接 hbot-core（同进程）
+桌面（A 路线）：
+  hbot-desktop (Rust + Tauri 宿主)
     ├─ WebView（React）
-    └─ 命令/事件走 Tauri IPC（进程内，无端口）
+    ├─ ProjectSupervisor（项目表 / 启停 / PID / CPU / 内存）
+    └─ 命令/事件转发到 active 项目 WS
+
+  project-runtime A: hbot serve --project A
+    ├─ AppState(A)：<A>/.hbot/hbot.db + adapter + Bot + Agent + sandbox
+    └─ 127.0.0.1:0 + HBOT_TOKEN（token 只在父子进程间）
 
 Linux 后台：
-  hbot serve --project <dir> --port 0
-    ├─ 同一个 hbot-core
-    ├─ 本机 WS RPC（127.0.0.1 + token）
+  hbot serve --project <dir>
+    ├─ 同一个 hbot-core / 同一套 WS RPC
     └─ systemd 管理生命周期
 ```
 
-- 桌面**不启 sidecar**：少一个进程、少一套握手与崩溃恢复，内存也更低。
-- 同一套核心既能被 Tauri 链接，也能被 CLI 链接；UI 传输层有两个实现（Tauri / WS），业务代码只依赖 `Api` trait。
-- 浏览器开发模式：`hbot serve` + `pnpm dev` 连 WS，便于 UI 快速迭代。
+- 桌面宿主**不打开任何 `hbot.db`**；它只管理项目 runtime 进程。这是“每项目一个运行边界”，不是把 Node 塞回来。
+- 项目 runtime 是同一个 `hbot serve` 二进制，不新造第二套核心/协议/DTO；项目之间不共享运行数据。
+- 同一套核心既能被 CLI 链接，也能被桌面宿主拉起的项目进程链接；UI 传输层仍是 Tauri / WS 两个实现，业务代码只依赖 `Api` trait。
+- 浏览器开发模式：`hbot serve --project <dir>` + `pnpm dev` 连 WS，便于 UI 快速迭代。
 
 ---
 
@@ -183,7 +188,7 @@ Linux 后台：
 |---|---|---|---|
 | S0 | 内存基线 | 旧 Electron 项目、Tauri 空壳、Rust 核心各测 **private commit 求和**；记录测量方法与机器 | **核心 + 桌面已测**（`docs/spikes/S0-memory.md`）；旧 Electron 对比留 M6 影子运行 |
 | S1 | SWC + QuickJS + host API（含多文件） | 多文件相对 import 能加载；TS 去类型后用 `await` 调 host 异步函数；超时能中断；内存上限能触发；错误栈能映射回 TS；插桩 `__hbot_trace` 可暂停 | **已测**（`docs/spikes/S1-quickjs.md`）：编译 3.1 ms/40.9 ms（1/50 文件）、handler 34–72 µs、isolate 0.30 MB；插桩暂停在 S1 样板里验过 |
-| S2 | Tauri 链接核心 + IDE 骨架 | 同进程调用命令、推事件；Monaco 多文件打开/保存/诊断；UI 首屏 < 1 s；无 sidecar | **部分**（`docs/spikes/S2-tauri.md`）：同进程命令/事件、真迁移、整机内存与冷启动已测；Monaco 多文件与首屏未量化 |
+| S2 | Tauri 链接核心 + IDE 骨架 | 同进程调用命令、推事件；Monaco 多文件打开/保存/诊断；UI 首屏 < 1 s；无 sidecar | **部分**（`docs/spikes/S2-tauri.md`）：同进程命令/事件、真迁移、整机内存与冷启动已测；Monaco 多文件与首屏未量化。**A 路线（2026-11-26）后此行的进程形态只作当时证据，现为项目 runtime 子进程 + WS** |
 | S3 | SQLite + keyring | 迁移可重放；并发写不 `SQLITE_BUSY`；三平台密钥读写或明确拒绝 | 迁移与单 writer 已落地；keyring 未接 |
 | S4 | OneBot 连接与队列 | 每会话有序；断线重连不丢；重复 `message_id` 只处理一次；队列满背压 | 队列/重放/退避已落地并测；**真实网关未连** |
 | S5 | 命令隔离 | Windows 受限令牌 / POSIX `bwrap` 至少一个平台真跑；无适配器时拒绝 | 进行中（`crates/hbot-command` + ADR-0003） |

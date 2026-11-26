@@ -23,6 +23,7 @@
 pub mod check;
 pub mod cli;
 pub mod fixture;
+mod project_lock;
 pub mod replay;
 pub mod serve;
 pub mod token;

@@ -61,6 +61,12 @@ pub struct ServeArgs {
     /// 每个进程只碰自己的项目根与自己的 `<project>/.hbot/hbot.db`。
     #[arg(long)]
     pub project: Option<PathBuf>,
+    /// 内部：宿主请求优雅退出时创建这个文件（`hbot serve` 每 500ms 检查一次）。
+    ///
+    /// 桌面壳在 Windows 上不能给子进程发 Ctrl-C，杀进程会跳过 bot 的 `onStop` 与
+    /// 写队列收尾；用文件当信号，收尾路径与 Ctrl-C 完全同一条。
+    #[arg(long, hide = true)]
+    pub stop_file: Option<PathBuf>,
     /// 允许的 `Origin`；可重复。为空表示只接受无 `Origin` 的本地客户端。
     #[arg(long = "origin")]
     pub origins: Vec<String>,

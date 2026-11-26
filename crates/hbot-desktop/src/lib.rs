@@ -25,21 +25,24 @@ pub mod autostart;
 pub mod cli;
 pub mod crash;
 pub mod dpi;
+pub mod project_runtime;
+mod runtime_job;
 pub mod settings;
 pub mod shell;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hbot_core::SystemClock;
-use hbot_rpc::app::ids::UuidIds;
-use hbot_rpc::app::{AppState, EventBus};
-use hbot_rpc::{ApiError, Command, Dispatcher, Response};
+use hbot_rpc::dto::ProjectOpenResult;
+use hbot_rpc::{ApiError, AppInfo, Command, Response};
+use serde_json::json;
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
-use tokio::sync::OnceCell;
 use tokio::sync::broadcast;
 use tracing_subscriber::EnvFilter;
+
+use project_runtime::{ProjectSupervisor, response_from_result};
 
 /// 启动分段计时（`HBOT_STARTUP_TRACE=1` 时开启，默认零开销）。
 ///
@@ -162,138 +165,199 @@ pub const EVENT_CHANNEL: &str = "hbot://event";
 /// 这里的 `message` 以 `桌面核心未就绪：` 开头，UI 应把它当普通错误展示。
 const NOT_READY_CODE: i32 = -32006;
 
-/// 已装配的核心：应用状态与共用它的分发器。
-struct Core {
-    /// 应用状态；事件总线的来源（每个窗口都从这里 `subscribe`）。
-    state: Arc<AppState>,
-    /// 与 CLI / 后台完全同一个分发器（`Dispatcher::with_state`）。
-    dispatcher: Arc<Dispatcher>,
-}
-
-/// 核心预取插件：**在单实例检查之后、创建窗口之前**把 `AppState::open` 放到后台线程。
-///
-/// 插件按注册顺序初始化，而单实例插件注册在本插件之前：第二个实例会在单实例插件
-/// 的 `initialize` 里直接 `exit(0)`，根本走不到这里，所以不会出现两个进程同时打开
-/// 同一个 SQLite 库的写入者。第一个实例则可以在 WebView2 初始化（约 300 ms）的
-/// 同时打开数据库，把这段 IO 完全藏进窗口创建时间里。
-struct CorePrefetchPlugin {
-    host: Option<Arc<DesktopHost>>,
-}
-
-impl<R: tauri::Runtime> tauri::plugin::Plugin<R> for CorePrefetchPlugin {
-    fn name(&self) -> &'static str {
-        "hbot-core-prefetch"
-    }
-
-    fn initialize(
-        &mut self,
-        _app: &tauri::AppHandle<R>,
-        _config: serde_json::Value,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(host) = self.host.take() else {
-            return Ok(());
-        };
-        startup_trace::point("core_prefetch_start", "");
-        tauri::async_runtime::spawn(async move {
-            match host.core().await {
-                // 真正的「核心可用」时刻：预取任务完成，比 setup 里观察到的更早。
-                Ok(_) => startup_trace::point("core_ready", ""),
-                Err(_) => startup_trace::point("core_failed", ""),
-            }
-        });
-        Ok(())
-    }
-}
-
 /// Tauri 管理的桌面宿主状态。
 ///
-/// 打开过程是**惰性且只做一次**的：`setup` 之后由启动任务（或第一条命令）触发，
-/// 结果（成功或失败原因）缓存在 [`OnceCell`] 里 —— 失败不会重试成死循环，也不会
-/// 让每条命令都重新开一次 SQLite。
+/// A 路线（`docs/14-per-bot-process.md`）：宿主**不再**持有 `AppState`，也不打开
+/// `<data_dir>/hbot.db`。它只做三件事：
+///
+/// 1. 记住应用级数据目录（设置、崩溃报告、项目创建临时目录）；
+/// 2. 通过 [`ProjectSupervisor`] 启停每个项目的 `hbot serve --project` 子进程；
+/// 3. 记住当前项目根，把普通命令转发到那个项目的 WS，把事件按 active 过滤后推给窗口。
 pub struct DesktopHost {
-    /// 数据目录（DB、日志、缓存；来自 `app_data_dir()`）。
+    /// 应用级数据目录；**不是**任何项目的业务库。
     data_dir: PathBuf,
-    /// 核心装配结果。
-    core: OnceCell<Result<Core, String>>,
+    /// 项目进程表。
+    supervisor: ProjectSupervisor,
+    /// 当前项目根（规范化后的）。`None` = 还没打开项目。
+    active: Mutex<Option<PathBuf>>,
 }
 
 impl DesktopHost {
-    /// 用数据目录构造宿主；真正的打开发生在第一次 [`DesktopHost::core`]。
+    /// 用应用级数据目录构造宿主；不打开任何数据库。
     pub fn new(data_dir: PathBuf) -> Self {
         Self {
+            supervisor: ProjectSupervisor::new(data_dir.clone()),
             data_dir,
-            core: OnceCell::new(),
+            active: Mutex::new(None),
         }
     }
 
-    /// 数据目录（装配 `AppState` 时用的那个）。
+    /// 测试专用：指定项目 runtime 可执行文件。
+    #[cfg(test)]
+    fn with_runtime_binary(data_dir: PathBuf, runtime_bin: PathBuf) -> Self {
+        Self {
+            supervisor: ProjectSupervisor::with_runtime_bin(data_dir.clone(), runtime_bin),
+            data_dir,
+            active: Mutex::new(None),
+        }
+    }
+
+    /// 应用级数据目录（设置 / 崩溃报告 / 临时目录；不是项目库）。
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }
 
-    /// 取已装配的核心；第一次调用会把 `AppState` 打开在 blocking 线程上。
-    ///
-    /// 失败原因会被缓存并原样返回（含数据目录），供调用方拼可读错误。
-    ///
-    /// 只供 crate 内使用：返回值里的 [`Core`] 不对外，公开面只有
-    /// [`dispatch_on`] 这条"窗口无关的命令层"。
-    pub(crate) async fn core(&self) -> Result<&Core, String> {
-        let opened = self
-            .core
-            .get_or_init(|| open_core(self.data_dir.clone()))
-            .await;
+    /// 当前项目根；没有打开项目时 `None`。
+    pub fn active_project(&self) -> Option<PathBuf> {
+        self.active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
 
-        match opened {
-            Ok(core) => Ok(core),
-            Err(message) => Err(message.clone()),
+    /// 事件是否属于当前项目。
+    fn is_active(&self, project: &Path) -> bool {
+        self.active_project().as_deref() == Some(project)
+    }
+
+    /// 停掉一个后台项目 runtime；active 项目被停后清空 active（UI 必须重新打开）。
+    pub(crate) async fn stop_project(&self, project: &Path) -> Result<bool, ApiError> {
+        let stopped = self
+            .supervisor
+            .stop_project(project)
+            .await
+            .map_err(ApiError::from)?;
+        if stopped {
+            let root = std::fs::canonicalize(project).ok();
+            let mut active = self
+                .active
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if root.is_some() && active.as_deref() == root.as_deref() {
+                *active = None;
+            }
         }
+        Ok(stopped)
+    }
+
+    /// 停掉所有项目 runtime（应用退出路径）。
+    pub(crate) async fn shutdown_all(&self) {
+        self.supervisor.shutdown_all().await;
+    }
+
+    /// 当前在跑的项目 runtime 快照（测试用；启动台走 `project_snapshots` 看 degraded）。
+    #[cfg(test)]
+    pub(crate) async fn running_projects(&self) -> Vec<project_runtime::ProjectRuntimeInfo> {
+        self.supervisor.running().await
+    }
+
+    /// 进程表快照（含崩溃后等待重启的 degraded 条目；启动台用这个）。
+    pub(crate) async fn project_snapshots(&self) -> Vec<project_runtime::ProjectRuntimeInfo> {
+        self.supervisor.known().await
+    }
+
+    /// 项目 runtime 可执行文件路径（诊断用）。
+    pub(crate) fn runtime_bin(&self) -> &Path {
+        self.supervisor.runtime_bin()
+    }
+
+    /// 打开项目：确保 runtime 起来，然后切 active；**不杀旧项目**。
+    async fn open_project(&self, path: &str) -> Response {
+        let root = match self.supervisor.ensure_project(Path::new(path)).await {
+            Ok(runtime) => runtime.root().to_path_buf(),
+            Err(error) => return Response::error(ApiError::from(error)),
+        };
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(root.clone());
+        Response::with_data(json!(ProjectOpenResult {
+            path: root.to_string_lossy().into_owned(),
+        }))
+    }
+
+    /// 创建项目：临时 runtime 写脚手架 → 收掉 → 拉起真正的项目 runtime。
+    async fn create_project(
+        &self,
+        path: String,
+        name: String,
+        template: Option<String>,
+    ) -> Response {
+        let summary = match self.supervisor.create_project(&path, &name, template).await {
+            Ok(summary) => summary,
+            Err(error) => return Response::error(ApiError::from(error)),
+        };
+
+        // 脚手架已经落地；现在让新项目拥有自己的 `.hbot/hbot.db` 和 runtime。
+        let root = match self
+            .supervisor
+            .ensure_project(Path::new(&summary.path))
+            .await
+        {
+            Ok(runtime) => runtime.root().to_path_buf(),
+            Err(error) => {
+                return Response::error(ApiError {
+                    code: error.code(),
+                    message: format!(
+                        "项目已创建在 {}，但启动项目 runtime 失败：{error}",
+                        summary.path
+                    ),
+                    data: None,
+                });
+            }
+        };
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(root);
+        Response::with_data(
+            serde_json::to_value(summary)
+                .unwrap_or_else(|error| json!({ "path": path, "error": error.to_string() })),
+        )
+    }
+
+    /// 把普通命令转发给当前项目的 runtime。
+    async fn dispatch_project(&self, command: Command) -> Response {
+        let Some(root) = self.active_project() else {
+            return Response::error(ApiError {
+                code: -32002,
+                message: "没有打开的项目：先发 project_open".to_owned(),
+                data: None,
+            });
+        };
+        let runtime = match self.supervisor.ensure_project(&root).await {
+            Ok(runtime) => runtime,
+            Err(error) => return Response::error(ApiError::from(error)),
+        };
+        response_from_result(runtime.client().request(&command).await)
     }
 }
 
-/// 打开 `AppState` 并装上分发器。
+/// 命令层入口：项目进程管理在壳层，其余命令原样转发给 active 项目的 WS。
 ///
-/// SQLite 打开 + 迁移是阻塞 IO，必须离开 tokio reactor（`AGENTS.md` 的"阻塞工作
-/// 不上 reactor"），所以整个 `AppState::open` 走 `spawn_blocking`。
-async fn open_core(data_dir: PathBuf) -> Result<Core, String> {
-    startup_trace::point("open_core_begin", "");
-    let blocking_dir = data_dir.clone();
-    let opened = tokio::task::spawn_blocking(move || {
-        startup_trace::point("open_blocking_enter", "");
-        let opened = AppState::open(&blocking_dir, Arc::new(SystemClock), Arc::new(UuidIds));
-        startup_trace::point("appstate_open_returned", "");
-        opened
-    })
-    .await;
-
-    let state = match opened {
-        Ok(Ok(state)) => Arc::new(state),
-        Ok(Err(error)) => {
-            return Err(format!(
-                "打开应用状态失败（{}）：{error}",
-                data_dir.display()
-            ));
-        }
-        Err(error) => return Err(format!("打开应用状态的阻塞任务失败：{error}")),
-    };
-
-    // 与 CLI 用的是同一个构造：`with_state` 顺带注入 clock / ids / events。
-    let dispatcher = Arc::new(Dispatcher::new().with_state(Arc::clone(&state)));
-    startup_trace::point("dispatcher_ready", "");
-    Ok(Core { state, dispatcher })
-}
-
-/// 命令层入口：转发给真正的分发器，自身不做任何命令分支。
+/// 只有三条命令由宿主处理：
 ///
-/// 与窗口无关（参数里没有 Tauri 类型），所以单元测试可以直接调它，也保证测试
-/// 覆盖的就是 Tauri 命令真实走的那段代码。
+/// - `app_info`：壳自己的版本/平台/数据目录，不需要项目 runtime；
+/// - `project_open`：确保项目 runtime 起来并切 active（**不再先 shutdown 旧项目**）；
+/// - `project_create`：先起临时 runtime 写脚手架，再拉起新项目。
+///
+/// 其余命令（文件、Agent、Bot、日志……）全部进项目 runtime 的同一个 `dispatch`，
+/// 壳层**不实现任何命令分支**。
 pub async fn dispatch_on(host: &DesktopHost, command: Command) -> Response {
-    match host.core().await {
-        Ok(core) => core.dispatcher.dispatch(command).await,
-        Err(message) => Response::error(ApiError {
-            code: NOT_READY_CODE,
-            message: format!("桌面核心未就绪：{message}"),
-            data: None,
-        }),
+    match command {
+        Command::AppInfo => Response::with_data(json!(AppInfo {
+            name: "hbot".to_owned(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            platform: std::env::consts::OS.to_owned(),
+            data_dir: host.data_dir.to_string_lossy().into_owned(),
+        })),
+        Command::ProjectOpen { path } => host.open_project(&path).await,
+        Command::ProjectCreate {
+            path,
+            name,
+            template,
+        } => host.create_project(path, name, template).await,
+        other => host.dispatch_project(other).await,
     }
 }
 
@@ -356,19 +420,53 @@ fn startup_mark(payload: serde_json::Value) {
     }
 }
 
-/// 给一个窗口起一条事件泵：`EventBus` → `window.emit(EVENT_CHANNEL)`。
+/// 项目进程快照：启动台用它显示 PID、地址、运行中/已退出（degraded）与重启入口。
 ///
-/// 每个窗口一条独立订阅（`broadcast::Receiver`），窗口关掉后接收端随任务结束
-/// 释放，不会把事件堆在别处。订阅之前产生的事件拿不到（广播不补发），UI 首帧
-/// 之后应当用快照命令补齐状态。
-fn spawn_event_pump<R: Runtime>(window: tauri::WebviewWindow<R>, bus: Arc<EventBus>) {
+/// 这是宿主级只读命令，不经过 active 项目的业务 WS：项目还没打开时也能看到
+/// 后台仍在跑的其他项目，以及崩溃后等待重启的条目。
+#[tauri::command]
+async fn project_runtimes(app: AppHandle) -> serde_json::Value {
+    let Some(host) = app.try_state::<Arc<DesktopHost>>() else {
+        return json!({ "projects": [], "error": "桌面宿主未装配" });
+    };
+    let host = Arc::clone(host.inner());
+    json!({
+        "runtimeBin": host.runtime_bin().to_string_lossy(),
+        "projects": host.project_snapshots().await,
+    })
+}
+
+/// 停止一个后台项目 runtime（宿主级命令，不经过项目业务 WS）。
+///
+/// `stopped: false` 表示它本来就没在跑，不是错误。
+#[tauri::command]
+async fn project_stop(app: AppHandle, path: String) -> serde_json::Value {
+    let Some(host) = app.try_state::<Arc<DesktopHost>>() else {
+        return json!({ "stopped": false, "error": "桌面宿主未装配" });
+    };
+    let host = Arc::clone(host.inner());
+    match host.stop_project(Path::new(&path)).await {
+        Ok(stopped) => json!({ "stopped": stopped }),
+        Err(error) => json!({ "stopped": false, "error": error.message }),
+    }
+}
+
+/// 给一个窗口起一条事件泵：项目 runtime 事件 → 窗口 [`EVENT_CHANNEL`]。
+///
+/// 每个窗口一条独立订阅（`broadcast::Receiver`），窗口关掉后接收端随任务结束释放。
+/// 事件带项目根，只有**当前项目**的事件会推给窗口：切到 B 之后 A 的后台事件不会
+/// 把 B 的 run 面板串成另一个项目的数据。
+fn spawn_event_pump<R: Runtime>(window: tauri::WebviewWindow<R>, host: Arc<DesktopHost>) {
     let label = window.label().to_owned();
     tauri::async_runtime::spawn(async move {
-        let mut receiver = bus.subscribe();
+        let mut receiver = host.supervisor.subscribe();
 
         loop {
             match receiver.recv().await {
-                Ok(event) => {
+                Ok((project, event)) => {
+                    if !host.is_active(&project) {
+                        continue;
+                    }
                     if let Err(error) = window.emit(EVENT_CHANNEL, &event) {
                         // 窗口正在关闭时 emit 会失败，属于预期；只记日志，不中断其他窗口。
                         tracing::warn!(window = %label, %error, "推送事件失败");
@@ -390,17 +488,16 @@ fn spawn_event_pump<R: Runtime>(window: tauri::WebviewWindow<R>, bus: Arc<EventB
 ///
 /// Tauri 会先按 `tauri.conf.json` 建窗口再跑 `setup` 钩子，所以这里能拿到主窗口；
 /// 运行时新建的窗口（M1 的多窗口/托盘菜单）需要自己调用这个组合。
-fn attach_event_pumps<R: Runtime>(app: &AppHandle<R>, state: &Arc<AppState>) {
-    let bus = Arc::clone(state.events());
+fn attach_event_pumps<R: Runtime>(app: &AppHandle<R>, host: Arc<DesktopHost>) {
     let windows = app.webview_windows();
 
     if windows.is_empty() {
-        tracing::warn!("没有窗口可推送事件：事件只会留在 EventBus 里");
+        tracing::warn!("没有窗口可推送事件：项目事件不会到 UI");
         return;
     }
 
     for window in windows.into_values() {
-        spawn_event_pump(window, Arc::clone(&bus));
+        spawn_event_pump(window, Arc::clone(&host));
     }
 }
 
@@ -559,11 +656,13 @@ pub fn run() -> i32 {
             tracing::info!("检测到第二次启动，把已有窗口带到前台");
             shell::show_main_window(app);
         }))
-        // 预取核心：必须在单实例插件之后注册，第二个实例走不到这里（见结构体文档）。
-        .plugin(CorePrefetchPlugin {
-            host: early_host.clone(),
-        })
-        .invoke_handler(tauri::generate_handler![dispatch, startup_mark])
+        // 项目 runtime 由 `project_open` 按需拉起；启动阶段不再打开任何业务库。
+        .invoke_handler(tauri::generate_handler![
+            dispatch,
+            startup_mark,
+            project_runtimes,
+            project_stop
+        ])
         .on_menu_event(shell::on_menu_event)
         .on_tray_icon_event(|app, event| shell::on_tray_icon_event(app, &event))
         .on_page_load(|webview, payload| {
@@ -634,6 +733,9 @@ pub fn run() -> i32 {
                 None => Arc::new(DesktopHost::new(data_dir.clone())),
             };
             app.manage(Arc::clone(&host));
+            // 壳层“可用”的时刻：项目 runtime 还没起，但命令通道已经能接受
+            // `app_info` / `project_open`。保留 `core_ready` 这个探针事件名。
+            startup_trace::point("core_ready", "");
             startup_trace::point("host_managed", "");
 
             // 托盘菜单、关窗到托盘、退出按钮。托盘图标本身由 `tauri.conf.json` 的
@@ -648,29 +750,16 @@ pub fn run() -> i32 {
             }
             startup_trace::point("shell_installed", "");
 
-            // 核心装配放后台任务：SQLite 打开 + 迁移不能挡住窗口首帧（§2.1）。
-            let crash_dir = data_dir;
+            // 事件泵立刻挂上（不需要等 AppState）：项目 runtime 起来后的事件
+            // 会经 supervisor 的汇聚通道到这里；active 过滤在泵里做。
+            attach_event_pumps(&handle, Arc::clone(&host));
+            startup_trace::point("event_pumps_ready", "");
+
+            // 崩溃报告：A 路线下宿主没有全局业务库，崩溃摘要只落 stderr + 文件；
+            // 不再写“运行数据共享库”。文件保留，下一次启动会把摘要打出来。
+            let report_dir = data_dir;
             tauri::async_runtime::spawn(async move {
-                startup_trace::point("open_task_start", "");
-                match host.core().await {
-                    Ok(core) => {
-                        startup_trace::point("core_ready_observed", "");
-                        attach_event_pumps(&handle, &core.state);
-                        startup_trace::point("event_pumps_ready", "");
-                        // 事件泵起来之后再看上次有没有崩过：`EventBus` 是广播，
-                        // 没有订阅者的事件会被丢掉，所以必须等订阅挂上再说。
-                        crash::report_pending(crash_dir, Arc::clone(&core.state)).await;
-                    }
-                    Err(message) => {
-                        startup_trace::point("core_failed", "");
-                        let message = format!("hbot 启动失败：{message}");
-                        // 对话框会阻塞调用线程，放到 blocking 池，别堵住 async worker。
-                        let report = message.clone();
-                        let _ = tokio::task::spawn_blocking(move || report_fatal(&report)).await;
-                        // 直接以退出码 1 结束进程（Tauri 内部走 `std::process::exit`）。
-                        handle.exit(1);
-                    }
-                }
+                crash::report_pending(report_dir).await;
             });
 
             startup_trace::point("setup_exit", "");
@@ -763,7 +852,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn app_info_returns_real_data() {
+    async fn app_info_does_not_open_a_global_database() {
         let dir = TempDir::new("app-info");
         let data_dir = dir.path().join("data");
         let host = DesktopHost::new(data_dir.clone());
@@ -778,28 +867,21 @@ mod tests {
         assert_eq!(info.name, "hbot");
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(info.platform, std::env::consts::OS);
-        // 两侧都规范化再比：`AppState::open` 可能把路径规范化（Windows 的大小写 / 短名），
-        // 这里要钉的是「dataDir 来自壳层传入的那个目录」，不是字面量逐字节相等。
         assert_eq!(
-            std::fs::canonicalize(Path::new(&info.data_dir)).expect("dataDir 必须存在"),
-            std::fs::canonicalize(&data_dir).expect("测试目录必须存在"),
-            "dataDir 必须是壳层传入的数据目录（不是 rpc 自己算的默认目录）"
+            Path::new(&info.data_dir),
+            data_dir,
+            "dataDir 是宿主级目录，不是项目库"
         );
         assert!(
-            data_dir.join("hbot.db").exists(),
-            "AppState::open 应该建出 SQLite 文件"
+            !data_dir.join("hbot.db").exists(),
+            "A 路线下桌面壳不能再打开全局业务库"
         );
     }
 
-    /// 未实现的命令必须原样变成 `-32006`，不能变成"成功但没有数据"。
-    ///
-    /// 断言的是 `docs/02-architecture.md` §9.4 的约定：`-32006` + `尚未实现：<命令>`。
-    /// 用 `file_delete{toTrash:false}` 当样本：那是**刻意**未实现的一条（`hbot-workspace`
-    /// 只提供移入回收站，见 `crates/hbot-rpc/src/app/commands/files.rs` 的注释）。
-    /// 挑一条"暂时没做"的命令会让这个测试随实现进度过期，故意未实现的则不会。
+    /// 没有打开项目时，普通命令必须报 -32002，而不是偷偷造一个全局库。
     #[tokio::test]
-    async fn unimplemented_command_returns_32006() {
-        let dir = TempDir::new("unimplemented");
+    async fn commands_without_a_project_return_32002() {
+        let dir = TempDir::new("no-project");
         let host = DesktopHost::new(dir.path().join("data"));
 
         let command = Command::FileDelete {
@@ -809,36 +891,285 @@ mod tests {
 
         match dispatch_on(&host, command).await {
             Response::Error { error } => {
-                assert_eq!(error.code, NOT_READY_CODE);
+                assert_eq!(error.code, -32002);
                 assert!(
-                    error.message.starts_with("尚未实现：file_delete"),
-                    "错误消息应带命令名，实际 {}",
+                    error.message.contains("没有打开的项目"),
+                    "错误消息应说明先打开项目，实际 {}",
                     error.message
                 );
             }
-            other => panic!("未实现命令不能返回成功，否则 UI 会当成空结果：{other:?}"),
+            other => panic!("没有项目时不能返回成功，否则 UI 会当成空结果：{other:?}"),
         }
     }
 
-    /// 数据目录不可用时不 panic：返回可读错误，UI 照常显示。
+    /// 应用级数据目录不可写也不影响 `app_info`：启动不再依赖 SQLite 打开。
     #[tokio::test]
-    async fn unopenable_data_dir_reports_not_ready() {
+    async fn app_info_works_even_when_the_data_dir_is_not_a_directory() {
         let dir = TempDir::new("not-ready");
         let blocker = dir.path().join("not-a-directory");
         std::fs::write(&blocker, b"x").expect("占位文件必须能写");
 
         let host = DesktopHost::new(blocker);
         match dispatch_on(&host, Command::AppInfo).await {
-            Response::Error { error } => {
-                assert_eq!(error.code, NOT_READY_CODE);
-                assert!(
-                    error.message.starts_with("桌面核心未就绪："),
-                    "错误消息应说明核心没起来，实际 {}",
-                    error.message
-                );
+            Response::Ok { data } => {
+                let info: AppInfo =
+                    serde_json::from_value(data.expect("AppInfo 必须带 data")).expect("AppInfo");
+                assert_eq!(info.name, "hbot");
             }
-            other => panic!("打不开数据目录时必须报错，实际 {other:?}"),
+            other => panic!("AppInfo 不该依赖数据目录可打开，实际 {other:?}"),
         }
+    }
+
+    /// 真进程：打开两个项目后必须有两个独立 runtime、两份项目库，
+    /// 且宿主数据目录里**没有**全局 `hbot.db`。切项目不能杀掉前一个。
+    ///
+    /// 依赖 `target/debug/hbot(.exe)`（`cargo test --workspace --tests` 会先构建
+    /// `hbot-cli` 的 bin）。单独跑 `-p hbot-desktop` 且没构建过时跳过并说明。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn opens_two_project_runtimes_without_a_global_database() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let runtime = manifest.join("../../target/debug").join(if cfg!(windows) {
+            "hbot.exe"
+        } else {
+            "hbot"
+        });
+        let Ok(runtime) = std::fs::canonicalize(&runtime) else {
+            eprintln!(
+                "跳过：没找到 {}，先 cargo build -p hbot-cli",
+                runtime.display()
+            );
+            return;
+        };
+
+        let dir = TempDir::new("two-projects");
+        let data_dir = dir.path().join("data");
+        let project_a = dir.path().join("project-a");
+        let project_b = dir.path().join("project-b");
+        std::fs::create_dir_all(&project_a).expect("建项目 A");
+        std::fs::create_dir_all(&project_b).expect("建项目 B");
+
+        let host = DesktopHost::with_runtime_binary(data_dir.clone(), runtime);
+
+        for project in [&project_a, &project_b] {
+            match dispatch_on(
+                &host,
+                Command::ProjectOpen {
+                    path: project.to_string_lossy().into_owned(),
+                },
+            )
+            .await
+            {
+                Response::Ok { .. } => {}
+                other => panic!("打开 {} 失败：{other:?}", project.display()),
+            }
+            assert!(
+                project.join(".hbot").join("hbot.db").is_file(),
+                "项目库必须落在项目自己的 .hbot 里：{}",
+                project.display()
+            );
+        }
+
+        // 切到 B 之后 A 仍在跑：两个项目可同时存活。
+        let running = host.running_projects().await;
+        assert_eq!(running.len(), 2, "切项目不能杀掉前一个 runtime");
+        let roots: Vec<_> = running.iter().map(|info| info.root.clone()).collect();
+        let canonical_a = std::fs::canonicalize(&project_a).expect("规范化 A");
+        let canonical_b = std::fs::canonicalize(&project_b).expect("规范化 B");
+        assert!(roots.contains(&canonical_a), "{roots:?}");
+        assert!(roots.contains(&canonical_b), "{roots:?}");
+        assert!(
+            running
+                .iter()
+                .all(|info| info.pid > 0 && info.memory_bytes > 0),
+            "每个 runtime 都要有 PID 与真实内存：{running:?}"
+        );
+        assert!(
+            !data_dir.join("hbot.db").exists(),
+            "宿主数据目录不能再出现全局业务库"
+        );
+
+        match dispatch_on(&host, Command::BotList).await {
+            Response::Ok { data } => {
+                let bots: Vec<hbot_rpc::BotSummary> =
+                    serde_json::from_value(data.expect("bot_list 必须带 data"))
+                        .expect("data 应是 BotSummary 数组");
+                assert!(bots.is_empty(), "新项目应为空：{bots:?}");
+            }
+            other => panic!("bot_list 应转发到 active 项目，实际 {other:?}"),
+        }
+
+        // 后台项目可以单独停掉；停 active 会清空 active（UI 必须重新打开）。
+        assert!(
+            host.stop_project(&project_a).await.expect("停 A"),
+            "A 正在跑"
+        );
+        assert_eq!(host.running_projects().await.len(), 1, "只停 A，B 必须还在");
+        assert!(
+            host.stop_project(&project_b).await.expect("停 B"),
+            "B 正在跑"
+        );
+        assert!(
+            host.running_projects().await.is_empty(),
+            "退出后项目进程表必须清空"
+        );
+        assert_eq!(host.active_project(), None, "停掉 active 后必须清空指针");
+
+        host.shutdown_all().await;
+    }
+
+    /// 项目 runtime 崩溃后不能从列表里消失：启动台要看到 degraded + 原因，并能重启。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn crashed_project_is_reported_as_degraded_and_can_restart() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let runtime = manifest.join("../../target/debug").join(if cfg!(windows) {
+            "hbot.exe"
+        } else {
+            "hbot"
+        });
+        let Ok(runtime) = std::fs::canonicalize(&runtime) else {
+            eprintln!(
+                "跳过：没找到 {}，先 cargo build -p hbot-cli",
+                runtime.display()
+            );
+            return;
+        };
+
+        let dir = TempDir::new("degraded-project");
+        let data_dir = dir.path().join("data");
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(&project).expect("建项目");
+        let host = DesktopHost::with_runtime_binary(data_dir, runtime);
+
+        match dispatch_on(
+            &host,
+            Command::ProjectOpen {
+                path: project.to_string_lossy().into_owned(),
+            },
+        )
+        .await
+        {
+            Response::Ok { .. } => {}
+            other => panic!("打开项目失败：{other:?}"),
+        }
+
+        let handle = host
+            .supervisor
+            .ensure_project(&project)
+            .await
+            .expect("项目 runtime 在跑");
+        let old_pid = handle.info().pid;
+        handle.kill_for_test();
+        drop(handle);
+
+        let mut degraded = None;
+        for _ in 0..40 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if let Some(info) = host
+                .project_snapshots()
+                .await
+                .into_iter()
+                .find(|info| !info.alive && info.last_error.is_some())
+            {
+                degraded = Some(info);
+                break;
+            }
+        }
+        let degraded = degraded.expect("崩溃必须留下 degraded 条目");
+        assert_eq!(degraded.pid, old_pid);
+        assert!(
+            degraded
+                .last_error
+                .as_deref()
+                .unwrap_or("")
+                .contains("已退出"),
+            "degraded 必须带退出原因：{degraded:?}"
+        );
+        assert!(
+            host.running_projects().await.is_empty(),
+            "degraded 不算运行中"
+        );
+
+        // 重启走同一条 project_open：清理死条目并重新拉起，PID 必须变化。
+        match dispatch_on(
+            &host,
+            Command::ProjectOpen {
+                path: project.to_string_lossy().into_owned(),
+            },
+        )
+        .await
+        {
+            Response::Ok { .. } => {}
+            other => panic!("重启项目失败：{other:?}"),
+        }
+        let restarted = host.project_snapshots().await;
+        assert_eq!(restarted.len(), 1, "{restarted:?}");
+        assert!(restarted[0].alive, "重启后必须是 running：{restarted:?}");
+        assert_ne!(restarted[0].pid, old_pid, "必须是新进程");
+
+        host.shutdown_all().await;
+    }
+
+    /// 同时开 8 个项目：验证“七八个项目各自一个 runtime”不是口号。
+    ///
+    /// 每个项目都要有独立 `.hbot/hbot.db`、独立 PID；宿主 data_dir 不能出现全局库。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn eight_project_runtimes_run_together() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let runtime = manifest.join("../../target/debug").join(if cfg!(windows) {
+            "hbot.exe"
+        } else {
+            "hbot"
+        });
+        let Ok(runtime) = std::fs::canonicalize(&runtime) else {
+            eprintln!(
+                "跳过：没找到 {}，先 cargo build -p hbot-cli",
+                runtime.display()
+            );
+            return;
+        };
+
+        let dir = TempDir::new("eight-projects");
+        let data_dir = dir.path().join("data");
+        let host = DesktopHost::with_runtime_binary(data_dir.clone(), runtime);
+
+        let mut projects = Vec::new();
+        for index in 0..8 {
+            let project = dir.path().join(format!("project-{index}"));
+            std::fs::create_dir_all(&project).expect("建项目目录");
+            match dispatch_on(
+                &host,
+                Command::ProjectOpen {
+                    path: project.to_string_lossy().into_owned(),
+                },
+            )
+            .await
+            {
+                Response::Ok { .. } => {}
+                other => panic!("打开第 {index} 个项目失败：{other:?}"),
+            }
+            assert!(
+                project.join(".hbot").join("hbot.db").is_file(),
+                "第 {index} 个项目缺自己的库"
+            );
+            projects.push(project);
+        }
+
+        let running = host.running_projects().await;
+        assert_eq!(running.len(), 8, "8 个项目必须各有 runtime：{running:?}");
+        let pids: std::collections::HashSet<u32> = running.iter().map(|info| info.pid).collect();
+        assert_eq!(pids.len(), 8, "PID 必须互不相同：{running:?}");
+        assert!(
+            running.iter().all(|info| info.memory_bytes > 0),
+            "每个 runtime 都要采到真实内存：{running:?}"
+        );
+        assert!(
+            !data_dir.join("hbot.db").exists(),
+            "8 个项目跑起来后宿主仍不能出现全局业务库"
+        );
+
+        host.shutdown_all().await;
+        assert!(host.running_projects().await.is_empty());
+        assert_eq!(projects.len(), 8);
     }
 
     /// 通道名是协议常量（§9.2 改名 = 协议变更），钉住它防止静默漂移。

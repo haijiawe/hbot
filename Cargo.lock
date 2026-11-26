@@ -1927,6 +1927,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1975,16 +1976,21 @@ dependencies = [
 name = "hbot-desktop"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "futures-util",
  "hbot-core",
  "hbot-rpc",
  "serde",
  "serde_json",
+ "sysinfo",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
+ "uuid",
  "windows-registry",
  "windows-sys 0.59.0",
 ]

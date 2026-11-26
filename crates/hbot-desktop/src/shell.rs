@@ -339,60 +339,23 @@ pub fn request_quit(app: &AppHandle) {
     });
 }
 
-/// 优雅关闭：停 bot → 排空写队列（日志/DB 落到磁盘）→ 由调用方 `exit`。
+/// 优雅关闭：停掉所有项目 runtime，让各自的 `onStop` / 写队列收尾。
 ///
-/// 复用现有路径，不新写一条：
-/// - 停 bot：`AppState::shutdown()`（逐个走 `stop_with_reason`，`onStop` 收到 `shutdown`；每个 bot 等 5 秒，
-///   超时才 abort，见 `crates/hbot-rpc/src/app/bots.rs` 的 `STOP_GRACE`）。
-/// - 排空写队列：底下的 `Store` 是"单写线程 + 有界队列 + 提交阻塞到回执"，
-///   所以一次成功的 `AppState::append_log` 就是写屏障 —— 它返回时，它之前排队的写都已经落库。
-///   （`Store` 没有公开的 `flush()`/`close()`；`Shutdown` 只由它自己的 `Drop` 发。）
+/// A 路线（`docs/14-per-bot-process.md`）：桌面壳没有进程内 `AppState`，不能在这里
+/// 直接调 `AppState::shutdown()`。每个项目 runtime 收到 kill 之前，CLI 的
+/// `serve` 收尾路径会先 `handle.shutdown()` 再 `state.shutdown()`；这里逐个等待子进程退出。
 async fn shutdown(app: &AppHandle) {
     let host: Option<Arc<DesktopHost>> = app
         .try_state::<Arc<DesktopHost>>()
         .map(|state| Arc::clone(&state));
 
     let Some(host) = host else {
-        tracing::warn!("内核还没装配好，没有需要停的机器人");
+        tracing::warn!("桌面宿主还没装配好，没有项目 runtime 可停");
         return;
     };
 
-    let core = match host.core().await {
-        Ok(core) => core,
-        Err(error) => {
-            tracing::warn!(%error, "退出时打不开内核，跳过机器人收尾");
-            return;
-        }
-    };
-
-    tracing::info!("桌面端开始优雅退出：先停机器人");
-    core.state.shutdown().await;
-
-    // 写日志表走 `AppState::append_log`（壳不直接依赖 hbot-store）。
-    let state = Arc::clone(&core.state);
-    let barrier = tokio::task::spawn_blocking(move || {
-        let bots = match state.store().list_bots() {
-            Ok(bots) => bots,
-            Err(error) => {
-                tracing::warn!(%error, "退出时列机器人失败，写屏障没打成");
-                return;
-            }
-        };
-        let Some(bot) = bots.first() else {
-            tracing::info!("空库（没有机器人），写队列无内容可排");
-            return;
-        };
-        match state.append_log(bot.id, "info", "桌面端退出：机器人已停，写队列已排空")
-        {
-            Ok(()) => tracing::info!("写队列已排空（本次 append_log 是屏障）"),
-            Err(error) => tracing::warn!(%error, "退出写屏障失败"),
-        }
-    })
-    .await;
-
-    if let Err(error) = barrier {
-        tracing::warn!(%error, "退出写屏障的任务挂了");
-    }
+    tracing::info!("桌面端开始优雅退出：停止全部项目 runtime");
+    host.shutdown_all().await;
     tracing::info!("桌面端优雅退出完成");
 }
 

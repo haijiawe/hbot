@@ -32,5 +32,14 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 
+# 项目 runtime 写者锁：Windows 用 LockFileEx 独占一个字节，Unix 用 flock。
+# 只为这一处原语引平台 crate；Unix 侧只手写 flock 符号，不引 libc。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+] }
+
 [dev-dependencies]
 serde_json.workspace = true

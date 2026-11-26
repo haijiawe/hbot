@@ -74,7 +74,8 @@ hbot-bot 只依赖 hbot-core + hbot-store（自己定义它需要的平台端口
    `hbot-agent`（agent 依赖它，不是反过来）；平台差异用 `cfg` + 自写 FFI，不引入第三方 crate。
 5.2 `hbot-replay` 依赖 `hbot-core` + `hbot-store` + `hbot-code` + `hbot-bot` + `hbot-workspace`，
    **不许**依赖 `hbot-rpc`/`hbot-cli`/`hbot-desktop`。它接收**调用方给的 `&Store`** 而不是自己去猜库路径：
-   CLI 读 `<project>/.hbot/hbot.db`，桌面/无头读 `data_dir` 下的库，两者不是同一个文件。
+   **所有调用方**（CLI 回放、桌面项目 runtime、无头项目 runtime）都读 `<project>/.hbot/hbot.db`：
+   项目文件夹就是运行/数据边界（A 路线，`docs/14-per-bot-process.md`）；`hbot-replay` 自己仍不猜库路径。
    `hbot-workspace` 是 2026-11-17 加夹具（`fixture save` / `fixture run`）时显式加的：夹具文件的
    "必须在项目内"判据与原子写复用 `Workspace`，**不**在回放层另造一份路径守卫。
 - **端口由消费方定义**：`hbot-bot` 里声明 `trait BotAdapter`（`crates/hbot-bot/src/adapter.rs`，`id/declared_conversations/subscribe/send`），`hbot-adapters` 只提供具体平台实现（`OneBotClient` 等）。两者之间的桥接（把 `OneBot` 的 `NormalizedInbound`/`OutboundSender` 适配成 `BotAdapter`）放在**组合根**（`hbot-rpc/src/bridge/` 或 `hbot-cli`），不放 bot、也不放 adapters —— 否则 bot 就得依赖 adapters，而 adapters 又可能想依赖 bot，形成双向。

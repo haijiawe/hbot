@@ -7,7 +7,7 @@
 //! 约定：`run_headless` 返回 `None` 表示"不是命令行请求，照常起 GUI"。返回 `Some(code)`
 //! 表示已经处理完，进程应该用这个退出码退出（**不会**创建任何窗口 —— 这条路径刻意不碰
 //! `hbot_rpc`，所以它可以在第一个实例正跑着的时候安全执行）。唯一例外是 `--logs-tail`：
-//! 它会只读打开数据库，用来给崩溃上报脚本提供"日志表里能查到"的证据。
+//! 它只读 `<data_dir>/logs/crash-*.log`，给崩溃上报脚本提供本机证据。
 //!
 //! 用法：
 //!
@@ -16,7 +16,7 @@
 //! hbot --print-settings                打印偏好 + 系统里的实际自启状态（JSON）
 //! hbot --tray-action show|autostart|quit
 //!                                      （隐藏入口）把一次托盘菜单派发送给已运行的实例
-//! hbot --logs-tail [n]                 打印最近 n 条 logs（默认 20，测试/诊断用）
+//! hbot --logs-tail [n]                 打印最近 n 条宿主崩溃日志（默认 20）
 //! hbot --help                          这段文字
 //! ```
 //!
@@ -164,7 +164,7 @@ hbot —— HBot 桌面壳
   hbot --set-autostart on|off|toggle     开/关开机自启（同时更新 desktop.json）
   hbot --print-settings                  打印偏好与系统实际自启状态（JSON）
   hbot --tray-action show|autostart|quit 把一次托盘菜单动作交给已运行的实例（测试用）
-  hbot --logs-tail [n]                   打印最近 n 条 logs（默认 20，测试/诊断用）
+  hbot --logs-tail [n]                   打印最近 n 条宿主崩溃日志（默认 20）
   hbot --dpi-probe                       声明 Per-Monitor V2 并打印档位（JSON，诊断用）
   hbot --help                            显示这段帮助
 
@@ -224,44 +224,53 @@ fn print_settings() -> i32 {
     0
 }
 
-/// 只读打印最近若干条 logs。`bot_id = None` 是全项目视图（包含 Agent 行）。
+/// 只读打印最近若干条**宿主级崩溃日志**。
 ///
-/// 需要这个入口的理由：崩溃上报写的是 `logs` 表（`bot_id = NULL`、`source = 'agent'`），
-/// 验证脚本要能直接断言"下一次启动后 `logs_tail` 真能查到"，而不是只看 stderr。
+/// A 路线（`docs/14-per-bot-process.md`）：桌面壳没有全局 `hbot.db`，业务日志在各自
+/// `<project>/.hbot/hbot.db` 里，宿主不再有一个跨项目的 `logs` 表。这里改为读
+/// `<data_dir>/logs/crash-*.log` —— 崩溃是宿主级事件，不应塞进某个项目的库。
 fn print_logs_tail(limit: usize) -> i32 {
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_time()
-        .build()
-    {
-        Ok(runtime) => runtime,
+    let dir = hbot_core::data_dir().join("logs");
+    let mut files: Vec<PathBuf> = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.is_file()
+                    && path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.starts_with("crash-") && name.ends_with(".log"))
+            })
+            .collect(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(error) => {
-            eprintln!("启动日志查询运行时失败：{error}");
+            eprintln!("读崩溃日志目录失败（{}）：{error}", dir.display());
             return 1;
         }
     };
 
-    runtime.block_on(async {
-        let host = crate::DesktopHost::new(hbot_core::data_dir());
-        let response = crate::dispatch_on(
-            &host,
-            hbot_rpc::Command::LogsTail {
-                bot_id: None,
-                limit,
-            },
-        )
-        .await;
-        match response {
-            hbot_rpc::Response::Ok { data } => {
-                println!("{}", data.unwrap_or_else(|| serde_json::json!([])));
-                0
-            }
-            hbot_rpc::Response::Error { error } => {
-                eprintln!("logs_tail 失败：{error:?}");
-                1
-            }
+    if files.is_empty() {
+        eprintln!("没有宿主崩溃日志（{}）", dir.display());
+        return 0;
+    }
+
+    files.sort();
+    let latest = files.last().expect("非空");
+    let text = match std::fs::read_to_string(latest) {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("读崩溃日志失败（{}）：{error}", latest.display());
+            return 1;
         }
-    })
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(limit);
+    for line in &lines[start..] {
+        println!("{line}");
+    }
+    eprintln!("（来源：{}）", latest.display());
+    0
 }
 
 fn state_name(state: AutostartState) -> &'static str {

@@ -2189,7 +2189,7 @@ pub(crate) fn reset_connection_opens_on_this_thread() {
 /// 打开一个连接并施加本层的 PRAGMA 契约。
 ///
 /// `role` 只用于启动计时（`role=writer` / `role=read0` / `role=read1`），不参与逻辑。
-fn open_connection(path: &Path, role: &'static str) -> Result<Connection> {
+pub(crate) fn open_connection(path: &Path, role: &'static str) -> Result<Connection> {
     let phase = startup_trace::Phase::start("store_conn_open");
     let connection = Connection::open(path)?;
     #[cfg(test)]

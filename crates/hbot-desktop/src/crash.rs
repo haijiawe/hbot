@@ -3,28 +3,26 @@
 //! 只有两件事：
 //!
 //! 1. **写**：装一个 panic hook，崩溃时把现场写到 `<data_dir>/logs/crash-<时间戳>.log`。
-//! 2. **读**：下次启动时把最近一份**还没上报过的**崩溃写进 `logs` 表（`error` 级、
-//!    `bot_id = NULL`、`source = 'agent'`），`logs_tail { bot_id: null }` 能读到；同时在
-//!    stderr 打一条 `tracing::error!` —— 不需要先有机器人、也不依赖窗口订阅。
+//! 2. **读**：下次启动时把最近一份**还没上报过的**崩溃摘要打到 stderr，并把文件改名成
+//!    `*.reported.log`，避免重复提示。
+//!
+//! A 路线下桌面宿主不再持有全局 `<data_dir>/hbot.db`，所以崩溃摘要**不写全局 logs 表**：
+//! 项目业务日志在各自 `<project>/.hbot/hbot.db` 里，崩溃是宿主级事件，混进任何一个项目
+//! 都是错误的归属。以后要进 UI 应该走宿主级日志通道，而不是重开共享库。
 //!
 //! 三条硬约束（来自任务书）：
 //!
 //! - **不联网**：这里没有任何 HTTP 客户端，也没有引入遥测 SDK。文件只留在本机。
 //! - **脱敏**：报告正文过一遍 [`redact_text`]（复用 agent 日志那条脱敏链路），
 //!   而且**不 dump 环境变量** —— 环境变量是最容易夹带 `HBOT_TOKEN` 的地方。
-//! - **不覆盖用户数据**：报告写 `logs/` 子目录，文件名固定形状，不碰 `hbot.db`。
-//!
-//! 上报标记：读完把 `crash-X.log` 改名成 `crash-X.reported.log`。这样下次启动不会
-//! 重复弹同一条错误，而**文件还在**（用户/开发者仍可手工翻）。
+//! - **不覆盖用户数据**：报告写 `logs/` 子目录，文件名固定形状，不碰任何数据库。
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use hbot_rpc::AppState;
-use hbot_rpc::app::agent::log::{RunLogSink, StoreRunLogSink, redact_text};
+use hbot_rpc::app::agent::log::redact_text;
 
-/// 崩溃报告落在这个子目录下（与 `hbot.db` 同级）。
+/// 崩溃报告落在这个子目录下（宿主 data_dir 下；这里没有业务库）。
 pub const LOGS_DIR: &str = "logs";
 
 /// 报告文件名前缀。
@@ -35,15 +33,6 @@ const CRASH_SUFFIX: &str = ".log";
 
 /// 已上报的标记后缀（`crash-X.reported.log`）。
 const REPORTED_SUFFIX: &str = ".reported.log";
-
-/// 等崩溃日志真正落进 `logs` 表的最长时间（毫秒）。
-///
-/// `StoreRunLogSink::append` 是异步落库（`spawn_blocking`）；超时不等于写失败，
-/// 只是这次不标记 `.reported`，下次启动会再试一次。
-const LOG_PERSIST_WAIT_MS: u64 = 5_000;
-
-/// 检查 `logs` 表时的轮询间隔（毫秒）。
-const LOG_PERSIST_POLL_MS: u64 = 100;
 
 /// 一条崩溃报告（纯数据，构造完就能渲染/落盘）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,20 +174,12 @@ pub fn mark_reported(path: &Path) -> io::Result<PathBuf> {
     Ok(reported)
 }
 
-/// 下次启动时把最近一份崩溃摆给用户看：`logs` 表里一条 `error` 级 Agent 行。
+/// 下次启动时把最近一份崩溃摆给用户看：只打 stderr，然后标记 `.reported`。
 ///
-/// `logs.bot_id` 从 0003 迁移起可空，所以这里不再需要"库里先有一个 bot"才能上报：
-/// `bot_id = NULL`、`source = 'agent'` 的行只属于这次崩溃，不属于任何机器人。
-///
-/// 两条证据：
-///
-/// 1. `tracing::error!` 打 stderr —— 不依赖数据库、不依赖窗口订阅，终端启动时永远可见；
-/// 2. `StoreRunLogSink` 写 `logs` 表 —— `logs_tail { bot_id: null }`（全项目视图）能查到。
-///
-/// 写表是异步的（sink 内部 `spawn_blocking`），这里轮询到那一行出现才 `mark_reported`；
-/// 超时/失败就不标记，文件保留，下次启动再试。壳只依赖 `hbot-core` + `hbot-rpc`，
-/// 所以通过 rpc 公开的 sink 写，而不是直接依赖 `hbot-store`。
-pub async fn report_pending(data_dir: PathBuf, state: Arc<AppState>) {
+/// A 路线（`docs/14-per-bot-process.md`）：宿主没有全局 `<data_dir>/hbot.db`，
+/// 所以这里**不写任何项目的 logs 表**。崩溃是宿主级事件，硬塞进 A 或 B 项目都是
+/// 错误的归属；stderr 与报告文件是当前唯一诚实的载体。
+pub async fn report_pending(data_dir: PathBuf) {
     let Some(path) = pending(&data_dir) else {
         return;
     };
@@ -211,48 +192,13 @@ pub async fn report_pending(data_dir: PathBuf, state: Arc<AppState>) {
         }
     };
 
-    // 第一条证据：不依赖任何订阅者/数据库，下一次启动的 stderr 一定能读到。
     let line = format!("上次运行异常退出：{summary}（报告：{}）", path.display());
     tracing::error!(path = %path.display(), "{line}");
-
-    // 第二条证据：logs 表（bot_id = NULL、source = 'agent'），UI 的全项目 logs_tail 能读到。
-    let sink = StoreRunLogSink::new(Arc::clone(state.store()), Arc::clone(state.clock()));
-    sink.append("error", line.clone());
-    if !wait_until_logged(&state, &line).await {
-        tracing::warn!(
-            path = %path.display(),
-            "崩溃提示写 logs 表失败或超时；stderr 已有记录，文件保留，下次启动再报"
-        );
-        return;
-    }
-    tracing::info!("已上报上次崩溃（logs.source=agent）");
 
     match mark_reported(&path) {
         Ok(reported) => tracing::info!(path = %reported.display(), "崩溃报告已标记为已上报"),
         Err(error) => tracing::warn!(%error, "标记崩溃报告失败，下次启动会重复提示"),
     }
-}
-
-/// 轮询 `logs` 表直到出现 [`report_pending`] 写的那一行（最多 [`LOG_PERSIST_WAIT_MS`]）。
-///
-/// 判据用整行文本相等：同一毫秒内可能有别的 `error` 行，但这条带"上次运行异常退出"
-/// 与报告文件路径，不会撞。最多看最近 100 行（崩溃刚发生在启动最前面，不会被挤掉）。
-async fn wait_until_logged(state: &Arc<AppState>, line: &str) -> bool {
-    let rounds = LOG_PERSIST_WAIT_MS / LOG_PERSIST_POLL_MS;
-    for _ in 0..rounds {
-        let store = Arc::clone(state.store());
-        match tokio::task::spawn_blocking(move || store.list_logs(None, 100)).await {
-            Ok(Ok(rows)) => {
-                if rows.iter().any(|row| row.line == line) {
-                    return true;
-                }
-            }
-            Ok(Err(error)) => tracing::warn!(%error, "读 logs 表检查崩溃提示失败"),
-            Err(error) => tracing::warn!(%error, "检查崩溃提示的任务挂了"),
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(LOG_PERSIST_POLL_MS)).await;
-    }
-    false
 }
 
 /// 把报告正文压成一行摘要（日志行只有一行，不能塞整个 backtrace）。
@@ -494,57 +440,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 端到端：空库（没有 bot）也能把崩溃写成 Agent 日志行，`logs_tail { bot_id: None }`
-    /// 读得到；这就是"崩溃提示出现在界面上"的数据侧证据。密钥必须在入库前被脱敏。
+    /// A 路线：宿主没有全局业务库，崩溃报告只落文件并标记已上报；
+    /// 不能为了“UI 能看到”重新打开 `<data_dir>/hbot.db`。
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn pending_crash_is_readable_from_logs_tail_without_any_bot() {
+    async fn pending_crash_is_marked_without_opening_a_global_database() {
         let dir = unique_dir("logs-tail");
         let mut crash = report(1_700_000_000_000);
         crash.message = "connect failed: api_key=sk-live-crash-secret".to_string();
         let written = crash.write(&dir).expect("写报告");
 
-        let host = crate::DesktopHost::new(dir.clone());
-        match crate::dispatch_on(&host, hbot_rpc::Command::AppInfo).await {
-            hbot_rpc::Response::Ok { .. } => {}
-            other => panic!("AppInfo 应成功，实际：{other:?}"),
-        }
-        let core = host.core().await.expect("核心应能打开");
-        let state = Arc::clone(&core.state);
+        report_pending(dir.clone()).await;
 
-        report_pending(dir.clone(), state).await;
-
-        let response = crate::dispatch_on(
-            &host,
-            hbot_rpc::Command::LogsTail {
-                bot_id: None,
-                limit: 20,
-            },
-        )
-        .await;
-        let data = match response {
-            hbot_rpc::Response::Ok { data } => data.expect("logs_tail 必须带 data"),
-            hbot_rpc::Response::Error { error } => panic!("logs_tail 失败：{error:?}"),
-        };
-        let logs: Vec<hbot_rpc::RunLog> =
-            serde_json::from_value(data).expect("data 应是 RunLog 数组");
-        let row = logs
-            .iter()
-            .find(|row| row.line.contains("上次运行异常退出"))
-            .unwrap_or_else(|| panic!("logs_tail 里没有崩溃行：{logs:?}"));
-        assert_eq!(row.level, hbot_rpc::LogLevel::Error);
-        assert_eq!(row.source, "agent");
-        assert!(
-            row.line.contains("api_key=<redacted>"),
-            "密钥必须脱敏：{}",
-            row.line
-        );
-        assert!(!row.line.contains("sk-live-crash-secret"), "{}", row.line);
         assert!(!written.exists(), "已上报的报告应被改名");
         assert!(
             written
                 .with_file_name("crash-20231114T221320Z.reported.log")
                 .exists(),
             "报告文件必须保留（只改名）"
+        );
+        assert!(
+            !dir.join("hbot.db").exists(),
+            "崩溃上报不许打开宿主级业务库"
         );
 
         let _ = std::fs::remove_dir_all(&dir);

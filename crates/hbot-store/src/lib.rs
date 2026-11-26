@@ -68,6 +68,7 @@ mod ids;
 mod mappers;
 mod migrations;
 mod models;
+mod project_migration;
 mod repositories;
 pub mod startup_trace;
 
@@ -90,3 +91,4 @@ pub use models::{
     OUTBOUND_KIND_ATTACHMENT, OUTBOUND_KIND_TEXT, OUTBOUND_STATE_FAILED, OUTBOUND_STATE_PENDING,
     OUTBOUND_STATE_SENT, OutboundRow, OutboundTarget, Project, WaitRow, is_valid_bot_status,
 };
+pub use project_migration::{ProjectMigration, migrate_project_from_legacy};

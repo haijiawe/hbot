@@ -13,7 +13,7 @@
 // 退出码：0 = 成功；1 = 某一步失败（原样透传子进程退出码）。
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -31,6 +31,14 @@ const flags = {
 const targetDirArg = valueOf('--target-dir')
 const targetDir = targetDirArg ? resolve(targetDirArg) : (process.env.CARGO_TARGET_DIR || join(repoRoot, 'target'))
 
+function targetTriple() {
+  if (process.env.TAURI_ENV_TARGET_TRIPLE) return process.env.TAURI_ENV_TARGET_TRIPLE
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64'
+  if (process.platform === 'win32') return `${arch}-pc-windows-msvc`
+  if (process.platform === 'darwin') return `${arch}-apple-darwin`
+  return `${arch}-unknown-linux-gnu`
+}
+
 function valueOf(name) {
   const i = argv.indexOf(name)
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined
@@ -41,9 +49,12 @@ function step(title) {
 }
 
 function run(cmd, args, opts = {}) {
-  console.log(`$ ${cmd} ${args.join(' ')}`)
+  // Windows 下 `shell: true` 时 Node 不做 argv 引号处理；带空格的 exe（例如
+  // 沙箱里的 node.exe）必须自己加引号，否则 cmd.exe 会在空格处截断。
+  const executable = isWindows && /\s/.test(cmd) ? `"${cmd}"` : cmd
+  console.log(`$ ${executable} ${args.join(' ')}`)
   // stdio: inherit —— 受限沙箱下孙进程拿不到管道 stdio，继承最稳，也保留原生颜色/进度
-  const res = spawnSync(cmd, args, {
+  const res = spawnSync(executable, args, {
     cwd: opts.cwd ?? repoRoot,
     stdio: 'inherit',
     env: { ...process.env, ...(opts.env ?? {}) },
@@ -54,7 +65,7 @@ function run(cmd, args, opts = {}) {
     process.exit(1)
   }
   if (res.status !== 0) {
-    console.error(`失败: ${cmd} ${args.join(' ')} 退出码 ${res.status}`)
+    console.error(`失败: ${executable} ${args.join(' ')} 退出码 ${res.status}`)
     process.exit(res.status ?? 1)
   }
 }
@@ -78,11 +89,28 @@ if (!existsSync(join(distDir, 'index.html'))) {
 }
 console.log(`dist 就绪: ${distDir}`)
 
-// 2) 配置校验（纯本地、零依赖，替代 bundler 的解析步骤）
+// 2) 项目 runtime sidecar：A 路线下桌面壳会拉起 `hbot serve --project`，
+//    安装包里必须有同一个 CLI。Tauri externalBin 要求文件名带 target triple。
+const triple = targetTriple()
+const sidecarDir = join(repoRoot, 'crates', 'hbot-desktop', 'binaries')
+const sidecarName = `hbot-${triple}${isWindows ? '.exe' : ''}`
+step(`项目 runtime sidecar (${sidecarName})`)
+run('cargo', ['build', '-p', 'hbot-cli', '--release'], { env: { CARGO_TARGET_DIR: targetDir } })
+const cliPath = join(targetDir, 'release', isWindows ? 'hbot.exe' : 'hbot')
+if (!existsSync(cliPath)) {
+  console.error(`构建完成但找不到 CLI 产物: ${cliPath}`)
+  process.exit(1)
+}
+mkdirSync(sidecarDir, { recursive: true })
+const sidecarPath = join(sidecarDir, sidecarName)
+copyFileSync(cliPath, sidecarPath)
+console.log(`sidecar: ${sidecarPath}`)
+
+// 3) 配置校验（纯本地、零依赖，替代 bundler 的解析步骤）
 step('配置校验 (scripts/check-tauri-conf.mjs)')
 run(process.execPath, [join(repoRoot, 'scripts', 'check-tauri-conf.mjs')])
 
-// 3) release 二进制（build.rs 里的 tauri_build::build() 会用 serde 解析 tauri.conf.json）
+// 4) release 二进制（build.rs 里的 tauri_build::build() 会用 serde 解析 tauri.conf.json）
 step('release 构建')
 if (process.env.CARGO_TARGET_DIR !== targetDir) {
   console.log(`CARGO_TARGET_DIR=${targetDir}`)
@@ -100,7 +128,7 @@ const bytes = statSync(exePath).size
 console.log(`产物: ${exePath}`)
 console.log(`体积: ${(bytes / 1024 / 1024).toFixed(2)} MiB (${bytes} 字节)`)
 
-// 4) 可选：真跑 bundler
+// 5) 可选：真跑 bundler
 if (!flags.bundle) {
   console.log('\n未跑 bundler（默认行为）。真出安装包见 docs/spikes/S5-packaging.md：')
   console.log('  cargo tauri build --bundles msi,nsis        # Windows（需 cargo-tauri + WiX/NSIS 工具链）')

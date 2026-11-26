@@ -7,7 +7,7 @@
  */
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EmptyProject, HubBots, HubOverview, HubPlatforms } from './hub-pages'
 import { HubInspection } from './hub-inspection'
 import { RECENT_PROJECTS_STORAGE_KEY } from '../../lib/recent-projects'
@@ -80,6 +80,43 @@ describe('EmptyProject', () => {
     expect(screen.getByText(/这个项目还没有登记 Bot/)).toBeTruthy()
     expect(screen.getByText('新建独立项目')).toBeTruthy()
     expect(screen.queryByText('新建 Bot 项目')).toBeNull()
+  })
+
+  it('项目 runtime 崩溃后显示已退出、原因与重启按钮，而不是从列表消失', async () => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command === 'project_runtimes') {
+        return {
+          projects: [
+            {
+              root: 'C:/work/demo',
+              pid: 4321,
+              addr: '127.0.0.1:9000',
+              alive: false,
+              last_error: '项目 runtime 进程已退出（exit status: 101）',
+              cpu_percent: 0,
+              memory_bytes: 0,
+            },
+          ],
+        }
+      }
+      return {}
+    })
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      configurable: true,
+      writable: true,
+      value: { invoke, transformCallback: () => 1 },
+    })
+    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
+
+    try {
+      render(<HubOverview page="overview" onNavigate={() => undefined} />)
+      expect(await screen.findByRole('region', { name: '项目进程' })).toBeTruthy()
+      expect(screen.getByText('已退出')).toBeTruthy()
+      expect(screen.getByText(/runtime 进程已退出/)).toBeTruthy()
+      expect(screen.getByRole('button', { name: '重启' })).toBeTruthy()
+    } finally {
+      delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+    }
   })
 })
 
