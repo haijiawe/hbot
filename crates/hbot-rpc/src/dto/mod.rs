@@ -30,7 +30,7 @@
 //! # 命令 → `data` 形状
 //!
 //! [`Command`] 的返回值统一是 `Response::Ok { data }`；`data` 为空时是 `null`。
-//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。47 条命令都已落地
+//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。56 条命令都已落地
 //! （`crates/hbot-rpc/src/app/commands/`）；**加字段/改形状必须同时改这一行**，
 //! 否则 UI 侧看到的就只是生成物，而这份"唯一真源"会悄悄说谎。
 //!
@@ -43,6 +43,8 @@
 //! | `AgentCancel` | `null` |
 //! | `AgentApprove` | `null` |
 //! | `AgentSessions` | `Vec<`[`AgentSessionSummary`]`>`（最近会话；落盘在 `.hbot/agent_sessions/`） |
+//! | `AgentSessionsPage` | `Vec<`[`AgentSessionSummary`]`>`（`{updatedAt, sessionId}` 游标翻页；limit 封顶 200） |
+//! | `AgentSessionsPrune` | [`AgentSessionPruneResult`]（按条数/天数清理；`dryRun` 缺省 true，busy 跳过） |
 //! | `AgentSessionLoad` | [`AgentSessionView`]（切回旧会话时回放消息与工具卡） |
 //! | `AgentSessionDelete` | `null`（删除持久化文件；运行中的会话先取消） |
 //! | `FileRead` | [`FileContent`] |
@@ -95,15 +97,15 @@ pub mod event;
 
 pub use command::Command;
 pub use common::{
-    AdapterView, AgentSessionMessage, AgentSessionMessageRole, AgentSessionSummary,
-    AgentSessionView, ApiError, ApiKeyStorage, AppInfo, BotPersona, BotProfileView, BotRuntimeView,
-    BotSummary, ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus,
-    Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, FileChangeKind,
-    FileContent, FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch,
-    HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionBotView,
-    InspectionSnapshot, JobView, LogLevel, ProjectOpenResult, ProjectSummary, ReleaseView,
-    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
-    SearchMatch, StackFrame, StepKind, StudioManifestView, StudioProjectBotView, StudioProjectView,
-    WaitView,
+    AdapterView, AgentSessionCursor, AgentSessionMessage, AgentSessionMessageRole,
+    AgentSessionPruneResult, AgentSessionSummary, AgentSessionView, ApiError, ApiKeyStorage,
+    AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary, ConversationSummary,
+    DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity,
+    DiffHunk, DirEntry, DirListing, EditFile, FileChangeKind, FileContent, FixtureEntry,
+    FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
+    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, LogLevel,
+    ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport,
+    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
+    StudioManifestView, StudioProjectBotView, StudioProjectView, WaitView,
 };
 pub use event::{AgentTurnState, Event};

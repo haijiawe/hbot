@@ -7,6 +7,7 @@
  * JSON-RPC 2.0 的 `dispatch` 方法）；不存在第二条通道。
  */
 
+import type { AgentSessionCursor } from "./AgentSessionCursor";
 import type { ApprovalDecision } from "./ApprovalDecision";
 import type { ApprovalId } from "./ApprovalId";
 import type { BotId } from "./BotId";
@@ -55,7 +56,27 @@ text: string, } | { "type": "agent_cancel",
 /**
  * Agent 会话 ID。
  */
-sessionId: SessionId, } | { "type": "agent_sessions" } | { "type": "agent_session_load", 
+sessionId: SessionId, } | { "type": "agent_sessions" } | { "type": "agent_sessions_page", 
+/**
+ * 上一页最后一行的游标；`None` 表示第一页。
+ */
+cursor: AgentSessionCursor | null, 
+/**
+ * 本页条数；缺省 `SESSION_LIST_LIMIT`，超过也按上限截断。
+ */
+limit: number | null, } | { "type": "agent_sessions_prune", 
+/**
+ * 只保留最近多少条；与 `maxAgeDays` 至少给一个。
+ */
+maxCount: number | null, 
+/**
+ * 只保留最近多少天；与 `maxCount` 至少给一个。
+ */
+maxAgeDays: number | null, 
+/**
+ * 缺省 `true`：只返回会删哪些，不落删。
+ */
+dryRun: boolean | null, } | { "type": "agent_session_load", 
 /**
  * 会话 ID。
  */

@@ -253,6 +253,51 @@ pub async fn sessions(state: &AppState) -> Response {
     json_response(&list)
 }
 
+/// `agent_sessions_page`：按游标翻页；游标来自上一页最后一行的 `updatedAt` +
+/// `sessionId`。`limit` 缺省取 [`agent::SESSION_LIST_LIMIT`]，超过也会被截到这个
+/// 上限，避免一个请求把整段历史拉回前端。
+pub async fn sessions_page(
+    state: &AppState,
+    cursor: Option<crate::dto::AgentSessionCursor>,
+    limit: Option<u32>,
+) -> Response {
+    let limit = match limit {
+        Some(0) => return failed(HbotError::invalid("limit 必须大于 0")),
+        Some(limit) => usize::try_from(limit).unwrap_or(usize::MAX),
+        None => agent::SESSION_LIST_LIMIT,
+    }
+    .min(agent::SESSION_LIST_LIMIT);
+    let list = state.agent().session_summaries_page(limit, cursor);
+    json_response(&list)
+}
+
+/// `agent_sessions_prune`：按条数/天数清理旧会话。`dryRun` 缺省为 `true`，
+/// 只有显式传 `false` 才删文件；正在跑的会话会被跳过。
+pub async fn sessions_prune(
+    state: &AppState,
+    max_count: Option<u32>,
+    max_age_days: Option<u32>,
+    dry_run: Option<bool>,
+) -> Response {
+    let max_count = match max_count {
+        Some(0) => return failed(HbotError::invalid("maxCount 必须大于 0")),
+        Some(count) => Some(usize::try_from(count).unwrap_or(usize::MAX)),
+        None => None,
+    };
+    let max_age_days = match max_age_days {
+        Some(0) => return failed(HbotError::invalid("maxAgeDays 必须大于 0")),
+        Some(days) => Some(days),
+        None => None,
+    };
+    match state
+        .agent()
+        .prune_sessions(max_count, max_age_days, dry_run.unwrap_or(true))
+    {
+        Ok(result) => json_response(&result),
+        Err(error) => failed(error),
+    }
+}
+
 /// `agent_session_load`：回放旧会话，供 UI 切回同一段上下文。
 pub async fn session_load(state: &AppState, session_id: SessionId) -> Response {
     match state.agent().session_view(session_id) {
@@ -287,6 +332,12 @@ pub async fn handle(state: &AppState, command: Command) -> Response {
         Command::AgentSend { session_id, text } => send(state, session_id, text).await,
         Command::AgentCancel { session_id } => cancel(state, session_id).await,
         Command::AgentSessions => sessions(state).await,
+        Command::AgentSessionsPage { cursor, limit } => sessions_page(state, cursor, limit).await,
+        Command::AgentSessionsPrune {
+            max_count,
+            max_age_days,
+            dry_run,
+        } => sessions_prune(state, max_count, max_age_days, dry_run).await,
         Command::AgentSessionLoad { session_id } => session_load(state, session_id).await,
         Command::AgentSessionDelete { session_id } => session_delete(state, session_id).await,
         Command::AgentApprove {

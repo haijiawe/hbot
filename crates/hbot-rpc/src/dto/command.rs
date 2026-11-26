@@ -9,7 +9,7 @@
 use hbot_core::{ApprovalDecision, ApprovalId, BotId, ConversationId, EditId, SearchId, SessionId};
 use serde::{Deserialize, Serialize};
 
-use super::{DebugBreakpoint, StepKind};
+use super::{AgentSessionCursor, DebugBreakpoint, StepKind};
 
 /// UI 发往核心的一条命令。
 ///
@@ -82,6 +82,33 @@ pub enum Command {
 
     /// 列出当前项目最近的 Agent 会话（落盘在 `.hbot/agent_sessions/`）。
     AgentSessions,
+
+    /// 按游标翻会话列表；`cursor` 来自上一页最后一行的 `updatedAt` + `sessionId`。
+    ///
+    /// `agent_sessions` 仍是默认第一页，给旧 UI 用；这个命令只给需要翻页的
+    /// 宿主用，不改旧命令的返回形状。
+    AgentSessionsPage {
+        /// 上一页最后一行的游标；`None` 表示第一页。
+        #[serde(default)]
+        cursor: Option<AgentSessionCursor>,
+        /// 本页条数；缺省 `SESSION_LIST_LIMIT`，超过也按上限截断。
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+
+    /// 按条数/天数清理旧会话文件；`dryRun` 缺省为 `true`，只有显式传 `false`
+    /// 才真正删除。正在跑回合的会话会被跳过，不会为了清理取消它。
+    AgentSessionsPrune {
+        /// 只保留最近多少条；与 `maxAgeDays` 至少给一个。
+        #[serde(default)]
+        max_count: Option<u32>,
+        /// 只保留最近多少天；与 `maxCount` 至少给一个。
+        #[serde(default)]
+        max_age_days: Option<u32>,
+        /// 缺省 `true`：只返回会删哪些，不落删。
+        #[serde(default)]
+        dry_run: Option<bool>,
+    },
 
     /// 回放一个已经落盘的会话；切回后继续 `agent_send` 会用同一段上下文。
     AgentSessionLoad {
@@ -545,6 +572,8 @@ impl Command {
             Self::AgentSend { .. } => "agent_send",
             Self::AgentCancel { .. } => "agent_cancel",
             Self::AgentSessions => "agent_sessions",
+            Self::AgentSessionsPage { .. } => "agent_sessions_page",
+            Self::AgentSessionsPrune { .. } => "agent_sessions_prune",
             Self::AgentSessionLoad { .. } => "agent_session_load",
             Self::AgentSessionDelete { .. } => "agent_session_delete",
             Self::AgentApprove { .. } => "agent_approve",

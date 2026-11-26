@@ -966,13 +966,102 @@ impl SessionRegistry {
     /// 同时登记进内存 registry——否则用户点开后继续发消息，`get_or_create` 会
     /// 拿一个空会话把原文件覆盖掉。
     pub fn summaries(&self, limit: usize) -> Vec<crate::dto::AgentSessionSummary> {
+        self.summaries_page(limit, None)
+    }
+
+    /// 按游标翻页。排序键固定为 `(updated_at, session_id)` 的倒序；游标是上一页
+    /// 最后一行的这两个值，下一页只取严格更小的行，避免同毫秒会话跳行/重行。
+    pub fn summaries_page(
+        &self,
+        limit: usize,
+        cursor: Option<crate::dto::AgentSessionCursor>,
+    ) -> Vec<crate::dto::AgentSessionSummary> {
         self.load_unknown_sessions_from_disk();
+        let mut list = self.sorted_summaries();
+        if let Some(cursor) = cursor {
+            list.retain(|session| {
+                (session.updated_at, session.session_id) < (cursor.updated_at, cursor.session_id)
+            });
+        }
+        list.truncate(limit);
+        list
+    }
+
+    /// 按条数/天数清理旧会话。`dry_run=true` 只计算候选，不删文件。
+    ///
+    /// 两个条件同时给时取并集：超过条数的、以及早于天数的都会成为候选。正在跑
+    /// 回合的会话跳过，不会为了清理取消它；删除走 [`Self::delete`]（先打墓碑、
+    /// 取消回合、等异步写完成，再删文件）。
+    pub fn prune_sessions(
+        &self,
+        max_count: Option<usize>,
+        max_age_days: Option<u32>,
+        dry_run: bool,
+    ) -> Result<crate::dto::AgentSessionPruneResult, HbotError> {
+        if max_count == Some(0) || max_age_days == Some(0) {
+            return Err(HbotError::invalid(
+                "会话清理至少需要 maxCount 或 maxAgeDays（且都必须大于 0）",
+            ));
+        }
+        if max_count.is_none() && max_age_days.is_none() {
+            return Err(HbotError::invalid(
+                "会话清理至少需要 maxCount 或 maxAgeDays（且都必须大于 0）",
+            ));
+        }
+
+        self.load_unknown_sessions_from_disk();
+        let now = self.clock.now();
+        let cutoff = max_age_days.map(|days| {
+            let age_ms = i64::from(days).saturating_mul(24 * 60 * 60 * 1000);
+            Timestamp::from_unix_millis(now.unix_millis().saturating_sub(age_ms))
+        });
+        let list = self.sorted_summaries();
+        let candidates: Vec<_> = list
+            .iter()
+            .enumerate()
+            .filter(|(index, session)| {
+                max_count.is_some_and(|count| *index >= count)
+                    || cutoff.is_some_and(|cutoff| session.updated_at < cutoff)
+            })
+            .map(|(_, session)| session.session_id)
+            .collect();
+        let candidate_count = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
+        let mut removed = Vec::new();
+        let mut skipped_busy = 0;
+        for session_id in candidates {
+            if self
+                .get(session_id)
+                .is_some_and(|session| session.is_busy())
+            {
+                skipped_busy += 1;
+                continue;
+            }
+            if dry_run {
+                continue;
+            }
+            self.delete(session_id)?;
+            removed.push(session_id);
+        }
+
+        Ok(crate::dto::AgentSessionPruneResult {
+            dry_run,
+            candidates: candidate_count,
+            removed,
+            skipped_busy,
+        })
+    }
+
+    fn sorted_summaries(&self) -> Vec<crate::dto::AgentSessionSummary> {
         let mut list: Vec<_> = lock(&self.sessions)
             .values()
             .map(|session| session.summary())
             .collect();
-        list.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
-        list.truncate(limit);
+        list.sort_by_key(|session| {
+            (
+                std::cmp::Reverse(session.updated_at),
+                std::cmp::Reverse(session.session_id),
+            )
+        });
         list
     }
 
@@ -1078,6 +1167,37 @@ mod tests {
             created_at: Timestamp::from_unix_millis(10),
             finished_at: Some(Timestamp::from_unix_millis(11)),
         }
+    }
+
+    fn insert_session(
+        registry: &SessionRegistry,
+        id: SessionId,
+        updated_at: Timestamp,
+        path: PathBuf,
+        write_file: bool,
+    ) -> Arc<SessionState> {
+        if write_file {
+            let parent = path.parent().expect("会话文件有父目录");
+            std::fs::create_dir_all(parent).expect("建会话目录");
+            std::fs::write(&path, b"{}").expect("写会话占位文件");
+        }
+        let persisted = PersistedSession {
+            session_id: id,
+            title: format!("会话 {id}"),
+            created_at: updated_at,
+            updated_at,
+            history: Vec::new(),
+            history_at: Vec::new(),
+            tools: Vec::new(),
+            last_turn_cancelled: false,
+        };
+        let session = Arc::new(SessionState::from_persisted(
+            path,
+            Arc::new(SystemClock),
+            persisted,
+        ));
+        lock(&registry.sessions).insert(id, Arc::clone(&session));
+        session
     }
 
     #[test]
@@ -1533,5 +1653,129 @@ mod tests {
         session.end_turn(Some(vec![ChatMessage::user("跑一半就删")]), false);
 
         assert!(!path.exists(), "被删除的会话不能在收尾时复活");
+    }
+
+    #[test]
+    fn summaries_page_walks_equal_timestamps_without_gaps_or_duplicates() {
+        let registry = SessionRegistry::new();
+        let stamp = Timestamp::from_unix_millis(42);
+        let ids: Vec<_> = (0u128..6)
+            .map(|index| SessionId::from_uuid(uuid::Uuid::from_u128(index)))
+            .collect();
+        for (index, id) in ids.iter().enumerate() {
+            insert_session(
+                &registry,
+                *id,
+                stamp,
+                PathBuf::from(format!("summary-{index}.json")),
+                false,
+            );
+        }
+
+        // 全部同一毫秒：次序只能靠 session_id 倒序，游标也必须带 ID。
+        let first = registry.summaries_page(2, None);
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].session_id, ids[5]);
+        assert_eq!(first[1].session_id, ids[4]);
+        let cursor = crate::dto::AgentSessionCursor {
+            updated_at: first[1].updated_at,
+            session_id: first[1].session_id,
+        };
+        let second = registry.summaries_page(2, Some(cursor));
+        assert_eq!(second.len(), 2);
+        assert_eq!(second[0].session_id, ids[3]);
+        assert_eq!(second[1].session_id, ids[2]);
+        let cursor = crate::dto::AgentSessionCursor {
+            updated_at: second[1].updated_at,
+            session_id: second[1].session_id,
+        };
+        let third = registry.summaries_page(2, Some(cursor));
+        assert_eq!(third.len(), 2);
+        assert_eq!(third[0].session_id, ids[1]);
+        assert_eq!(third[1].session_id, ids[0]);
+
+        let mut walked: Vec<_> = first
+            .into_iter()
+            .chain(second)
+            .chain(third)
+            .map(|session| session.session_id)
+            .collect();
+        walked.sort();
+        assert_eq!(walked, ids, "三页必须不重不漏地覆盖全部会话");
+    }
+
+    #[test]
+    fn prune_sessions_is_dry_run_by_default_and_respects_the_count() {
+        let dir = TempDir::new("agent-session-prune-count");
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let ids: Vec<_> = (0u128..5)
+            .map(|index| SessionId::from_uuid(uuid::Uuid::from_u128(index)))
+            .collect();
+        let mut paths = Vec::new();
+        for (index, id) in ids.iter().enumerate() {
+            let path = registry.path_for(*id).expect("有持久化目录");
+            insert_session(
+                &registry,
+                *id,
+                Timestamp::from_unix_millis(index as i64 + 100),
+                path.clone(),
+                true,
+            );
+            paths.push(path);
+        }
+
+        let dry = registry
+            .prune_sessions(Some(2), None, true)
+            .expect("预演清理");
+        assert!(dry.dry_run);
+        assert_eq!(dry.candidates, 3);
+        assert!(dry.removed.is_empty());
+        assert_eq!(dry.skipped_busy, 0);
+        assert!(paths.iter().all(|path| path.exists()), "预演不能删文件");
+
+        let applied = registry
+            .prune_sessions(Some(2), None, false)
+            .expect("执行清理");
+        assert!(!applied.dry_run);
+        assert_eq!(applied.candidates, 3);
+        assert_eq!(applied.removed.len(), 3);
+        assert_eq!(applied.removed, vec![ids[2], ids[1], ids[0]]);
+        assert!(!paths[0].exists(), "超出条数的最旧会话文件应删除");
+        assert!(!paths[1].exists(), "超出条数的旧会话文件应删除");
+        assert!(!paths[2].exists(), "超出条数的旧会话文件应删除");
+        assert!(paths[3].exists(), "保留最近两条中的第一条");
+        assert!(paths[4].exists(), "保留最近两条中的第二条");
+        assert_eq!(registry.len(), 2);
+    }
+
+    #[test]
+    fn prune_sessions_skips_busy_and_honours_the_age_rule() {
+        let dir = TempDir::new("agent-session-prune-age-busy");
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let now = SystemClock.now();
+        let day = 24 * 60 * 60 * 1000;
+        let old = Timestamp::from_unix_millis(now.unix_millis() - 10 * day);
+        let fresh = Timestamp::from_unix_millis(now.unix_millis() - day / 2);
+        let old_id = SessionId::from_uuid(uuid::Uuid::from_u128(0));
+        let fresh_id = SessionId::from_uuid(uuid::Uuid::from_u128(1));
+        let old_path = registry.path_for(old_id).expect("有持久化目录");
+        insert_session(&registry, old_id, old, old_path.clone(), true);
+        let fresh_path = registry.path_for(fresh_id).expect("有持久化目录");
+        insert_session(&registry, fresh_id, fresh, fresh_path.clone(), true);
+
+        // 让旧会话处于 busy：它是唯一命中“超过 1 天”的候选，清理必须跳过它。
+        let old_session = registry.get(old_id).expect("旧会话还在");
+        lock(&old_session.inner).busy = true;
+        let result = registry
+            .prune_sessions(None, Some(1), false)
+            .expect("按天清理");
+        assert_eq!(result.candidates, 1);
+        assert_eq!(result.skipped_busy, 1);
+        assert!(result.removed.is_empty());
+        assert!(old_path.exists(), "busy 会话不能被保留清理删掉");
+        assert!(fresh_path.exists(), "一天内的会话不在候选里");
+
+        assert!(registry.prune_sessions(None, None, true).is_err());
+        assert!(registry.prune_sessions(Some(0), Some(0), true).is_err());
     }
 }

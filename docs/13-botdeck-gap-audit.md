@@ -13,14 +13,14 @@
   （2026-11-26 第六批：适配器端点/连接数/最近活动/连接耗时/协议心跳 RTT、宿主 PID、启动自动重开、删除旧 IDE 壳、390 抽屉 + Agent 底浮层 + 表格转卡片、Agent Diff 逐块接受；此前第五批补 P1-06 真机矩阵、P5-02 截图、P5-04 Tauri E2E、P5-05 无 Node 子进程记录并修掉 Tauri 事件 payload 解包）。
 - 用户可见面：启动模式 10 页里 **巡检已接真实快照 + 告警确认/静默、角色库可填 Agent / 可写回人设、设置已接模型/沙箱、平台页已接适配器连接状态、启动台有宿主进程指标**；
   平台已有适配器端点 / 端口 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT；开发 8 个 surface **8 个都有真实数据**（四个原未接入面已补齐）；模板 11 **可创建**、角色 6 **可写回**。
-- 后端：`InspectionSnapshot` / `HostSettingsView` / `AdapterView` / `BotProfileView` / `HostProcessView` / `StudioProjectView` / `ReleaseView` 已落地（命令数 **54**、生成物 **77**）；发布走本地版本化（ADR-0010），不推送远端。
+- 后端：`InspectionSnapshot` / `HostSettingsView` / `AdapterView` / `BotProfileView` / `HostProcessView` / `StudioProjectView` / `ReleaseView` 已落地（命令数 **56**、生成物 **79**）；发布走本地版本化（ADR-0010），不推送远端。
 - 验收：DoD 16 项**全部勾选**；生产无 Node 由依赖检查 + Tauri 运行时子进程树证明（只有 `msedgewebview2.exe` / `conhost.exe`，无 `node.exe`）。
   web 全量 **79 文件 / 939 用例**、`vite build`、`fmt` / workspace `clippy` / `cargo test --workspace --tests` / `deps` 与 `gen --check` 已绿；
   完整 `cargo test --workspace --doc` 已在本机全绿（adapters 5、code 1、command 1、core 4、rpc 1、store 1，desktop 0）；此前 `os error 206` 未再复现。
 - 本批实机验收：`examples/chat` 与临时 `botdeck-acceptance` 两个项目在 Tauri 2 真壳里走通启动台 → 工坊 → 项目 → 代码 → 编辑/保存 → 启动 Bot → 返回启动台；全局搜索命中的 `file.search` 事件终于能到 UI（此前被事件外层形状吞掉）。
 - **2026-11-27 Agent 前端六缺口收口 + 真实桌面 UI 验收**：回合生命周期（`agent.turn`）/ 停止、工具卡历史、只写 API key、会话落盘与下拉恢复/删除、真实 Tauri 窗口全流程都已跑通。真机用 WebView2 CDP（Node 内置 WebSocket，脚本 `cdp.mjs`）驱动：慢速流式中点“停止”得到 `（本轮已取消）`；`创建文件` 走审批 → Diff → 接受，`agent-ui.txt` 落盘 `hello desktop ui`；设置页轮换 / 清除 / 恢复 `fake-ui-key` 后文件与状态一致，DOM 不回显 key；重启后自动打开项目并列出历史会话，恢复出消息与工具卡，删除后 JSON 文件消失。**验收中抓到一个真 bug**：`dispatchViaTauri` 没接 `agent_sessions` / `agent_session_load` / `agent_session_delete`，也没接 `studio_project` / `release_publish` / `release_list` / `release_rollback`，桌面端这 7 条命令返回 `undefined`，会话下拉一直显示“未落盘”；已补齐并加 `never` 兜底（漏一条命令编译期就红），`AgentPanel` 改为项目根变化时重读会话列表。
 - **2026-11-27 P0 安全边界**：Windows 上 API key 迁到当前用户 DPAPI 的 `<data_dir>/agent.key`，旧 `agent.json` 明文启动时自动迁移；会话 JSON 整体 DPAPI 密封（文件头 `HBOT-SESSION-DPAPI-V1`），旧明文加载即重写。`HostSettingsView.apiKeyStorage` 明确区分 `missing/env/dpapi/file`，非 Windows 显示 `file` 并提示“无系统密钥保护”，不假装加密。真实 Tauri 重启后设置页显示 DPAPI、历史会话仍可恢复；证据见 `docs/HANDOFF.md` 同日段。
-- **2026-11-27 P1 会话持久化**：`history_at` 与 `history` 对齐落盘，用户消息记发送时刻、助手回答记收尾时刻，旧文件按 `updated_at` 回填；取消收尾持久化 `last_turn_cancelled`，回放末尾补系统行「（本轮已取消）」且不进入模型上下文；`summaries` 先扫盘补登内存里没有的会话，跨 runtime 新建的会话也能出现在列表。同日 P1-4 又把 `record_tool` 改为异步合并写，并进一步把写线程改为在写盘前直接读共享会话状态：回合线程只更新工具卡、不再复制整份历史；回合边界仍同步写且先放锁再 flush（避免与后台快照互等）；回合结束停掉写线程，删除前先 flush。新增 3 个快照合并/顺序/删除测试，另加 `tool_writer_stops_after_turn_and_restarts_on_the_next_tool` 钉住写线程生命周期。P1 后在真实 Tauri 窗口复验：重启后逐条时间仍分开、取消系统行仍在、工具卡恢复、删除后 JSON 消失。会话列表上限已从 50 提到 200（`SESSION_LIST_LIMIT`），仍无分页/保留上限/自动清理；超出上限的旧文件不删，只是不进列表。
+- **2026-11-27 P1 会话持久化**：`history_at` 与 `history` 对齐落盘，用户消息记发送时刻、助手回答记收尾时刻，旧文件按 `updated_at` 回填；取消收尾持久化 `last_turn_cancelled`，回放末尾补系统行「（本轮已取消）」且不进入模型上下文；`summaries` 先扫盘补登内存里没有的会话，跨 runtime 新建的会话也能出现在列表。同日 P1-4 又把 `record_tool` 改为异步合并写，并进一步把写线程改为在写盘前直接读共享会话状态：回合线程只更新工具卡、不再复制整份历史；回合边界仍同步写且先放锁再 flush（避免与后台快照互等）；回合结束停掉写线程，删除前先 flush。新增 3 个快照合并/顺序/删除测试，另加 `tool_writer_stops_after_turn_and_restarts_on_the_next_tool` 钉住写线程生命周期。P1 后在真实 Tauri 窗口复验：重启后逐条时间仍分开、取消系统行仍在、工具卡恢复、删除后 JSON 消失。会话列表上限已从 50 提到 200（`SESSION_LIST_LIMIT`）；本轮又补 `agent_sessions_page`（`updatedAt + sessionId` 稳定游标、limit 封顶 200）与 `agent_sessions_prune`（按条数/天数、`dryRun` 默认 true、busy 跳过）；`agent.json` 的 `maxSessions` / `maxSessionAgeDays` 是 opt-in 启动清理，不写不删。前端下拉仍只消费第一页。
 - 文档：P0-01 视觉基线、P0-02 契约矩阵、P0-08 `hub-api`、ADR-0008 单壳决策、ADR-0010 本地发布均已补；ADR-0009 标记为 Superseded（远端仍不做）。
 
 ## 1. 按计划任务的量化
@@ -108,7 +108,7 @@ P5-02 的 390 截图也来自这条路径。
 `BotRuntimeView` 已有 `bot_runtime` 命令与 `bot.runtime` 事件，核心只填
 `BotSnapshot` / `started_at` / `OutboxStats` 真有的字段，并加 `host_pid = std::process::id()`（未运行 None，UI 明确写“与宿主同进程”）与 `isolateMemoryBytes` / `isolateCount`（QuickJS 堆与活 isolate 数；未运行 None，运行中未起 isolate 为 0）；单 Bot `cpuPercent` 由各 isolate 线程从启动到当前（含模块求值 / onStart / 命令）累计 CPU / uptime 计算（Windows 有采样，其它平台 null；UI 标“平均 CPU”），不再写“没有来源”。网络延迟仍没有来源；宿主 CPU/内存见 `host_process`，不是单 Bot 归属。`BotSummary` 仍只有 `botId / name / platform / status / updatedAt`。
 `crates/hbot-rpc/src/dto/command.rs` 已有 `inspection_snapshot` / `inspection_alert_set` /
-`adapter_list` / `settings_get` / `settings_set` / `bot_profile` / `bot_persona_set` / `host_process` / `studio_project` / `release_publish` / `release_list` / `release_rollback`（命令数 **54**）；模板建项走 `project_create.template`，角色写 `hbot.json` 走 `bot_persona_set`，发布走本地版本库。
+`adapter_list` / `settings_get` / `settings_set` / `bot_profile` / `bot_persona_set` / `host_process` / `studio_project` / `release_publish` / `release_list` / `release_rollback` / `agent_sessions_page` / `agent_sessions_prune`（命令数 **56**）；模板建项走 `project_create.template`，角色写 `hbot.json` 走 `bot_persona_set`，发布走本地版本库。
 
 ## 4. 文档、验收与工程前置
 

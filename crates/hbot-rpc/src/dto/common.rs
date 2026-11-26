@@ -374,6 +374,31 @@ pub struct AgentSessionSummary {
     pub busy: bool,
 }
 
+/// 会话列表的游标：把上一页最后一行的 `updated_at` 与 `session_id` 原样带回
+/// 下一页。只靠时间戳会在同毫秒写入时跳行/重行，所以必须带 ID 做稳定排序。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSessionCursor {
+    /// 上一页最后一行的最后写入时间。
+    pub updated_at: Timestamp,
+    /// 上一页最后一行的会话 ID（同时间戳的次序判据）。
+    pub session_id: SessionId,
+}
+
+/// 会话保留清理的结果。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSessionPruneResult {
+    /// 是否只是预演（`true` 时不会删除任何文件）。
+    pub dry_run: bool,
+    /// 命中保留规则、本应删除的会话数（包含因正在运行而跳过的）。
+    pub candidates: u32,
+    /// 实际删除并移除登记的会话 ID；`dry_run` 时为空。
+    pub removed: Vec<SessionId>,
+    /// 命中但正在跑回合、被跳过的会话数。
+    pub skipped_busy: u32,
+}
+
 /// 会话回放里的一条消息角色。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]

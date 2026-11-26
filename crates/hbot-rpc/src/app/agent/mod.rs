@@ -48,7 +48,9 @@ use crate::app::device::agent_backend::SessionScopedBackend;
 use crate::dto::{AgentTurnState, DiffHunk, EditFile, Event};
 
 pub use approvals::ApprovalInbox;
-pub use config::{CONFIG_FILE, MISSING_CONFIG_MESSAGE, ProviderConfig, SandboxConfig};
+pub use config::{
+    CONFIG_FILE, MISSING_CONFIG_MESSAGE, ProviderConfig, SandboxConfig, SessionRetentionConfig,
+};
 pub use edits::{EditRegistry, PendingEdit};
 pub use log::{NullRunLogSink, RunLogSink, StoreRunLogSink};
 pub use session::{SESSION_LIST_LIMIT, SessionRegistry, SessionState};
@@ -135,6 +137,30 @@ impl AgentManager {
         run_log: Arc<dyn RunLogSink>,
     ) -> Self {
         let sessions = SessionRegistry::load(data_dir.clone(), Arc::clone(&clock));
+        // 保留策略是显式 opt-in：`agent.json` 没写 `maxSessions` / `maxSessionAgeDays`
+        // 时一个字都不删。启动时清理一次，避免把"打开列表"变成隐式删除。
+        match SessionRetentionConfig::resolve(&data_dir) {
+            Ok(Some(retention)) => {
+                match sessions.prune_sessions(retention.max_count, retention.max_age_days, false) {
+                    Ok(result) if !result.removed.is_empty() => {
+                        tracing::info!(
+                            removed = result.removed.len(),
+                            candidates = result.candidates,
+                            skipped_busy = result.skipped_busy,
+                            "按 agent.json 的会话保留策略清理了旧会话"
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(error = %error, "会话保留清理失败，保留原文件");
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(error = %error, "会话保留配置无效，跳过自动清理");
+            }
+        }
         Self {
             data_dir,
             events,
@@ -228,6 +254,26 @@ impl AgentManager {
     /// 最近会话列表（只读；按最后写入时间倒序）。
     pub fn session_summaries(&self, limit: usize) -> Vec<crate::dto::AgentSessionSummary> {
         self.sessions.summaries(limit)
+    }
+
+    /// 游标翻页（第一页传 `None`）。
+    pub fn session_summaries_page(
+        &self,
+        limit: usize,
+        cursor: Option<crate::dto::AgentSessionCursor>,
+    ) -> Vec<crate::dto::AgentSessionSummary> {
+        self.sessions.summaries_page(limit, cursor)
+    }
+
+    /// 按条数/天数清理旧会话；`dry_run=true` 只预演不删文件。
+    pub fn prune_sessions(
+        &self,
+        max_count: Option<usize>,
+        max_age_days: Option<u32>,
+        dry_run: bool,
+    ) -> Result<crate::dto::AgentSessionPruneResult, HbotError> {
+        self.sessions
+            .prune_sessions(max_count, max_age_days, dry_run)
     }
 
     /// 回放一个旧会话。
@@ -946,6 +992,57 @@ mod tests {
             Arc::clone(&capture),
         );
         assert!(Arc::ptr_eq(manager.run_log_sink(), &capture));
+    }
+
+    #[test]
+    fn startup_prunes_only_when_agent_json_asks_for_it() {
+        let dir = TempDir::new("agent-retention-startup");
+        let clock: Arc<dyn Clock> = Arc::new(hbot_adapters::SystemClock);
+        let seed = SessionRegistry::load(dir.path().to_path_buf(), Arc::clone(&clock));
+        for index in 0u128..3 {
+            let id = SessionId::from_uuid(uuid::Uuid::from_u128(index));
+            let session = seed.get_or_create(id);
+            let _ = session.begin_turn("保留清理").expect("第一轮");
+            session.end_turn(
+                Some(vec![
+                    ChatMessage::user("保留清理"),
+                    ChatMessage::assistant_text("好的"),
+                ]),
+                false,
+            );
+        }
+        drop(seed);
+        let sessions_dir = dir.path().join("agent_sessions");
+        assert_eq!(
+            std::fs::read_dir(&sessions_dir).expect("会话目录").count(),
+            3
+        );
+
+        // 没写保留字段：启动不能删任何文件。
+        let manager = AgentManager::new(
+            dir.path().to_path_buf(),
+            Arc::new(EventBus::new()),
+            Arc::new(crate::app::ids::UuidIds),
+            Arc::clone(&clock),
+            Arc::new(NullRunLogSink),
+        );
+        assert_eq!(manager.session_summaries(10).len(), 3);
+        drop(manager);
+
+        std::fs::write(dir.path().join("agent.json"), r#"{"maxSessions": 1}"#).expect("写保留配置");
+        let manager = AgentManager::new(
+            dir.path().to_path_buf(),
+            Arc::new(EventBus::new()),
+            Arc::new(crate::app::ids::UuidIds),
+            clock,
+            Arc::new(NullRunLogSink),
+        );
+        assert_eq!(manager.session_summaries(10).len(), 1);
+        assert_eq!(
+            std::fs::read_dir(&sessions_dir).expect("会话目录").count(),
+            1,
+            "启动清理后只保留最近一条"
+        );
     }
 
     fn project_with_rules(label: &str, rules: &str) -> (TempDir, Workspace) {

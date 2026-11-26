@@ -573,8 +573,12 @@ agent_blobs(id, session_id, bytes, created_at)
   和后台快照互等（坑 176）；`end_turn` 写完最终历史后停掉写线程，下回合第一次
   工具卡再懒建；`delete` 先打墓碑、取消回合、等后台写完，再在同步写门
   下删文件。后台写线程的 `Drop` 等待有 2 秒上限，避免宿主退出时被磁盘卡死（坑 19）。
-  会话列表单次最多返回 `SESSION_LIST_LIMIT`（200）条，按 `updated_at` 新的在前；超出
-  上限的旧会话文件仍保留在磁盘上，不自动清理，也不影响按会话 ID 单独加载。
+  会话列表单次最多返回 `SESSION_LIST_LIMIT`（200）条，按 `(updated_at, session_id)`
+  新的在前；`agent_sessions_page` 用 `{updatedAt, sessionId}` 游标翻页，同毫秒会话不会
+  跳行/重行。`agent_sessions_prune` 可按 `maxCount` / `maxAgeDays` 清理，`dryRun`
+  默认 `true`，正在跑的会话跳过。`agent.json` 里写 `maxSessions` / `maxSessionAgeDays`
+  才在 `AgentManager::new` 启动时清理一次；两个都不写就不删任何文件。超出列表上限但
+  不满足保留规则的旧会话仍留在磁盘，不影响按会话 ID 单独加载。
 
 ---
 

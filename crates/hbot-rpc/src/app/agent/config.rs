@@ -534,6 +534,8 @@ const AGENT_FILE_FIELDS: &[&str] = &[
     "apiKey",
     "model",
     "maxSteps",
+    "maxSessions",
+    "maxSessionAgeDays",
     "sandbox",
     "allowedPrograms",
     "provider",
@@ -552,10 +554,52 @@ struct FileConfig {
     api_key: Option<String>,
     model: Option<String>,
     max_steps: Option<u32>,
+    /// 最多保留多少个 Agent 会话文件；与 `maxSessionAgeDays` 至少给一个才启用清理。
+    max_sessions: Option<u32>,
+    /// 最多保留多少天的 Agent 会话文件；与 `maxSessions` 至少给一个才启用清理。
+    max_session_age_days: Option<u32>,
     sandbox: Option<String>,
     allowed_programs: Option<Vec<String>>,
     /// 上游协议：`openai` / `anthropic`；缺省 `openai`。
     provider: Option<String>,
+}
+
+/// `agent.json` 里的会话保留策略。
+///
+/// 缺省不启用：两个字段都不写时 [`Self::resolve`] 返回 `None`，启动时不会删任何
+/// 文件。写了才在 `AgentManager::new` 启动时清理一次；运行中的回合由
+/// [`crate::app::agent::SessionRegistry::prune_sessions`] 跳过。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionRetentionConfig {
+    /// 最多保留多少条；`None` 表示不按条数限制。
+    pub max_count: Option<usize>,
+    /// 最多保留多少天；`None` 表示不按时间限制。
+    pub max_age_days: Option<u32>,
+}
+
+impl SessionRetentionConfig {
+    /// 读取并校验 `<data_dir>/agent.json` 里的保留字段。
+    ///
+    /// - 两个都没写：`Ok(None)`（不启用）；
+    /// - 写了但是 0：`Err`（不会悄悄当成"无限制"）；
+    /// - 文件本身不存在：`Ok(None)`。
+    pub fn resolve(data_dir: &Path) -> Result<Option<Self>, HbotError> {
+        let file = read_file_config(data_dir)?;
+        if file.max_sessions.is_none() && file.max_session_age_days.is_none() {
+            return Ok(None);
+        }
+        if file.max_sessions == Some(0) || file.max_session_age_days == Some(0) {
+            return Err(HbotError::invalid(
+                "`maxSessions` / `maxSessionAgeDays` 必须大于 0（不写才表示不启用）",
+            ));
+        }
+        Ok(Some(Self {
+            max_count: file
+                .max_sessions
+                .map(|count| usize::try_from(count).unwrap_or(usize::MAX)),
+            max_age_days: file.max_session_age_days,
+        }))
+    }
 }
 
 /// 读 `<data_dir>/agent.json`；文件不存在等同于"没配"。
@@ -602,6 +646,38 @@ mod tests {
 
     fn empty_env() -> impl Fn(&str) -> Option<String> {
         |_name| None
+    }
+
+    #[test]
+    fn session_retention_is_opt_in_and_rejects_zero() {
+        let dir = TempDir::new("agent-config-retention");
+        assert!(
+            SessionRetentionConfig::resolve(dir.path())
+                .expect("缺省不启用")
+                .is_none(),
+            "没写保留字段时不能自动清理"
+        );
+
+        std::fs::write(
+            dir.path().join("agent.json"),
+            r#"{"maxSessions": 5, "maxSessionAgeDays": 30}"#,
+        )
+        .expect("写 agent.json");
+        let config = SessionRetentionConfig::resolve(dir.path())
+            .expect("保留配置可解析")
+            .expect("写了字段就启用");
+        assert_eq!(config.max_count, Some(5));
+        assert_eq!(config.max_age_days, Some(30));
+
+        std::fs::write(
+            dir.path().join("agent.json"),
+            r#"{"maxSessions": 0, "maxSessionAgeDays": 30}"#,
+        )
+        .expect("写零值");
+        assert!(
+            SessionRetentionConfig::resolve(dir.path()).is_err(),
+            "0 不能被悄悄当成不限制"
+        );
     }
 
     #[test]

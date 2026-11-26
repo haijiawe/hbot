@@ -14,16 +14,17 @@ use ts_rs::{Config, TS};
 
 use super::{GeneratedFile, HEADER, INDEX_FILE, TsGenError};
 use crate::dto::{
-    AdapterView, AgentSessionMessage, AgentSessionMessageRole, AgentSessionSummary,
-    AgentSessionView, AgentTurnState, ApiError, ApiKeyStorage, AppInfo, BotPersona, BotProfileView,
-    BotRuntimeView, BotSummary, Command, ConversationSummary, DebugBreakpoint, DebugScope,
-    DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing,
-    EditFile, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
-    HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
-    InspectionBotView, InspectionSnapshot, JobView, LogLevel, ProjectOpenResult, ProjectSummary,
-    ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog,
-    SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView, StudioProjectBotView,
-    StudioProjectView, WaitView,
+    AdapterView, AgentSessionCursor, AgentSessionMessage, AgentSessionMessageRole,
+    AgentSessionPruneResult, AgentSessionSummary, AgentSessionView, AgentTurnState, ApiError,
+    ApiKeyStorage, AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary, Command,
+    ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic,
+    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, Event, FileChangeKind,
+    FileContent, FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch,
+    HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionBotView,
+    InspectionSnapshot, JobView, LogLevel, ProjectOpenResult, ProjectSummary, ReleaseView,
+    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
+    SearchMatch, StackFrame, StepKind, StudioManifestView, StudioProjectBotView, StudioProjectView,
+    WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -58,6 +59,9 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         AgentSessionView,
         AgentSessionMessage,
         AgentSessionMessageRole,
+        // 游标分页与保留清理：新增命令的入参/结果。
+        AgentSessionCursor,
+        AgentSessionPruneResult,
         Response,
         ApiError,
         AppInfo,

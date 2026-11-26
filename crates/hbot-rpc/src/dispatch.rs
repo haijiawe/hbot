@@ -166,6 +166,8 @@ impl Dispatcher {
             Command::AgentSend { .. }
             | Command::AgentCancel { .. }
             | Command::AgentSessions
+            | Command::AgentSessionsPage { .. }
+            | Command::AgentSessionsPrune { .. }
             | Command::AgentSessionLoad { .. }
             | Command::AgentSessionDelete { .. }
             | Command::AgentApprove { .. }
@@ -284,6 +286,15 @@ mod tests {
                 session_id: parse(SESSION),
             },
             Command::AgentSessions,
+            Command::AgentSessionsPage {
+                cursor: None,
+                limit: None,
+            },
+            Command::AgentSessionsPrune {
+                max_count: Some(200),
+                max_age_days: None,
+                dry_run: Some(true),
+            },
             Command::AgentSessionLoad {
                 session_id: parse(SESSION),
             },
@@ -428,7 +439,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            41,
+            43,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {
