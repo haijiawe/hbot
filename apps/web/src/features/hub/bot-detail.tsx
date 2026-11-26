@@ -259,7 +259,7 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
             <p className="bd-note">
               启动于 {runtime?.startedAt ? formatTime(runtime.startedAt) : '—'} · 更新于 {formatTime(bot.updatedAt)}
               {runtime?.hostPid !== null && runtime?.hostPid !== undefined
-                ? ` · 与宿主同进程（PID ${runtime.hostPid}），不是每 Bot 独立进程；CPU 按 isolate 线程拆`
+                ? ` · 与宿主同进程（PID ${runtime.hostPid}），不是每 Bot 独立进程；CPU 按 isolate 线程拆，平均自启动起算（含启动 / 模块求值）`
                 : ''}
             </p>
           </section>

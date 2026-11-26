@@ -104,8 +104,9 @@ pub struct Sandbox {
     worker: Option<JoinHandle<()>>,
     /// 这个 isolate 线程累计消耗的 CPU 纳秒（见 [`cpu_time`]）。
     ///
-    /// 由 worker 线程在每条命令前后采样并累加；宿主侧只读这个原子量，
-    /// 不跨线程调用 `GetThreadTimes`，也不阻塞正在跑的 handler。
+    /// 由 worker 线程从启动到 shutdown 采样并累加：启动 / 模块求值 / onStart
+    /// 与每条命令分开累计；宿主侧只读这个原子量，不跨线程调用
+    /// `GetThreadTimes`，也不阻塞正在跑的 handler。
     cpu: Arc<AtomicU64>,
     limits: Limits,
     /// Breakpoints for the instrumented (`debug`) build, and whether the worker
@@ -865,7 +866,8 @@ impl Sandbox {
 
     /// 这个 isolate 线程累计消耗的 CPU 纳秒（内核 + 用户）。
     ///
-    /// 只统计命令循环里的执行；线程启动 / 模块求值之前的 CPU 不计入。
+    /// 只统计 isolate 线程自己的执行：线程启动 / runtime 构建 / 模块求值 /
+    /// onStart 与命令循环都计入；宿主编译、UI、DB、其他线程不计。
     /// Windows 以外平台没有采样，返回 `None`，不要当成 0。
     #[must_use]
     pub fn cpu_nanos(&self) -> Option<u64> {
@@ -1405,6 +1407,10 @@ fn serve(
     cpu: Arc<AtomicU64>,
     started: &Sender<Result<(), CodeError>>,
 ) -> Result<(), CodeError> {
+    // 从线程启动到 entry 求值 / onStart 完成都算这个 isolate 的 CPU：这段时间
+    // 不在命令循环里，但它是真实成本。`drop` 在 `started` 通知之前显式发生，
+    // 避免和下面的逐命令 scope 重叠，也保证 spawn 返回时计数器已更新。
+    let startup_cpu = CpuScope::new(&cpu);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1478,12 +1484,16 @@ fn serve(
     let hooks = boot?;
     let handler = hooks.message;
 
+    // 启动阶段到此结束；先落 CPU 再解除 `Sandbox::spawn`，这样调用方拿到
+    // sandbox 时计数器已经包含模块求值 / onStart，不会读到「还没加上」。
+    drop(startup_cpu);
     // Only now is the bot callable; unblock `Sandbox::spawn`.
     let _ = started.send(Ok(()));
 
     while let Ok(command) = inbox.recv() {
         // 只把这个 isolate 线程在命令处理期间消耗的 CPU 累加到自己的计数器；
-        // 计数发生在 worker 线程内，读侧不需要拿槽位锁。
+        // 启动阶段的消耗已由 `startup_cpu` 先计入。计数发生在 worker 线程内，
+        // 读侧不需要拿槽位锁。
         let _cpu_scope = CpuScope::new(&cpu);
         match command {
             Command::Shutdown => break,

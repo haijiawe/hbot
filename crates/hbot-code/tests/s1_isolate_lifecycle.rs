@@ -77,6 +77,19 @@ export default defineBot({
 });
 "#;
 
+/// 模块求值阶段就消耗 CPU 的项目：用来验证启动阶段的 CPU 会计入计数器，
+/// 而不是只从第一条命令才开始算。
+const CPU_STARTUP_TS: &str = r#"import { defineBot } from 'hbot';
+
+let spin = 0;
+for (let i = 0; i < 200_000; i += 1) spin = (spin + i) % 1_000_000_007;
+export const startupSpin = spin;
+
+export default defineBot({
+  onMessage: async () => {},
+});
+"#;
+
 /// The exact project that used to hang `s1_probe`/`repro_bench`: `defineBot` and
 /// `reply` are referenced as bare globals. Nothing installs those globals
 /// (`host_api::install` only defines `globalThis.__hbot`), so the entry module
@@ -141,6 +154,22 @@ fn cpu_counter_moves_for_cpu_heavy_handler() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn cpu_counter_includes_startup_module_eval() {
+    let root = project("cpu-startup", &[("src/main.ts", CPU_STARTUP_TS)]);
+    let compiled = compile_project(root.path()).expect("project compiles");
+    let sandbox = Sandbox::spawn(compiled, Limits::default()).expect("isolate boots");
+
+    // `spawn` 返回前，启动阶段的 CPU 已经落进计数器；200k 次循环远大于
+    // Windows 线程时间 15.6ms 的更新粒度。
+    let startup = sandbox.cpu_nanos().expect("Windows must expose thread CPU");
+    assert!(
+        startup > 0,
+        "模块求值阶段的 CPU 没有计入 isolate 计数器：{startup}"
+    );
 }
 
 #[test]

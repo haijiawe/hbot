@@ -22,7 +22,7 @@ BotDeck 的 StudioProject 有「发布」面。ADR-0009 曾把整个发布域推
 - 每个版本包含：
   - `files/`：项目源文件快照；
   - `release.json`：`version` / `createdAt` / `artifactHash` / `manifestHash` / `fileCount` / `sizeBytes` / `botsHash` / `botsCount`。
-- `artifactHash` 覆盖每个文件的相对路径与字节，按路径排序后计算 blake3；`manifestHash` 单独覆盖 `hbot.json`；`botsHash` 是发布时 `bots.json` 的 blake3，只用于核对配置版本，不复制文件内容。
+- `artifactHash` 覆盖每个文件的相对路径与字节，按路径排序后计算 blake3；`manifestHash` 单独覆盖 `hbot.json`；`botsHash` 是发布时 Bot 登记身份（`id` / `name` / `platform`）的 blake3，只用于核对配置版本，不读 `bots.json` 原始字节，也不覆盖 token / clientSecret / url / appId / limits。
 - 版本号扫描现有目录取 `max + 1`，不做删除/复用。
 
 ### 2.2 什么进制品，什么不进
@@ -31,7 +31,7 @@ BotDeck 的 StudioProject 有「发布」面。ADR-0009 曾把整个发布域推
 
 不进：
 
-- `bots.json`：含 token / clientSecret，发布包不应成为第二份凭据副本；回滚也不动项目现有配置。只在 `release.json` 记 `botsHash` / `botsCount`，用于核对“这一版源码对应哪份 Bot 登记”。
+- `bots.json`：含 token / clientSecret，发布包不应成为第二份凭据副本；回滚也不动项目现有配置。只在 `release.json` 记 `botsHash` / `botsCount`，指纹只覆盖 `id` / `name` / `platform` 的登记身份，用于核对“这一版源码对应哪份 Bot 登记”。
 - `.env` / `.env.*`、`*.pem` / `*.key`、`.npmrc` / `.netrc`；
 - `*.db` / `*.sqlite*` / `*.log` / `*.tmp`；
 - `.git` / `.hbot` / `node_modules` / `target` / `dist` / `build` / 依赖与缓存目录。
@@ -59,7 +59,7 @@ BotDeck 的 StudioProject 有「发布」面。ADR-0009 曾把整个发布域推
 
 - `Command::StudioProject` 聚合项目根 / 文件数 / 清单摘要 / Bot 摘要 + 运行态；
 - `Command::ReleasePublish` / `ReleaseList` / `ReleaseRollback` 返回 `ReleaseView`；
-- 工坊发布面显示“发布与本地版本”，列出本地版本、文件数、大小、哈希前缀、Bot 配置条数与指纹前缀，提供发布与回滚按钮；运行中禁用并写明原因；
+- 工坊发布面显示“发布与本地版本”，列出本地版本、文件数、大小、哈希前缀、Bot 登记条数与登记指纹前缀（`id` / `name` / `platform`，不含凭据），提供发布与回滚按钮；运行中禁用并写明原因；
 - 不显示“已上线 / 渠道 / 灰度 / 远端 URL”等不存在的信息。
 
 ## 3. 备选方案与否决理由
@@ -82,7 +82,7 @@ BotDeck 的 StudioProject 有「发布」面。ADR-0009 曾把整个发布域推
 
 ### 代价与约束
 
-- 制品不是开箱可跑的部署包：不含 `bots.json` / 密钥，恢复运行需要用户自己保留配置；`botsHash` 只能核对配置版本，不能替代配置本身。
+- 制品不是开箱可跑的部署包：不含 `bots.json` / 密钥，恢复运行需要用户自己保留配置；`botsHash` 只覆盖登记身份，能核对配置版本但不能替代配置本身。
 - 回滚只覆盖制品内文件，不删除新增文件；项目可能回到“旧源码 + 新文件”的混合态。
 - 没有渠道、灰度、签名、远端审计；这些仍属于未来域。
 - 版本目录在应用数据区，换机器/清数据不会自动迁移。

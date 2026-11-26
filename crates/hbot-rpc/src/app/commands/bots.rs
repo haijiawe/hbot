@@ -1179,8 +1179,9 @@ fn runtime_view(
         .as_ref()
         .map(|s| u64::try_from(s.restored_outbound).unwrap_or(u64::MAX));
     let outbox = snapshot.as_ref().and_then(|s| s.outbox);
-    // 平均 CPU：各 isolate 线程累计 CPU / 本轮运行时长。不是瞬时占用，
-    // 但它是按 Bot 拆出来的真实线程 CPU，不是“宿主总量除以 Bot 数”的假值。
+    // 平均 CPU：各 isolate 线程从启动到当前（含模块求值 / onStart / 命令）
+    // 累计的 CPU / 本轮运行时长。不是瞬时占用，但它是按 Bot 拆出来的真实线程
+    // CPU，不是“宿主总量除以 Bot 数”的假值。
     // 不 clamp：单个 isolate 最多 100%，两个并发 isolate 可以到 200%，钳到
     // 100 会把“两个会话同时跑”的真实负载抹掉。
     let cpu_percent = match (snapshot.as_ref(), uptime_ms, isolate_cpu_nanos) {

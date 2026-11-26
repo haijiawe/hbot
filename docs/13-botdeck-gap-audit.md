@@ -43,8 +43,8 @@ P5-02 的 390 截图也来自这条路径。
 
 | 页面 | 状态 | 实际缺口 |
 |---|---|---|
-| 启动台 | 基本可用 | 统计卡、平台分布、Bot 卡来自真实 store；Bot 卡的运行时长 / 队列 / 已发来自 `bot.runtime`，宿主 PID 随 `bot.runtime`；单 Bot 平均 CPU 来自 isolate 线程累计 CPU / uptime；宿主 CPU/内存/运行时长来自 `host_process`，端口从脱敏端点解析，网络延迟仍无数据源 |
-| Bot 实例 | 基本可用 | 列表、筛选、启停可用；详情页有概览 / 能力 / 作业等待 / 会话 / 日志五个页签，并接 `bot_profile` 的人设与项目卡与运行态宿主 PID（注明同进程）/隔离内存/平均 CPU；端口从端点解析，网络延迟仍无来源 |
+| 启动台 | 基本可用 | 统计卡、平台分布、Bot 卡来自真实 store；Bot 卡的运行时长 / 队列 / 已发来自 `bot.runtime`，宿主 PID 随 `bot.runtime`；单 Bot 平均 CPU 来自 isolate 线程从启动到当前累计 CPU / uptime（含模块求值 / onStart / 命令）；宿主 CPU/内存/运行时长来自 `host_process`，端口从脱敏端点解析，网络延迟仍无数据源 |
+| Bot 实例 | 基本可用 | 列表、筛选、启停可用；详情页有概览 / 能力 / 作业等待 / 会话 / 日志五个页签，并接 `bot_profile` 的人设与项目卡与运行态宿主 PID（注明同进程）/隔离内存/平均 CPU（含启动 / 模块求值 / 命令）；端口从端点解析，网络延迟仍无来源 |
 | 巡检告警 | 基本可用 | `inspection_snapshot` 只读聚合 + 5s 轮询 + 手动重启；告警确认/静默已持久化（`inspection_alert_states`），没有自动恢复 |
 | 运行日志 | 基本可用 | `RunLog` 自带级别开关 + 关键词过滤 + 跟随最新；与底部日志共用 `runStore.logs`，没有第二个订阅 |
 | 平台接入 | 基本可用 | `adapter_list` 给每个 Bot 的适配器连接状态 + 脱敏端点 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT；QQ 不报连接数，local 没有心跳读数；没有的读数明确写“不适用”。凭据内容仍不进读模型 |
@@ -94,7 +94,7 @@ P5-02 的 390 截图也来自这条路径。
 当前 `apps/web/src/generated` 是 **71** 个生成文件（`gen --check` 已核对一致），已没有“发布/StudioProject 无命令”的缺口：
 
 - `StudioProjectView`：`studio_project` 聚合项目根 / 文件数 / 清单摘要 / `manifestError` / Bot 摘要 + 运行态；项目页首屏一次读回，失败回落到 store。`bots` 已用于项目页「Bot 登记」卡（快照摘要 + 宿主 PID / 隔离内存 / isolate 数 / 队列，实时 runtimes 覆盖）。
-- 发布：`release_publish` / `release_list` / `release_rollback` + `ReleaseView`；本地版本目录、blake3 制品哈希、回滚前重算；`release.json` 另记 `botsHash` / `botsCount`，只核对配置版本、不复制凭据；ADR-0010。
+- 发布：`release_publish` / `release_list` / `release_rollback` + `ReleaseView`；本地版本目录、blake3 制品哈希、回滚前重算；`release.json` 另记 `botsHash` / `botsCount`，只核对 Bot 登记身份（`id` / `name` / `platform`），不复制凭据；ADR-0010。
 
 `BotProfileView`（2026-11-26 第四批）已落地：`bot_profile` 读 Bot 身份 + 当前项目清单的 `persona` / 能力 / 入口 / `manifestHash`，`bot_persona_set` 带 `baseHash` 写回 `hbot.json`。
 `HostProcessView` 同批落地：`host_process` 返回宿主 PID / 名称 / CPU / RSS / 虚拟内存 / 运行时长；端口从脱敏端点解析，网络延迟仍没有来源。
@@ -103,7 +103,7 @@ P5-02 的 390 截图也来自这条路径。
 心跳 RTT 已有来源：OneBot 客户端主动 WS ping/pong，QQ op:1/op:11 ACK；local 与没有心跳的平台仍写“不适用”。凭据内容永远不进读模型。
 `InspectionSnapshot`（第二批）与 `HostSettingsView/Patch` 已落地；
 `BotRuntimeView` 已有 `bot_runtime` 命令与 `bot.runtime` 事件，核心只填
-`BotSnapshot` / `started_at` / `OutboxStats` 真有的字段，并加 `host_pid = std::process::id()`（未运行 None，UI 明确写“与宿主同进程”）与 `isolateMemoryBytes` / `isolateCount`（QuickJS 堆与活 isolate 数；未运行 None，运行中未起 isolate 为 0）；单 Bot `cpuPercent` 由各 isolate 线程累计 CPU / uptime 计算（Windows 有采样，其它平台 null；UI 标“平均 CPU”），不再写“没有来源”。网络延迟仍没有来源；宿主 CPU/内存见 `host_process`，不是单 Bot 归属。`BotSummary` 仍只有 `botId / name / platform / status / updatedAt`。
+`BotSnapshot` / `started_at` / `OutboxStats` 真有的字段，并加 `host_pid = std::process::id()`（未运行 None，UI 明确写“与宿主同进程”）与 `isolateMemoryBytes` / `isolateCount`（QuickJS 堆与活 isolate 数；未运行 None，运行中未起 isolate 为 0）；单 Bot `cpuPercent` 由各 isolate 线程从启动到当前（含模块求值 / onStart / 命令）累计 CPU / uptime 计算（Windows 有采样，其它平台 null；UI 标“平均 CPU”），不再写“没有来源”。网络延迟仍没有来源；宿主 CPU/内存见 `host_process`，不是单 Bot 归属。`BotSummary` 仍只有 `botId / name / platform / status / updatedAt`。
 `crates/hbot-rpc/src/dto/command.rs` 已有 `inspection_snapshot` / `inspection_alert_set` /
 `adapter_list` / `settings_get` / `settings_set` / `bot_profile` / `bot_persona_set` / `host_process` / `studio_project` / `release_publish` / `release_list` / `release_rollback`（命令数 **51**）；模板建项走 `project_create.template`，角色写 `hbot.json` 走 `bot_persona_set`，发布走本地版本库。
 
@@ -114,7 +114,7 @@ P5-02 的 390 截图也来自这条路径。
 - 本轮实测（2026-11-26 第七批）：`cargo fmt --all`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p hbot-rpc --test releases`（8 条）、`cargo test -p hbot-rpc --test bot_runtime --test commands --test events --test debug_commands`、
   `cargo run -p xtask -- gen --check`（**71 个生成文件 + 3 个示例 `hbot.d.ts`** 一致）、`cargo test --workspace --doc` 全绿；
   web `tsc --noEmit`、IPC no-any、`vitest run` **77 文件 / 915 用例**、`vite build` 通过。
-- 全量 `cargo test --workspace --tests` 为 **2099 条 / 116 个测试二进制 / 2085 passed / 14 ignored / 0 failed**。此前误判为 Windows Update 挂起重启；实际是豆包 Agent shell 的 `TokenHasRestrictions=1`，从受限父令牌派生 `WRITE_RESTRICTED` 子令牌失败。`probe()` 已在受限父令牌下明确 fail-closed。
+- 全量 `cargo test --workspace --tests` 为 **2101 条 / 116 个测试二进制 / 2087 passed / 14 ignored / 0 failed**。此前误判为 Windows Update 挂起重启；实际是豆包 Agent shell 的 `TokenHasRestrictions=1`，从受限父令牌派生 `WRITE_RESTRICTED` 子令牌失败。`probe()` 已在受限父令牌下明确 fail-closed。
 - 全量 `cargo test --workspace` 的 doctest 步骤已在本机全绿（adapters 5、code 1、command 1、core 4、rpc 1、store 1，desktop 0）；
   此前 `hbot-desktop` 的 `os error 206` 未再复现。
 - Tauri 2 真壳 E2E：`botdeck-acceptance` 项目启动台 → 工坊 → 项目 → 代码（打开 / 编辑 / 保存）→ 启动 Bot（真实 `conversationId = 7c1e4e4c-f6a8-8c04-b0ab-afe1b11dd542`）→ 返回启动台（在线实例 1 / 运行中）→ 停止（回到 stopped）。
@@ -131,7 +131,7 @@ P5-02 的 390 截图也来自这条路径。
 4. **工坊四面的真实数据已完成**：蓝图/编排/评测/发布都有真实来源；发布已从“自检”升级为本地版本化发布 + 回滚（ADR-0010）。
 5. **模板建项与角色人设写回已完成**：11 个模板 `scaffold_template` 可生成可编译项目；角色写 `hbot.json` 的 `persona`。
 6. **发布域已落地（本地）**：`release_publish` / `release_list` / `release_rollback`，制品不含凭据、回滚校验哈希；远端仍不做。
-7. **P5 验收已收口**：代码功能矩阵、Tauri E2E、当前构建三档截图都已完成；fmt / workspace clippy / deps / gen / web 915 用例 / build 全绿；本次全量 tests 为 2085 passed / 14 ignored / 0 failed；Agent 受限父令牌下写隔离用例跳过或断言 fail-closed（见 §4）。390×844 的抽屉 / Agent 底浮层 / 表格卡片已在真实 Tauri 小窗实测；桌面 Tauri 最小宽度为 390。
+7. **P5 验收已收口**：代码功能矩阵、Tauri E2E、当前构建三档截图都已完成；fmt / workspace clippy / deps / gen / web 915 用例 / build 全绿；本次全量 tests 为 2087 passed / 14 ignored / 0 failed；Agent 受限父令牌下写隔离用例跳过或断言 fail-closed（见 §4）。390×844 的抽屉 / Agent 底浮层 / 表格卡片已在真实 Tauri 小窗实测；桌面 Tauri 最小宽度为 390。
 
 ## 6. 证据入口
 

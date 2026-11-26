@@ -2,7 +2,7 @@
 
 给进入这个仓库的 Agent / 新人。**只写“在哪改、什么不能做、踩过什么坑”**，不重复 README 的产品介绍。
 
-当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地；BotDeck 单壳迁移 32 个任务闭环、0 按口径不适用（390×844 桌面小窗与浏览器预览均实测，桌面 `minWidth=390`）。当前基线：Rust **2099 条测试 / 116 个测试二进制**（全量 `cargo test --workspace --tests` 2085 passed / 14 ignored / 0 failed；豆包 Agent 的受限父令牌里，写隔离用例显式跳过或断言 fail-closed，不再产生假红）、web 77 文件 915 用例 / 其余闸门（fmt / clippy / deps / gen / build）全绿。** 最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
+当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地；BotDeck 单壳迁移 32 个任务闭环、0 按口径不适用（390×844 桌面小窗与浏览器预览均实测，桌面 `minWidth=390`）。当前基线：Rust **2101 条测试 / 116 个测试二进制**（全量 `cargo test --workspace --tests` 2087 passed / 14 ignored / 0 failed；豆包 Agent 的受限父令牌里，写隔离用例显式跳过或断言 fail-closed，不再产生假红）、web 77 文件 915 用例 / 其余闸门（fmt / clippy / deps / gen / build）全绿。** 最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
 
 ---
 

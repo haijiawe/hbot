@@ -17,7 +17,8 @@
 //! 不一致就拒绝覆盖项目。`bots.json` 不进制品：它含 token / clientSecret，发布包
 //! 不应成为第二份凭据副本；回滚也不会动项目现有的 `bots.json`。`release.json` 里
 //! 另外记 `botsHash` / `botsCount`，只用于核对“这一版源码对应哪份 Bot 登记”，
-//! 不含任何密钥。
+//! 指纹只覆盖 id / name / platform 的登记身份，**不覆盖 token / clientSecret /
+//! url / appId / limits**，避免发布包成为凭据的离线校验器。
 
 use std::path::{Component, Path, PathBuf};
 
@@ -26,9 +27,36 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::AppState;
 use crate::app::commands::bots::collect_summaries;
+use crate::app::runtime::config::DeclaredBot;
 use crate::dto::{
     ReleaseView, Response, StudioManifestView, StudioProjectBotView, StudioProjectView,
 };
+
+/// `bots.json` 指纹只投射登记身份，不投射凭据。
+#[derive(Serialize)]
+struct BotRegistration<'a> {
+    id: String,
+    name: Option<&'a str>,
+    platform: Option<&'a str>,
+}
+
+/// 计算 Bot 登记指纹：id / name / platform 的稳定 JSON，blake3。
+///
+/// 不读 `bots.json` 的原始字节，也不包含 token / clientSecret / url / appId /
+/// limits。这样发布包里的指纹仍能核对“哪份 Bot 登记”，但不会成为密钥的离线
+/// 校验器；只轮换 token 时指纹保持不变，只有登记身份变了才变。
+fn bots_fingerprint(declared: &[DeclaredBot]) -> Result<String, serde_json::Error> {
+    let registration: Vec<BotRegistration<'_>> = declared
+        .iter()
+        .map(|bot| BotRegistration {
+            id: bot.id.to_string(),
+            name: bot.name.as_deref(),
+            platform: bot.platform.as_deref(),
+        })
+        .collect();
+    let bytes = serde_json::to_vec(&registration)?;
+    Ok(blake3::hash(&bytes).to_hex().to_string())
+}
 
 /// 制品里单个文件 / 总大小的硬上限。超过时明确失败，不截断、不跳过。
 pub const MAX_RELEASE_FILES: usize = 10_000;
@@ -134,13 +162,14 @@ pub async fn publish(state: &AppState) -> Response {
             "项目里没有登记 Bot：先在 bots.json 里登记一条再发布",
         ));
     }
-    // 只把 `bots.json` 的指纹和条数写进 `release.json`，不复制文件本身：
-    // 发布包不应成为第二份凭据副本，但用户仍能核对这一版是用哪份 Bot 登记发布的。
-    let bots_hash = match std::fs::read(crate::app::runtime::config::bots_file(&root)) {
-        Ok(bytes) => blake3::hash(&bytes).to_hex().to_string(),
+    // 只把 Bot 登记指纹和条数写进 `release.json`，不复制文件本身：发布包
+    // 不应成为第二份凭据副本，但用户仍能核对这一版是用哪份 Bot 登记发布的。
+    // 指纹只覆盖 id / name / platform，不覆盖 token / clientSecret 等凭据。
+    let bots_hash = match bots_fingerprint(&declared) {
+        Ok(hash) => hash,
         Err(error) => {
             return failed(HbotError::internal(format!(
-                "读取 bots.json 失败（只报文件名）：{error}"
+                "计算 bots.json 指纹失败（不读凭据）：{error}"
             )));
         }
     };
@@ -531,7 +560,8 @@ struct ReleaseRecord {
     manifest_hash: String,
     file_count: u32,
     size_bytes: u64,
-    /// `bots.json` 指纹，只用于核对，不复制文件。
+    /// Bot 登记身份（id / name / platform）的指纹，只用于核对，不复制文件，
+    /// 也不覆盖 token / clientSecret 等凭据。
     #[serde(default)]
     bots_hash: String,
     /// 发布时声明的 Bot 数。
@@ -570,6 +600,7 @@ fn failed(error: HbotError) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::runtime::config::declared_bots;
 
     struct TempDir(PathBuf);
 
@@ -618,6 +649,34 @@ mod tests {
 
         let with_bots = source_files(dir.path(), true).expect("files");
         assert!(with_bots.contains(&PathBuf::from("bots.json")));
+    }
+
+    #[test]
+    fn bot_fingerprint_ignores_credentials_and_changes_only_on_registration() {
+        let dir = TempDir::new();
+        let path = dir.path().join("bots.json");
+        std::fs::write(
+            &path,
+            r#"{"bots":[{"id":"11111111-1111-4111-8111-111111111111","name":"客服","platform":"local","token":"secret-a","clientSecret":"qq-a"}]}"#,
+        )
+        .expect("bots a");
+        let first = bots_fingerprint(&declared_bots(dir.path())).expect("hash a");
+
+        std::fs::write(
+            &path,
+            r#"{"bots":[{"id":"11111111-1111-4111-8111-111111111111","name":"客服","platform":"local","token":"secret-b","clientSecret":"qq-b"}]}"#,
+        )
+        .expect("bots b");
+        let second = bots_fingerprint(&declared_bots(dir.path())).expect("hash b");
+        assert_eq!(first, second, "只换 token / clientSecret 不能改变登记指纹");
+
+        std::fs::write(
+            &path,
+            r#"{"bots":[{"id":"11111111-1111-4111-8111-111111111111","name":"客服二","platform":"local","token":"secret-b","clientSecret":"qq-b"}]}"#,
+        )
+        .expect("bots c");
+        let renamed = bots_fingerprint(&declared_bots(dir.path())).expect("hash c");
+        assert_ne!(second, renamed, "登记名变了，指纹必须变");
     }
 
     #[test]

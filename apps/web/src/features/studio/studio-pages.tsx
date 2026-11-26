@@ -1008,7 +1008,8 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
             <h2>发布与本地版本</h2>
             <p>
               发布只把当前项目源码冻结到应用数据区的版本目录，不上传、不托管；清单随包，
-              <code>bots.json</code> 不复制，只在版本记录里留指纹，回滚前会重算源码哈希。
+              <code>bots.json</code> 不复制，只在版本记录里留登记指纹（id / 名称 / 平台，不含
+              token / Secret），回滚前会重算源码哈希。
             </p>
           </div>
           <span className={`bd-chip bd-chip--${health.worst === 'ok' ? 'ok' : health.worst === 'warn' ? 'warn' : 'danger'}`}>

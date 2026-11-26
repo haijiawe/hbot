@@ -299,10 +299,11 @@ pub struct ReleaseView {
     pub file_count: u32,
     /// 制品总字节数。
     pub size_bytes: u64,
-    /// 发布时 `bots.json` 的 blake3 指纹；旧记录或没有配置时为空串。
+    /// 发布时 Bot 登记身份的 blake3 指纹（id / name / platform）；旧记录或没有
+    /// 配置时为空串。
     ///
-    /// 只记指纹，不复制文件：发布制品仍不含 token / clientSecret，但能核对
-    /// 这一版源码是用哪份 Bot 登记发布的。
+    /// 只记登记指纹，不复制文件：发布制品仍不含 token / clientSecret，指纹也
+    /// 不覆盖这些凭据，避免成为密钥的离线校验器。
     #[serde(default)]
     pub bots_hash: String,
     /// 发布时 `bots.json` 声明的 Bot 数；旧记录为 0。
