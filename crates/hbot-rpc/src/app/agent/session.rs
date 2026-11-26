@@ -37,6 +37,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// 密文/明文会把损坏的 JSON 当成密文，错误信息完全对不上。
 const SESSION_MAGIC: &[u8] = b"HBOT-SESSION-DPAPI-V1\0";
 
+/// 取消回合在回放末尾补的系统行；和当轮 UI 的提示保持同一句话。
+const TURN_CANCELLED_NOTE: &str = "（本轮已取消）";
+
 /// 把会话状态序列化后的 JSON 字节密封成落盘字节。
 fn encode_session(plaintext: &[u8]) -> Result<Vec<u8>, HbotError> {
     let sealed = secret::seal(secret::SESSION_SCOPE, plaintext)?;
@@ -62,6 +65,8 @@ fn decode_session(bytes: &[u8]) -> Result<(Vec<u8>, bool), HbotError> {
 /// 会话内部状态。
 struct SessionInner {
     history: Vec<ChatMessage>,
+    /// 与 `history` 一一对应的写入时刻；旧会话文件没有这份元数据时按 `updated_at` 回填。
+    history_at: Vec<Timestamp>,
     cancel: CancellationToken,
     busy: bool,
     title: String,
@@ -69,6 +74,8 @@ struct SessionInner {
     updated_at: Timestamp,
     /// 已完成的工具卡历史；`agent.tool` 的同一份，重启后回放用。
     tools: Vec<ToolCall>,
+    /// 最后一轮是否被取消；`view` 会在回放末尾补一行系统提示，重启后仍可见。
+    last_turn_cancelled: bool,
 }
 
 /// 一个 Agent 会话。
@@ -94,8 +101,14 @@ struct PersistedSession {
     created_at: Timestamp,
     updated_at: Timestamp,
     history: Vec<ChatMessage>,
+    /// 与 `history` 一一对应的消息时刻；旧文件没有这个字段，读取后按 `updated_at` 回填。
+    #[serde(default)]
+    history_at: Vec<Timestamp>,
     #[serde(default)]
     tools: Vec<ToolCall>,
+    /// 最后一轮是否被取消；旧文件没有这个字段时视为未取消。
+    #[serde(default)]
+    last_turn_cancelled: bool,
 }
 
 impl PersistedSession {
@@ -106,7 +119,9 @@ impl PersistedSession {
             created_at: inner.created_at,
             updated_at: inner.updated_at,
             history: inner.history.clone(),
+            history_at: inner.history_at.clone(),
             tools: inner.tools.clone(),
+            last_turn_cancelled: inner.last_turn_cancelled,
         }
     }
 }
@@ -129,9 +144,11 @@ impl SessionState {
             None,
             Arc::new(SystemClock),
             Vec::new(),
+            Vec::new(),
             String::new(),
             Timestamp::from_unix_millis(0),
             Vec::new(),
+            false,
         )
     }
 
@@ -141,21 +158,33 @@ impl SessionState {
             Some(path),
             clock,
             Vec::new(),
+            Vec::new(),
             String::new(),
             Timestamp::from_unix_millis(0),
             Vec::new(),
+            false,
         )
     }
 
     fn from_persisted(path: PathBuf, clock: Arc<dyn Clock>, persisted: PersistedSession) -> Self {
+        let history_len = persisted.history.len();
+        let history_at = if persisted.history_at.len() == history_len {
+            persisted.history_at
+        } else {
+            // 旧格式没有逐条时刻：统一回填会话的最后更新时间，至少不让前端把
+            // 每条都显示成 1970；新会话从第一次 begin_turn 起就有真实时间。
+            vec![persisted.updated_at; history_len]
+        };
         Self::with_parts(
             persisted.session_id,
             Some(path),
             clock,
             persisted.history,
+            history_at,
             persisted.title,
             persisted.created_at,
             persisted.tools,
+            persisted.last_turn_cancelled,
         )
         .with_updated_at(persisted.updated_at)
     }
@@ -166,21 +195,25 @@ impl SessionState {
         persist_path: Option<PathBuf>,
         clock: Arc<dyn Clock>,
         history: Vec<ChatMessage>,
+        history_at: Vec<Timestamp>,
         title: String,
         created_at: Timestamp,
         tools: Vec<ToolCall>,
+        last_turn_cancelled: bool,
     ) -> Self {
         let updated_at = created_at;
         Self {
             id,
             inner: Mutex::new(SessionInner {
                 history,
+                history_at,
                 cancel: CancellationToken::new(),
                 busy: false,
                 title,
                 created_at,
                 updated_at,
                 tools,
+                last_turn_cancelled,
             }),
             persist_path,
             deleted: AtomicBool::new(false),
@@ -215,23 +248,37 @@ impl SessionState {
         if inner.title.is_empty() {
             inner.title = title_of(text);
         }
+        // 旧格式或异常状态可能让两份数组长度不一致；先补齐再追加，避免 `at`
+        // 从这一轮开始整体错位。
+        if inner.history_at.len() != inner.history.len() {
+            inner.history_at = vec![now; inner.history.len()];
+        }
         inner.history.push(ChatMessage::user(text));
+        inner.history_at.push(now);
         inner.updated_at = now;
         inner.busy = true;
+        inner.last_turn_cancelled = false;
         let snapshot = inner.history.clone();
         self.persist(&inner);
         Ok((inner.cancel.clone(), snapshot))
     }
 
     /// 结束一轮：写回历史（`None` 表示保持原样），换新令牌，复位忙标志。
-    pub fn end_turn(&self, history: Option<Vec<ChatMessage>>) {
+    ///
+    /// `cancelled` 由回合收尾路径给出；它会和半截历史一起落盘，重启后 `view`
+    /// 在最末尾补一行“（本轮已取消）”，而不是只活在当轮 UI 里。
+    pub fn end_turn(&self, history: Option<Vec<ChatMessage>>, cancelled: bool) {
         let mut inner = lock(&self.inner);
+        let now = self.clock.now();
         if let Some(history) = history {
+            let times = merge_history_times(&inner.history, &inner.history_at, &history, now);
             inner.history = history;
+            inner.history_at = times;
         }
-        inner.updated_at = self.clock.now();
+        inner.updated_at = now;
         inner.cancel = CancellationToken::new();
         inner.busy = false;
+        inner.last_turn_cancelled = cancelled;
         self.persist(&inner);
     }
 
@@ -308,6 +355,14 @@ impl SessionState {
     /// 平台没有系统密钥保护，仍是明文，设置页/文档必须说清楚。
     pub fn view(&self) -> crate::dto::AgentSessionView {
         let inner = lock(&self.inner);
+        let mut messages = history_messages(&inner.history, &inner.history_at, inner.updated_at);
+        if inner.last_turn_cancelled {
+            messages.push(crate::dto::AgentSessionMessage {
+                role: crate::dto::AgentSessionMessageRole::System,
+                text: TURN_CANCELLED_NOTE.to_owned(),
+                at: inner.updated_at,
+            });
+        }
         crate::dto::AgentSessionView {
             session_id: self.id,
             title: if inner.title.is_empty() {
@@ -316,7 +371,7 @@ impl SessionState {
                 inner.title.clone()
             },
             updated_at: inner.updated_at,
-            messages: history_messages(&inner.history, inner.updated_at),
+            messages,
             tools: inner.tools.clone(),
         }
     }
@@ -360,6 +415,30 @@ impl SessionState {
     }
 }
 
+/// 合并新旧历史的逐条时间：前缀里内容没变的旧消息保留原时间，新消息用本轮收尾时间。
+///
+/// 工具轮可能一次性追加多条消息；这里不做序列对齐，只在同一位置内容相等时保留。
+/// 这足够让“用户消息 = 发送时刻、助手回答 = 收尾时刻”成立，也避免用复杂 diff
+/// 在热路径上反复比较长文本。
+fn merge_history_times(
+    old_history: &[ChatMessage],
+    old_times: &[Timestamp],
+    new_history: &[ChatMessage],
+    now: Timestamp,
+) -> Vec<Timestamp> {
+    new_history
+        .iter()
+        .enumerate()
+        .map(|(index, message)| {
+            if old_history.get(index) == Some(message) {
+                old_times.get(index).copied().unwrap_or(now)
+            } else {
+                now
+            }
+        })
+        .collect()
+}
+
 fn title_of(text: &str) -> String {
     let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut title: String = compact.chars().take(60).collect();
@@ -388,29 +467,34 @@ fn ui_message_count(history: &[ChatMessage]) -> u32 {
 
 fn history_messages(
     history: &[ChatMessage],
-    at: Timestamp,
+    history_at: &[Timestamp],
+    fallback: Timestamp,
 ) -> Vec<crate::dto::AgentSessionMessage> {
     history
         .iter()
-        .filter_map(|message| match message {
-            ChatMessage::User { content } => Some(crate::dto::AgentSessionMessage {
-                role: crate::dto::AgentSessionMessageRole::User,
-                text: content.clone(),
-                at,
-            }),
-            ChatMessage::Assistant { content, .. } => {
-                let text = content.as_deref().unwrap_or("").trim();
-                if text.is_empty() {
-                    None
-                } else {
-                    Some(crate::dto::AgentSessionMessage {
-                        role: crate::dto::AgentSessionMessageRole::Agent,
-                        text: text.to_owned(),
-                        at,
-                    })
+        .enumerate()
+        .filter_map(|(index, message)| {
+            let at = history_at.get(index).copied().unwrap_or(fallback);
+            match message {
+                ChatMessage::User { content } => Some(crate::dto::AgentSessionMessage {
+                    role: crate::dto::AgentSessionMessageRole::User,
+                    text: content.clone(),
+                    at,
+                }),
+                ChatMessage::Assistant { content, .. } => {
+                    let text = content.as_deref().unwrap_or("").trim();
+                    if text.is_empty() {
+                        None
+                    } else {
+                        Some(crate::dto::AgentSessionMessage {
+                            role: crate::dto::AgentSessionMessageRole::Agent,
+                            text: text.to_owned(),
+                            at,
+                        })
+                    }
                 }
+                ChatMessage::System { .. } | ChatMessage::Tool { .. } => None,
             }
-            ChatMessage::System { .. } | ChatMessage::Tool { .. } => None,
         })
         .collect()
 }
@@ -448,9 +532,9 @@ impl<'a> TurnGuard<'a> {
         }
     }
 
-    /// 正常收尾：写回本轮历史。
-    pub fn finish(mut self, history: Vec<ChatMessage>) {
-        self.session.end_turn(Some(history));
+    /// 收尾：写回本轮历史；`cancelled` 为真时把“本轮已取消”一并落盘。
+    pub fn finish(mut self, history: Vec<ChatMessage>, cancelled: bool) {
+        self.session.end_turn(Some(history), cancelled);
         self.finished = true;
     }
 }
@@ -458,7 +542,8 @@ impl<'a> TurnGuard<'a> {
 impl Drop for TurnGuard<'_> {
     fn drop(&mut self) {
         if !self.finished {
-            self.session.end_turn(None);
+            // 非正常收尾（panic/abort）：只复位忙标志，不猜这一轮是否被取消。
+            self.session.end_turn(None, false);
         }
     }
 }
@@ -661,6 +746,7 @@ impl SessionRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::ids::ManualClock;
     use crate::app::test_support::TempDir;
     use hbot_core::ToolCallStatus;
 
@@ -687,7 +773,7 @@ mod tests {
         token.cancel();
         assert!(token.is_cancelled());
 
-        session.end_turn(None);
+        session.end_turn(None, false);
         assert!(!session.is_busy());
         let (next, _history) = session.begin_turn("下一轮").expect("第二轮");
         assert!(!next.is_cancelled(), "新一轮必须拿到没被取消的令牌");
@@ -719,10 +805,10 @@ mod tests {
         let (_token, _history) = session.begin_turn("你好").expect("第一轮");
         {
             let guard = TurnGuard::new(&session);
-            guard.finish(vec![
-                ChatMessage::user("你好"),
-                ChatMessage::assistant_text("在"),
-            ]);
+            guard.finish(
+                vec![ChatMessage::user("你好"), ChatMessage::assistant_text("在")],
+                false,
+            );
         }
         assert!(!session.is_busy());
         assert_eq!(session.history_len(), 2);
@@ -739,16 +825,103 @@ mod tests {
     }
 
     #[test]
+    fn messages_keep_their_own_timestamps_across_restart() {
+        let dir = TempDir::new("agent-session-times");
+        let id = session_id();
+        let manual = Arc::new(ManualClock::new(Timestamp::from_unix_millis(1_000)));
+        let clock: Arc<dyn Clock> = manual.clone();
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::clone(&clock));
+        let session = registry.get_or_create(id);
+        let (_token, _history) = session.begin_turn("第一条").expect("第一轮");
+        manual.advance(250);
+        session.end_turn(
+            Some(vec![
+                ChatMessage::user("第一条"),
+                ChatMessage::assistant_text("第一条回答"),
+            ]),
+            false,
+        );
+
+        let before = session.view();
+        assert_eq!(before.messages[0].at.unix_millis(), 1_000);
+        assert_eq!(before.messages[1].at.unix_millis(), 1_250);
+
+        drop(registry);
+        drop(session);
+        let reloaded = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let after = reloaded.view(id).expect("重启后仍能回放");
+        assert_eq!(after.messages[0].at.unix_millis(), 1_000);
+        assert_eq!(after.messages[1].at.unix_millis(), 1_250);
+    }
+
+    #[test]
+    fn cancelled_turn_leaves_a_persisted_system_line() {
+        let dir = TempDir::new("agent-session-cancel");
+        let id = session_id();
+        let manual = Arc::new(ManualClock::new(Timestamp::from_unix_millis(1_000)));
+        let clock: Arc<dyn Clock> = manual.clone();
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::clone(&clock));
+        let session = registry.get_or_create(id);
+        let (_token, _history) = session.begin_turn("跑一半").expect("第一轮");
+        manual.advance(100);
+        session.end_turn(
+            Some(vec![
+                ChatMessage::user("跑一半"),
+                ChatMessage::assistant_text("半截回答"),
+            ]),
+            true,
+        );
+
+        let view = session.view();
+        let last = view.messages.last().expect("至少有一条");
+        assert_eq!(last.role, crate::dto::AgentSessionMessageRole::System);
+        assert_eq!(last.text, "（本轮已取消）");
+
+        drop(registry);
+        drop(session);
+        let reloaded = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let restored = reloaded.view(id).expect("重启后仍能回放");
+        assert_eq!(
+            restored
+                .messages
+                .last()
+                .map(|message| (message.role, message.text.as_str())),
+            Some((
+                crate::dto::AgentSessionMessageRole::System,
+                "（本轮已取消）"
+            ))
+        );
+
+        // 新一轮开始后旧取消标记必须清掉，否则每次打开会话都像刚被停止。
+        let (_, history) = reloaded
+            .get_or_create(id)
+            .begin_turn("下一轮")
+            .expect("新一轮");
+        assert_eq!(history.len(), 3, "旧历史保留，再加新一轮用户消息");
+        assert!(
+            !reloaded
+                .view(id)
+                .expect("会话还在")
+                .messages
+                .iter()
+                .any(|message| message.role == crate::dto::AgentSessionMessageRole::System)
+        );
+    }
+
+    #[test]
     fn persisted_session_round_trips_history_tools_and_title() {
         let dir = TempDir::new("agent-session-persist");
         let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
         let id = session_id();
         let session = registry.get_or_create(id);
         let (_token, _history) = session.begin_turn("你好，讲一下这个项目").expect("第一轮");
-        session.end_turn(Some(vec![
-            ChatMessage::user("你好，讲一下这个项目"),
-            ChatMessage::assistant_text("这是回答"),
-        ]));
+        session.end_turn(
+            Some(vec![
+                ChatMessage::user("你好，讲一下这个项目"),
+                ChatMessage::assistant_text("这是回答"),
+            ]),
+            false,
+        );
 
         let tool = ToolCall {
             id: "call-1".to_owned(),
@@ -821,6 +994,11 @@ mod tests {
         let view = registry.view(id).expect("旧明文必须能加载");
         assert_eq!(view.title, "旧明文会话");
         assert_eq!(view.messages.len(), 1);
+        assert_eq!(
+            view.messages[0].at,
+            Timestamp::from_unix_millis(11),
+            "旧文件没有逐条时间，必须回退到 updated_at"
+        );
         #[cfg(windows)]
         {
             let bytes = std::fs::read(&path).expect("读迁移后的会话文件");
@@ -846,7 +1024,7 @@ mod tests {
 
         registry.delete(id).expect("删除");
         // 删除返回后，回合任务仍持有 Arc；它的收尾不能把文件写回来。
-        session.end_turn(Some(vec![ChatMessage::user("跑一半就删")]));
+        session.end_turn(Some(vec![ChatMessage::user("跑一半就删")]), false);
 
         assert!(!path.exists(), "被删除的会话不能在收尾时复活");
     }

@@ -347,7 +347,7 @@ impl AgentManager {
         let provider = match (self.provider_factory)(&config) {
             Ok(provider) => provider,
             Err(error) => {
-                session.end_turn(None);
+                session.end_turn(None, cancel.is_cancelled());
                 return Err(error);
             }
         };
@@ -524,7 +524,7 @@ async fn run_turn_task(
             if !sink.emitted_text() && !outcome.text.is_empty() {
                 sink.emit_delta(&outcome.text);
             }
-            guard.finish(without_system(outcome.messages));
+            guard.finish(without_system(outcome.messages), false);
             sink.emit_turn(AgentTurnState::Finished, None);
         }
         Err(error) => {
@@ -554,7 +554,7 @@ async fn run_turn_task(
             // 和之前所有轮次一起丢掉。
             let mut kept = without_system(history);
             kept.extend(sink.take_messages());
-            guard.finish(kept);
+            guard.finish(kept, cancelled);
             let event_error = if cancelled {
                 None
             } else {

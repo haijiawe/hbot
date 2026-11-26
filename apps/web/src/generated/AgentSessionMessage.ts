@@ -17,6 +17,6 @@ role: AgentSessionMessageRole,
  */
 text: string, 
 /**
- * 展示时间；历史消息没有逐条时间戳时使用会话最后更新时间。
+ * 展示时间；新会话逐条记录写入时刻，旧文件回退到会话最后更新时间。
  */
 at: Timestamp, };

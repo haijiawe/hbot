@@ -382,7 +382,7 @@ pub enum AgentSessionMessageRole {
     User,
     /// 助手文本（工具调用本身在 `tools` 里，不混进文本）。
     Agent,
-    /// 保留给未来的系统行；当前 `history_messages` 不产出这个角色。
+    /// 系统行（如“本轮已取消”），不进入模型上下文。
     System,
 }
 
@@ -394,7 +394,7 @@ pub struct AgentSessionMessage {
     pub role: AgentSessionMessageRole,
     /// 文本。
     pub text: String,
-    /// 展示时间；历史消息没有逐条时间戳时使用会话最后更新时间。
+    /// 展示时间；新会话逐条记录写入时刻，旧文件回退到会话最后更新时间。
     pub at: Timestamp,
 }
 
