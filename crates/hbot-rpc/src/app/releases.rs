@@ -8,14 +8,16 @@
 //! ```text
 //! releases/<project-key>/
 //!   v1/
-//!     release.json      # 版本元数据：时间、哈希、文件数、字节数
+//!     release.json      # 版本元数据：时间、哈希、文件数、字节数、Bot 配置指纹
 //!     files/            # 源文件副本（不含 bots.json / .env 等密钥文件）
 //!   v2/ ...
 //! ```
 //!
 //! `artifact_hash` 覆盖 `files/` 下每个文件的相对路径与字节；回滚前会先重算它，
 //! 不一致就拒绝覆盖项目。`bots.json` 不进制品：它含 token / clientSecret，发布包
-//! 不应成为第二份凭据副本；回滚也不会动项目现有的 `bots.json`。
+//! 不应成为第二份凭据副本；回滚也不会动项目现有的 `bots.json`。`release.json` 里
+//! 另外记 `botsHash` / `botsCount`，只用于核对“这一版源码对应哪份 Bot 登记”，
+//! 不含任何密钥。
 
 use std::path::{Component, Path, PathBuf};
 
@@ -132,6 +134,17 @@ pub async fn publish(state: &AppState) -> Response {
             "项目里没有登记 Bot：先在 bots.json 里登记一条再发布",
         ));
     }
+    // 只把 `bots.json` 的指纹和条数写进 `release.json`，不复制文件本身：
+    // 发布包不应成为第二份凭据副本，但用户仍能核对这一版是用哪份 Bot 登记发布的。
+    let bots_hash = match std::fs::read(crate::app::runtime::config::bots_file(&root)) {
+        Ok(bytes) => blake3::hash(&bytes).to_hex().to_string(),
+        Err(error) => {
+            return failed(HbotError::internal(format!(
+                "读取 bots.json 失败（只报文件名）：{error}"
+            )));
+        }
+    };
+    let bots_count = u32::try_from(declared.len()).unwrap_or(u32::MAX);
 
     let files = match source_files(&root, false) {
         Ok(files) => files,
@@ -173,6 +186,8 @@ pub async fn publish(state: &AppState) -> Response {
         manifest_hash: manifest_hash.clone(),
         file_count,
         size_bytes,
+        bots_hash: bots_hash.clone(),
+        bots_count,
     };
     let root_for_copy = root.clone();
     let files_for_copy = files.clone();
@@ -193,6 +208,8 @@ pub async fn publish(state: &AppState) -> Response {
         manifest_hash,
         file_count,
         size_bytes,
+        bots_hash,
+        bots_count,
     })
 }
 
@@ -514,6 +531,12 @@ struct ReleaseRecord {
     manifest_hash: String,
     file_count: u32,
     size_bytes: u64,
+    /// `bots.json` 指纹，只用于核对，不复制文件。
+    #[serde(default)]
+    bots_hash: String,
+    /// 发布时声明的 Bot 数。
+    #[serde(default)]
+    bots_count: u32,
 }
 
 impl ReleaseRecord {
@@ -525,6 +548,8 @@ impl ReleaseRecord {
             manifest_hash: self.manifest_hash,
             file_count: self.file_count,
             size_bytes: self.size_bytes,
+            bots_hash: self.bots_hash,
+            bots_count: self.bots_count,
         }
     }
 }

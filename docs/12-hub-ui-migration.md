@@ -27,7 +27,7 @@
 - `apps/web/src/styles/hub.css`：只 scope 到 `[data-shell='botdeck']`，把 Mino 变量映射到 BotDeck 冷色；旧 IDE 样式不被污染。
 - `apps/web/src/main.tsx` 挂 `BotDeckShell`；旧 `App` 只做兼容转出，不是第二套壳。
 - `apps/web/src/lib/layout.ts` 增加 `resolveBotDeckLayout` / `botDeckStyleVars`，header 64、statusbar 26、单壳侧栏尺度都有单一来源。
-- 新增测试：`botdeck-shell.test.tsx`（默认启动台 / 开发进入工坊 / 模板与角色目录 / 不挂编辑器 / 打开项目后重播种 Bot 列表）、`layout.test.ts` 的单壳布局用例、`run-store.test.ts` 的换项目清理用例；当前全量 web 测试 **77 个文件 / 913 个用例**通过，`tsc --noEmit`、IPC no-any 检查与 `vite build` 通过。
+- 新增测试：`botdeck-shell.test.tsx`（默认启动台 / 开发进入工坊 / 模板与角色目录 / 不挂编辑器 / 打开项目后重播种 Bot 列表）、`layout.test.ts` 的单壳布局用例、`run-store.test.ts` 的换项目清理用例；当前全量 web 测试 **77 个文件 / 915 个用例**通过，`tsc --noEmit`、IPC no-any 检查与 `vite build` 通过。
 - **2026-11-26 第四批 web 增量**：模板库「从模板创建」、角色写回人设、Bot 详情人设卡、启动台宿主指标条；`project.template` 为空时不发字段以兼容旧 UI；受影响测试与全量 **909** 用例通过。新增 `BotPersona` / `BotProfileView` / `HostProcessView` 三个生成 DTO，生成物 67 个文件。
 - 首屏入口按视图拆包（2026-11-26 第四批最后一次 `vite build`）：`index` **344.63 kB / gzip 110.98 kB**，`hub-pages` 43.68 kB / gzip 12.07 kB、`studio-pages` 29.56 kB / gzip 7.81 kB、`code-workspace` 5.21 kB；Monaco 仍是 lazy chunk。入口比上一版 342.57 kB 略增，来自模板/角色/宿主条的新增 UI，预算内。
 - **Tauri 真机已走通（2026-11-25）**：通过 WebView2 CDP 打开 `examples/chat`，确认项目根名从 `hbot-project` 修正为项目名 / 清单名；工坊项目页 8 个 surface、代码编辑器（Monaco 打开 `src/main.ts`）、`返回工坊项目`、启动台均可用。另用临时目录 `botdeck-acceptance` 从「新建 Bot 项目」创建脚手架，确认 `hbot.json` + `src/main.ts` + `bots.json` 落盘，刷新后 `bot.list` 读到 1 台 Bot，项目页「启动 Bot」可用；点击后状态变为运行中、`观测` 面读到真实启动日志，再从 Bot 卡停止。当时模板库 / 角色库是只读目录；本轮已接「从模板创建」与「写回人设」，真机走查时间仍早于这两项。
@@ -44,7 +44,7 @@
 - 巡检告警的确认 / 静默已持久化（`inspection_alert_states`）；没有自动恢复，新的 error 会让告警重新打开。
 - 启动自动重开上次项目现在**默认开启**：`WorkspacePrefs.autoReopenLastProject` 缺失/坏值回落 `true`，显式 `false` 仍关闭；启动时最多尝试一次 `readRecentProjects()[0]`，失败不重试、由 `openProject` 上报。设置页「启动行为」可关。
 - 旧 IDE 壳残件已删除：`app/App.tsx`、`App.test.tsx`、`activity-bar.tsx`、`status-bar.tsx`、`status-bar.test.tsx`；状态栏覆盖迁到 `botdeck-status-bar.test.tsx`，全仓不再有第二个根组件。
-- 端口已从脱敏端点解析；网络延迟、单 Bot CPU、凭据内容仍没有后端来源，继续显示 `—` 或明确写“无来源”。单 Bot 内存已有 QuickJS isolate 堆读数（`isolateMemoryBytes` / `isolateCount`）。适配器**连接数 / 最近活动 / 启动耗时 / 脱敏端点 / 协议心跳 RTT**已有 `health()` 读模型（OneBot = 主动 WS ping/pong，QQ = op:1/op:11 ACK；local 不适用）；宿主 **PID** 已有 `host_process` 与 `BotRuntimeView.hostPid`，都标明与宿主同进程、不是每 Bot 独立进程。
+- 端口已从脱敏端点解析；单 Bot CPU 已由 `BotRuntimeView.cpuPercent` 给出：各 isolate 线程累计 CPU / 本轮的**平均**占用（Windows 有采样，其它平台 null）；它是按 Bot 拆开的真实线程 CPU，不含宿主 UI / 编译 / DB。网络延迟、凭据内容仍没有后端来源，继续显示 `—` 或明确写“无来源”。单 Bot 内存已有 QuickJS isolate 堆读数（`isolateMemoryBytes` / `isolateCount`）。适配器**连接数 / 最近活动 / 启动耗时 / 脱敏端点 / 协议心跳 RTT**已有 `health()` 读模型（OneBot = 主动 WS ping/pong，QQ = op:1/op:11 ACK；local 不适用）；宿主 **PID** 已有 `host_process` 与 `BotRuntimeView.hostPid`，都标明与宿主同进程、不是每 Bot 独立进程。
 - ADR-0008 已补（`docs/adr/0008-botdeck-single-shell.md`）；发布域已由 [ADR-0010](adr/0010-local-release-history.md) 落地为本地版本化发布（ADR-0009 只保留“不做远端”）。
 
 ### 0.1 P0-07 已闭环（2026-11-26）
@@ -113,7 +113,7 @@
 
 ### 0.9 P5 闸门与真机验收（2026-11-26 第五批收口）
 
-- Web：`tsc --noEmit`、IPC no-any、**77 文件 / 913 用例**、`vite build` 全绿。入口 `index` 347.62 kB / gzip 111.85 kB；`hub-pages` / `studio-pages` / `code-workspace` 仍是 lazy chunk。
+- Web：`tsc --noEmit`、IPC no-any、**77 文件 / 915 用例**、`vite build` 全绿。入口 `index` 347.62 kB / gzip 111.85 kB；`hub-pages` / `studio-pages` / `code-workspace` 仍是 lazy chunk。
 - Rust：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --tests`、`cargo run -p xtask -- deps`、`cargo run -p xtask -- gen --check`（**71 个生成文件 + 3 个示例 `hbot.d.ts`**）全绿；新增 51 条命令的形状表与键集测试通过。
 - 已知环境限制：完整 `cargo test --workspace` 在 `hbot-desktop` 的 rustdoc 步骤报 `os error 206`（Windows 命令行路径过长），不是测试断言失败；`hbot-desktop` 无实际 doctest 用例。
 - Tauri E2E：`botdeck-acceptance`（1 Bot / 7 文件）从启动台 → 工坊 → 项目 → 代码打开 `main.ts`、编辑并保存（磁盘确认写入后恢复备份）→ 启动 Bot（真实 `conversationId`）→ 返回启动台（在线实例 1 / 运行中）→ 停止（stopped）。
@@ -139,7 +139,7 @@
 ### 0.12 第六批闭环（2026-11-26）：把“无来源”和“最后 1 项”做掉
 
 - **适配器健康读模型**：`AdapterHealth` 增加 `endpoint / connections / last_activity_age_sec / connect_latency_ms / heartbeat_rtt_ms`；`sanitize_endpoint` 丢弃 userinfo、query、fragment。OneBot 报真实端点、`connections=1/0`、最近活动、启动 probe 握手耗时与主动 WS ping/pong RTT；QQ 报脱敏 `api_base()`、最近活动、握手耗时与 op:1/op:11 ACK RTT，但**不报连接数**（HTTP 轮询没有长连接，不能拿 1 冒充）；local 只报最近活动，心跳字段为 `null`。平台页把 `null` 明确写“不适用”，不画假心跳。
-- **宿主 PID**：`BotRuntimeView.host_pid` 由运行时填 `std::process::id()`，未运行 `None`；详情页显示“宿主 PID”并注明“与宿主同进程，不是每 Bot 独立进程”。`host_process` 的宿主级 CPU / 内存 / 运行时长保持原样。
+- **宿主 PID**：`BotRuntimeView.host_pid` 由运行时填 `std::process::id()`，未运行 `None`；详情页显示“宿主 PID”并注明“与宿主同进程，不是每 Bot 独立进程”。`host_process` 的宿主级 CPU / 内存 / 运行时长保持原样。Bot 级 CPU 现在由 `BotRuntimeView.cpu_percent` 给出（isolate 线程累计 CPU / 运行时长，平均占用；Windows 有采样，其它平台 null），UI 标为“平均 CPU”，不再写“无来源”。
 - **启动自动重开**：最初默认 `false`；第七批改为默认 `true`（缺失/坏值回落开启，显式 `false` 仍关）。启动最多尝试一次最近项目，失败不重试。设置页「启动行为」开关可关。
 - **删除旧 IDE 壳残件**：`app/App.tsx`、`App.test.tsx`、`activity-bar.tsx`、`status-bar.tsx`、`status-bar.test.tsx` 删除；新增 `botdeck-status-bar.test.tsx` 承接错误 / notice 覆盖。全仓只剩 `BotDeckShell` 一个根。
 - **390 窄屏补齐 P5-01**：`BOTDECK_COMPACT_BREAKPOINT=760`；窄屏侧栏改浮层抽屉（汉堡按钮、遮罩、Esc、导航后自动收），Agent 改底部浮层（仍能发消息，顶栏按钮可开关），巡检表转卡片（保留 `<table>` 语义，`data-label` 逐格显示）。桌面 Tauri `minWidth=390`，390 在桌面小窗与浏览器预览均走通。
@@ -152,10 +152,10 @@
 - **端口**：平台页从脱敏端点解析端口；显式端口优先，未写端口按 `https/wss -> 443`、其它 -> `80`，解析不了显示 `—`。没有新增后端字段，端口仍属于适配器端点。
 - **`StudioProjectView` 聚合命令**：新增 `Command::StudioProject`，返回项目根 / 项目名 / 文件数 / 清单摘要 / `manifestError` / Bot 摘要 + 运行态；项目页首屏用它，失败回落到 store 的即时数据。`BotSummary` 不动。
 - **`StudioProjectView.bots` 已消费**：项目页「Bot 登记」卡优先使用快照的 Bot 摘要 + 运行态，再用 `runStore.bots` / `runtimes` 覆盖实时状态；展示宿主 PID、隔离内存、isolate 数与队列深度。`studio-surfaces.test.tsx` 增至 7 条。
-- **本地版本化发布**：新增 `Command::ReleasePublish` / `ReleaseList` / `ReleaseRollback`、`ReleaseView` 与 `crates/hbot-rpc/src/app/releases.rs`。目录在 `<data_dir>/releases/<project-key>/vN/`，`files/` + `release.json`；发布要求清单可解析、入口存在、至少一个 Bot、无运行中 Bot；制品排除 `bots.json` / `.env` / `*.db` / `*.log` / `*.pem` / `*.key` / 依赖目录；回滚要求先停 Bot，重算 blake3 后才写回，不删除制品外文件。工坊发布面显示本地版本列表、发布与回滚按钮；ADR-0009 改为 Superseded，新增 ADR-0010。命令数 47 → **51**，生成物 67 → **71**。
-- **仍没有来源**：单 Bot CPU（QuickJS 没有 per-isolate CPU API，宿主 CPU 只能共享）、网络延迟、凭据内容。Agent 真机“发消息→流式→Diff”仍缺真实模型密钥，不能在本机完成真机验收。
-- **验证**：`cargo test -p hbot-rpc --test releases` 8 条；`cargo test -p hbot-rpc --test bot_runtime --test commands --test events --test debug_commands`；`cargo test --workspace --doc` 全绿；`cargo run -p xtask -- gen --check`（71 个文件 + 3 个 `hbot.d.ts` 一致）；web `check` 77 文件 / 914 用例、`vite build` 通过（入口 `index-DTamgm8g.js` 347.68 kB / gzip 111.87；`hub-pages-CEro5IKR.js` 46.54 / 12.96；`studio-pages-1RGeMCy1.js` 33.74 / 9.06；`code-workspace-DdWEl3_v.js` 5.21 / 2.08）；workspace `cargo clippy --all-targets -- -D warnings` 通过；`cargo fmt --all` 已跑。
-- **全量 tests 的正确环境**：`cargo test --workspace --tests --no-fail-fast` 在普通桌面令牌下 **2096 条 / 116 个测试二进制 / 2082 passed / 14 ignored / 0 failed**。豆包 Agent 的执行 shell 本身是受限令牌（`TokenHasRestrictions=1`），从它派生 `WRITE_RESTRICTED` 子令牌会失败；`probe()` 现在识别父令牌受限并 fail-closed，相关写隔离用例在受限 shell 里跳过或断言 fail-closed。不要再把 `0x20000005` 归因为 Windows Update 挂起重启。
+- **本地版本化发布**：新增 `Command::ReleasePublish` / `ReleaseList` / `ReleaseRollback`、`ReleaseView` 与 `crates/hbot-rpc/src/app/releases.rs`。目录在 `<data_dir>/releases/<project-key>/vN/`，`files/` + `release.json`；发布要求清单可解析、入口存在、至少一个 Bot、无运行中 Bot；制品排除 `bots.json` / `.env` / `*.db` / `*.log` / `*.pem` / `*.key` / 依赖目录，但在 `release.json` 记 `botsHash` / `botsCount` 供核对；回滚要求先停 Bot，重算 blake3 后才写回，不删除制品外文件。工坊发布面显示本地版本列表、发布与回滚按钮、Bot 配置条数与指纹前缀；ADR-0009 改为 Superseded，新增 ADR-0010。命令数 47 → **51**，生成物 67 → **71**。
+- **仍没有来源**：网络延迟、凭据内容。单 Bot CPU 已由 isolate 线程采样补上，见 `BotRuntimeView.cpuPercent`；但它是**平均**占用，且只统计命令执行，不是宿主总量。Agent 真机“发消息→流式→Diff”仍缺真实模型密钥，不能在本机完成真机验收。
+- **验证**：`cargo test -p hbot-rpc --test releases` 8 条；`cargo test -p hbot-rpc --test bot_runtime --test commands --test events --test debug_commands`；`cargo test --workspace --doc` 此前桌面令牌下全绿，本次 Agent 受限 shell 下 `hbot-core` 的 4 条 redact doctest 因 `CreateProcess` 拒绝访问未执行（环境限制，不是断言失败）；`cargo run -p xtask -- gen --check`（71 个文件 + 3 个 `hbot.d.ts` 一致）；web `check` 77 文件 / 915 用例、`vite build` 通过（入口 `index-BhWCCUMR.js` 347.68 kB / gzip 111.86；`hub-pages-tdKDv-cn.js` 46.93 / 13.05；`studio-pages-BQcr1Vs9.js` 34.22 / 9.23；`code-workspace-BVsTauhb.js` 5.21 / 2.08）；workspace `cargo clippy --all-targets -- -D warnings` 通过；`cargo fmt --all` 已跑。
+- **全量 tests 的正确环境**：本次 `cargo test --workspace --tests` 为 **2099 条 / 116 个测试二进制 / 2085 passed / 14 ignored / 0 failed**。豆包 Agent 的执行 shell 本身是受限令牌（`TokenHasRestrictions=1`），从它派生 `WRITE_RESTRICTED` 子令牌会失败；`probe()` 现在识别父令牌受限并 fail-closed，相关写隔离用例在受限 shell 里跳过或断言 fail-closed。不要再把 `0x20000005` 归因为 Windows Update 挂起重启。
 
 ---
 
@@ -189,7 +189,7 @@
 - [x] 同一份 `apps/web` 工程、同一份 `package.json`、同一份锁文件、同一套 Vite 配置。
 - [x] 所有 IPC 只走 `lib/ipc.ts` 的 `dispatch`；界面代码里没有 `fetch` / `WebSocket`。
 - [x] 所有新增 DTO 从 `crates/hbot-rpc/src/dto` 生成到 `apps/web/src/generated`；没有手写副本（`cargo run -p xtask -- gen --check` 通过，67 个文件）。
-- [x] `pnpm --dir apps/web run check`、`cargo xtask gen --check`、`cargo test -p hbot-rpc`、`cargo clippy -p hbot-rpc -- -D warnings` 全绿（本机无 `pnpm`，用等价的 `tsc --noEmit` + IPC no-any + `vitest run` **913** 用例 + `vite build` 执行；Rust 侧已扩到 workspace clippy/tests，见 §0.9）。
+- [x] `pnpm --dir apps/web run check`、`cargo xtask gen --check`、`cargo test -p hbot-rpc`、`cargo clippy -p hbot-rpc -- -D warnings` 全绿（本机无 `pnpm`，用等价的 `tsc --noEmit` + IPC no-any + `vitest run` **915** 用例 + `vite build` 执行；Rust 侧已扩到 workspace clippy/tests，见 §0.9）。
 - [x] Tauri 真机走通：启动台 → 开发工坊 → 打开项目 → 代码编辑器 → 编辑/保存 → 运行 → 返回启动台；Agent Diff 的真实模型发送待配置密钥。
 - [x] 1440×900、1024×768、960×720 三档截图通过；明暗两套主题都检查。`390×844` 在桌面 Tauri 小窗与浏览器预览均走通启动台 / 导航抽屉 / Agent 底浮层 / 巡检表格卡片；桌面 `tauri.conf.json` 的 `minWidth=390`。
 
@@ -340,7 +340,7 @@ profile?, manifest?
 ```
 
 - `?` 表示“核心暂时没有就省略”，UI 显示 `—`，不显示 0。
-- 宿主进程 CPU / 内存由 `host_process` 提供（同进程，不是单 Bot 归属）；Bot 级 CPU 仍没有采样，不推算。
+- 宿主进程 CPU / 内存由 `host_process` 提供（同进程，不是单 Bot 归属）；Bot 级 CPU 由 `BotRuntimeView.cpuPercent` 提供，口径是各 isolate 线程累计 CPU / 运行时长，UI 标为“平均 CPU”。
 - 端口与网络延迟仍没有核心来源，不显示 0。
 - `bot_list` 保持现有语义不变；`BotRuntimeView` 是新读模型，不往 `BotSummary` 塞展示字段。
 - 采样周期默认 5s；不落库，除非后续要做历史趋势。

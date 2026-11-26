@@ -18,6 +18,7 @@
 //! Limits live in [`crate::limits`]; compile-time work in [`crate::compile`].
 
 pub(crate) mod ai_api;
+pub(crate) mod cpu_time;
 pub(crate) mod debug_host;
 pub(crate) mod device_api;
 pub(crate) mod file_api;

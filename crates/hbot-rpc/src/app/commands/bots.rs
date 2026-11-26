@@ -445,6 +445,7 @@ async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<(), HbotErr
                 started_at: Some(started_at),
                 snapshot: state.bots().supervisor_of(&bot_id).map(|s| s.snapshot()),
                 isolate_usage: state.bots().isolate_usage(&bot_id),
+                isolate_cpu_nanos: state.bots().isolate_cpu_nanos(&bot_id),
                 now: state.clock().now(),
             },
         ),
@@ -1108,6 +1109,7 @@ pub async fn bot_runtime(state: &AppState, bot_id: BotId) -> Response {
             started_at,
             snapshot,
             isolate_usage: state.bots().isolate_usage(&bot_id),
+            isolate_cpu_nanos: state.bots().isolate_cpu_nanos(&bot_id),
             now: state.clock().now(),
         },
     );
@@ -1124,6 +1126,7 @@ struct RuntimeFacts {
     started_at: Option<Timestamp>,
     snapshot: Option<BotSnapshot>,
     isolate_usage: Option<(u64, u32)>,
+    isolate_cpu_nanos: Option<u64>,
     now: Timestamp,
 }
 
@@ -1142,14 +1145,18 @@ fn runtime_view(
         started_at,
         snapshot,
         isolate_usage,
+        isolate_cpu_nanos,
         now,
     } = facts;
-    let uptime_sec = match (snapshot.as_ref(), started_at) {
+    let (uptime_ms, uptime_sec) = match (snapshot.as_ref(), started_at) {
         (Some(_), Some(start)) => {
             let elapsed = now.unix_millis().saturating_sub(start.unix_millis());
-            Some(u64::try_from(elapsed / 1000).unwrap_or(u64::MAX))
+            (
+                Some(elapsed),
+                Some(u64::try_from(elapsed / 1000).unwrap_or(u64::MAX)),
+            )
         }
-        _ => None,
+        _ => (None, None),
     };
     let queue_depth = snapshot
         .as_ref()
@@ -1172,6 +1179,17 @@ fn runtime_view(
         .as_ref()
         .map(|s| u64::try_from(s.restored_outbound).unwrap_or(u64::MAX));
     let outbox = snapshot.as_ref().and_then(|s| s.outbox);
+    // 平均 CPU：各 isolate 线程累计 CPU / 本轮运行时长。不是瞬时占用，
+    // 但它是按 Bot 拆出来的真实线程 CPU，不是“宿主总量除以 Bot 数”的假值。
+    // 不 clamp：单个 isolate 最多 100%，两个并发 isolate 可以到 200%，钳到
+    // 100 会把“两个会话同时跑”的真实负载抹掉。
+    let cpu_percent = match (snapshot.as_ref(), uptime_ms, isolate_cpu_nanos) {
+        (Some(_), Some(ms), Some(nanos)) if ms > 0 => {
+            let percent = (nanos as f64) / (ms as f64 * 1_000_000.0) * 100.0;
+            Some(percent as f32)
+        }
+        _ => None,
+    };
 
     BotRuntimeView {
         bot_id,
@@ -1187,6 +1205,7 @@ fn runtime_view(
         isolate_count: snapshot
             .as_ref()
             .and_then(|_| isolate_usage.map(|(_, count)| count)),
+        cpu_percent,
         queue_depth,
         startup_steps,
         consecutive_failures,
@@ -1221,6 +1240,7 @@ pub(crate) fn runtime_for_summary(
             started_at,
             snapshot,
             isolate_usage: state.bots().isolate_usage(&summary.bot_id),
+            isolate_cpu_nanos: state.bots().isolate_cpu_nanos(&summary.bot_id),
             now,
         },
     )

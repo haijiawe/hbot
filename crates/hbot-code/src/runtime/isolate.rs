@@ -18,6 +18,7 @@
 //!
 //! [`LocalSet`]: tokio::task::LocalSet
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -47,6 +48,7 @@ use crate::timer::TimerSlot;
 use hbot_core::debug::{Breakpoints, DebugSink};
 use hbot_core::{AiClient, BotState, DeviceBackend, DeviceGate, HistoryReader};
 
+use super::cpu_time;
 use super::debug_host::{DebugControl, DebugRuntime};
 use super::host_api::{self, HostOutput};
 use super::{EventOutcome, MemoryReport, js_error};
@@ -100,6 +102,11 @@ pub struct Sandbox {
     /// parallelism the bot layer relies on.
     finished: Mutex<Option<Receiver<()>>>,
     worker: Option<JoinHandle<()>>,
+    /// 这个 isolate 线程累计消耗的 CPU 纳秒（见 [`cpu_time`]）。
+    ///
+    /// 由 worker 线程在每条命令前后采样并累加；宿主侧只读这个原子量，
+    /// 不跨线程调用 `GetThreadTimes`，也不阻塞正在跑的 handler。
+    cpu: Arc<AtomicU64>,
     limits: Limits,
     /// Breakpoints for the instrumented (`debug`) build, and whether the worker
     /// is parked at one. Shared with the worker thread through an `Arc` so
@@ -235,6 +242,24 @@ impl Sandbox {
         limits: Limits,
         http: HttpConfig,
     ) -> Result<Self, CodeError> {
+        Self::spawn_with_http_and_cpu(project, limits, http, Arc::new(AtomicU64::new(0)))
+    }
+
+    /// [`Sandbox::spawn_with_http`]，但由调用方提供 CPU 计数器。
+    ///
+    /// 宿主侧每个 worker 槽位持有一个计数器；换 isolate 时复用同一个 `Arc`，
+    /// 计数器按 Bot 运行累计，不因换线程清零。读侧只读原子量，不用锁住正在
+    /// 跑 handler 的槽位。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`Sandbox::spawn_with_http`]。
+    pub fn spawn_with_http_and_cpu(
+        project: CompiledProject,
+        limits: Limits,
+        http: HttpConfig,
+        cpu: Arc<AtomicU64>,
+    ) -> Result<Self, CodeError> {
         let http = Arc::new(http);
         let (commands, inbox) = std::sync::mpsc::sync_channel(COMMAND_BUFFER);
         let (started_tx, started_rx) = std::sync::mpsc::channel();
@@ -259,6 +284,7 @@ impl Sandbox {
         let worker_sql = Arc::clone(&sql);
         let files = Arc::new(FileSlot::new());
         let worker_files = Arc::clone(&files);
+        let worker_cpu = Arc::clone(&cpu);
         let worker_debug = Arc::clone(&debug);
         let worker_control = Arc::clone(&control);
         let worker_http = Arc::clone(&http);
@@ -283,6 +309,7 @@ impl Sandbox {
                     worker_send,
                     worker_sql,
                     worker_files,
+                    worker_cpu,
                     &started_tx,
                     &finished_tx,
                 )
@@ -295,6 +322,7 @@ impl Sandbox {
             commands,
             finished: Mutex::new(Some(finished_rx)),
             worker: Some(worker),
+            cpu,
             limits,
             debug,
             control,
@@ -835,6 +863,19 @@ impl Sandbox {
         }
     }
 
+    /// 这个 isolate 线程累计消耗的 CPU 纳秒（内核 + 用户）。
+    ///
+    /// 只统计命令循环里的执行；线程启动 / 模块求值之前的 CPU 不计入。
+    /// Windows 以外平台没有采样，返回 `None`，不要当成 0。
+    #[must_use]
+    pub fn cpu_nanos(&self) -> Option<u64> {
+        if cfg!(target_os = "windows") {
+            Some(self.cpu.load(Ordering::Relaxed))
+        } else {
+            None
+        }
+    }
+
     /// The limits this isolate was created with.
     #[must_use]
     pub fn limits(&self) -> Limits {
@@ -1215,6 +1256,33 @@ enum Command {
     Shutdown,
 }
 
+/// 一条命令的 CPU 采样守卫：Drop 时把本线程 CPU 增量加到 isolate 计数器。
+///
+/// 采样失败（非 Windows 或系统调用失败）就不加，读侧会看到 `None`，不会把
+/// “没测到”伪装成“0”。
+struct CpuScope<'a> {
+    counter: &'a AtomicU64,
+    start: Option<u64>,
+}
+
+impl<'a> CpuScope<'a> {
+    fn new(counter: &'a AtomicU64) -> Self {
+        Self {
+            counter,
+            start: cpu_time::thread_cpu_nanos(),
+        }
+    }
+}
+
+impl Drop for CpuScope<'_> {
+    fn drop(&mut self) {
+        if let (Some(start), Some(end)) = (self.start, cpu_time::thread_cpu_nanos()) {
+            self.counter
+                .fetch_add(end.saturating_sub(start), Ordering::Relaxed);
+        }
+    }
+}
+
 /// Thread body: build the realm once, then serve commands until shutdown.
 #[allow(clippy::too_many_arguments)]
 fn worker(
@@ -1232,12 +1300,13 @@ fn worker(
     send: Arc<SendSlot>,
     sql: Arc<crate::sql::SqlSlot>,
     files: Arc<FileSlot>,
+    cpu: Arc<AtomicU64>,
     started: &Sender<Result<(), CodeError>>,
     finished: &Sender<()>,
 ) {
     if let Err(error) = serve(
         inbox, project, limits, debug, control, http, device, state, ai, jobs, session, send, sql,
-        files, started,
+        files, cpu, started,
     ) {
         tracing::error!(
             code = error.code(),
@@ -1333,6 +1402,7 @@ fn serve(
     send: Arc<SendSlot>,
     sql: Arc<crate::sql::SqlSlot>,
     files: Arc<FileSlot>,
+    cpu: Arc<AtomicU64>,
     started: &Sender<Result<(), CodeError>>,
 ) -> Result<(), CodeError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -1412,6 +1482,9 @@ fn serve(
     let _ = started.send(Ok(()));
 
     while let Ok(command) = inbox.recv() {
+        // 只把这个 isolate 线程在命令处理期间消耗的 CPU 累加到自己的计数器；
+        // 计数发生在 worker 线程内，读侧不需要拿槽位锁。
+        let _cpu_scope = CpuScope::new(&cpu);
         match command {
             Command::Shutdown => break,
             Command::Memory { reply } => {

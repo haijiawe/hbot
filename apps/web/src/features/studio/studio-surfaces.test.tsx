@@ -9,7 +9,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ManifestView } from '../../lib/bot-manifest'
-import { getBotProfile, getStudioProject, setBotPersona } from '../../lib/hub-api'
+import type { ReleaseView } from '../../lib/ipc'
+import { getBotProfile, getStudioProject, listReleases, setBotPersona } from '../../lib/hub-api'
 import { useAgentStore } from '../../stores/agent-store'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
@@ -70,6 +71,7 @@ vi.mock('../../lib/hub-api', async (importOriginal) => {
             hostPid: 4321,
             isolateMemoryBytes: 4096,
             isolateCount: 1,
+            cpuPercent: 3.5,
             queueDepth: 2,
             startupSteps: [],
             consecutiveFailures: 0,
@@ -83,6 +85,7 @@ vi.mock('../../lib/hub-api', async (importOriginal) => {
       ],
     })),
     setBotPersona: vi.fn(async () => profile),
+    listReleases: vi.fn(async () => []),
   }
 })
 
@@ -177,6 +180,28 @@ describe('工坊工作面', () => {
     expect(screen.getByText('还没有本地版本。先停 Bot，再点上面的“发布到本地版本库”。')).toBeTruthy()
   })
 
+  it('发布面显示 Bot 配置条数与指纹，旧记录显式无指纹', async () => {
+    const release: ReleaseView = {
+      version: 'v1',
+      createdAt: 1_000,
+      artifactHash: 'a'.repeat(64),
+      manifestHash: 'm'.repeat(64),
+      fileCount: 3,
+      sizeBytes: 120,
+      botsHash: 'b'.repeat(64),
+      botsCount: 1,
+    }
+    vi.mocked(listReleases).mockResolvedValueOnce([release])
+    render(<ReleaseSurface onOpenCode={() => undefined} />)
+    expect(await screen.findByText(/Bot 配置 1 个 · 指纹 bbbbbbbbbbbb/)).toBeTruthy()
+
+    cleanup()
+    vi.mocked(listReleases).mockResolvedValueOnce([{ ...release, botsHash: '', botsCount: 0 }])
+    render(<ReleaseSurface onOpenCode={() => undefined} />)
+    expect(await screen.findByText(/Bot 配置：旧记录无指纹/)).toBeTruthy()
+    expect(screen.getByText(/Bot 配置 —/)).toBeTruthy()
+  })
+
   it('角色卡把角色说明填进 Agent 草稿，而不是伪造“已应用”', () => {
     render(<StudioRoleLibrary onBack={() => undefined} />)
 
@@ -210,6 +235,7 @@ describe('工坊工作面', () => {
     expect(getStudioProject).toHaveBeenCalledOnce()
     expect(screen.getByText('4321')).toBeTruthy()
     expect(screen.getByText('4.0 kB')).toBeTruthy()
+    expect(screen.getByText('3.5%')).toBeTruthy()
     expect(screen.getByText('队列')).toBeTruthy()
     expect(screen.getByText(/运行中/)).toBeTruthy()
   })

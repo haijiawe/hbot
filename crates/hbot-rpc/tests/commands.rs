@@ -782,6 +782,7 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
         host_pid: Some(4321),
         isolate_memory_bytes: Some(2_621_440),
         isolate_count: Some(1),
+        cpu_percent: Some(2.5),
         queue_depth: Some(3),
         startup_steps: vec!["reading".to_string()],
         consecutive_failures: Some(0),
@@ -801,6 +802,7 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
         [
             "botId",
             "consecutiveFailures",
+            "cpuPercent",
             "degraded",
             "hostPid",
             "isolateCount",
@@ -831,6 +833,7 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
             "hostPid": 4321,
             "isolateMemoryBytes": 2_621_440,
             "isolateCount": 1,
+            "cpuPercent": 2.5,
             "queueDepth": 3,
             "startupSteps": ["reading"],
             "consecutiveFailures": 0,
@@ -852,6 +855,7 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
         uptime_sec: None,
         isolate_memory_bytes: None,
         isolate_count: None,
+        cpu_percent: None,
         queue_depth: None,
         consecutive_failures: None,
         degraded: None,
@@ -866,6 +870,7 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
     assert_eq!(value["uptimeSec"], json!(null));
     assert_eq!(value["isolateMemoryBytes"], json!(null));
     assert_eq!(value["isolateCount"], json!(null));
+    assert_eq!(value["cpuPercent"], json!(null));
     assert_eq!(value["queueDepth"], json!(null));
     assert_eq!(value["outboxSent"], json!(null));
 }

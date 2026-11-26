@@ -164,6 +164,14 @@ function BotCard({
                 : formatBytes(runtime.isolateMemoryBytes)}
             </dd>
           </div>
+          <div>
+            <dt>平均 CPU</dt>
+            <dd>
+              {runtime?.cpuPercent === null || runtime?.cpuPercent === undefined
+                ? '—'
+                : `${runtime.cpuPercent.toFixed(1)}%`}
+            </dd>
+          </div>
         </dl>
       )}
       <div className="bd-bot-card__foot">
@@ -369,7 +377,7 @@ export function HubOverview({ onNavigate }: HubPageProps) {
           <header className="bd-card__head">
             <div>
               <h2>Bot 集群</h2>
-              <p>状态来自事件与 bot.list；单 Bot 内存来自 QuickJS isolate，CPU 是宿主进程总量（同进程无法按 Bot 拆分）。</p>
+              <p>状态来自事件与 bot.list；单 Bot 内存来自 QuickJS isolate，CPU 是该 Bot 各 isolate 线程的平均占用（按 Bot 拆分，不含宿主 UI / 编译）。</p>
             </div>
             <button type="button" className="bd-link" onClick={() => onNavigate('bots')}>
               全部 Bot <BotDeckIcon name="arrow" size={12} />

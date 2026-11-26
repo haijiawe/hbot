@@ -34,4 +34,15 @@ fileCount: number,
 /**
  * 制品总字节数。
  */
-sizeBytes: number, };
+sizeBytes: number, 
+/**
+ * 发布时 `bots.json` 的 blake3 指纹；旧记录或没有配置时为空串。
+ *
+ * 只记指纹，不复制文件：发布制品仍不含 token / clientSecret，但能核对
+ * 这一版源码是用哪份 Bot 登记发布的。
+ */
+botsHash: string, 
+/**
+ * 发布时 `bots.json` 声明的 Bot 数；旧记录为 0。
+ */
+botsCount: number, };

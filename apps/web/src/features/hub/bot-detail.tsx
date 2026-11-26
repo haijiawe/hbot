@@ -242,6 +242,10 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
               <div><dt>运行时长</dt><dd>{formatDuration(runtime?.uptimeSec)}</dd></div>
               <div><dt>宿主 PID</dt><dd>{metric(runtime?.hostPid)}</dd></div>
               <div><dt>隔离内存</dt><dd>{formatBytesOrDash(runtime?.isolateMemoryBytes)}</dd></div>
+              <div>
+                <dt>平均 CPU</dt>
+                <dd>{runtime?.cpuPercent == null ? '—' : `${runtime.cpuPercent.toFixed(1)}%`}</dd>
+              </div>
               <div><dt>isolate 数</dt><dd>{metric(runtime?.isolateCount)}</dd></div>
               <div><dt>队列深度</dt><dd>{metric(runtime?.queueDepth)}</dd></div>
               <div><dt>启动步数</dt><dd>{runtime ? String(runtime.startupSteps.length) : '—'}</dd></div>
@@ -255,7 +259,7 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
             <p className="bd-note">
               启动于 {runtime?.startedAt ? formatTime(runtime.startedAt) : '—'} · 更新于 {formatTime(bot.updatedAt)}
               {runtime?.hostPid !== null && runtime?.hostPid !== undefined
-                ? ` · 与宿主同进程（PID ${runtime.hostPid}），不是每 Bot 独立进程`
+                ? ` · 与宿主同进程（PID ${runtime.hostPid}），不是每 Bot 独立进程；CPU 按 isolate 线程拆`
                 : ''}
             </p>
           </section>

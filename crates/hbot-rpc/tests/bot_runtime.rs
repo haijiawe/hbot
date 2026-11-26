@@ -442,6 +442,7 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
     assert!(before.uptime_sec.is_none());
     assert!(before.queue_depth.is_none());
     assert!(before.host_pid.is_none(), "未运行不能报宿主 PID");
+    assert!(before.cpu_percent.is_none(), "未运行不能报 CPU");
     assert!(before.startup_steps.is_empty());
     assert!(
         before.outbox_sent.is_none(),
@@ -460,6 +461,8 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
     );
 
     // 启动后：只断言核心真的能给出的字段，不假设 PID / 延迟这些当前没有的值。
+    #[cfg(target_os = "windows")]
+    tokio::time::sleep(Duration::from_millis(50)).await;
     let running = ok_runtime(&harness.runtime().await);
     assert_eq!(running.status, BotStatus::Running);
     assert!(running.started_at.is_some());
@@ -470,6 +473,16 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
         "同进程宿主 PID 来自真实 process id"
     );
     assert_eq!(running.isolate_count, Some(1), "启动钩子只起槽位 0");
+    #[cfg(target_os = "windows")]
+    assert!(
+        running.cpu_percent.is_some(),
+        "Windows 下运行中的 bot 必须报告 isolate 线程平均 CPU"
+    );
+    #[cfg(not(target_os = "windows"))]
+    assert!(
+        running.cpu_percent.is_none(),
+        "非 Windows 没有线程 CPU 采样，必须是 null 而不是 0"
+    );
     assert!(
         running.isolate_memory_bytes.unwrap_or(0) > 0,
         "isolate 堆来自 QuickJS malloc_size，不能是 0"
@@ -489,6 +502,7 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
     assert!(after.uptime_sec.is_none());
     assert!(after.isolate_memory_bytes.is_none());
     assert!(after.isolate_count.is_none());
+    assert!(after.cpu_percent.is_none());
     assert!(after.queue_depth.is_none());
     assert!(after.outbox_sent.is_none());
 }

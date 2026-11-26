@@ -66,6 +66,17 @@ export default defineBot({
 });
 "#;
 
+/// 一个能在 Windows 的线程时间粒度（约 15.6ms）之上留下正 CPU 增量的 handler。
+const CPU_HEAVY_TS: &str = r#"import { defineBot } from 'hbot';
+
+export default defineBot({
+  onMessage: async () => {
+    let spin = 0;
+    for (let i = 0; i < 200_000; i += 1) spin = (spin + i) % 1_000_000_007;
+  },
+});
+"#;
+
 /// The exact project that used to hang `s1_probe`/`repro_bench`: `defineBot` and
 /// `reply` are referenced as bare globals. Nothing installs those globals
 /// (`host_api::install` only defines `globalThis.__hbot`), so the entry module
@@ -91,6 +102,45 @@ fn documented_project_shape_spawns_and_dispatches() {
     // really ran the handler, it did not just report success.
     assert_eq!(outcome.replies, vec!["echo: hi".to_owned()]);
     assert!(outcome.duration > Duration::ZERO);
+
+    // CPU 是 isolate 线程的真实增量，不是宿主进程总量 / 假 0。轻量 handler 可能
+    // 落在 Windows 线程时间 15.6ms 的更新粒度内，所以这里只断言“采样可用”；
+    // 真正的增量由 `cpu_counter_moves_for_cpu_heavy_handler` 验证。
+    #[cfg(target_os = "windows")]
+    {
+        assert!(
+            sandbox.cpu_nanos().is_some(),
+            "Windows 必须能读到 isolate 线程 CPU（即使当前增量为 0）"
+        );
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn cpu_counter_moves_for_cpu_heavy_handler() {
+    let root = project("cpu-heavy", &[("src/main.ts", CPU_HEAVY_TS)]);
+    let compiled = compile_project(root.path()).expect("project compiles");
+    let sandbox = Sandbox::spawn(compiled, Limits::default()).expect("isolate boots");
+
+    let before = sandbox.cpu_nanos().expect("Windows must expose thread CPU");
+    sandbox
+        .dispatch(&json!({ "text": "work" }))
+        .expect("handler runs");
+
+    // 线程在命令处理结束后才 Drop 采样守卫；留一个很短的窗口，避免和回复
+    // 发送赛跑。20M 次循环远大于 15.6ms，正常必定能跨过一个系统时钟 tick。
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let after = sandbox.cpu_nanos().expect("Windows must expose thread CPU");
+        if after > before {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "CPU-heavy handler 没有让线程 CPU 前进：before={before}, after={after}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]

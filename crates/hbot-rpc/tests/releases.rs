@@ -2,7 +2,7 @@
 //!
 //! 钉住四件事：
 //! 1. `studio_project` 只聚合真源（清单 / 文件数 / Bot 摘要），没有项目时 `-32002`；
-//! 2. `release_publish` 生成 `v1`、`v2`，制品里不含 `bots.json`（凭据不复制）；
+//! 2. `release_publish` 生成 `v1`、`v2`，制品里不含 `bots.json`（凭据不复制），但记录其指纹与条数；
 //! 3. `release_rollback` 校验哈希后把源文件写回；制品被改动时拒绝；
 //! 4. 没有 Bot 的项目不能发布。
 
@@ -159,6 +159,8 @@ async fn publish_list_and_rollback_restore_source_without_copying_bots_json() {
     assert!(!first.artifact_hash.is_empty());
     assert!(first.file_count >= 2);
     assert!(first.size_bytes > 0);
+    assert_eq!(first.bots_count, 1, "发布记录要带 Bot 登记条数");
+    assert!(!first.bots_hash.is_empty(), "发布记录要带 bots.json 指纹");
 
     let release_dir = harness.releases().join("v1").join("files");
     assert!(release_dir.join("src/main.ts").is_file());
@@ -168,11 +170,29 @@ async fn publish_list_and_rollback_restore_source_without_copying_bots_json() {
         "凭据配置不能进入发布制品"
     );
 
+    // 只改 bots.json 的展示名，不改凭据：v2 的 Bot 配置指纹必须跟着变；
+    // 源码也改一行，制品哈希才变（两者是独立维度）。
+    let bots_path = harness.project.join("bots.json");
+    let bots = std::fs::read_to_string(&bots_path).expect("读 bots.json");
+    std::fs::write(
+        &bots_path,
+        bots.replace(
+            r#""platform":"local""#,
+            r#""platform":"local","name":"发布后改名""#,
+        ),
+    )
+    .expect("改 bots.json");
+
     std::fs::write(harness.project.join("src/main.ts"), "// changed\n").expect("改 main");
     let second = assert_ok(&harness.dispatcher.dispatch(Command::ReleasePublish).await).clone();
     let second: ReleaseView = serde_json::from_value(second).expect("ReleaseView");
     assert_eq!(second.version, "v2");
     assert_ne!(first.artifact_hash, second.artifact_hash);
+    assert_ne!(
+        first.bots_hash, second.bots_hash,
+        "bots.json 改了名，指纹必须变"
+    );
+    assert_eq!(second.bots_count, 1);
 
     let listed = assert_ok(&harness.dispatcher.dispatch(Command::ReleaseList).await).clone();
     let listed: Vec<ReleaseView> = serde_json::from_value(listed).expect("ReleaseList");
@@ -198,6 +218,12 @@ async fn publish_list_and_rollback_restore_source_without_copying_bots_json() {
     assert!(
         harness.project.join("bots.json").is_file(),
         "回滚不能删掉项目现有 bots.json"
+    );
+    assert!(
+        std::fs::read_to_string(harness.project.join("bots.json"))
+            .expect("读回滚后的 bots.json")
+            .contains("发布后改名"),
+        "回滚不能把项目现有 bots.json 覆盖成制品里的版本"
     );
 
     assert_eq!(

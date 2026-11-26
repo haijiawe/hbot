@@ -148,6 +148,18 @@ impl BotRegistry {
         })
     }
 
+    /// 这个 Bot 当前所有活 isolate 的累计 CPU 纳秒。
+    ///
+    /// `None` = 没有执行器 / 没有活 isolate / 该平台没有线程 CPU 采样；
+    /// 调用方必须显示 `—`，不能补 0。
+    pub fn isolate_cpu_nanos(&self, bot_id: &BotId) -> Option<u64> {
+        self.lock().get(bot_id).and_then(|bot| {
+            bot.executor
+                .as_ref()
+                .and_then(|executor| executor.isolate_cpu_nanos())
+        })
+    }
+
     /// 启动次数（含已停止的）。
     pub fn starts(&self) -> u64 {
         self.starts.load(Ordering::Relaxed)

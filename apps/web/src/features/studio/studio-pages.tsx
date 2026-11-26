@@ -628,6 +628,10 @@ function WorkbenchSurface({
                     <dd>{runtime.isolateMemoryBytes == null ? '—' : formatBytes(runtime.isolateMemoryBytes)}</dd>
                   </div>
                   <div><dt>isolate</dt><dd>{runtime.isolateCount ?? '—'}</dd></div>
+                  <div>
+                    <dt>平均 CPU</dt>
+                    <dd>{runtime.cpuPercent == null ? '—' : `${runtime.cpuPercent.toFixed(1)}%`}</dd>
+                  </div>
                   <div><dt>队列</dt><dd>{runtime.queueDepth ?? '—'}</dd></div>
                 </dl>
               )}
@@ -901,6 +905,12 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
   const ran = bots.some((bot) => bot.updatedAt > 0)
   const running = bots.some((bot) => bot.status === 'running')
   const latest = releases[0] ?? null
+  const latestBotConfig =
+    latest === null
+      ? ''
+      : latest.botsHash === ''
+        ? 'Bot 配置：旧记录无指纹'
+        : `Bot 配置 ${latest.botsCount} 个 · 指纹 ${latest.botsHash.slice(0, 12)}`
   const canPublish =
     manifest !== null &&
     health.entrySource !== null &&
@@ -921,7 +931,7 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
     {
       label: 'Bot 已登记',
       state: bots.length > 0 ? 'ok' : 'warn',
-      detail: bots.length > 0 ? `${bots.length} 个` : 'bots.json 里还没有 Bot',
+      detail: bots.length > 0 ? `${bots.length} 个（发布时只记指纹，不复制凭据）` : 'bots.json 里还没有 Bot',
     },
     {
       label: '至少启动过一次',
@@ -946,7 +956,7 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
       detail:
         latest === null
           ? '还没有本地版本（发布只把源码冻结到应用数据区，不推送远端）'
-          : `最新 ${latest.version} · ${latest.fileCount} 个文件 · ${formatBytes(latest.sizeBytes)}`,
+          : `最新 ${latest.version} · ${latest.fileCount} 个文件 · ${formatBytes(latest.sizeBytes)} · ${latestBotConfig}`,
     },
   ] as const
 
@@ -957,7 +967,9 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
     try {
       const next = await publishRelease()
       setReleases((current) => [next, ...current.filter((item) => item.version !== next.version)])
-      setNotice(`已发布 ${next.version}（${next.fileCount} 个文件，${formatBytes(next.sizeBytes)}）`)
+      setNotice(
+        `已发布 ${next.version}（${next.fileCount} 个文件，${formatBytes(next.sizeBytes)}；Bot 配置 ${next.botsCount} 个，指纹 ${next.botsHash.slice(0, 12)}）`,
+      )
     } catch (reason) {
       setReleaseError(errorMessage(reason))
     } finally {
@@ -995,8 +1007,8 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
           <div>
             <h2>发布与本地版本</h2>
             <p>
-              发布只把当前项目源码冻结到应用数据区的版本目录，不上传、不托管；制品不含
-              <code>bots.json</code> / <code>.env</code> 等凭据文件，回滚前会重算哈希。
+              发布只把当前项目源码冻结到应用数据区的版本目录，不上传、不托管；清单随包，
+              <code>bots.json</code> 不复制，只在版本记录里留指纹，回滚前会重算源码哈希。
             </p>
           </div>
           <span className={`bd-chip bd-chip--${health.worst === 'ok' ? 'ok' : health.worst === 'warn' ? 'warn' : 'danger'}`}>
@@ -1064,7 +1076,9 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
                 <b>{release.version}</b>
                 <small>
                   {new Date(release.createdAt).toLocaleString()} · {release.fileCount} 个文件 ·{' '}
-                  {formatBytes(release.sizeBytes)} · hash {release.artifactHash.slice(0, 12)}
+                  {formatBytes(release.sizeBytes)} ·{' '}
+                  {release.botsHash === '' ? 'Bot 配置 —' : `Bot 配置 ${release.botsCount} 个`} · hash{' '}
+                  {release.artifactHash.slice(0, 12)}
                 </small>
                 <button
                   type="button"

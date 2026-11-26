@@ -210,13 +210,14 @@ pub struct HostProcessView {
 /// 一个 bot 的运行态读模型（`bot_runtime` 的 `data`，也随 `bot.runtime` 事件推送）。
 ///
 /// 只放当前核心**真的能给出**的字段：`BotSnapshot` 的启动步骤、队列深度、连续失败、
-/// 降级标记、outbox 计数，加 `BotRegistry` 的启动时刻与 QuickJS isolate 堆占用。
-/// PID 是宿主进程 PID；CPU 仍是宿主总量（同进程无法按 Bot 拆分），端口由平台端点
-/// 表达；**不要用 0 或假值补位**。UI 对 `null` 显示 `—`，表示"核心没有这份数据"，
-/// 不是"值就是零"。
+/// 降级标记、outbox 计数，加 `BotRegistry` 的启动时刻、QuickJS isolate 堆占用与
+/// isolate 线程 CPU。PID 是宿主进程 PID；CPU 是每个 isolate 自己的 OS 线程 CPU
+/// 之和（按 Bot 拆分，不包含宿主 UI / 编译 / DB），不是宿主进程总量。端口由平台
+/// 端点表达；**不要用 0 或假值补位**。UI 对 `null` 显示 `—`，表示"核心没有这份
+/// 数据"，不是"值就是零"。
 ///
 /// `name` / `platform` 是运行态快照的一部分，避免 UI 为了一张卡再查一次 `bot_list`。
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct BotRuntimeView {
     /// Bot ID。
@@ -250,6 +251,16 @@ pub struct BotRuntimeView {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub isolate_count: Option<u32>,
+    /// 这个 Bot 自启动以来的平均 CPU 占用（单核百分比）。
+    ///
+    /// 分子是各 isolate 的 OS 线程 CPU 之和（只统计命令执行），分母是本轮
+    /// `uptime_sec`；所以它是**平均**占用，不是瞬时值。单个 isolate 上限
+    /// 100%，两个并发 isolate 可以到 200%，不 clamp。
+    ///
+    /// 未运行、没有活 isolate、非 Windows 平台为 `null`；不要补 0。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub cpu_percent: Option<f32>,
     /// 会话队列当前深度；未运行时为 `null`（0 是"在跑但队列空"，不是"没跑"）。
     pub queue_depth: Option<u64>,
     /// 最近一次启动的步骤名（供启动台显示进度）；未运行时为空数组。
@@ -288,6 +299,15 @@ pub struct ReleaseView {
     pub file_count: u32,
     /// 制品总字节数。
     pub size_bytes: u64,
+    /// 发布时 `bots.json` 的 blake3 指纹；旧记录或没有配置时为空串。
+    ///
+    /// 只记指纹，不复制文件：发布制品仍不含 token / clientSecret，但能核对
+    /// 这一版源码是用哪份 Bot 登记发布的。
+    #[serde(default)]
+    pub bots_hash: String,
+    /// 发布时 `bots.json` 声明的 Bot 数；旧记录为 0。
+    #[serde(default)]
+    pub bots_count: u32,
 }
 
 /// 一个工坊项目页的聚合读模型（`studio_project` 的 `data`）。

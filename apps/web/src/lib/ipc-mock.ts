@@ -495,6 +495,7 @@ function mockBotRuntime(): BotRuntimeView {
     hostPid: running ? 4321 : null,
     isolateMemoryBytes: running ? 1_048_576 : null,
     isolateCount: running ? 1 : null,
+    cpuPercent: running ? 2.4 : null,
     startupSteps: running ? ['bot_row', 'conversations', 'subscribe', 'recover_outbox', 'replay_inbound', 'reading'] : [],
     consecutiveFailures: running ? 0 : null,
     degraded: running ? false : null,
@@ -540,6 +541,8 @@ function mockPublishRelease(): ReleaseView {
     manifestHash: mockManifestHash,
     fileCount: FILES.size,
     sizeBytes,
+    botsHash: `mock-bots-${mockManifestHash.slice(0, 8)}`,
+    botsCount: 1,
   }
   mockReleases.unshift(release)
   mockReleaseArtifacts.set(version, new Map(FILES))

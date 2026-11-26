@@ -345,6 +345,11 @@ pub struct SandboxHandler {
     /// 每个 worker 槽位是否有活 isolate。与 `workers[i]` 的 `Some` 同步维护，
     /// 这样读侧不用等槽位锁，busy 的 isolate 也不会从统计里消失。
     worker_live: Vec<AtomicBool>,
+    /// 每个 worker 槽位共用的 CPU 计数器；换 isolate 时复用，不因换线程清零。
+    ///
+    /// `hbot-code` 的 worker 线程在每条命令前后采样本线程 CPU，累加到
+    /// 这个原子量。读侧不跨线程读 `GetThreadTimes`，也不碰槽位锁。
+    worker_cpu: Vec<Arc<AtomicU64>>,
     /// 调试登记表：新 isolate 出生时从这里取断点，dispatch 时把
     /// [`BotDebugSink`] 挂上去（§6.5.1）。
     ///
@@ -416,6 +421,9 @@ impl SandboxHandler {
             .collect();
         let worker_memory = (0..MAX_ISOLATES).map(|_| AtomicU64::new(0)).collect();
         let worker_live = (0..MAX_ISOLATES).map(|_| AtomicBool::new(false)).collect();
+        let worker_cpu = (0..MAX_ISOLATES)
+            .map(|_| Arc::new(AtomicU64::new(0)))
+            .collect();
         Self {
             bot_id: config.bot_id,
             project_root: config.project_root,
@@ -432,6 +440,7 @@ impl SandboxHandler {
             workers,
             worker_memory,
             worker_live,
+            worker_cpu,
             debug: crate::app::debug::registry(),
             device: None,
             state: config.state,
@@ -461,7 +470,31 @@ impl SandboxHandler {
         (bytes, count)
     }
 
+    /// 这个 Bot 当前所有活 isolate 线程累计消耗的 CPU 纳秒。
+    ///
+    /// 每个 isolate 在独立 OS 线程上跑，所以这是**真正按 Bot 拆分**的 CPU，
+    /// 不是宿主进程总量。只统计命令循环里的执行（不含宿主 UI、编译、DB）；没有
+    /// 活 isolate 或非 Windows 平台返回 `None`，不要当 0。
+    pub fn isolate_cpu_nanos(&self) -> Option<u64> {
+        if !cfg!(target_os = "windows") {
+            return None;
+        }
+        let mut nanos = 0_u64;
+        let mut count = 0_u32;
+        for (cpu, live) in self.worker_cpu.iter().zip(&self.worker_live) {
+            if live.load(Ordering::Acquire) {
+                count = count.saturating_add(1);
+                nanos = nanos.saturating_add(cpu.load(Ordering::Relaxed));
+            }
+        }
+        (count > 0).then_some(nanos)
+    }
+
     /// 标记槽位有活 isolate；新 isolate 的堆从 0 开始，等第一次执行后再采样。
+    ///
+    /// CPU 计数器**故意不清零**：它按 Bot 本轮运行累计（分母是 Bot 的
+    /// `uptime`，不是这个 isolate 的年龄）。换 isolate 只是换线程，旧线程已经
+    /// 消耗的 CPU 仍属于这个 Bot；在这里清零会让热重载后的平均 CPU 突然变小。
     fn isolate_started(&self, index: usize) {
         if let Some(memory) = self.worker_memory.get(index) {
             memory.store(0, Ordering::Relaxed);
@@ -472,6 +505,9 @@ impl SandboxHandler {
     }
 
     /// 标记槽位的 isolate 已回收（或即将回收）。
+    ///
+    /// CPU 不清零，理由同 [`Self::isolate_started`]：崩溃/替换前已经跑掉的
+    /// CPU 是真实成本，不能从平均占用里抹掉。
     fn isolate_stopped(&self, index: usize) {
         if let Some(live) = self.worker_live.get(index) {
             live.store(false, Ordering::Release);
@@ -789,12 +825,13 @@ impl SandboxHandler {
             let limits = self.limits;
             let project = Arc::clone(project);
             let root = self.project_root.clone();
+            let cpu = Arc::clone(&self.worker_cpu[index]);
             let spawned = tokio::task::spawn_blocking(move || {
                 // `http.get` 的真传输：清单的 `permissions.http`（空表 = 全禁）由
                 // `hbot-code` 判，这里只负责把"清单 + 真 transport"装进沙箱。
                 // 清单缺失/非法时退回全禁，绝不让沙箱因此起不来（见 `net::http_config`）。
                 let http = http_config(&root);
-                Sandbox::spawn_with_http((*project).clone(), limits, http)
+                Sandbox::spawn_with_http_and_cpu((*project).clone(), limits, http, cpu)
             })
             .await
             .map_err(|error| {
