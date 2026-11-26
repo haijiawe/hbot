@@ -1437,6 +1437,19 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
       // 浏览器 mock 没有持久化目录：返回空列表（合法结果），不伪造历史会话。
       return []
 
+    case 'agent_sessions_page':
+      // 同上：分页也返回空页；游标由真桌面端的会话文件提供。
+      return []
+
+    case 'agent_sessions_prune':
+      // 预演默认 true；mock 没有文件可删，返回 0 候选。
+      return {
+        dryRun: command.dryRun ?? true,
+        candidates: 0,
+        removed: [],
+        skippedBusy: 0,
+      }
+
     case 'agent_session_load':
       throw new Error(
         `agent_session_load: 浏览器 mock 没有持久化会话（${command.sessionId}，-32001）`,

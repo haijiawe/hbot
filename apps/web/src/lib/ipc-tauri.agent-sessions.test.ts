@@ -67,6 +67,47 @@ describe('dispatchViaTauri：Agent 会话历史', () => {
     })
   })
 
+  it('agent_sessions_page 把游标与 limit 原样带过去，缺省 limit 落 null', async () => {
+    const page = [{ sessionId: 'session-2', title: '更旧', updatedAt: 2, messageCount: 1, busy: false }]
+    const invoke = installFakeCore({ type: 'ok', data: page })
+
+    await expect(
+      dispatchViaTauri({
+        type: 'agent_sessions_page',
+        cursor: { updatedAt: 1, sessionId: 'session-1' },
+        limit: 50,
+      }),
+    ).resolves.toEqual(page)
+    expect(invoke).toHaveBeenCalledWith('dispatch', {
+      command: {
+        type: 'agent_sessions_page',
+        cursor: { updatedAt: 1, sessionId: 'session-1' },
+        limit: 50,
+      },
+    })
+
+    invoke.mockClear()
+    await dispatchViaTauri({ type: 'agent_sessions_page' })
+    expect(invoke).toHaveBeenCalledWith('dispatch', {
+      command: { type: 'agent_sessions_page', cursor: null, limit: null },
+    })
+  })
+
+  it('agent_sessions_prune 缺省字段落 null，核心按 dryRun 默认 true 预演', async () => {
+    const result = { dryRun: true, candidates: 0, removed: [], skippedBusy: 0 }
+    const invoke = installFakeCore({ type: 'ok', data: result })
+
+    await expect(dispatchViaTauri({ type: 'agent_sessions_prune' })).resolves.toEqual(result)
+    expect(invoke).toHaveBeenCalledWith('dispatch', {
+      command: {
+        type: 'agent_sessions_prune',
+        maxCount: null,
+        maxAgeDays: null,
+        dryRun: null,
+      },
+    })
+  })
+
   it('核心回 -32001 时把错误码带出来', async () => {
     installFakeCore({
       type: 'error',

@@ -17,6 +17,8 @@
 
 import type {
   AdapterView as AdapterViewDto,
+  AgentSessionCursor as AgentSessionCursorDto,
+  AgentSessionPruneResult as AgentSessionPruneResultDto,
   AgentSessionSummary as AgentSessionSummaryDto,
   AgentSessionView as AgentSessionViewDto,
   BotPersona as BotPersonaDto,
@@ -378,6 +380,10 @@ export interface CommandInputs {
   agent_session_load: { sessionId: string }
   /** 删除一个 Agent 会话的持久化文件（wire `agent_session_delete`）；幂等。 */
   agent_session_delete: { sessionId: string }
+  /** 按游标翻会话列表（wire `agent_sessions_page`）；`cursor` 为上一页最后一行。 */
+  agent_sessions_page: { cursor?: AgentSessionCursorDto | null; limit?: number }
+  /** 按条数/天数清理会话（wire `agent_sessions_prune`）；默认 dryRun。 */
+  agent_sessions_prune: { maxCount?: number; maxAgeDays?: number; dryRun?: boolean }
   'edit.apply': { editId: string; acceptHunks: number[] }
   'edit.reject': { editId: string }
   /**
@@ -540,6 +546,10 @@ export interface CommandOutputs {
   agent_session_load: AgentSessionViewDto
   /** 删除持久化文件；文件不存在也成功。 */
   agent_session_delete: null
+  /** 下一页会话（新→旧）；空数组合法。 */
+  agent_sessions_page: AgentSessionSummaryDto[]
+  /** 清理预演/结果；默认 `dryRun` 不删文件。 */
+  agent_sessions_prune: AgentSessionPruneResultDto
   'edit.apply': null
   'edit.reject': null
   'debug.set-breakpoints': null

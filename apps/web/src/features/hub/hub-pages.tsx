@@ -39,6 +39,7 @@ import { CapabilitiesView } from '../workbench/capabilities-view'
 import { DocsView } from '../workbench/docs-view'
 import { JobsBoardView } from '../workbench/jobs-board-view'
 import { SettingsView } from '../settings/settings-view'
+import { StudioRoleLibrary } from '../studio/studio-pages'
 import { BotDetail } from './bot-detail'
 import { HubInspection } from './hub-inspection'
 
@@ -949,27 +950,6 @@ export function HubDocsPage() {
   )
 }
 
-export function HubUnavailable({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div className="bd-page">
-      <div className="bd-page__head">
-        <div>
-          <span className="bd-eyebrow">
-            <BotDeckIcon name="alert" size={13} />
-            NOT CONNECTED
-          </span>
-          <h1 className="bd-title">{title}</h1>
-          <p className="bd-sub">{detail}</p>
-        </div>
-      </div>
-      <div className="bd-card bd-card--center">
-        <p>该工作面还没有接到 hbot 后端读模型。</p>
-        <span>先保留入口，不显示编造的统计或按钮。</span>
-      </div>
-    </div>
-  )
-}
-
 export function HubPageView({ page, onNavigate }: HubPageProps) {
   switch (page) {
     case 'overview':
@@ -991,12 +971,7 @@ export function HubPageView({ page, onNavigate }: HubPageProps) {
     case 'inspection':
       return <HubInspection onNavigate={onNavigate} />
     case 'roles':
-      return (
-        <HubUnavailable
-          title="角色库"
-          detail="角色库不是当前 hbot 项目的真实文件；没有角色读模型时不显示假角色。"
-        />
-      )
+      return <StudioRoleLibrary onBack={() => onNavigate('overview')} />
     default:
       return null
   }

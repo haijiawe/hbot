@@ -43,6 +43,7 @@
 
 import type {
   AdapterView,
+  AgentSessionPruneResult,
   AgentSessionSummary,
   AgentSessionView,
   ApiError,
@@ -650,6 +651,19 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
       return callWireVoid('agent_session_delete', {
         type: 'agent_session_delete',
         sessionId: command.sessionId,
+      })
+    case 'agent_sessions_page':
+      return callWire<AgentSessionSummary[]>('agent_sessions_page', {
+        type: 'agent_sessions_page',
+        cursor: command.cursor ?? null,
+        limit: command.limit ?? null,
+      })
+    case 'agent_sessions_prune':
+      return callWire<AgentSessionPruneResult>('agent_sessions_prune', {
+        type: 'agent_sessions_prune',
+        maxCount: command.maxCount ?? null,
+        maxAgeDays: command.maxAgeDays ?? null,
+        dryRun: command.dryRun ?? null,
       })
     case 'edit.apply':
       return callWireVoid('edit_apply', {

@@ -714,7 +714,8 @@ body.is-resizing {
   font: inherit;
 }
 
-.agent__session-delete {
+.agent__session-delete,
+.agent__session-more {
   flex: 0 0 auto;
   padding: 2px 8px;
   font-size: 11px;

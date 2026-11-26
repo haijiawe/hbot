@@ -1,6 +1,6 @@
 # 12 BotDeck 单壳迁移执行计划（启动台 + Bot 工坊 + 代码编辑面）
 
-- 状态：**P0 8/8、P1 7/7、P2 5/5、P3 3/3、P4 4/4、P5 5/5 闭环**。合计 **32 闭环 / 0 不适用 / 0 半成品 / 0 未开工**。390×844 在桌面 Tauri 小窗与浏览器预览均走通；桌面 Tauri 的 `minWidth=390`。完整缺口审计见 [`docs/13-botdeck-gap-audit.md`](13-botdeck-gap-audit.md)
+- 状态：**P0 8/8、P1 7/7、P2 5/5、P3 3/3、P4 4/4、P5 5/5 迁移任务闭环**。合计 **32 闭环 / 0 不适用 / 0 半成品 / 0 未开工**；这是迁移任务口径，不等于与 BotDeck 功能 1:1（功能对齐另见 `docs/13` 与后续 parity 计划）。
 - 日期：2026-11-26（第六批收口：适配器端点/连接数/最近活动/连接耗时、协议心跳 RTT、宿主 PID、启动自动重开、删除旧 IDE 壳、390 抽屉 + Agent 底浮层 + 表格转卡片、Agent Diff 逐块接受；此前第五批已补 P1-06 真机矩阵、P5-02 截图、P5-04 Tauri E2E、P5-05 无 Node 子进程记录并修复 Tauri 事件 `payload` 解包）
 - 修订：本版修正“IDE 取代开发模式”的错误；**BotDeck 的「启动 / 开发」两个模式保留，开发模式仍是 Bot 工坊，IDE 只是工坊项目里的代码编辑面。**
 - 范围：`apps/web`、`crates/hbot-rpc`、`crates/hbot-code`，以及为读模型补字段所需的 `crates/hbot-bot` / `crates/hbot-adapters` 只读接口
@@ -276,7 +276,7 @@
 
 | BotDeck 源 | hbot 目标 | 处理方式 |
 |---|---|---|
-| `src/pages/Overview.tsx` | `apps/web/src/features/hub/pages/overview-page.tsx` | 保留四张统计卡、消息图、平台分布、集群卡片；数据换真读模型 |
+| `src/pages/Overview.tsx` | `apps/web/src/features/hub/pages/overview-page.tsx` | 保留四张统计卡、集群卡片；消息曲线参考本身是示意，hbot 不画假数据；平台分布无消息计数来源，暂不画 |
 | `src/pages/Bots.tsx` | `.../pages/bots-page.tsx` | Bot 卡片网格；启停/重启动作接 `runStore` |
 | `src/pages/BotDetail.tsx` | `.../pages/bot-detail-page.tsx` | 能力/会话/作业/等待/日志页签；配置映射 `hbot.json` |
 | `src/pages/Inspection.tsx` | `.../pages/inspection-page.tsx` | 首版只读巡检快照；恢复/告警按后端能力开 |
@@ -520,7 +520,7 @@ BotDeckShell
 |---|---|---|---|
 | P1-01 | 接 `BotRuntimeView` 到 `runStore` + 宿主指标 | `run-store` 读取/合并 runtime；5s 刷新或事件；`host_process` 显示宿主 PID/CPU/内存/运行时长 | 已接入：Bot 卡显示 uptime / 队列 / outbox；启动台顶部显示宿主进程；端口从端点解析，网络延迟仍无来源，显示 `—` |
 
-| P1-02 | Overview 页 | 四张统计卡 + 平台分布 + 集群卡片 | 数据全来自真实 Bot；无 seed；空项目有下一步 |
+| P1-02 | Overview 页 | 四张统计卡 + 集群卡片；平台分布无消息计数来源时不画假数据 | 数据全来自真实 Bot；无 seed；空项目有下一步 |
 | P1-03 | Bots 页 + BotDetail | Bot 卡片 + 能力/会话/作业/等待/日志页签 | 已接入：详情卡 + 五个页签（作业/等待共用 `JobsBoardView`）；动作走 `runStore`；无假按钮 |
 | P1-04 | Logs 页 | 级别/关键词过滤 + 实时尾部 | 已接入：`RunLog` 的级别开关 + 关键词 + 跟随最新，与底部日志同源 |
 | P1-05 | 工坊首页 | hero、统计卡、开发项目卡、模板库入口 | 与 BotDeck 基线一致；项目卡能进入工坊项目/代码编辑 |

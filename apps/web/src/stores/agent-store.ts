@@ -13,6 +13,7 @@
 
 import { create } from 'zustand'
 import type {
+  AgentSessionCursor,
   AgentSessionSummary,
   EditFile,
   RiskLevel,
@@ -54,11 +55,18 @@ export interface PendingApproval {
 
 export type ApprovalDecisionInput = 'approve' | 'deny'
 
+/** 与核心 `SESSION_LIST_LIMIT` 对齐：一页最多 200 条，满了才可能还有下一页。 */
+const SESSION_PAGE_SIZE = 200
+
 export interface AgentState {
   /** 核心分配的会话 ID；`null` = 还没发过消息（下一条会新建会话）。 */
   sessionId: string | null
   /** 最近会话列表（已落盘的 + 本进程内存里的）；面板启动时读一次。 */
   sessions: AgentSessionSummary[]
+  /** 第一页之后可能还有更多历史（后端单页上限 200）。 */
+  sessionsHasMore: boolean
+  /** 正在追加下一页历史。 */
+  sessionsLoadingMore: boolean
   messages: AgentMessage[]
   draft: string
   /** 消息命令在途（`agent_send` 已接受，回合还没收口）。 */
@@ -88,6 +96,8 @@ export interface AgentState {
   send: (text: string) => Promise<void>
   /** 拉取最近会话列表（面板启动、每轮结束后各一次）。 */
   loadSessions: () => Promise<void>
+  /** 用上一页最后一行的游标再拉一页，追加到会话列表。 */
+  loadMoreSessions: () => Promise<void>
   /** 切回一个已落盘的会话：恢复消息与工具卡，下一次 `send` 带同一个 ID。 */
   openSession: (sessionId: string) => Promise<void>
   /** 删除一个已落盘的会话；删的是当前会话时界面回到新会话。 */
@@ -153,6 +163,8 @@ function welcomeMessage(): AgentMessage {
 export const useAgentStore = create<AgentState>()((set, get) => ({
   sessionId: null,
   sessions: [],
+  sessionsHasMore: false,
+  sessionsLoadingMore: false,
   messages: [welcomeMessage()],
   draft: '',
   sending: false,
@@ -223,10 +235,48 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
   async loadSessions() {
     try {
       const sessions = await dispatch({ type: 'agent_sessions' })
-      if (Array.isArray(sessions)) set({ sessions })
+      if (Array.isArray(sessions)) {
+        set({
+          sessions,
+          // 只有第一页满了才显示“加载更多”；后端单页上限与这里一致。
+          sessionsHasMore: sessions.length >= SESSION_PAGE_SIZE,
+        })
+      }
     } catch (error) {
       // 列表读不到不该把正在跑的回合弄出红条；但也不能假装“没有会话”。
       console.error('[agent] 读取会话列表失败', error)
+    }
+  },
+
+  async loadMoreSessions() {
+    const state = get()
+    if (!state.sessionsHasMore || state.sessionsLoadingMore || state.sessions.length === 0) return
+    const last = state.sessions[state.sessions.length - 1]
+    if (last === undefined) return
+    const cursor: AgentSessionCursor = {
+      updatedAt: last.updatedAt,
+      sessionId: last.sessionId,
+    }
+    set({ sessionsLoadingMore: true })
+    try {
+      const page = await dispatch({
+        type: 'agent_sessions_page',
+        cursor,
+        limit: SESSION_PAGE_SIZE,
+      })
+      if (!Array.isArray(page)) throw new Error('会话分页返回的不是数组')
+      set((current) => {
+        const known = new Set(current.sessions.map((item) => item.sessionId))
+        const appended = page.filter((item) => !known.has(item.sessionId))
+        return {
+          sessions: [...current.sessions, ...appended],
+          sessionsHasMore: page.length >= SESSION_PAGE_SIZE,
+          sessionsLoadingMore: false,
+        }
+      })
+    } catch (error) {
+      set({ sessionsLoadingMore: false })
+      console.error('[agent] 加载更多会话失败', error)
     }
   },
 

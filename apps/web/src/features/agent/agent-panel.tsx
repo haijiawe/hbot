@@ -107,6 +107,9 @@ export function AgentPanel() {
   const cancelTurn = useAgentStore((state) => state.cancelTurn)
   const newSession = useAgentStore((state) => state.newSession)
   const loadSessions = useAgentStore((state) => state.loadSessions)
+  const loadMoreSessions = useAgentStore((state) => state.loadMoreSessions)
+  const sessionsHasMore = useAgentStore((state) => state.sessionsHasMore)
+  const sessionsLoadingMore = useAgentStore((state) => state.sessionsLoadingMore)
   const openSession = useAgentStore((state) => state.openSession)
   const deleteSession = useAgentStore((state) => state.deleteSession)
   const answerApproval = useAgentStore((state) => state.answerApproval)
@@ -279,6 +282,17 @@ export function AgentPanel() {
             }}
           >
             删除
+          </button>
+        ) : null}
+        {sessionsHasMore ? (
+          <button
+            type="button"
+            className="button button--ghost agent__session-more"
+            aria-label="加载更多会话"
+            disabled={sessionsLoadingMore}
+            onClick={() => void loadMoreSessions()}
+          >
+            {sessionsLoadingMore ? '加载中…' : '更多'}
           </button>
         ) : null}
       </div>

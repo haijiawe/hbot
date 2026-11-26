@@ -42,6 +42,7 @@
 | [11-ui-language-bot-workbench.md](11-ui-language-bot-workbench.md) | 现有 bot 工作台的 UI 语言、判据与不可借用项 |
 | [12-hub-ui-migration.md](12-hub-ui-migration.md) | BotDeck 单壳迁移执行计划与 P0 落地状态：启动台 + Bot 工坊 + 代码编辑面，保留「启动/开发」切换，代码编辑是工坊子工作区 |
 | [14-per-bot-process.md](14-per-bot-process.md) | A 路线：一个项目一个文件夹/一个 `.hbot/hbot.db`/一个 runtime 进程；P0 已落地 `hbot serve --project`，B 路线（host API 代理）不再作为主线 |
+| [15-botdeck-parity-audit.md](15-botdeck-parity-audit.md) | BotDeck 功能面对照审计：迁移任务闭环 ≠ 功能 1:1；前端/后端缺口、参考演示桩、用户拍板的对齐里程碑 |
 | [previews/botdeck-single-shell.html](previews/botdeck-single-shell.html) | 单壳静态预览：`?view=studio` 看工坊，`?view=project` 看工坊项目，`?view=code` 看代码编辑面，`?view=hub` 看启动台；`?studio=templates\|roles` 看只读目录；不接后端 |
 | [HANDOFF.md](HANDOFF.md) | 交接快照：当前 HEAD、闸门数字、剩余清单、卡住的外部条件 |
 | [pitfalls.md](pitfalls.md) | 踩过的坑全表（176 条）。每条都是实测过的，不是推测 |

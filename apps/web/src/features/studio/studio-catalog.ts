@@ -1,9 +1,9 @@
 /**
  * 工坊静态目录：模板库与角色库。
  *
- * 这两个库是产品目录，不是运行时数据：`hbot.json` 里没有“模板/角色”字段，
- * 后端也没有创建/应用模板的 RPC。因此这里只提供可读的目录卡，创建和应用
- * 入口明确标注“未接入”，不伪造“已生成”项目或人设写回。
+ * 这两个库是产品目录，不是运行时数据：`hbot.json` 里没有“模板/角色”字段。
+ * 真正的写入走核心命令：模板建项是 `project_create.template`（`scaffold_template`），
+ * 角色写回是 `bot_persona_set`；目录卡本身不伪造“已生成”项目或人设写回。
  */
 
 export interface StudioTemplateCard {
