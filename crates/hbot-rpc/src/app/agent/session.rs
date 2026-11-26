@@ -459,6 +459,8 @@ impl SessionState {
         inner.last_turn_cancelled = cancelled;
         drop(inner);
         self.persist_current();
+        // 回合结束后不再需要后台写线程：下一次工具卡会重新懒建，空闲会话不占线程。
+        self.stop_writer();
     }
 
     /// 记一条工具卡；同一 call id 只保留最新一条。
@@ -646,6 +648,13 @@ impl SessionState {
         if let Some(writer) = writer.as_ref() {
             writer.flush();
         }
+    }
+
+    /// 停掉本回合的后台写线程。`SessionWriter::Drop` 会先 flush（最多 2 秒）再 stop；
+    /// 下一次 `record_tool` 会重新懒建，空闲会话不常驻线程。
+    fn stop_writer(&self) {
+        let writer = lock(&self.writer).take();
+        drop(writer);
     }
 }
 
@@ -1361,6 +1370,46 @@ mod tests {
         assert_eq!(view.tools.len(), 1);
         assert_eq!(view.tools[0].status, ToolCallStatus::Succeeded);
         assert!(view.tools[0].result.is_some());
+    }
+
+    #[test]
+    fn tool_writer_stops_after_turn_and_restarts_on_the_next_tool() {
+        let dir = TempDir::new("agent-session-writer-idle");
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let id = session_id();
+        let session = registry.get_or_create(id);
+        let _ = session.begin_turn("第一轮").expect("第一轮");
+        session.record_tool(tool_call("call-1", ToolCallStatus::Running));
+        assert!(lock(&session.writer).is_some(), "工具卡应创建写线程");
+
+        session.end_turn(
+            Some(vec![
+                ChatMessage::user("第一轮"),
+                ChatMessage::assistant_text("好的"),
+            ]),
+            false,
+        );
+        assert!(
+            lock(&session.writer).is_none(),
+            "回合结束后应停掉空闲写线程"
+        );
+
+        let _ = session.begin_turn("第二轮").expect("第二轮");
+        session.record_tool(tool_call("call-1", ToolCallStatus::Succeeded));
+        assert!(
+            lock(&session.writer).is_some(),
+            "下一轮第一次工具卡应重建写线程"
+        );
+        session.end_turn(
+            Some(vec![
+                ChatMessage::user("第一轮"),
+                ChatMessage::assistant_text("好的"),
+                ChatMessage::user("第二轮"),
+                ChatMessage::assistant_text("完成"),
+            ]),
+            false,
+        );
+        assert!(lock(&session.writer).is_none(), "第二轮结束后同样停线程");
     }
 
     #[test]
