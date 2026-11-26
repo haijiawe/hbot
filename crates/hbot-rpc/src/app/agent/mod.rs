@@ -51,7 +51,7 @@ pub use approvals::ApprovalInbox;
 pub use config::{CONFIG_FILE, MISSING_CONFIG_MESSAGE, ProviderConfig, SandboxConfig};
 pub use edits::{EditRegistry, PendingEdit};
 pub use log::{NullRunLogSink, RunLogSink, StoreRunLogSink};
-pub use session::{SessionRegistry, SessionState};
+pub use session::{SESSION_LIST_LIMIT, SessionRegistry, SessionState};
 
 /// 项目规则文件（拼进 system prompt 的项目内约定）。
 pub const PROJECT_RULES_FILE: &str = "AGENTS.md";

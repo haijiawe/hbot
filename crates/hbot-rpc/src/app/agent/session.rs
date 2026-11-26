@@ -41,6 +41,12 @@ const SESSION_MAGIC: &[u8] = b"HBOT-SESSION-DPAPI-V1\0";
 /// 取消回合在回放末尾补的系统行；和当轮 UI 的提示保持同一句话。
 const TURN_CANCELLED_NOTE: &str = "（本轮已取消）";
 
+/// `agent_sessions` 单次返回的会话上限。
+///
+/// 只限制下拉列表长度，不做自动清理：超过上限的旧会话文件仍留在
+/// `.hbot/agent_sessions/`，需要时可通过文件或后续分页命令恢复。
+pub const SESSION_LIST_LIMIT: usize = 200;
+
 /// 把会话状态序列化后的 JSON 字节密封成落盘字节。
 fn encode_session(plaintext: &[u8]) -> Result<Vec<u8>, HbotError> {
     let sealed = secret::seal(secret::SESSION_SCOPE, plaintext)?;
@@ -1225,6 +1231,47 @@ mod tests {
                 .messages
                 .iter()
                 .any(|message| message.role == crate::dto::AgentSessionMessageRole::System)
+        );
+    }
+
+    #[test]
+    fn summaries_keep_the_newest_sessions_up_to_the_list_limit() {
+        let registry = SessionRegistry::new();
+        let oldest = SessionId::from_uuid(uuid::Uuid::from_u128(0));
+
+        {
+            let mut sessions = lock(&registry.sessions);
+            for index in 0..(SESSION_LIST_LIMIT as u128 + 5) {
+                let id = SessionId::from_uuid(uuid::Uuid::from_u128(index));
+                let stamp = Timestamp::from_unix_millis(index as i64 + 1);
+                let persisted = PersistedSession {
+                    session_id: id,
+                    title: format!("会话 {index}"),
+                    created_at: stamp,
+                    updated_at: stamp,
+                    history: Vec::new(),
+                    history_at: Vec::new(),
+                    tools: Vec::new(),
+                    last_turn_cancelled: false,
+                };
+                let session = SessionState::from_persisted(
+                    PathBuf::from(format!("session-{index}.json")),
+                    Arc::new(SystemClock),
+                    persisted,
+                );
+                sessions.insert(id, Arc::new(session));
+            }
+        }
+
+        let list = registry.summaries(SESSION_LIST_LIMIT);
+        assert_eq!(list.len(), SESSION_LIST_LIMIT);
+        assert_eq!(
+            list[0].session_id,
+            SessionId::from_uuid(uuid::Uuid::from_u128(SESSION_LIST_LIMIT as u128 + 4))
+        );
+        assert!(
+            !list.iter().any(|item| item.session_id == oldest),
+            "超出上限的旧会话不应进入列表，但文件仍保留在磁盘上"
         );
     }
 

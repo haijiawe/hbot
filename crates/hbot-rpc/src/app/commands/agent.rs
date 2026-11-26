@@ -249,7 +249,7 @@ pub async fn edit_reject(state: &AppState, edit_id: EditId) -> Response {
 
 /// `agent_sessions`：最近会话列表；内存 + `.hbot/agent_sessions/` 落盘文件的并集。
 pub async fn sessions(state: &AppState) -> Response {
-    let list = state.agent().session_summaries(50);
+    let list = state.agent().session_summaries(agent::SESSION_LIST_LIMIT);
     json_response(&list)
 }
 
