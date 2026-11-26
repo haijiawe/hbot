@@ -46,6 +46,7 @@ pub mod metrics;
 pub mod releases;
 pub mod runtime;
 pub mod search;
+pub mod secret;
 pub mod settings;
 pub mod state;
 
@@ -89,9 +90,10 @@ pub struct AppState {
     ids: Arc<dyn IdGenerator>,
 }
 
-/// 项目内 `.hbot/` 放数据库、日志和**明文**的 `agent.json`。根仓库的 `.gitignore`
-/// 只保护仓库根，对“任意 Git 项目作为工作区”不生效；这里给数据目录自己写一份
-/// ignore，保证它不会被顺手提交。失败只告警，不阻断启动。
+/// 项目内 `.hbot/` 放数据库、日志、`agent.json`、DPAPI 的 `agent.key` 与会话文件。
+/// 根仓库的 `.gitignore` 只保护仓库根，对“任意 Git 项目作为工作区”不生效；这里给
+/// 数据目录自己写一份 ignore，保证它不会被顺手提交（也覆盖密钥/会话文件）。
+/// 失败只告警，不阻断启动。
 fn ensure_data_dir_gitignored(data_dir: &std::path::Path) {
     const MARKER: &str = "# hbot runtime data";
     const BLOCK: &str =
@@ -166,6 +168,7 @@ impl AppState {
         })?;
         phase.done();
         ensure_data_dir_gitignored(&data_dir);
+        settings::migrate_legacy_api_key(&data_dir);
         let phase = hbot_store::startup_trace::Phase::start("app_store_open");
         let store = Arc::new(Store::open(data_dir.join("hbot.db")).map_err(store_failed)?);
         phase.done();

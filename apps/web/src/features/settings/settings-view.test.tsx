@@ -140,7 +140,7 @@ describe('模型与沙箱设置', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存模型与沙箱设置' }))
 
     await waitFor(() => {
-      expect(screen.getByRole('status').textContent).toContain('已写入 agent.json')
+      expect(screen.getByRole('status').textContent).toContain('设置已保存')
     })
   })
 

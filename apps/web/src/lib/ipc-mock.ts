@@ -686,6 +686,7 @@ let mockHostSettings: HostSettingsView = {
   sandbox: 'workspace_write',
   allowedPrograms: [],
   apiKeyPresent: false,
+  apiKeyStorage: 'missing',
   envOverrides: [],
   warnings: [],
 }
@@ -1384,8 +1385,12 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
         if (interpreter) throw new Error(`白名单不能包含解释器/外壳程序：${interpreter}`)
         next.allowedPrograms = programs
       }
-      // 与核心一致：空串清除，非空写入；安全投影只翻 `apiKeyPresent`，mock 不存值。
-      if (patch.apiKey !== null) next.apiKeyPresent = patch.apiKey.trim().length > 0
+      // 与核心一致：空串清除，非空写入。浏览器没有系统密钥保护，非空时来源是
+      // `file`（真机 Windows 会是 `dpapi`）；mock 不存密钥值。
+      if (patch.apiKey !== null) {
+        next.apiKeyPresent = patch.apiKey.trim().length > 0
+        next.apiKeyStorage = next.apiKeyPresent ? 'file' : 'missing'
+      }
       mockHostSettings = next
       return { ...mockHostSettings }
     }

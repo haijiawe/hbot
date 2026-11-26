@@ -5,7 +5,9 @@
  *
  * 全部是 `Option`：`None` = 这次不改该字段。`apiKey` 是**只写**字段：可以写入
  * 新的密钥，空字符串表示删除文件里的密钥；读取永远只返回
- * [`HostSettingsView::api_key_present`]，不回显值。
+ * [`HostSettingsView::api_key_present`] 与 [`HostSettingsView::api_key_storage`]，
+ * 不回显值。Windows 上写入 DPAPI 的 `agent.key`；非 Windows 没有系统密钥保护，
+ * 会明确退回 `agent.json` 明文。
  */
 
 export type HostSettingsPatch = { 

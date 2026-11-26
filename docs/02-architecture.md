@@ -561,6 +561,12 @@ agent_blobs(id, session_id, bytes, created_at)
 - `inbound` 与 `outbound` 是可靠性的核心；不允许只放内存。
 - 日志按大小/时间轮转；`logs` 表保留最近 N 天。
 - 删除项目 = 删除项目目录 + 级联行；先备份清单，二次确认。
+- **Agent 静态数据**：项目内 `<project>/.hbot/agent.json` 是模型/沙箱配置，**不存明文 key**。
+  Windows 上 API key 写 DPAPI 的 `<data_dir>/agent.key`；会话文件
+  `<data_dir>/agent_sessions/<session_id>.json` 也是整份 DPAPI 密文（文件头
+  `HBOT-SESSION-DPAPI-V1`），旧明文在第一次加载后重写。非 Windows 没有系统密钥保护，
+  `HostSettingsView.apiKeyStorage` 返回 `file`，key 与会话仍是明文，UI 必须明确标出。
+  不允许“加密失败悄悄回退明文”：`secret::seal` 失败时直接报错/不落盘。
 
 ---
 

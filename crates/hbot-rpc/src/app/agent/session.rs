@@ -25,8 +25,38 @@ use hbot_agent::{CancellationToken, ChatMessage};
 use hbot_core::{Clock, HbotError, SessionId, SystemClock, Timestamp, ToolCall};
 use serde::{Deserialize, Serialize};
 
+use crate::app::secret;
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 会话文件的格式标记。带这个前缀的是 DPAPI 密文；没有的是旧明文（需要迁移）。
+///
+/// 标记必须在密文之前：DPAPI 的输出是随机字节，靠"能不能 parse 成 JSON"来判断
+/// 密文/明文会把损坏的 JSON 当成密文，错误信息完全对不上。
+const SESSION_MAGIC: &[u8] = b"HBOT-SESSION-DPAPI-V1\0";
+
+/// 把会话状态序列化后的 JSON 字节密封成落盘字节。
+fn encode_session(plaintext: &[u8]) -> Result<Vec<u8>, HbotError> {
+    let sealed = secret::seal(secret::SESSION_SCOPE, plaintext)?;
+    Ok(match sealed.kind {
+        secret::SealKind::Dpapi => {
+            let mut bytes = Vec::with_capacity(SESSION_MAGIC.len() + sealed.bytes.len());
+            bytes.extend_from_slice(SESSION_MAGIC);
+            bytes.extend_from_slice(&sealed.bytes);
+            bytes
+        }
+        secret::SealKind::Plaintext => plaintext.to_vec(),
+    })
+}
+
+/// 把落盘字节还原成 JSON 字节，并报告它原来是不是密文。
+fn decode_session(bytes: &[u8]) -> Result<(Vec<u8>, bool), HbotError> {
+    match bytes.strip_prefix(SESSION_MAGIC) {
+        Some(ciphertext) => Ok((secret::unseal(secret::SESSION_SCOPE, ciphertext)?, true)),
+        None => Ok((bytes.to_vec(), false)),
+    }
 }
 
 /// 会话内部状态。
@@ -273,8 +303,9 @@ impl SessionState {
 
     /// 回放视图：用户/助手文本 + 工具卡历史。
     ///
-    /// 工具卡里的 `args` / `result` 是**原样**的，可能含文件内容等敏感信息；会话
-    /// JSON 只做了 `.hbot/.gitignore` 的提交保护，没有加密。UI 只在展开时显示。
+    /// 工具卡里的 `args` / `result` 是**原样**的，可能含文件内容等敏感信息。落盘前
+    /// 整个会话 JSON 会在 Windows 上用 DPAPI 密封（`encode_session`）；非 Windows
+    /// 平台没有系统密钥保护，仍是明文，设置页/文档必须说清楚。
     pub fn view(&self) -> crate::dto::AgentSessionView {
         let inner = lock(&self.inner);
         crate::dto::AgentSessionView {
@@ -300,18 +331,32 @@ impl SessionState {
             return;
         }
         let payload = PersistedSession::from_parts(self.id, inner);
-        match serde_json::to_vec_pretty(&payload) {
-            Ok(bytes) => {
-                if let Err(error) = write_atomic(path, &bytes) {
-                    // 写盘失败不能把这一轮搞崩：历史还在内存，下一次写会重试；
-                    // 但必须留痕，否则用户以为“重启后会话还在”。
-                    tracing::warn!(path = %path.display(), %error, "写 Agent 会话文件失败");
-                }
-            }
+        let bytes = match serde_json::to_vec_pretty(&payload) {
+            Ok(bytes) => bytes,
             Err(error) => {
                 tracing::warn!(session_id = %self.id, %error, "序列化 Agent 会话失败");
+                return;
             }
+        };
+        let sealed = match encode_session(&bytes) {
+            Ok(sealed) => sealed,
+            Err(error) => {
+                // 加密失败就不落盘：宁可不持久化，也不能把本该保护的 JSON 写回明文。
+                tracing::warn!(path = %path.display(), %error, "密封 Agent 会话失败，本轮不落盘");
+                return;
+            }
+        };
+        if let Err(error) = write_atomic(path, &sealed) {
+            // 写盘失败不能把这一轮搞崩：历史还在内存，下一次写会重试；
+            // 但必须留痕，否则用户以为“重启后会话还在”。
+            tracing::warn!(path = %path.display(), %error, "写 Agent 会话文件失败");
         }
+    }
+
+    /// 用当前内存快照重写一次文件（用于把旧明文迁移成 DPAPI 密文）。
+    fn persist_current(&self) {
+        let inner = lock(&self.inner);
+        self.persist(&inner);
     }
 }
 
@@ -443,6 +488,9 @@ impl SessionRegistry {
 
     /// 从 `<data_dir>/agent_sessions/` 加载会话。坏文件跳过并留 warn，不让一个
     /// 手改过的 JSON 把整个项目起不来。
+    ///
+    /// Windows 上文件是 DPAPI 密文；读到旧明文会立刻重写一次完成迁移。非 Windows
+    /// 没有系统保护，`decode_session` 原样返回明文，不伪造加密。
     pub fn load(data_dir: PathBuf, clock: Arc<dyn Clock>) -> Self {
         let registry = Self {
             sessions: Mutex::new(HashMap::new()),
@@ -466,20 +514,32 @@ impl SessionRegistry {
             if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
                 continue;
             }
-            let text = match std::fs::read_to_string(&path) {
-                Ok(text) => text,
+            let bytes = match std::fs::read(&path) {
+                Ok(bytes) => bytes,
                 Err(error) => {
                     tracing::warn!(path = %path.display(), %error, "读 Agent 会话文件失败");
                     continue;
                 }
             };
-            match serde_json::from_str::<PersistedSession>(&text) {
+            let (json, was_encrypted) = match decode_session(&bytes) {
+                Ok(decoded) => decoded,
+                Err(error) => {
+                    tracing::warn!(path = %path.display(), %error, "Agent 会话文件解密失败，已跳过");
+                    continue;
+                }
+            };
+            match serde_json::from_slice::<PersistedSession>(&json) {
                 Ok(persisted) => {
                     let session = Arc::new(SessionState::from_persisted(
                         path,
                         Arc::clone(&registry.clock),
                         persisted,
                     ));
+                    if !was_encrypted {
+                        // 旧明文：加载成功就重写成密文（Windows）。写失败只 warn，
+                        // 会话仍在内存里可用。
+                        session.persist_current();
+                    }
                     sessions.insert(session.id, session);
                 }
                 Err(error) => {
@@ -531,8 +591,9 @@ impl SessionRegistry {
             return Some(session.view());
         }
         let path = self.path_for(session_id)?;
-        let text = std::fs::read_to_string(&path).ok()?;
-        let persisted = serde_json::from_str::<PersistedSession>(&text).ok()?;
+        let bytes = std::fs::read(&path).ok()?;
+        let (json, _) = decode_session(&bytes).ok()?;
+        let persisted = serde_json::from_slice::<PersistedSession>(&json).ok()?;
         let session = SessionState::from_persisted(path, Arc::clone(&self.clock), persisted);
         Some(session.view())
     }
@@ -705,6 +766,16 @@ mod tests {
         assert_eq!(session.summary().title, "你好，讲一下这个项目");
         let path = registry.path_for(id).expect("有持久化目录");
         assert!(path.exists(), "写入后会话文件必须存在");
+        #[cfg(windows)]
+        {
+            let bytes = std::fs::read(&path).expect("读会话文件");
+            assert!(
+                bytes.starts_with(SESSION_MAGIC),
+                "Windows 上会话文件必须是 DPAPI 密文，不能落明文"
+            );
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("这是回答"), "会话正文不该出现在密文文件里");
+        }
 
         drop(session);
         drop(registry);
@@ -724,6 +795,44 @@ mod tests {
         reloaded.delete(id).expect("删除持久化会话");
         assert!(!path.exists(), "删除后文件必须消失");
         assert!(reloaded.summaries(50).is_empty());
+    }
+
+    #[test]
+    fn legacy_plaintext_session_is_migrated_on_load() {
+        let dir = TempDir::new("agent-session-legacy");
+        let id = session_id();
+        let path = dir.path().join("agent_sessions").join(format!("{id}.json"));
+        std::fs::create_dir_all(path.parent().expect("有父目录")).expect("建目录");
+        let legacy = serde_json::json!({
+            "sessionId": id.to_string(),
+            "title": "旧明文会话",
+            "createdAt": Timestamp::from_unix_millis(10),
+            "updatedAt": Timestamp::from_unix_millis(11),
+            "history": [{ "User": { "content": "旧消息" } }],
+            "tools": [],
+        });
+        std::fs::write(
+            &path,
+            serde_json::to_vec_pretty(&legacy).expect("序列化旧会话"),
+        )
+        .expect("写旧明文");
+
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let view = registry.view(id).expect("旧明文必须能加载");
+        assert_eq!(view.title, "旧明文会话");
+        assert_eq!(view.messages.len(), 1);
+        #[cfg(windows)]
+        {
+            let bytes = std::fs::read(&path).expect("读迁移后的会话文件");
+            assert!(
+                bytes.starts_with(SESSION_MAGIC),
+                "加载旧明文后必须改写为密文"
+            );
+            assert!(
+                !String::from_utf8_lossy(&bytes).contains("旧消息"),
+                "迁移后不该留下明文正文"
+            );
+        }
     }
 
     #[test]

@@ -96,13 +96,14 @@ pub mod event;
 pub use command::Command;
 pub use common::{
     AdapterView, AgentSessionMessage, AgentSessionMessageRole, AgentSessionSummary,
-    AgentSessionView, ApiError, AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary,
-    ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic,
-    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, FileChangeKind, FileContent,
-    FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView,
-    InspectionAlertAction, InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView,
-    LogLevel, ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange,
-    ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
-    StudioManifestView, StudioProjectBotView, StudioProjectView, WaitView,
+    AgentSessionView, ApiError, ApiKeyStorage, AppInfo, BotPersona, BotProfileView, BotRuntimeView,
+    BotSummary, ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus,
+    Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, FileChangeKind,
+    FileContent, FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch,
+    HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionBotView,
+    InspectionSnapshot, JobView, LogLevel, ProjectOpenResult, ProjectSummary, ReleaseView,
+    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
+    SearchMatch, StackFrame, StepKind, StudioManifestView, StudioProjectBotView, StudioProjectView,
+    WaitView,
 };
 pub use event::{AgentTurnState, Event};

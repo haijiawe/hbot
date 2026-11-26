@@ -126,13 +126,14 @@ export type HostProcessView = HostProcessViewDto
 /**
  * 宿主模型/沙箱设置的安全投影（`settings_get` / `settings_set` 的 `data`；生成物，勿手改）。
  *
- * `apiKey` 只给存在性，`envOverrides` 只给变量名：界面不得尝试从这两个字段里还原密钥值。
+ * `apiKey` 只给存在性与来源（`apiKeyStorage`），`envOverrides` 只给变量名：界面不得尝试
+ * 从这些字段里还原密钥值。`file` 表示当前平台没有系统密钥保护，页面必须明确提示。
  */
 export type HostSettingsView = HostSettingsViewDto
 
 /**
  * 设置页可写字段；`apiKey` 是只写字段（`None` 不改，空串清除，非空写入），
- * 读回的 `HostSettingsView` 只给存在性。密钥值不写日志、不进错误。
+ * 读回的 `HostSettingsView` 只给存在性与来源。密钥值不写日志、不进错误。
  */
 export type HostSettingsPatch = HostSettingsPatchDto
 

@@ -66,6 +66,38 @@ function themeLabel(theme: Theme): string {
   return theme === 'dark' ? '深色' : '浅色'
 }
 
+/** API key 来源的展示名：只描述存储事实，不暗示“一定安全”。 */
+function apiKeyStorageLabel(
+  storage: HostSettingsView['apiKeyStorage'],
+  present: boolean,
+): string {
+  if (!present) return '未配置'
+  switch (storage) {
+    case 'env':
+      return '已配置 · 环境变量 HBOT_LLM_API_KEY（优先于项目文件）'
+    case 'dpapi':
+      return '已配置 · Windows DPAPI 加密的 agent.key'
+    case 'file':
+      return '已配置 · 明文 agent.json（当前平台无系统密钥保护）'
+    default:
+      return '未配置'
+  }
+}
+
+/** 输入框下的说明：告诉用户这次保存到底会落到哪里。 */
+function apiKeyProtectionHint(storage: HostSettingsView['apiKeyStorage']): string {
+  switch (storage) {
+    case 'dpapi':
+      return '保存在当前项目 `.hbot/agent.key`（Windows DPAPI，只有当前 Windows 用户能解密）；`agent.json` 不留明文。'
+    case 'file':
+      return '当前平台没有系统级密钥保护，key 会明文写入当前项目 `.hbot/agent.json`；不要提交或分享 `.hbot`。'
+    case 'env':
+      return '当前由环境变量 `HBOT_LLM_API_KEY` 提供并优先于项目文件；在这里保存会写项目文件，但运行仍以环境变量为准。'
+    default:
+      return '写入当前项目 `.hbot` 的密钥存储；环境变量 `HBOT_LLM_API_KEY` 仍会覆盖它。保存后读回来只有“已配置”。'
+  }
+}
+
 /** 模型/沙箱表单态：数字与白名单都用字符串存，才能表达“用户刚清空这一格”。 */
 interface HostForm {
   baseUrl: string
@@ -240,10 +272,18 @@ export function SettingsView() {
       const saved = await setHostSettings(patch)
       setHost(saved)
       setHostForm(hostFormOf(saved))
+      const savedHint =
+        patch.apiKey === ''
+          ? 'API key 已清除。'
+          : saved.apiKeyStorage === 'dpapi' && patch.apiKey
+            ? '已保存。API key 在 DPAPI 保护的 agent.key 中，agent.json 不留明文。'
+            : saved.apiKeyStorage === 'file' && patch.apiKey
+              ? '已写入 agent.json。当前平台没有系统级密钥保护，API key 是明文；不要分享 .hbot。'
+              : '设置已保存。'
       setHostNotice(
         saved.envOverrides.length > 0
-          ? '已写入 agent.json。上面列出的环境变量仍会覆盖同名字段，实际运行以环境变量为准。'
-          : '已写入 agent.json。',
+          ? `${savedHint} 上面列出的环境变量仍会覆盖同名字段，实际运行以环境变量为准。`
+          : savedHint,
       )
     } catch (error) {
       setHostError(errorMessage(error))
@@ -371,10 +411,7 @@ export function SettingsView() {
                   }
                   onChange={(event) => updateHost({ apiKey: event.target.value })}
                 />
-                <small>
-                  写入当前项目 `.hbot/agent.json` 的 `apiKey`；环境变量
-                  `HBOT_LLM_API_KEY` 仍会覆盖它。输入框是 password，保存后清空，读回来只有“已配置”。
-                </small>
+                <small>{apiKeyProtectionHint(host.apiKeyStorage)}</small>
               </label>
 
               {host.apiKeyPresent ? (
@@ -449,11 +486,7 @@ export function SettingsView() {
                   <span className="settings__readonly">只读路径</span>
                 </dd>
                 <dt>API key</dt>
-                <dd>
-                  {host.apiKeyPresent
-                    ? '已配置（值不显示；可在上方轮换或清除）'
-                    : '未配置（可在上方粘贴；或设置 HBOT_LLM_API_KEY）'}
-                </dd>
+                <dd>{apiKeyStorageLabel(host.apiKeyStorage, host.apiKeyPresent)}</dd>
                 <dt>环境变量覆盖</dt>
                 <dd>
                   {host.envOverrides.length > 0

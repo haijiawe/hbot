@@ -8,6 +8,8 @@
  * `baseUrl` / `model` 等文件字段即使没配也允许为空，设置页可以逐步补齐。
  */
 
+import type { ApiKeyStorage } from "./ApiKeyStorage";
+
 export type HostSettingsView = { 
 /**
  * `agent.json` 的绝对路径（只读展示）。
@@ -38,9 +40,13 @@ sandbox: string,
  */
 allowedPrograms: Array<string>, 
 /**
- * `apiKey` 是否已配置（环境变量或 `agent.json` 任一存在）；不返回密钥本身。
+ * `apiKey` 是否已配置（环境变量、DPAPI 文件或 `agent.json` 任一存在）；不返回密钥本身。
  */
 apiKeyPresent: boolean, 
+/**
+ * key 的实际来源；`file` 表示当前平台没有系统级保护，页面必须明确提示。
+ */
+apiKeyStorage: ApiKeyStorage, 
 /**
  * 当前进程里会覆盖 `agent.json` 的环境变量名；只列名字，不列值。
  */

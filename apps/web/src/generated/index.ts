@@ -7,6 +7,7 @@ export type { AgentSessionSummary } from "./AgentSessionSummary";
 export type { AgentSessionView } from "./AgentSessionView";
 export type { AgentTurnState } from "./AgentTurnState";
 export type { ApiError } from "./ApiError";
+export type { ApiKeyStorage } from "./ApiKeyStorage";
 export type { AppInfo } from "./AppInfo";
 export type { ApprovalDecision } from "./ApprovalDecision";
 export type { ApprovalId } from "./ApprovalId";

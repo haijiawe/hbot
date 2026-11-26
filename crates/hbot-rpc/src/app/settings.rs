@@ -24,7 +24,8 @@ use crate::app::agent::config::{
     CONFIG_FILE, ENV_ALLOW_SHELL, ENV_ALLOWED_PROGRAMS, ENV_API_KEY, ENV_BASE_URL, ENV_MAX_STEPS,
     ENV_MODEL, ENV_PROVIDER, ENV_SANDBOX, allow_shell, is_interpreter_program, parse_sandbox_mode,
 };
-use crate::dto::{HostSettingsPatch, HostSettingsView};
+use crate::app::secret::{self, SealKind};
+use crate::dto::{ApiKeyStorage, HostSettingsPatch, HostSettingsView};
 
 /// 读 `agent.json` 的安全投影。
 pub(crate) fn read(data_dir: &Path) -> Result<HostSettingsView, HbotError> {
@@ -78,6 +79,44 @@ pub(crate) fn read(data_dir: &Path) -> Result<HostSettingsView, HbotError> {
     }
 
     let env_overrides = env_overrides();
+    let env_key = env_present(ENV_API_KEY);
+    let secret_file = secret::api_key_file_exists(data_dir);
+    let secret_key = if secret_file {
+        secret::read_api_key(data_dir)
+    } else {
+        Ok(None)
+    };
+    let secret_error = match &secret_key {
+        Ok(_) => None,
+        Err(error) => Some(error.to_string()),
+    };
+    let plaintext_key = raw
+        .api_key
+        .as_deref()
+        .is_some_and(|key| !key.trim().is_empty());
+    let api_key_storage = if env_key {
+        ApiKeyStorage::Env
+    } else if secret_file {
+        ApiKeyStorage::Dpapi
+    } else if plaintext_key {
+        ApiKeyStorage::File
+    } else {
+        ApiKeyStorage::Missing
+    };
+    if plaintext_key {
+        warnings.push(
+            "agent.json 里的 apiKey 还是明文；在 Windows 上重新保存会迁移到 DPAPI 的 agent.key，\
+             其它平台没有系统密钥保护。"
+                .to_owned(),
+        );
+    }
+    if let Some(error) = secret_error {
+        warnings.push(format!(
+            "agent.key 存在但无法解密：{error}。如果这是另一台机器/另一个 Windows 用户复制的项目，\
+             需要重新填写 API key。"
+        ));
+    }
+
     Ok(HostSettingsView {
         agent_config_path: path.to_string_lossy().into_owned(),
         base_url: raw.base_url,
@@ -86,11 +125,8 @@ pub(crate) fn read(data_dir: &Path) -> Result<HostSettingsView, HbotError> {
         max_steps,
         sandbox,
         allowed_programs: raw.allowed_programs.unwrap_or_default(),
-        api_key_present: raw
-            .api_key
-            .as_deref()
-            .is_some_and(|key| !key.trim().is_empty())
-            || env_present(ENV_API_KEY),
+        api_key_present: env_key || secret_file || plaintext_key,
+        api_key_storage,
         env_overrides,
         warnings,
     })
@@ -167,13 +203,27 @@ pub(crate) fn write(
     }
 
     // 只写不回显：空串是“清除文件里的 apiKey”，`None` 是“不动”。值不进日志、
-    // 不进错误；`read()` 只回 `apiKeyPresent`。
+    // 不进错误；`read()` 只回 `apiKeyPresent` 与来源。
+    //
+    // Windows 上写进 DPAPI 的 `agent.key`，从 `agent.json` 删掉明文；其它平台
+    // 没有系统保护，明确退回 `agent.json` 明文（`HostSettingsView` 会显示 `file`）。
     if let Some(api_key) = &patch.api_key {
         let trimmed = api_key.trim();
         if trimmed.is_empty() {
+            secret::delete_api_key(data_dir)?;
             object.remove("apiKey");
         } else {
-            object.insert("apiKey".to_owned(), serde_json::json!(trimmed));
+            match secret::write_api_key(data_dir, trimmed)? {
+                SealKind::Dpapi => {
+                    object.remove("apiKey");
+                }
+                SealKind::Plaintext => {
+                    // 从 Windows 复制到 Linux/macOS 时可能残留不可解的 agent.key；
+                    // 新 key 既然只能明文保存，就必须删掉旧密文，否则 provider 会先读它。
+                    secret::delete_api_key(data_dir)?;
+                    object.insert("apiKey".to_owned(), serde_json::json!(trimmed));
+                }
+            }
         }
     }
 
@@ -182,6 +232,69 @@ pub(crate) fn write(
     text.push('\n');
     write_atomic(&path, &text)?;
     read(data_dir)
+}
+
+/// 启动时把旧 `agent.json` 里的明文 `apiKey` 迁到 DPAPI 的 `agent.key`。
+///
+/// 失败只告警、不改文件：迁移不是启动前置，用户仍能在设置页手动重写。
+/// 非 Windows 平台 `write_api_key` 返回 `Plaintext`，这里不写任何东西。
+pub(crate) fn migrate_legacy_api_key(data_dir: &Path) {
+    let path = config_path(data_dir);
+    let raw = match read_raw(&path) {
+        Ok(raw) => raw,
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "读取 agent.json 以迁移 API key 失败");
+            return;
+        }
+    };
+    let Some(api_key) = raw
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+    else {
+        return;
+    };
+    match secret::write_api_key(data_dir, api_key) {
+        Ok(SealKind::Dpapi) => {
+            let mut value = match read_value(&path) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::warn!(path = %path.display(), %error, "迁移 API key 时重读 agent.json 失败");
+                    return;
+                }
+            };
+            if let Some(object) = value.as_object_mut() {
+                object.remove("apiKey");
+            }
+            let mut text = match serde_json::to_string_pretty(&value) {
+                Ok(text) => text,
+                Err(error) => {
+                    tracing::warn!(%error, "迁移 API key 时序列化 agent.json 失败");
+                    return;
+                }
+            };
+            text.push('\n');
+            if let Err(error) = write_atomic(&path, &text) {
+                tracing::warn!(path = %path.display(), %error, "迁移 API key 后写回 agent.json 失败");
+                return;
+            }
+            tracing::info!("已把 agent.json 的明文 API key 迁移到 DPAPI 的 agent.key");
+        }
+        Ok(SealKind::Plaintext) => {
+            // 非 Windows：没有系统保护，保留原有明文路径，设置页会明确显示 file。
+            // 若项目是从 Windows 复制来的，残留的 agent.key 解不开且会挡住 provider，
+            // 这里把它删掉；它本来就不是当前平台能用的密钥。
+            if secret::api_key_file_exists(data_dir) {
+                if let Err(error) = secret::delete_api_key(data_dir) {
+                    tracing::warn!(%error, "迁移 API key 时删除不可用的 agent.key 失败");
+                }
+            }
+        }
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "迁移 API key 失败，保留明文配置");
+        }
+    }
 }
 
 fn config_path(data_dir: &Path) -> PathBuf {
@@ -364,8 +477,29 @@ mod tests {
         let view = write(dir.path(), &patch).expect("write key");
         assert!(view.api_key_present, "只回存在性");
         let text = fs::read_to_string(config_path(dir.path())).expect("read back");
-        assert!(text.contains("sk-live-secret"), "trim 后写入文件");
-        assert!(!text.contains("sk-live-secret  "), "写入前去掉尾部空白");
+        #[cfg(windows)]
+        {
+            assert_eq!(view.api_key_storage, ApiKeyStorage::Dpapi);
+            assert!(
+                !text.contains("sk-live-secret"),
+                "Windows 上 apiKey 必须从 agent.json 删除"
+            );
+            assert!(
+                secret::api_key_file_exists(dir.path()),
+                "密钥必须写进 DPAPI 文件"
+            );
+            assert_eq!(
+                secret::read_api_key(dir.path()).expect("解密钥").as_deref(),
+                Some("sk-live-secret"),
+                "trim 后写入密钥"
+            );
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(view.api_key_storage, ApiKeyStorage::File);
+            assert!(text.contains("sk-live-secret"), "trim 后写入文件");
+            assert!(!text.contains("sk-live-secret  "), "写入前去掉尾部空白");
+        }
 
         let clear = HostSettingsPatch {
             api_key: Some(String::new()),
@@ -378,6 +512,37 @@ mod tests {
                 .expect("read back")
                 .contains("sk-live-secret"),
             "空串必须删除 apiKey，而不是写成 null/空串"
+        );
+        assert!(
+            !secret::api_key_file_exists(dir.path()),
+            "清除必须删密钥文件"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn startup_migration_moves_plaintext_key_to_dpapi() {
+        let dir = TempDir::new("settings-migrate-key");
+        let path = config_path(dir.path());
+        fs::write(
+            &path,
+            r#"{"provider":"openai","apiKey":"legacy-secret","model":"m"}"#,
+        )
+        .expect("seed plaintext");
+        migrate_legacy_api_key(dir.path());
+
+        let text = fs::read_to_string(&path).expect("read migrated config");
+        assert!(!text.contains("legacy-secret"), "迁移后不能留明文");
+        assert!(text.contains("\"model\": \"m\""), "其它字段必须保留");
+        assert!(
+            secret::api_key_file_exists(dir.path()),
+            "必须生成 agent.key"
+        );
+        assert_eq!(
+            secret::read_api_key(dir.path())
+                .expect("read migrated key")
+                .as_deref(),
+            Some("legacy-secret")
         );
     }
 

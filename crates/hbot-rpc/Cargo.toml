@@ -38,3 +38,11 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net"
 tokio-tungstenite = { workspace = true }
 # `tests/config_warnings.rs` 需要一个能写进内存的 fmt 订阅者来断言"告警有没有打出来"。
 tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# 只在 Windows 上启用的 DPAPI（`app/secret.rs`）。复用 workspace 已有的 windows-sys，
+# 不引入 keyring/openssl；Linux/macOS 走显式明文回退，编译期不碰这些符号。
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }

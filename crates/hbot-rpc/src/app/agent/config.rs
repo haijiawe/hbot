@@ -25,6 +25,8 @@ use std::sync::{Mutex, OnceLock};
 use hbot_agent::provider::LlmProvider;
 use hbot_core::{HbotError, SandboxMode};
 
+use crate::app::secret;
+
 /// 基础 URL 的环境变量名。
 pub const ENV_BASE_URL: &str = "HBOT_LLM_BASE_URL";
 /// API key 的环境变量名。
@@ -68,7 +70,17 @@ impl ProviderConfig {
         let file = read_file_config(data_dir)?;
 
         let base_url = pick(get_env, ENV_BASE_URL, file.base_url);
-        let api_key = pick(get_env, ENV_API_KEY, file.api_key).unwrap_or_default();
+        let env_api_key = get_env(ENV_API_KEY)
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        let api_key = match env_api_key {
+            Some(key) => key,
+            None if secret::api_key_file_exists(data_dir) => {
+                // 文件存在就必须解开；失败不能退回明文（那会把“加密失败”伪装成没配置）。
+                secret::read_api_key(data_dir)?.unwrap_or_default()
+            }
+            None => file.api_key.unwrap_or_default(),
+        };
         let model = pick(get_env, ENV_MODEL, file.model);
 
         let (Some(base_url), Some(model)) = (base_url, model) else {
@@ -649,6 +661,59 @@ mod tests {
         assert_eq!(config.base_url(), "http://127.0.0.1:8080/v1");
         assert_eq!(config.max_steps(), hbot_agent::DEFAULT_MAX_STEPS);
         assert!(config.api_key().is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn secret_file_api_key_wins_over_legacy_plaintext() {
+        let dir = TempDir::new("agent-config-secret");
+        std::fs::write(
+            dir.path().join(CONFIG_FILE),
+            r#"{"baseUrl":"http://127.0.0.1:8080/v1","apiKey":"legacy-plaintext","model":"local-model"}"#,
+        )
+        .expect("写配置");
+        secret::write_api_key(dir.path(), "sk-sealed-123").expect("写密钥文件");
+
+        let config = ProviderConfig::resolve_with(dir.path(), &empty_env()).expect("密钥配置可用");
+        assert_eq!(config.api_key(), "sk-sealed-123");
+        assert_eq!(config.model(), "local-model");
+    }
+
+    #[test]
+    fn environment_key_wins_over_secret_file() {
+        let dir = TempDir::new("agent-config-env-key");
+        std::fs::write(
+            dir.path().join(CONFIG_FILE),
+            r#"{"baseUrl":"http://127.0.0.1:8080/v1","model":"local-model"}"#,
+        )
+        .expect("写配置");
+        secret::write_api_key(dir.path(), "sk-sealed-123").expect("写密钥文件");
+        let env = env_of(&[(ENV_API_KEY, "sk-env-456")]);
+
+        let config = ProviderConfig::resolve_with(dir.path(), &env).expect("环境变量配置可用");
+        assert_eq!(config.api_key(), "sk-env-456");
+    }
+
+    #[test]
+    fn secret_file_that_cannot_be_unsealed_is_an_error_not_a_silent_fallback() {
+        let dir = TempDir::new("agent-config-secret-broken");
+        std::fs::write(
+            dir.path().join(CONFIG_FILE),
+            r#"{"baseUrl":"http://127.0.0.1:8080/v1","apiKey":"legacy-plaintext","model":"local-model"}"#,
+        )
+        .expect("写配置");
+        let path = secret::api_key_path(dir.path());
+        std::fs::create_dir_all(path.parent().expect("有父目录")).expect("建目录");
+        std::fs::write(&path, b"not-a-dpapi-blob").expect("写坏密钥");
+
+        let error =
+            ProviderConfig::resolve_with(dir.path(), &empty_env()).expect_err("坏密钥必须报错");
+        assert!(
+            error.to_string().contains("agent.key")
+                || error.to_string().contains("解密")
+                || error.to_string().contains("DPAPI"),
+            "错误必须指向 agent.key/解密，不能退回明文：{error}"
+        );
     }
 
     #[test]

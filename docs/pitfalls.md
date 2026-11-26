@@ -1277,3 +1277,41 @@ Windows Update 替换 `ntdll` / `kernel32` / `cmd.exe` 后挂起重启；但
 - `ipc-mock` 有分支不等于桌面端有分支；两边都要有测试钉 wire 形状（见
   `apps/web/src/lib/ipc-tauri.agent-sessions.test.ts`）。
 - 验收清单里加一条“在真实 Tauri 窗口里看列表/按钮是否真的变化”，不要只在浏览器 mock 上点。
+
+## 171. DPAPI 的 entropy 不是字符串：scope 必须原样按字节喂，且密文前要有 magic
+
+`secret::seal` 的 entropy 是任意字节串，不是 UTF-16 字符串。若把 scope 的 UTF-8
+再“转宽字符”喂进去，API key 与会话文件看起来都能加解密，但换一个 scope 也照样能解——
+分隔失效，两个文件可以互换。实现里 `scope_entropy()` 直接 `scope.as_bytes().to_vec()`；
+改它之前先问“为什么 API key 和会话要分开”。
+
+落盘格式也不能靠“能不能 parse 成 JSON”来猜：DPAPI 输出是随机字节，坏 JSON 与密文
+无法区分。API key 文件用 `HBOT-SECRET-DPAPI-V1\0`，会话文件用
+`HBOT-SESSION-DPAPI-V1\0`，先认 magic 再解密，错误信息才对得上。
+
+## 172. 会话文件一旦加密，`load` / `view` / 迁移三条读取路径必须同时改
+
+`SessionState::persist` 改成 DPAPI 密封后，`SessionRegistry::load` 和 `view` 里
+原来的 `read_to_string + from_str` 会把密文当坏 JSON，表现为“重启后会话全没了”。
+两个入口都必须走 `decode_session`。`load` 还要在 `was_encrypted == false` 时调
+`persist_current()` 把旧明文重写成密文；只读不迁等于旧文件永远留在盘上。
+
+回归测试 `persisted_session_round_trips_history_tools_and_title` 与
+`legacy_plaintext_session_is_migrated_on_load` 同时钉住“能读回来”和“盘上不是明文”。
+
+## 173. `agent.json` 的明文 key 迁移必须发生在 provider 读取之前
+
+`ProviderConfig::resolve_with` 现在优先读 `agent.key`；如果启动时没先跑
+`settings::migrate_legacy_api_key`，旧项目会表现为“明明配置过 key，却报没有 key”，
+用户会以为设置丢了。`AppState::open` 在 `ensure_data_dir_gitignored` 之后、打开 store
+之前调用迁移；迁移失败只告警，不能把项目启动拦住。
+
+## 174. 系统密钥保护失败时宁可报错，不能悄悄回退明文
+
+`write_api_key` 加密失败直接返回错误；`settings::write` 这时不会把 key 写回
+`agent.json`。`ProviderConfig` 看到 `agent.key` 存在但解不开也当场报错，不会退回
+同目录的明文 key。非 Windows 是另一条明确路径：`write_api_key` 返回 `Plaintext`，
+设置页显示 `apiKeyStorage: "file"` 并写“无系统密钥保护”，不是假加密。
+
+规则：任何“加密失败 → 用明文顶上”的分支都等于把保护静默降级；要降级必须让
+`HostSettingsView.apiKeyStorage` 与 UI 文案同时说清。

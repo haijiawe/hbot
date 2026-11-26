@@ -414,6 +414,20 @@ pub struct AgentSessionView {
     pub tools: Vec<ToolCall>,
 }
 
+/// API key 当前实际从哪儿来（设置页只读事实，不猜）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ApiKeyStorage {
+    /// 没有可用的 key。
+    Missing,
+    /// 环境变量 `HBOT_LLM_API_KEY`（优先级最高；文件里的值被覆盖）。
+    Env,
+    /// Windows DPAPI 加密的 `agent.key`（只有当前 Windows 用户能解密）。
+    Dpapi,
+    /// 当前平台没有系统密钥保护，明文保存在 `agent.json`。
+    File,
+}
+
 /// 宿主模型/沙箱设置的只读视图（`settings_get` 的 `data`）。
 ///
 /// 这是 `<data_dir>/agent.json` 的**安全投影**：`apiKey` 只返回“是否存在”，
@@ -436,8 +450,10 @@ pub struct HostSettingsView {
     pub sandbox: String,
     /// 命令白名单（空数组 = 一个都不许）。
     pub allowed_programs: Vec<String>,
-    /// `apiKey` 是否已配置（环境变量或 `agent.json` 任一存在）；不返回密钥本身。
+    /// `apiKey` 是否已配置（环境变量、DPAPI 文件或 `agent.json` 任一存在）；不返回密钥本身。
     pub api_key_present: bool,
+    /// key 的实际来源；`file` 表示当前平台没有系统级保护，页面必须明确提示。
+    pub api_key_storage: ApiKeyStorage,
     /// 当前进程里会覆盖 `agent.json` 的环境变量名；只列名字，不列值。
     pub env_overrides: Vec<String>,
     /// 文件里存在但当前无法解释的值（设置页据此提示，不替用户改文件）。
@@ -448,7 +464,9 @@ pub struct HostSettingsView {
 ///
 /// 全部是 `Option`：`None` = 这次不改该字段。`apiKey` 是**只写**字段：可以写入
 /// 新的密钥，空字符串表示删除文件里的密钥；读取永远只返回
-/// [`HostSettingsView::api_key_present`]，不回显值。
+/// [`HostSettingsView::api_key_present`] 与 [`HostSettingsView::api_key_storage`]，
+/// 不回显值。Windows 上写入 DPAPI 的 `agent.key`；非 Windows 没有系统密钥保护，
+/// 会明确退回 `agent.json` 明文。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HostSettingsPatch {

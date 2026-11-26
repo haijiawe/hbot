@@ -15,7 +15,7 @@ use ts_rs::{Config, TS};
 use super::{GeneratedFile, HEADER, INDEX_FILE, TsGenError};
 use crate::dto::{
     AdapterView, AgentSessionMessage, AgentSessionMessageRole, AgentSessionSummary,
-    AgentSessionView, AgentTurnState, ApiError, AppInfo, BotPersona, BotProfileView,
+    AgentSessionView, AgentTurnState, ApiError, ApiKeyStorage, AppInfo, BotPersona, BotProfileView,
     BotRuntimeView, BotSummary, Command, ConversationSummary, DebugBreakpoint, DebugScope,
     DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing,
     EditFile, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
@@ -123,8 +123,8 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
     // 宿主级设备设置（`device_settings_get` / `device_settings_set` 的载荷）。
     export!(DeviceSettings);
     // 宿主模型/沙箱设置（`settings_get` / `settings_set` 的载荷）。
-    // `HostSettingsView` 是安全投影（密钥只给存在性），`HostSettingsPatch` 是写入口。
-    export!(HostSettingsView, HostSettingsPatch);
+    // `HostSettingsView` 是安全投影（密钥只给存在性与来源），`HostSettingsPatch` 是写入口。
+    export!(HostSettingsView, HostSettingsPatch, ApiKeyStorage);
     // 回放报告（`replay_run` 的载荷）：UI 按 entries 渲染逐条对照。
     export!(ReplayReport, ReplayEntry, ReplayReplyChange);
     // 夹具（replay_save_fixture / fixture_run 的载荷）：导出与重跑，不查库。
