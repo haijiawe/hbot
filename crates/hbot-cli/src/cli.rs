@@ -49,9 +49,18 @@ pub struct ServeArgs {
     /// 认证 token；不给则读 `HBOT_TOKEN`，再不给则随机生成。**不会打印**。
     #[arg(long)]
     pub token: Option<String>,
-    /// 数据目录（当前仅记录到日志，AppInfo 仍用默认目录）。
+    /// 数据目录（`hbot.db` / `bot_sql/` / 日志都落在这里）。
+    ///
+    /// 给了 `--project` 而没给这一条时，默认是 `<project>/.hbot`：一个项目一个库，
+    /// 不把别的项目的消息、KV、作业混进来。
     #[arg(long)]
     pub data_dir: Option<PathBuf>,
+    /// 启动时就打开的项目目录；不给则只起 RPC，等客户端发 `project_open`。
+    ///
+    /// 这是“项目 runtime 进程”的入口：宿主为每个项目 spawn 一个 `hbot serve --project`，
+    /// 每个进程只碰自己的项目根与自己的 `<project>/.hbot/hbot.db`。
+    #[arg(long)]
+    pub project: Option<PathBuf>,
     /// 允许的 `Origin`；可重复。为空表示只接受无 `Origin` 的本地客户端。
     #[arg(long = "origin")]
     pub origins: Vec<String>,

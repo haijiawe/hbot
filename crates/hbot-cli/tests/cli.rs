@@ -150,6 +150,50 @@ fn serve_plan_carries_bind_token_and_origins() {
 }
 
 #[test]
+fn serve_project_defaults_its_data_dir_to_the_project_folder() {
+    let project = temp_project("serve-project");
+    let cli = Cli::parse_from([
+        "hbot",
+        "serve",
+        "--project",
+        project.to_str().expect("路径是 UTF-8"),
+    ]);
+    let Command::Serve(args) = cli.command else {
+        panic!("应是 serve 子命令");
+    };
+
+    let plan = ServePlan::from_args(args);
+    assert_eq!(plan.project.as_deref(), Some(project.as_path()));
+    assert_eq!(
+        plan.resolve_data_dir(),
+        project.join(".hbot"),
+        "一个项目一个库：默认落在 <project>/.hbot"
+    );
+}
+
+#[test]
+fn explicit_data_dir_wins_over_the_project_folder() {
+    let cli = Cli::parse_from([
+        "hbot",
+        "serve",
+        "--project",
+        "D:/bots/a",
+        "--data-dir",
+        "D:/shared-data",
+    ]);
+    let Command::Serve(args) = cli.command else {
+        panic!("应是 serve 子命令");
+    };
+
+    let plan = ServePlan::from_args(args);
+    assert_eq!(
+        plan.resolve_data_dir(),
+        PathBuf::from("D:/shared-data"),
+        "--data-dir 是显式覆盖，不能悄悄改道"
+    );
+}
+
+#[test]
 fn check_args_parse_project_dir() {
     let cli = Cli::parse_from(["hbot", "check", "C:\\projects\\demo"]);
     let Command::Check(args) = cli.command else {

@@ -87,8 +87,10 @@ pub struct ServePlan {
     pub bind: SocketAddr,
     /// token 来源。
     pub token: TokenSource,
-    /// 数据目录（当前仅日志记录）。
+    /// 数据目录；`None` 时按 `project` 推导（见 [`ServePlan::resolve_data_dir`]）。
     pub data_dir: Option<PathBuf>,
+    /// 启动时打开的项目根；`None` 表示只起 RPC。
+    pub project: Option<PathBuf>,
     /// `Origin` 白名单。
     pub origins: Vec<String>,
     /// 用户是否确认「TLS 由前置反向代理终结」。
@@ -102,9 +104,25 @@ impl ServePlan {
             bind: args.bind,
             token: resolve_token(args.token, token_from_env()),
             data_dir: args.data_dir,
+            project: args.project,
             origins: args.origins,
             allow_remote: args.allow_remote,
         }
+    }
+
+    /// 实际使用的数据目录。
+    ///
+    /// 优先级：`--data-dir` > `<project>/.hbot` > 应用默认数据目录。
+    /// 第二条是“项目自包含”：项目库、`bot_sql/`、日志都跟着项目文件夹走，
+    /// 不落到全局 `<data_dir>/hbot.db` 里和别的项目混在一起。
+    pub fn resolve_data_dir(&self) -> PathBuf {
+        if let Some(path) = &self.data_dir {
+            return path.clone();
+        }
+        if let Some(project) = &self.project {
+            return project.join(".hbot");
+        }
+        default_data_dir()
     }
 
     /// 转成传输层配置。
@@ -166,13 +184,20 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
 
     let server = WsServer::new(plan.ws_config());
 
+    // `--project` 的语义是“打开一个已经存在的项目”，不是“顺手创建一个目录”。
+    // 如果先让 `AppState::open` 去 create `<project>/.hbot`，不存在的路径会被连同
+    // 项目目录一起造出来，后面的 `open_project` 反而会成功——这是静默创建，不是
+    // 用户要的。先把存在性钉死。
+    if let Some(project) = &plan.project {
+        if !project.is_dir() {
+            anyhow::bail!("项目目录不存在或不是目录：{}", project.display());
+        }
+    }
+
     // 真实应用状态：`hbot serve` 与桌面壳用**同一套** `Dispatcher::with_state`
     // （`docs/02-architecture.md` §2 的"一个组合根"）——后台能做的事，桌面不需要
     // 另写一遍，反之亦然。
-    let data_dir = match plan.data_dir.clone() {
-        Some(path) => path,
-        None => default_data_dir(),
-    };
+    let data_dir = plan.resolve_data_dir();
     point("plan_ready", "");
     let state = hbot_rpc::AppState::open(
         &data_dir,
@@ -180,6 +205,15 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
         Arc::new(hbot_rpc::app::ids::UuidIds),
     )
     .context("打开应用状态失败")?;
+
+    // 项目 runtime 进程：库已经落在项目自己的 `.hbot/`，再把工作区切到项目根。
+    // 没有 `--project` 时保持旧行为（等客户端 `project_open`）。
+    if let Some(project) = &plan.project {
+        state
+            .open_project(project)
+            .await
+            .with_context(|| format!("打开项目失败：{}", project.display()))?;
+    }
 
     // 留一份 `Arc` 给收尾用：`Dispatcher` 拿走之后还要能调 `AppState::shutdown()`，
     // 否则 Ctrl-C 只能关掉 WS，bot 的 `onStop` 永远不会跑。
@@ -211,11 +245,12 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
         addr = %handle.addr(),
         pid,
         token = plan.token.describe(),
-        data_dir = plan
-            .data_dir
+        data_dir = data_dir.display().to_string(),
+        project = plan
+            .project
             .as_ref()
             .map(|path| path.display().to_string())
-            .unwrap_or_else(|| "<default>".to_owned()),
+            .unwrap_or_else(|| "<open-by-client>".to_owned()),
         "hbot serve 已就绪"
     );
     point("serve_log_ready", "");
