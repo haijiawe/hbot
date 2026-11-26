@@ -19,6 +19,7 @@ import {
   publishRelease,
   rollbackRelease,
   setBotProfile,
+  setStudioSurface,
 } from '../../lib/hub-api'
 import type { BotProfileConfig, StudioProjectBotView } from '../../generated'
 import type { HostSettingsView, ReleaseView, StudioProjectView } from '../../lib/ipc'
@@ -1141,7 +1142,14 @@ export function StudioProjectPage({
     setSnapshot(null)
     void getStudioProject()
       .then((next) => {
-        if (active) setSnapshot(next)
+        if (!active) return
+        setSnapshot(next)
+        // 上次停留的工作面来自项目文件；只有合法值才切，避免损坏文件把页面带到未知面。
+        const saved = next.surface
+        if (SURFACES.some((item) => item.key === saved)) {
+          setSurfaceState(saved as StudioSurface)
+          onSurface(saved as StudioSurface)
+        }
       })
       .catch(() => {
         // 聚合快照只是加速首屏；失败时回落到 store 的即时数据，不让项目页变红。
@@ -1164,6 +1172,8 @@ export function StudioProjectPage({
   function choose(next: StudioSurface): void {
     setSurfaceState(next)
     onSurface(next)
+    // 记录工作面属于 UI 便利，写失败不拦用户切换；下一次打开项目会回到旧位置。
+    void setStudioSurface(next, snapshot?.studioHash ?? null).catch(() => undefined)
   }
 
   return (

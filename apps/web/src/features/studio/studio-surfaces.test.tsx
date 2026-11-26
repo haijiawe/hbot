@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ManifestView } from '../../lib/bot-manifest'
 import type { ReleaseView } from '../../lib/ipc'
-import { getBotProfile, getStudioProject, listReleases, setBotProfile } from '../../lib/hub-api'
+import { getBotProfile, getStudioProject, listReleases, setBotProfile, setStudioSurface } from '../../lib/hub-api'
 import { useAgentStore } from '../../stores/agent-store'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
@@ -91,8 +91,15 @@ vi.mock('../../lib/hub-api', async (importOriginal) => {
           },
         },
       ],
+      surface: 'workbench',
+      studioHash: 'studio-1',
+      studioError: null,
     })),
     setBotPersona: vi.fn(async () => profile),
+    setStudioSurface: vi.fn(async (surface: string) => ({
+      surface,
+      studioHash: `studio-${surface}`,
+    })),
     listReleases: vi.fn(async () => []),
   }
 })
@@ -246,6 +253,26 @@ describe('工坊工作面', () => {
     expect(screen.getByText('3.5%')).toBeTruthy()
     expect(screen.getByText('队列')).toBeTruthy()
     expect(screen.getByText(/运行中/)).toBeTruthy()
+  })
+
+  it('切工作面时把选择写回项目，而不是只留在本地 state', async () => {
+    vi.mocked(setStudioSurface).mockClear()
+    const onSurface = vi.fn()
+    render(
+      <StudioProjectPage
+        surface="workbench"
+        onSurface={onSurface}
+        onOpenCode={() => undefined}
+        onStudioHome={() => undefined}
+      />,
+    )
+
+    await waitFor(() => expect(screen.getByText('宿主 PID')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: /发布/ }))
+
+    expect(onSurface).toHaveBeenCalledWith('release')
+    await waitFor(() => expect(vi.mocked(setStudioSurface)).toHaveBeenCalledOnce())
+    expect(vi.mocked(setStudioSurface).mock.calls[0]).toEqual(['release', 'studio-1'])
   })
 
   it('写回人设读取当前清单哈希，并把角色真实字段交给命令', async () => {

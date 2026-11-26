@@ -90,6 +90,7 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 - `StudioProjectView` 扩到 brief/success/version/channels/limits/policy/surface。
 - `studio_surface_set` 持久化；8 个 surface 从“只读派生”变“可编辑状态”。
 - 迁移：旧项目从 manifest/文件推导一次，之后以持久化状态为准。
+- **进度（2026-11-27）**：`surface` 已持久化到 `.hbot/studio.json`（`studio_surface_set`，未知值 -32002、`baseHash` 冲突 -32003、未知字段保留、损坏文件回落 `workbench` 并带 `studioError`）；项目页切换工作面即写回，打开项目时恢复上次工作面。brief/success/version/channels/limits/policy 仍是只读派生。
 
 ### M3（任务 #106）平台、知识、评测与 Agent 账本
 

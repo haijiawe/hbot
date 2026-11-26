@@ -375,6 +375,19 @@ pub enum Command {
     /// 清单摘要、Bot 摘要与运行态。没有打开项目时 `-32002`。
     StudioProject,
 
+    /// 写工坊当前工作面（`studio_surface_set`）。
+    ///
+    /// 只写 `.hbot/studio.json` 的 `surface`，保留未知字段；合法值见
+    /// `app::studio_state::SURFACES`。`baseHash` 不匹配时 `-32003`，未知值 `-32002`。
+    StudioSurfaceSet {
+        /// 工作面 id：`blueprint` / `workbench` / `capability` / `orchestration` /
+        /// `evaluation` / `release` / `observe` / `engineering`。
+        surface: String,
+        /// 期望的 `.hbot/studio.json` 内容哈希；`None` 表示不检查。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
     /// 发布一个本地版本（`release_publish`）。
     ///
     /// 校验清单、入口和 Bot 登记后，把源文件（不含 `bots.json` 等配置与密钥）复制到
@@ -674,6 +687,7 @@ impl Command {
             Self::HostProcess => "host_process",
             Self::InspectionSnapshot => "inspection_snapshot",
             Self::StudioProject => "studio_project",
+            Self::StudioSurfaceSet { .. } => "studio_surface_set",
             Self::ReleasePublish => "release_publish",
             Self::ReleaseList => "release_list",
             Self::ReleaseRollback { .. } => "release_rollback",

@@ -511,6 +511,9 @@ function mockBotRuntime(): BotRuntimeView {
 const mockReleases: ReleaseView[] = []
 const mockReleaseArtifacts = new Map<string, Map<string, string>>()
 
+/** mock 的工坊工作面；真机写 `.hbot/studio.json`，这里只留内存。 */
+let mockSurface = 'workbench'
+
 function mockStudioProject(): StudioProjectView {
   const runtime = mockBotRuntime()
   return {
@@ -525,6 +528,9 @@ function mockStudioProject(): StudioProjectView {
     },
     manifestError: null,
     bots: [{ summary: mockBotSummary(), runtime }],
+    surface: mockSurface,
+    studioHash: `mock-studio-${mockSurface}`,
+    studioError: null,
   }
 }
 
@@ -1362,6 +1368,10 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
     // 工坊项目聚合：mock 的项目只有一套演示文件，所以这里从同一份 FILES / bot 状态拼。
     case 'studio_project':
       return mockStudioProject()
+
+    case 'studio_surface_set':
+      mockSurface = command.surface
+      return { surface: mockSurface, studioHash: `mock-studio-${mockSurface}` }
 
     case 'release_list':
       return [...mockReleases]

@@ -278,7 +278,16 @@ persona: BotPersona,
 /**
  * 期望的 `hbot.json` 内容哈希；`None` 表示使用已记住的哈希。
  */
-baseHash: string | null, } | { "type": "host_process" } | { "type": "adapter_list" } | { "type": "inspection_snapshot" } | { "type": "studio_project" } | { "type": "release_publish" } | { "type": "release_list" } | { "type": "release_rollback", 
+baseHash: string | null, } | { "type": "host_process" } | { "type": "adapter_list" } | { "type": "inspection_snapshot" } | { "type": "studio_project" } | { "type": "studio_surface_set", 
+/**
+ * 工作面 id：`blueprint` / `workbench` / `capability` / `orchestration` /
+ * `evaluation` / `release` / `observe` / `engineering`。
+ */
+surface: string, 
+/**
+ * 期望的 `.hbot/studio.json` 内容哈希；`None` 表示不检查。
+ */
+baseHash: string | null, } | { "type": "release_publish" } | { "type": "release_list" } | { "type": "release_rollback", 
 /**
  * 版本号（`v1`、`v2`……）。
  */

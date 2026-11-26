@@ -49,6 +49,7 @@ pub mod search;
 pub mod secret;
 pub mod settings;
 pub mod state;
+pub mod studio_state;
 
 #[cfg(test)]
 pub mod test_support;

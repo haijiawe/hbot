@@ -24,6 +24,7 @@ import type {
   InspectionSnapshot,
   ReleaseView,
   StudioProjectView,
+  StudioSurfaceView,
 } from './ipc'
 import { dispatch } from './ipc'
 
@@ -125,6 +126,14 @@ export function setInspectionAlert(
 /** 工坊项目页的聚合快照：项目根 / 文件数 / 清单摘要 / Bot 摘要 + 运行态。 */
 export function getStudioProject(): Promise<StudioProjectView> {
   return dispatch({ type: 'studio_project' })
+}
+
+/** 记住工坊当前工作面（写 `.hbot/studio.json`）；未知值会被后端拒绝。 */
+export function setStudioSurface(
+  surface: string,
+  baseHash: string | null = null,
+): Promise<StudioSurfaceView> {
+  return dispatch({ type: 'studio_surface_set', surface, baseHash })
 }
 
 /** 本地发布版本列表（从新到旧）；不是远端发布。 */

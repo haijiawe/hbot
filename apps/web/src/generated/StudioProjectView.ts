@@ -34,4 +34,16 @@ manifestError: string | null,
 /**
  * 当前项目的 Bot 摘要 + 运行态，一条一个对象，UI 不必再逐 Bot 拉取。
  */
-bots: Array<StudioProjectBotView>, };
+bots: Array<StudioProjectBotView>, 
+/**
+ * 上次在工坊里停留的工作面（`.hbot/studio.json` 持久化）；没有记录时为 `workbench`。
+ */
+surface: string, 
+/**
+ * 工作室状态文件的内容哈希；写 `studio_surface_set` 时作为 `baseHash`。
+ */
+studioHash: string | null, 
+/**
+ * 工作室状态文件读取错误；没有文件或成功时为 `null`。
+ */
+studioError: string | null, };

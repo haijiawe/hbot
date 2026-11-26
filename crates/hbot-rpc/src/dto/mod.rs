@@ -30,7 +30,7 @@
 //! # 命令 → `data` 形状
 //!
 //! [`Command`] 的返回值统一是 `Response::Ok { data }`；`data` 为空时是 `null`。
-//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。60 条命令都已落地
+//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。61 条命令都已落地
 //! （`crates/hbot-rpc/src/app/commands/`）；**加字段/改形状必须同时改这一行**，
 //! 否则 UI 侧看到的就只是生成物，而这份"唯一真源"会悄悄说谎。
 //!
@@ -74,7 +74,8 @@
 //! | `AdapterList` | `Vec<`[`AdapterView`]`>`（当前项目每个 bot 一条；`connected` 来自适配器自报，`null` = 该平台没有连接概念） |
 //! | `InspectionSnapshot` | [`InspectionSnapshot`]（只读聚合：运行态 + 最近 200 条日志的错误/警告计数 + 确认/静默状态；不派发恢复） |
 //! | `InspectionAlertSet` | `null`（确认/静默写入 `inspection_alert_states`；`clear` 清掉两者） |
-//! | `StudioProject` | [`StudioProjectView`]（项目根 / 文件数 / 清单摘要 / Bot 摘要 + 运行态） |
+//! | `StudioProject` | [`StudioProjectView`]（项目根 / 文件数 / 清单摘要 / Bot 摘要 + 运行态 + 上次工作面） |
+//! | `StudioSurfaceSet` | [`StudioSurfaceView`]（只写 `.hbot/studio.json` 的 `surface`；未知值 `-32002`，`baseHash` 冲突 `-32003`） |
 //! | `ReleasePublish` | [`ReleaseView`]（本地版本库；不推送远端，运行中的 Bot 不能发布） |
 //! | `ReleaseList` | `Vec<`[`ReleaseView`]`>`（本地版本，从新到旧） |
 //! | `ReleaseRollback` | [`ReleaseView`]（校验哈希后写回项目，不删除制品外文件） |
@@ -111,6 +112,6 @@ pub use common::{
     InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, LogLevel,
     ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport,
     Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
-    StudioManifestView, StudioProjectBotView, StudioProjectView, WaitView,
+    StudioManifestView, StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
 };
 pub use event::{AgentTurnState, Event};

@@ -161,6 +161,10 @@ impl Dispatcher {
                 crate::app::commands::inspection::handle(state, command).await
             }
             Command::StudioProject => crate::app::releases::project(state).await,
+            Command::StudioSurfaceSet { surface, base_hash } => {
+                crate::app::releases::set_surface(state, surface.to_owned(), base_hash.clone())
+                    .await
+            }
             Command::ReleasePublish => crate::app::releases::publish(state).await,
             Command::ReleaseList => crate::app::releases::list(state),
             Command::ReleaseRollback { version } => crate::app::releases::rollback(state, version),
@@ -459,6 +463,10 @@ mod tests {
                 bot_id: parse(BOT),
                 path: ".hbot/fixtures/a.json".to_owned(),
             },
+            Command::StudioSurfaceSet {
+                surface: "workbench".to_owned(),
+                base_hash: None,
+            },
         ]
     }
 
@@ -467,7 +475,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            47,
+            48,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

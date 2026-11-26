@@ -432,6 +432,22 @@ pub struct StudioProjectView {
     pub manifest_error: Option<String>,
     /// 当前项目的 Bot 摘要 + 运行态，一条一个对象，UI 不必再逐 Bot 拉取。
     pub bots: Vec<StudioProjectBotView>,
+    /// 上次在工坊里停留的工作面（`.hbot/studio.json` 持久化）；没有记录时为 `workbench`。
+    pub surface: String,
+    /// 工作室状态文件的内容哈希；写 `studio_surface_set` 时作为 `baseHash`。
+    pub studio_hash: Option<String>,
+    /// 工作室状态文件读取错误；没有文件或成功时为 `null`。
+    pub studio_error: Option<String>,
+}
+
+/// `studio_surface_set` 的返回：写入后的工作面与文件哈希。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioSurfaceView {
+    /// 规范化后的工作面 id。
+    pub surface: String,
+    /// 写入后的 `.hbot/studio.json` 内容哈希；用于下一次写回的冲突检测。
+    pub studio_hash: String,
 }
 
 /// `StudioProjectView` 里的清单摘要。

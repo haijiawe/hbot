@@ -28,8 +28,10 @@ use serde::{Deserialize, Serialize};
 use crate::app::AppState;
 use crate::app::commands::bots::collect_summaries;
 use crate::app::runtime::config::DeclaredBot;
+use crate::app::studio_state;
 use crate::dto::{
     ReleaseView, Response, StudioManifestView, StudioProjectBotView, StudioProjectView,
+    StudioSurfaceView,
 };
 
 /// `bots.json` 指纹只投射登记身份，不投射凭据。
@@ -77,6 +79,7 @@ pub async fn project(state: &AppState) -> Response {
         Ok(count) => count,
         Err(error) => return failed(error),
     };
+    let studio = studio_state::read(&root);
     let manifest_path = root.join(hbot_code::manifest::MANIFEST_FILE);
     let manifest = match hbot_code::manifest::load(&root) {
         Ok(manifest) => {
@@ -103,6 +106,9 @@ pub async fn project(state: &AppState) -> Response {
                 "manifest": null,
                 "manifestError": error.to_string(),
                 "bots": [],
+                "surface": studio.surface,
+                "studioHash": studio.hash,
+                "studioError": studio.error,
             }));
         }
     };
@@ -129,8 +135,63 @@ pub async fn project(state: &AppState) -> Response {
         manifest,
         manifest_error,
         bots,
+        surface: studio.surface,
+        studio_hash: studio.hash,
+        studio_error: studio.error,
     };
     json_ok(view)
+}
+
+/// 写工坊当前工作面（`studio_surface_set`）。
+///
+/// 只写 `.hbot/studio.json` 的 `surface`；保留未知字段。`baseHash` 非空时由 workspace
+/// 做乐观并发校验，外部改过就 `-32003`，不覆盖。
+pub async fn set_surface(state: &AppState, surface: String, base_hash: Option<String>) -> Response {
+    let surface = match studio_state::normalize_surface(&surface) {
+        Ok(surface) => surface,
+        Err(error) => return failed(error),
+    };
+    let Some(root) = state.project_root() else {
+        return failed(HbotError::invalid(
+            "没有打开的项目：工坊工作面只能写进当前项目",
+        ));
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let write_surface = surface.clone();
+    let written = state
+        .blocking(move || -> Result<String, HbotError> {
+            let path = root.join(studio_state::STUDIO_FILE);
+            let existing = match std::fs::read(&path) {
+                Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    serde_json::Value::Null
+                }
+                Err(error) => {
+                    return Err(HbotError::invalid(format!(
+                        "读取 {} 失败：{error}",
+                        studio_state::STUDIO_FILE
+                    )));
+                }
+            };
+            let text = studio_state::with_surface(&existing, &write_surface)?;
+            let written = workspace.write_file(
+                Path::new(studio_state::STUDIO_FILE),
+                &text,
+                base_hash.as_deref(),
+            )?;
+            Ok(written.hash)
+        })
+        .await;
+    match written {
+        Ok(studio_hash) => json_ok(StudioSurfaceView {
+            surface,
+            studio_hash,
+        }),
+        Err(error) => failed(error),
+    }
 }
 
 /// 发布当前项目（`release_publish`）。

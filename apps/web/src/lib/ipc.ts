@@ -51,6 +51,7 @@ import type {
   SavedFixture as SavedFixtureDto,
   StepKind as StepKindDto,
   StudioProjectView as StudioProjectViewDto,
+  StudioSurfaceView as StudioSurfaceViewDto,
   WaitView as WaitViewDto,
 } from '../generated'
 import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tauri'
@@ -157,6 +158,9 @@ export type InspectionSnapshot = InspectionSnapshotDto
 
 /** 工坊项目页的聚合读模型（`studio_project` 的 `data`；生成物，勿手改）。 */
 export type StudioProjectView = StudioProjectViewDto
+
+/** 写入后的工坊工作面与文件哈希（`studio_surface_set` 的 `data`）。 */
+export type StudioSurfaceView = StudioSurfaceViewDto
 
 /** 本地发布版本（`release_*` 的 `data`；不是远端发布记录）。 */
 export type ReleaseView = ReleaseViewDto
@@ -367,6 +371,11 @@ export interface CommandInputs {
   }
   /** 读工坊项目聚合快照（wire `studio_project`）；没有打开项目时 -32002。 */
   studio_project: Record<never, never>
+  /** 写工坊当前工作面（wire `studio_surface_set`）；未知值 -32002，`baseHash` 冲突 -32003。 */
+  studio_surface_set: {
+    surface: string
+    baseHash?: string | null
+  }
   /** 发布本地版本（wire `release_publish`）；运行中的 Bot 会拒绝。 */
   release_publish: Record<never, never>
   /** 列本地版本（wire `release_list`），从新到旧；空数组合法。 */
@@ -563,6 +572,7 @@ export interface CommandOutputs {
   inspection_alert_set: null
   /** 工坊项目聚合快照；没有项目时命令失败（不是返回空对象）。 */
   studio_project: StudioProjectViewDto
+  studio_surface_set: StudioSurfaceViewDto
   /** 发布返回新版本记录；制品在应用数据区，不在项目里。 */
   release_publish: ReleaseViewDto
   release_list: ReleaseViewDto[]

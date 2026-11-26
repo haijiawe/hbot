@@ -25,7 +25,7 @@ use crate::dto::{
     InspectionSnapshot, JobView, LogLevel, ProjectOpenResult, ProjectSummary, ReleaseView,
     ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
     SearchMatch, StackFrame, StepKind, StudioManifestView, StudioProjectBotView, StudioProjectView,
-    WaitView,
+    StudioSurfaceView, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -109,6 +109,8 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         StudioProjectView,
         StudioManifestView,
         StudioProjectBotView,
+        // `studio_surface_set` 的返回。
+        StudioSurfaceView,
         // 本地发布版本（`release_publish` / `release_list` / `release_rollback`）。
         ReleaseView,
         // `project_create` 的结果：新项目的根 / 名字 / 入口文件。

@@ -70,6 +70,7 @@ import type {
   Response,
   RunLog,
   StudioProjectView,
+  StudioSurfaceView,
   SavedFixture,
   WaitView,
 } from '../generated'
@@ -617,6 +618,12 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
     // 这三条 + `studio_project` 同样曾只在 `ipc-mock` 里接，桌面端会静默返回 undefined。
     case 'studio_project':
       return callWire<StudioProjectView>('studio_project', { type: 'studio_project' })
+    case 'studio_surface_set':
+      return callWire<StudioSurfaceView>('studio_surface_set', {
+        type: 'studio_surface_set',
+        surface: command.surface,
+        baseHash: command.baseHash ?? null,
+      })
     case 'release_publish':
       return callWire<ReleaseView>('release_publish', { type: 'release_publish' })
     case 'release_list':
