@@ -567,10 +567,11 @@ agent_blobs(id, session_id, bytes, created_at)
   `HBOT-SESSION-DPAPI-V1`），旧明文在第一次加载后重写。非 Windows 没有系统密钥保护，
   `HostSettingsView.apiKeyStorage` 返回 `file`，key 与会话仍是明文，UI 必须明确标出。
   不允许“加密失败悄悄回退明文”：`secret::seal` 失败时直接报错/不落盘。
-  写入策略：`begin_turn` / `end_turn` 同步写并先等后台快照；`record_tool` 走
-  每会话后台合并写，只保留最新快照（JSON 序列化、DPAPI 密封、原子替换都在后台）；
-  `delete` 先打墓碑、取消回合、等后台写完，再在同步写门下删文件。后台写线程的
-  `Drop` 等待有 2 秒上限，避免宿主退出时被磁盘卡死（坑 19）。
+  写入策略：`begin_turn` / `end_turn` 同步写并先等后台快照；`record_tool` 只更新
+  内存并通知每会话后台线程，写线程在写盘前从共享状态生成最新快照（JSON 序列化、
+  DPAPI 密封、原子替换都在后台）。同步写必须放掉会话锁再 `flush_async`，否则会
+  和后台快照互等（坑 176）；`delete` 先打墓碑、取消回合、等后台写完，再在同步写门
+  下删文件。后台写线程的 `Drop` 等待有 2 秒上限，避免宿主退出时被磁盘卡死（坑 19）。
 
 ---
 

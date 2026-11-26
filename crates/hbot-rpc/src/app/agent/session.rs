@@ -83,12 +83,14 @@ struct SessionInner {
 ///
 /// 有 `persist_path` 时，`begin_turn` / `end_turn` 把「历史 + 工具卡 + 标题 +
 /// 时间」同步写成 `<data_dir>/agent_sessions/<session_id>.json`；回合内的
-/// `record_tool` 走异步合并写，只保留最新快照。文件在 `.hbot/` 里，
+/// `record_tool` 走异步合并写，由后台线程在写盘前读最新状态。文件在 `.hbot/` 里，
 /// `AppState::open` 会给该目录写自忽略文件；密钥仍只放在 `agent.json`，
 /// 不写进会话文件。
 pub struct SessionState {
     id: SessionId,
-    inner: Mutex<SessionInner>,
+    /// `Arc` 让后台写线程能直接读会话状态生成快照；否则每次工具卡更新都要在
+    /// 回合线程复制整份历史。
+    inner: Arc<Mutex<SessionInner>>,
     persist_path: Option<PathBuf>,
     /// 工具卡更新的异步写线程；第一次 `record_tool` 时才创建。
     writer: Mutex<Option<SessionWriter>>,
@@ -132,10 +134,10 @@ impl PersistedSession {
     }
 }
 
-/// 异步落盘队列状态。只保存**最新一份**快照：工具卡连续更新时，旧快照直接丢掉，
-/// 不必把每一版都序列化后排队。写入仍由单线程顺序完成，不会出现两版乱序。
+/// 异步落盘队列状态。只保存“有最新一版待写”的标志：后台线程写盘前直接读
+/// 会话当前状态，连续工具卡更新自然合并，不需要在回合线程复制快照排队。
 struct SessionWriterState {
-    pending: Option<PersistedSession>,
+    pending: bool,
     writing: bool,
     stop: bool,
     finished: bool,
@@ -156,10 +158,10 @@ struct SessionWriter {
 }
 
 impl SessionWriter {
-    fn new(path: PathBuf) -> Option<Self> {
+    fn new(id: SessionId, path: PathBuf, inner: Arc<Mutex<SessionInner>>) -> Option<Self> {
         let shared = Arc::new(SessionWriterShared {
             state: Mutex::new(SessionWriterState {
-                pending: None,
+                pending: false,
                 writing: false,
                 stop: false,
                 finished: false,
@@ -169,25 +171,25 @@ impl SessionWriter {
         let thread_shared = Arc::clone(&shared);
         std::thread::Builder::new()
             .name("hbot-session-writer".to_owned())
-            .spawn(move || writer_loop(path, thread_shared))
+            .spawn(move || writer_loop(id, path, inner, thread_shared))
             .ok()?;
         Some(Self { shared })
     }
 
-    /// 提交一份最新快照；旧快照被覆盖，不等磁盘。
-    fn enqueue(&self, payload: PersistedSession) {
+    /// 标记“有新状态要写”；不传快照，后台线程写盘前自己读最新状态。
+    fn request_write(&self) {
         let mut state = lock(&self.shared.state);
         if state.stop || state.finished {
             return;
         }
-        state.pending = Some(payload);
+        state.pending = true;
         self.shared.wake.notify_one();
     }
 
     /// 等到所有已提交快照都写完（回合边界同步落盘前调用）。
     fn flush(&self) {
         let mut state = lock(&self.shared.state);
-        while state.pending.is_some() || state.writing {
+        while state.pending || state.writing {
             if state.finished {
                 return;
             }
@@ -203,7 +205,7 @@ impl SessionWriter {
     fn flush_timeout(&self, timeout: Duration) {
         let deadline = Instant::now() + timeout;
         let mut state = lock(&self.shared.state);
-        while state.pending.is_some() || state.writing {
+        while state.pending || state.writing {
             if state.finished {
                 return;
             }
@@ -216,7 +218,7 @@ impl SessionWriter {
                 .wait_timeout(state, remaining)
                 .unwrap_or_else(PoisonError::into_inner);
             state = next;
-            if result.timed_out() && (state.pending.is_some() || state.writing) {
+            if result.timed_out() && (state.pending || state.writing) {
                 return;
             }
         }
@@ -237,35 +239,39 @@ impl Drop for SessionWriter {
     }
 }
 
-fn writer_loop(path: PathBuf, shared: Arc<SessionWriterShared>) {
+fn writer_loop(
+    id: SessionId,
+    path: PathBuf,
+    inner: Arc<Mutex<SessionInner>>,
+    shared: Arc<SessionWriterShared>,
+) {
     loop {
-        let payload = {
+        {
             let mut state = lock(&shared.state);
-            while state.pending.is_none() && !state.stop {
+            while !state.pending && !state.stop {
                 state = shared
                     .wake
                     .wait(state)
                     .unwrap_or_else(PoisonError::into_inner);
             }
-            if state.stop && state.pending.is_none() {
+            if state.stop && !state.pending {
                 state.finished = true;
                 shared.wake.notify_all();
                 return;
             }
-            // 必须在同一把锁里把 pending 取走并置 writing，否则 flush 可能
-            // 在“已取走、还没置 writing”的缝隙里返回，让同步写和旧快照倒序。
+            // 必须在同一把锁里清 pending 并置 writing，否则 flush 可能在
+            // “已取走、还没置 writing”的缝隙里返回，让同步写和旧快照倒序。
             state.writing = true;
-            match state.pending.take() {
-                Some(payload) => payload,
-                None => {
-                    // 理论上等待条件已保证有快照；这里只做防御，不 panic。
-                    state.writing = false;
-                    shared.wake.notify_all();
-                    continue;
-                }
-            }
-        };
+            state.pending = false;
+        }
 
+        // 快照在后台线程生成：工具卡连续更新时只会在写盘前读一次最新状态，
+        // 回合线程不再为每次工具事件复制整份历史。锁不跨序列化/IO，避免
+        // 与 `persist` 的 flush 互相等待。
+        let payload = {
+            let inner = lock(&inner);
+            PersistedSession::from_parts(id, &inner)
+        };
         let result = serde_json::to_vec_pretty(&payload)
             .map_err(|error| HbotError::internal(format!("序列化 Agent 会话失败：{error}")))
             .and_then(|bytes| encode_session(&bytes))
@@ -284,7 +290,7 @@ fn writer_loop(path: PathBuf, shared: Arc<SessionWriterShared>) {
 
         let mut state = lock(&shared.state);
         state.writing = false;
-        if state.stop && state.pending.is_none() {
+        if state.stop && !state.pending {
             state.finished = true;
             shared.wake.notify_all();
             return;
@@ -371,7 +377,7 @@ impl SessionState {
         let updated_at = created_at;
         Self {
             id,
-            inner: Mutex::new(SessionInner {
+            inner: Arc::new(Mutex::new(SessionInner {
                 history,
                 history_at,
                 cancel: CancellationToken::new(),
@@ -381,7 +387,7 @@ impl SessionState {
                 updated_at,
                 tools,
                 last_turn_cancelled,
-            }),
+            })),
             persist_path,
             writer: Mutex::new(None),
             write_gate: Mutex::new(()),
@@ -428,8 +434,11 @@ impl SessionState {
         inner.busy = true;
         inner.last_turn_cancelled = false;
         let snapshot = inner.history.clone();
-        self.persist(&inner);
-        Ok((inner.cancel.clone(), snapshot))
+        let cancel = inner.cancel.clone();
+        // 先放锁再同步写：后台工具卡线程生成快照也要拿这把锁，持锁 flush 会互相等待。
+        drop(inner);
+        self.persist_current();
+        Ok((cancel, snapshot))
     }
 
     /// 结束一轮：写回历史（`None` 表示保持原样），换新令牌，复位忙标志。
@@ -448,7 +457,8 @@ impl SessionState {
         inner.cancel = CancellationToken::new();
         inner.busy = false;
         inner.last_turn_cancelled = cancelled;
-        self.persist(&inner);
+        drop(inner);
+        self.persist_current();
     }
 
     /// 记一条工具卡；同一 call id 只保留最新一条。
@@ -464,7 +474,10 @@ impl SessionState {
             inner.tools.push(call);
         }
         inner.updated_at = self.clock.now();
-        self.persist_tool_update(&inner);
+        // 不在这里复制整份历史：放锁后只通知后台“有新状态”，由写线程在写盘前
+        // 读最新状态生成快照。
+        drop(inner);
+        self.schedule_tool_persist();
     }
 
     /// 是否有一轮正在跑。
@@ -551,7 +564,7 @@ impl SessionState {
 
     /// 会话文件同步写。回合边界（`begin_turn` / `end_turn`）和旧明文迁移用它，
     /// 保证回合状态在返回前已经落盘；异步工具卡快照先写完，避免旧快照覆盖新状态。
-    fn persist(&self, inner: &SessionInner) {
+    fn persist_current(&self) {
         let Some(path) = &self.persist_path else {
             return;
         };
@@ -562,11 +575,16 @@ impl SessionState {
         }
         self.flush_async();
         // 删除路径也拿同一把门；先 flush 再拿门，避免与后台写互相等待。
-        let _gate = lock(&self.write_gate);
+        let gate = lock(&self.write_gate);
         if self.deleted.load(Ordering::Acquire) {
             return;
         }
-        let payload = PersistedSession::from_parts(self.id, inner);
+        // 快照在门内读；工具卡更新必须先拿门才能通知后台，所以文件不会漏掉
+        // 已发生的更新。放锁后才做序列化/加密/IO。
+        let payload = {
+            let inner = lock(&self.inner);
+            PersistedSession::from_parts(self.id, &inner)
+        };
         let bytes = match serde_json::to_vec_pretty(&payload) {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -587,38 +605,38 @@ impl SessionState {
             // 但必须留痕，否则用户以为“重启后会话还在”。
             tracing::warn!(path = %path.display(), %error, "写 Agent 会话文件失败");
         }
+        drop(gate);
     }
 
-    /// 工具卡更新走异步合并写。快照在调用线程复制（保证一致），
-    /// JSON 序列化、DPAPI 密封与磁盘替换都放到后台，避免每个工具事件都
-    /// 阻塞回合线程。
-    fn persist_tool_update(&self, inner: &SessionInner) {
+    /// 工具卡更新只更新内存并通知后台写线程；快照由后台线程读当前状态生成。
+    fn schedule_tool_persist(&self) {
         let Some(path) = &self.persist_path else {
             return;
         };
+        // 与同步写共用一把门：同步写进行中时不插队，避免旧快照后落盘覆盖新状态。
+        let gate = lock(&self.write_gate);
         if self.deleted.load(Ordering::Acquire) {
             return;
         }
-        let payload = PersistedSession::from_parts(self.id, inner);
         let mut slot = lock(&self.writer);
-        // 删除标记可能在复制快照期间置位；在 writer 锁内再查一次，保证删除的
-        // flush 之后不会再塞进旧快照。
+        // 删除标记可能在等待门时置位；在 writer 锁内再查一次。
         if self.deleted.load(Ordering::Acquire) {
             return;
         }
         if slot.is_none() {
-            match SessionWriter::new(path.clone()) {
+            match SessionWriter::new(self.id, path.clone(), Arc::clone(&self.inner)) {
                 Some(writer) => *slot = Some(writer),
                 None => {
                     drop(slot);
+                    drop(gate);
                     tracing::warn!("创建 Agent 会话异步写线程失败，退回同步写");
-                    self.persist(inner);
+                    self.persist_current();
                     return;
                 }
             }
         }
         if let Some(writer) = slot.as_ref() {
-            writer.enqueue(payload);
+            writer.request_write();
         }
     }
 
@@ -628,12 +646,6 @@ impl SessionState {
         if let Some(writer) = writer.as_ref() {
             writer.flush();
         }
-    }
-
-    /// 用当前内存快照重写一次文件（用于把旧明文迁移成 DPAPI 密文）。
-    fn persist_current(&self) {
-        let inner = lock(&self.inner);
-        self.persist(&inner);
     }
 }
 
