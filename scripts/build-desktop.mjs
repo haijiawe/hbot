@@ -8,7 +8,7 @@
 //   node scripts/build-desktop.mjs                  # 前端 + 校验 + release 构建
 //   node scripts/build-desktop.mjs --skip-web       # 复用已有 apps/web/dist
 //   node scripts/build-desktop.mjs --target-dir D:\hbot-target\pkg
-//   node scripts/build-desktop.mjs --bundle         # 额外真跑 cargo tauri build（需 tauri-cli）
+//   node scripts/build-desktop.mjs --bundle         # 额外真跑 tauri bundler（cargo-tauri 或 npx）
 //
 // 退出码：0 = 成功；1 = 某一步失败（原样透传子进程退出码）。
 
@@ -131,13 +131,33 @@ console.log(`体积: ${(bytes / 1024 / 1024).toFixed(2)} MiB (${bytes} 字节)`)
 // 5) 可选：真跑 bundler
 if (!flags.bundle) {
   console.log('\n未跑 bundler（默认行为）。真出安装包见 docs/spikes/S5-packaging.md：')
-  console.log('  cargo tauri build --bundles msi,nsis        # Windows（需 cargo-tauri + WiX/NSIS 工具链）')
+  console.log('  npx -y @tauri-apps/cli@2 build --bundles nsis   # Windows（本机没装 cargo-tauri 时）')
+  console.log('  cargo tauri build --bundles nsis               # 已装 cargo-tauri')
   console.log('  cargo tauri build --bundles deb,appimage    # Linux（需 libwebkit2gtk-4.1-dev 等系统依赖）')
   console.log('  cargo tauri build --bundles dmg             # macOS（需 Xcode CLT + .icns 图标）')
   console.log('加 --bundle 才会真跑（会下载工具链）。')
   process.exit(0)
 }
 
-step('bundler (cargo tauri build)')
-run('cargo', ['tauri', 'build'], { env: { CARGO_TARGET_DIR: targetDir } })
+const desktopDir = join(repoRoot, 'crates', 'hbot-desktop')
+const hasCargoTauri =
+  spawnSync('cargo', ['tauri', '--version'], { stdio: 'ignore', shell: isWindows }).status === 0
+step(hasCargoTauri ? 'bundler (cargo tauri build --bundles nsis)' : 'bundler (npx tauri build --bundles nsis)')
+// Tauri 项目根是 `crates/hbot-desktop`（tauri.conf.json 与 Cargo.toml 同目录），
+// 不能在仓库根跑：CLI 会找不到 `tauri.conf.json`。只出 NSIS：本机没有 WiX，配置里的
+// `msi` target 会直接失败；NSIS 安装器才是当前 Windows 交付物。
+//
+// 本机没有 `cargo-tauri`，但 npx 能拿到官方 CLI。两条路径跑的是同一个 bundler，
+// 有 cargo-tauri 时优先用它（离线、版本和 cargo 锁一致），否则回退 npx。
+if (hasCargoTauri) {
+  run('cargo', ['tauri', 'build', '--bundles', 'nsis'], {
+    cwd: desktopDir,
+    env: { CARGO_TARGET_DIR: targetDir },
+  })
+} else {
+  run('npx', ['-y', '@tauri-apps/cli@2', 'build', '--bundles', 'nsis'], {
+    cwd: desktopDir,
+    env: { CARGO_TARGET_DIR: targetDir },
+  })
+}
 console.log('\nbundler 完成，产物在 target/release/bundle/ 下。')

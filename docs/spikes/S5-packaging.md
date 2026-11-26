@@ -1,8 +1,8 @@
 # S5 桌面打包配置（Tauri 2 bundle）
 
-- 状态：**Windows NSIS 安装包已实测产出并冒烟通过**（真装、真起、真卸、零残留）。MSI / deb / AppImage / dmg **仍未实测**，原因逐条写在 §9。
-- **2026-11-26 A 路线修订**：桌面壳不再同进程持有 `AppState`，每个项目由宿主拉起一个 `hbot serve` 项目 runtime。因此安装包必须额外带 `hbot` CLI（`bundle.externalBin = ["binaries/hbot"]`，按下表构建成 `hbot-<target-triple>(.exe)`）；本文 §4 的旧实测数字（9.14 MiB 安装包、装完 2 个文件、25.95 MiB）**是 A 路线之前的记录，不再代表当前安装包**。当前只验证到 `node scripts/build-desktop.mjs --skip-web` 产出 release CLI + sidecar + 桌面 exe 且配置校验通过；**bundler / NSIS 安装后的项目启动尚未重跑**。
-- 日期：2026-11-16（第一次真跑 bundler 的日期）
+- 状态：**Windows NSIS 安装包已实测产出并冒烟通过**（真装、真起、真卸、零残留；A 路线的项目 runtime 也在安装目录里真拉起）。MSI / deb / AppImage / dmg **仍未实测**，原因逐条写在 §9。
+- **2026-11-26 A 路线修订（已重跑 bundler）**：桌面壳不再同进程持有 `AppState`，每个项目由宿主拉起一个 `hbot serve` 项目 runtime。安装包必须额外带 `hbot` CLI（`bundle.externalBin = ["binaries/hbot"]`，构建成 `hbot-<target-triple>(.exe)`，安装后为 `hbot.exe`）。本文 §4.1–§4.7 的旧数字（9.14 MiB 安装包、装完 2 个文件、25.95 MiB）**是 A 路线之前的记录**；当前实测见 **§4.8**：12.34 MiB 安装包、装完 3 个文件 / 38.55 MiB、14/14 冒烟 PASS。
+- 日期：2026-11-16（第一次真跑 bundler 的日期）；2026-11-26（A 路线重跑，见 §4.8）
 - 环境：Windows 11 专业版 10.0.26300 / Node v24.21.0 / pnpm 11.7.0 / rustc 1.96.0 (ac68faa20 2026-05-25) / WebView2 Runtime 157.0.4341.46 / `CARGO_TARGET_DIR=D:\hbot-target\pkg`
 - 工具版本（本轮实测）：**tauri-cli 2.12.4**（`cargo install tauri-cli --version "^2" --locked`）、tauri 2.12.5、tauri-build 2.7.4、tauri-codegen 2.7.4、**NSIS 3.13**（预置在 `%LOCALAPPDATA%\tauri\NSIS`）
 - 关联：[S2 Tauri 同进程](S2-tauri.md)、[02 架构](../02-architecture.md) §14 性能预算、[ADR-0002](../adr/0002-agent-in-rust.md)
@@ -11,12 +11,13 @@
 
 | 问题 | 答案 | 证据 |
 |---|---|---|
-| Windows 安装包能产出吗 | **能**。`hbot_0.1.0_x64-setup.exe` = **9,582,147 B（9.14 MiB）** | §4.4 |
-| 构建耗时 | **259.2 s**（其中 rust 编译 3m47s，makensis/patch 约 30 s） | §4.4 |
-| 安装包 `< 70 MB` 预算 | **达标，只用掉 13%** | §7 |
-| 装完占多大 | **27,213,742 B（25.95 MiB）**，只有 2 个文件 | §4.5 |
-| 装得上、起得来、卸得干净吗 | **11/11 项 PASS**：静默安装 2.6 s、0.9 s 出窗口、卸载 1.3 s、零残留 | §4.5 |
-| 会污染这台机器吗 | **不会**：per-user 装到 `%LOCALAPPDATA%`，卸载后目录/注册表/快捷方式全清 | §4.6 |
+| Windows 安装包能产出吗 | **能**。`hbot_0.1.0_x64-setup.exe` = **12,936,898 B（12.34 MiB）** | §4.8 |
+| 构建耗时 | **109 s**（增量 release 编译 + makensis） | §4.8 |
+| 安装包 `< 70 MB` 预算 | **达标，只用掉 18%** | §7 |
+| 装完占多大 | **40,423,273 B（38.55 MiB）**，3 个文件：桌面 exe + `hbot.exe` sidecar + `uninstall.exe` | §4.8 |
+| 装得上、起得来、卸得干净吗 | **14/14 项 PASS**：静默安装 1.3 s、0.4 s 出窗口、sidecar `hbot 0.1.0`、卸载后目录/注册表/快捷方式零残留 | §4.8 |
+| 安装后的项目 runtime 真能跑吗 | **能**。安装版启动后自动打开最近项目，安装目录里的 `hbot.exe` 拉起 `serve --project`，在项目内生成 `.hbot/hbot.db`（200,704 B）、`bot_sql/`、`runtime.lock` | §4.8 |
+| 会污染这台机器吗 | **不会**：per-user 装到 `%LOCALAPPDATA%`，卸载后目录/注册表/快捷方式全清 | §4.8 |
 | 配置有错吗 | 有 3 条：`identifier` 以 `.app` 结尾（bundler 警告）、PE 的 CompanyName 为空、默认建桌面快捷方式 | §4.7 |
 | MSI / deb / AppImage / dmg | **仍未验证**，逐条原因见 §9 | §9 |
 
@@ -37,7 +38,7 @@
 
 | 平台 | 格式 | 文件名 | 状态 |
 |---|---|---|---|
-| Windows x64 | `nsis` | `hbot_0.1.0_x64-setup.exe` | ✅ **实测产出**（9,582,147 B，§4.4）；命名规则与推断一致 |
+| Windows x64 | `nsis` | `hbot_0.1.0_x64-setup.exe` | ✅ **实测产出**（12,936,898 B，§4.8）；命名规则与推断一致 |
 | Windows x64 | `msi` | `hbot_0.1.0_x64_en-US.msi` | ⛔ **不产出**：lead 裁决只发 NSIS（§12 B6），且本机无 WiX（§5） |
 | Linux x64 | `deb` | `hbot_0.1.0_amd64.deb` | ❌ **未验证**：本机是 Windows，无 `libwebkit2gtk-4.1-dev` 等依赖（§9-2） |
 | Linux x64 | `appimage` | `hbot_0.1.0_amd64.AppImage` | ❌ **未验证**：同上 |
@@ -46,7 +47,7 @@
 
 > **命名规则已被证实**：`{productName}_{version}_{arch}{-setup}{.ext}` 与本轮实际文件名 `hbot_0.1.0_x64-setup.exe` 完全一致（§4.4 的 bundler 输出里有 `Target: x64` 与 `Running makensis to produce …`）。上表其余 4 个文件名仍是**同一规则的推断**，没有实物。
 
-**安装包内含什么**（实测印证）：只有桌面壳 exe + 内嵌的 `apps/web/dist` 资源，装完目录里就 2 个文件（`hbot-desktop.exe` + `uninstall.exe`），**不含 Node.js 运行时**（业务 JS 由 `rquickjs`/QuickJS 在进程内执行）。这是 9.14 MiB 能成立的前提。
+**安装包内含什么**（实测印证）：桌面壳 exe + 内嵌的 `apps/web/dist` 资源 + **项目 runtime sidecar `hbot.exe`**；装完目录 3 个文件（`hbot-desktop.exe` + `hbot.exe` + `uninstall.exe`），**不含 Node.js 运行时**（业务 JS 由 `rquickjs`/QuickJS 在进程内执行）。A 路线之前的 9.14 MiB 版本没有 sidecar，所以只有 2 个文件。
 
 ## 3. 配置改动（本轮新增图标相关）
 
@@ -66,8 +67,9 @@
     "license": "MIT OR Apache-2.0",
     "category": "DeveloperTool",
     "shortDescription": "QQ 机器人低代码框架桌面端",
-    "longDescription": "…（同前）",
+    "longDescription": "hbot 桌面壳 + Web 资源 + hbot CLI sidecar；每个项目独立 runtime 打开 .hbot/hbot.db；不含 Node",
     "createUpdaterArtifacts": false,
+    "externalBin": ["binaries/hbot"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png",
              "icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
     "windows": { "nsis": { "installMode": "currentUser" } },
@@ -297,6 +299,41 @@ uninstall exit=0 1.2s ; dir gone = True
 
 另有一条**不是错误但要知道**：bundler 会把 `hbot-desktop.exe` **改写**（patch bundle type），所以 `cargo build` 与 `cargo tauri build` 产出的 exe 字节数不同（27,134,976 → 27,134,464），别拿 hash 比。
 
+### 4.8 A 路线重跑（2026-11-26，实测）
+
+**构建**（在 `crates/hbot-desktop` 下跑，不能用仓库根；`cargo tauri` 本机没有，改用 npx）：
+
+```powershell
+cd crates/hbot-desktop
+npx -y @tauri-apps/cli@2.12.4 build --bundles nsis
+```
+
+- EXIT=0，耗时 **109 s**；增量 release 编译 0.59 s，其余是 patch + makensis。
+- 产物：`target/release/bundle/nsis/hbot_0.1.0_x64-setup.exe`，**12,936,898 B（12.34 MiB）**。
+- release 二进制：`hbot-desktop.exe` **16,404,992 B（15.65 MiB）**；`hbot.exe`（CLI/sidecar）**23,939,072 B**。
+- `bundle.externalBin = ["binaries/hbot"]` 生效：安装目录出现 `hbot.exe`，安装器把 staged 的 `hbot-x86_64-pc-windows-msvc.exe` 重命名成 plain name。
+
+**静默安装 + 冒烟**（`scripts/smoke-nsis-install.ps1`，本次 **14/14 PASS**）：
+
+| 项 | 实测 |
+|---|---|
+| 安装器 | exit 0，1.3 s |
+| 安装目录 | `hbot-desktop.exe` + `hbot.exe` + `uninstall.exe`，共 **40,423,273 B（38.55 MiB）** |
+| sidecar | `hbot.exe --version` → `hbot 0.1.0` |
+| 窗口 | 0.4 s 出窗口，标题 `hbot`，工作集 18.3 MiB |
+| 关闭 | `taskkill /T /F` 后主进程与目录内 sidecar 均 0 个 |
+| 卸载 | `_?=` 原地卸载 exit 0、0.3 s；文件、卸载注册表项、开始菜单/桌面快捷方式全清 |
+
+**安装版的项目 runtime（真 GUI 走查）**：
+
+1. 用 NSIS 装到 `%LOCALAPPDATA%\hbot-e2e`，从开始菜单启动 `hbot-desktop.exe`；
+2. 桌面壳自动打开最近项目 `%TEMP%\botdeck-acceptance`，在启动台显示项目进程 **PID 3704 / 25.8 MiB**；
+3. 项目目录内出现 `.hbot\hbot.db` **200,704 B**、`.hbot\bot_sql\`、`.hbot\runtime.lock`，DB 里 `projects=1`、`bots=1`，路径是该项目根的 `\\?\` 形式；
+4. 宿主 data dir `%APPDATA%\hbot` 里有一份 **2026-11-25 创建的旧全局库**（A 路线迁移的只读来源；本次启动只更新了 WAL/SHM 时间戳，不是新建业务库）；
+5. 关闭桌面壳后子进程随 Job Object 退出；随后卸载，目录/注册表/快捷方式零残留。
+
+**卸载器的受限令牌坑（已归因）**：在豆包 Agent 的受限令牌下，直接 `uninstall.exe /S` 会 exit 0 但不删任何东西 —— NSIS 卸载器正常路径会先把自身复制到临时目录再 `CreateProcess` 拉起副本，这一步被 `TokenHasRestrictions=1` 拒绝，副本没起来，所以看起来是 no-op。用 `_?=<InstallDir>` 原地运行（跳过副本）后，卸载段本身工作正常，文件/注册表/快捷方式全清。冒烟脚本因此加了 `-UninstallInPlace` 开关；**普通桌面双击 / 设置里的“卸载”走的是未受限令牌，不触发这个坑，但本轮没有在非受限令牌下复跑双击路径**，发版前应手工点一次确认。这不是 Tauri 2.12.4/2.12.6 的 bundler 回归：两个版本都复现同样现象，且都只在受限令牌下出现。
+
 ## 5. 平台前置工具（现状更新）
 
 ### Windows（本轮唯一实测平台）
@@ -331,7 +368,7 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
 
 | ID | 阻塞 | 状态 |
 |---|---|---|
-| B1 | 本机没有 `tauri-cli`，bundler 从未跑过 | ✅ **已解**：装上 2.12.4，`cargo tauri build --bundles nsis` EXIT=0 产出 9.14 MiB 安装包（§4.4） |
+| B1 | 本机没有 `tauri-cli`，bundler 从未跑过 | ✅ **已解**：2.12.4 / 2.12.6 都真跑过；当前产物 12.34 MiB，安装+卸载 14/14 PASS（§4.8） |
 | B2 | Linux 缺系统库 | ⛔ 仍在（本机非 Linux，未实测） |
 | B3 | 缺 `icons/icon.icns` 且主图仅 256×256 | ✅ **已解**：1024 占位主图 + `cargo tauri icon` 生成全套（§3.2）。**图形仍是占位，需换设计稿** |
 | B4 | macOS 公证需 Apple 开发者账号 | ⛔ 仍在（无账号） |
@@ -346,15 +383,15 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
 | 项 | 数值 | 性质 |
 |---|---|---|
 | 预算 | **< 70 MB** | 需求给定 |
-| **NSIS 安装包** | **9,582,147 B = 9.14 MiB** | ✅ **实测**（§4.4） |
-| release 二进制 | 25.88 MiB（27,134,976 B）；打包后 27,134,464 B | ✅ **实测** |
+| **NSIS 安装包** | **12,936,898 B = 12.34 MiB** | ✅ **实测**（§4.8） |
+| release 二进制 | 15.65 MiB（16,404,992 B，桌面壳）；另加 `hbot.exe` sidecar 23,939,072 B | ✅ **实测** |
 | 内嵌前端资源（`dist`） | 13.96 MiB（101 文件，0 个 `.map`） | ✅ **实测** |
-| 安装后占用 | **25.95 MiB（27,213,742 B）**，2 个文件 | ✅ **实测**（§4.5） |
-| 安装包/安装后 压缩比 | 9.14 / 25.95 ≈ **35%** | 由上面两项算得 |
+| 安装后占用 | **38.55 MiB（40,423,273 B）**，3 个文件 | ✅ **实测**（§4.8） |
+| 安装包/安装后 压缩比 | 12.34 / 38.55 ≈ **32%** | 由上面两项算得 |
 | MSI | — | ❌ 不产出（§2） |
 | deb / AppImage / dmg | — | ❌ **未实测**，旧估值 24–36 MB 全部作废，不再写进结论 |
 
-**判断**：NSIS 这条线**只用掉预算的 13%**，即使将来换 WebView2 离线安装器（+~127 MB）也会**直接破预算**——所以 B7 要解的话，得同时决定"离线包是否单独发"。
+**判断**：NSIS 这条线**只用掉预算的 18%**，即使将来换 WebView2 离线安装器（+~127 MB）也会**直接破预算**——所以 B7 要解的话，得同时决定"离线包是否单独发"。
 
 ## 8. CI：已落地（`.github/workflows/ci.yml`）
 

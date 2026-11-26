@@ -23,6 +23,11 @@
         -InstallDir     安装目标目录，默认 %LOCALAPPDATA%\hbot-smoke
         -WindowTimeoutSec  等窗口出现的上限，默认 30
         -KeepInstalled  装完不卸载（排查用；此时不检查残留）
+        -UninstallInPlace  NSIS 卸载器用 `_?=<InstallDir>` 原地运行。
+                         受限令牌（如 Agent/CI 服务账户）下，普通 `/S` 会让卸载器
+                         再拉一个临时副本，CreateProcess 被拒后静默返回 0 —— 这不是
+                         产品卸载逻辑失败。此开关跳过那次副本，直接跑卸载段；卸载器
+                         自身无法自删，由脚本在退出后补删。
 
     退出码：0 = 五项全过；1 = 任一失败（逐步打印结果）。
 #>
@@ -32,7 +37,8 @@ param(
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'hbot-smoke'),
     [int]$WindowTimeoutSec = 30,
     [switch]$SkipWindowCheck,
-    [switch]$KeepInstalled
+    [switch]$KeepInstalled,
+    [switch]$UninstallInPlace
 )
 
 $ErrorActionPreference = 'Continue'
@@ -124,18 +130,33 @@ $installSeconds = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
 Step 'installer 退出码 0' ($proc.ExitCode -eq 0) ("exit={0}, 耗时 {1}s" -f $proc.ExitCode, $installSeconds)
 
 $exe = $null
+$sidecar = $null
 $uninstaller = $null
 # NSIS 的 /S 正常是同步的；仍给 20s 容忍：安装器可能先派生子进程再返回
 $exeDeadline = (Get-Date).AddSeconds(20)
 while ((Get-Date) -lt $exeDeadline) {
-    $exe = Get-ChildItem $InstallDir -Filter '*.exe' -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -notmatch '^uninstall' } | Select-Object -First 1
+    $candidateExes = @(Get-ChildItem $InstallDir -Filter '*.exe' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -notmatch '^uninstall' })
+    # A 路线：安装目录同时有桌面主 exe 与项目 runtime sidecar（hbot-<target-triple>.exe）。
+    # 不能随便取第一个 exe，否则会把 sidecar 当主程序启动。
+    $exe = $candidateExes |
+        Where-Object { $_.Name -notmatch '^hbot(\.exe|-(x86_64|aarch64|i686))' } |
+        Select-Object -First 1
+    $sidecar = $candidateExes |
+        Where-Object { $_.Name -match '^hbot(\.exe|-(x86_64|aarch64|i686))' } |
+        Select-Object -First 1
     $uninstaller = Get-ChildItem $InstallDir -Filter 'uninstall*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($exe -and $uninstaller) { break }
+    if ($exe -and $sidecar -and $uninstaller) { break }
     Start-Sleep -Milliseconds 500
 }
-Step '安装目录里有主 exe' ($null -ne $exe) $(if ($exe) { $exe.FullName } else { "未在 $InstallDir 找到 exe" })
+Step '安装目录里有主 exe' ($null -ne $exe) $(if ($exe) { $exe.FullName } else { "未在 $InstallDir 找到桌面主 exe" })
+Step '安装目录里有项目 runtime sidecar' ($null -ne $sidecar) $(if ($sidecar) { $sidecar.FullName } else { '未找到 hbot-<target-triple>.exe；安装包无法启动项目 runtime' })
 Step '安装目录里有 uninstall.exe' ($null -ne $uninstaller) $(if ($uninstaller) { $uninstaller.FullName } else { '未找到卸载器' })
+
+if ($null -ne $sidecar) {
+    $sidecarOutput = (& $sidecar.FullName --version 2>&1 | Out-String).Trim()
+    Step '项目 runtime sidecar 可执行' ($LASTEXITCODE -eq 0 -and $sidecarOutput -match 'hbot') $sidecarOutput
+}
 
 $installedBytes = Get-TotalBytes $InstallDir
 Step '安装后占用已测量' ($installedBytes -gt 0) ("{0:N2} MiB（{1} 字节，含 exe 与内嵌前端资源）" -f ($installedBytes / 1MB), $installedBytes)
@@ -190,14 +211,20 @@ Write-Output "=== 3. 关闭 ==="
 $closed = $true
 try {
     if ($alive) {
-        Stop-Process -Id $runProc.Id -Force -ErrorAction Stop
-        Start-Sleep -Milliseconds 800
+        # 桌面壳可能已经拉起项目 runtime sidecar；/T 连子进程一起收，避免卸载时
+        # `hbot.exe` 仍占用安装目录。产品侧的父死子亡由 Job Object 保证，这里只做冒烟清理。
+        & taskkill.exe /PID $runProc.Id /T /F 2>$null | Out-Null
+        Start-Sleep -Milliseconds 1200
         $closed = $null -eq (Get-Process -Id $runProc.Id -ErrorAction SilentlyContinue)
     }
 } catch {
     $closed = $null -eq (Get-Process -Id $runProc.Id -ErrorAction SilentlyContinue)
 }
-Step '进程已退出' $closed 'Stop-Process -Force 后 800ms 复查'
+Step '主进程已退出' $closed 'taskkill /T /F 后 1.2s 复查'
+# 安装目录里的 sidecar 也必须退出，否则 uninstaller 删不掉 exe。
+$remaining = @(Get-Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase) })
+Step '安装目录内进程已退出' ($remaining.Count -eq 0) ("剩余 {0} 个：{1}" -f $remaining.Count, (($remaining | ForEach-Object { $_.ProcessName }) -join ', '))
 
 if ($KeepInstalled) {
     Write-Output ''
@@ -207,9 +234,22 @@ if ($KeepInstalled) {
     Write-Output "=== 4. 静默卸载 (/S) ==="
     if ($null -ne $uninstaller) {
         $t1 = Get-Date
-        $uproc = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
+        $uninstallArgs = if ($UninstallInPlace) { "/S _?=$InstallDir" } else { '/S' }
+        $uproc = Start-Process -FilePath $uninstaller.FullName -ArgumentList $uninstallArgs -WorkingDirectory $InstallDir -Wait -PassThru
         $uninstallSeconds = [math]::Round(((Get-Date) - $t1).TotalSeconds, 1)
-        Step 'uninstaller 退出码 0' ($uproc.ExitCode -eq 0) ("exit={0}, 耗时 {1}s" -f $uproc.ExitCode, $uninstallSeconds)
+        Step 'uninstaller 退出码 0' ($uproc.ExitCode -eq 0) ("exit={0}, 耗时 {1}s, 参数='{2}'" -f $uproc.ExitCode, $uninstallSeconds, $uninstallArgs)
+
+        if ($UninstallInPlace) {
+            # NSIS 的 `_?=` 语义：不复制到临时目录，卸载器跑完时还占着自身文件，
+            # 所以 uninstall.exe 一定删不掉。补这一刀只是复刻安装器/更新器会做的事，
+            # 不改变「文件、注册表、快捷方式由卸载段清掉」的验收。
+            $self = Join-Path $InstallDir 'uninstall.exe'
+            if (Test-Path $self) { Remove-Item $self -Force -ErrorAction SilentlyContinue }
+            # 卸载器占着自身文件时，NSIS 的 RMDir 也会失败但不会报错；文件没了就补删空目录
+            if (Test-Path $InstallDir) {
+                Remove-Item $InstallDir -Force -ErrorAction SilentlyContinue
+            }
+        }
 
         # NSIS 卸载器在 /S 下可能先返回、再由后台子进程删文件；轮询到目录消失
         $deadline = (Get-Date).AddSeconds(60)
