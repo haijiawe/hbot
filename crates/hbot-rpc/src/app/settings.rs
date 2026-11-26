@@ -3,7 +3,8 @@
 //! 这一层只碰 `<data_dir>/agent.json`，不碰项目里的 `hbot.json`，也不碰
 //! `device.json` / `desktop.json`。三条硬规则：
 //!
-//! 1. **密钥只给存在性**：`apiKey` 既不回显也不接收，页面只能告诉用户“有/没有”。
+//! 1. **密钥只写不回显**：`apiKey` 可以写入（空串表示清除），但设置页读到的永远
+//!    只有“有/没有”；任何返回值、日志和错误都不带密钥本身。
 //! 2. **环境变量只给名字**：`HBOT_LLM_*` / `HBOT_SANDBOX` / `HBOT_COMMAND_ALLOW`
 //!    一旦在进程里存在，就会逐字段覆盖文件；设置页必须提示，但不能把值读出来。
 //! 3. **写路径校验、不修正**：非法 URL / 空模型 / 非法沙箱档 / 解释器白名单一律
@@ -163,6 +164,17 @@ pub(crate) fn write(
             )));
         }
         object.insert("allowedPrograms".to_owned(), serde_json::json!(normalized));
+    }
+
+    // 只写不回显：空串是“清除文件里的 apiKey”，`None` 是“不动”。值不进日志、
+    // 不进错误；`read()` 只回 `apiKeyPresent`。
+    if let Some(api_key) = &patch.api_key {
+        let trimmed = api_key.trim();
+        if trimmed.is_empty() {
+            object.remove("apiKey");
+        } else {
+            object.insert("apiKey".to_owned(), serde_json::json!(trimmed));
+        }
     }
 
     let mut text = serde_json::to_string_pretty(&value)
@@ -340,6 +352,33 @@ mod tests {
         assert!(text.contains("_note"));
         assert!(text.contains("anthropic"));
         assert!(!text.contains("apiKey\": null"));
+    }
+
+    #[test]
+    fn write_api_key_is_write_only_and_can_be_cleared() {
+        let dir = TempDir::new("settings-api-key");
+        let patch = HostSettingsPatch {
+            api_key: Some("  sk-live-secret  ".to_owned()),
+            ..HostSettingsPatch::default()
+        };
+        let view = write(dir.path(), &patch).expect("write key");
+        assert!(view.api_key_present, "只回存在性");
+        let text = fs::read_to_string(config_path(dir.path())).expect("read back");
+        assert!(text.contains("sk-live-secret"), "trim 后写入文件");
+        assert!(!text.contains("sk-live-secret  "), "写入前去掉尾部空白");
+
+        let clear = HostSettingsPatch {
+            api_key: Some(String::new()),
+            ..HostSettingsPatch::default()
+        };
+        let view = write(dir.path(), &clear).expect("clear key");
+        assert!(!view.api_key_present);
+        assert!(
+            !fs::read_to_string(config_path(dir.path()))
+                .expect("read back")
+                .contains("sk-live-secret"),
+            "空串必须删除 apiKey，而不是写成 null/空串"
+        );
     }
 
     #[test]

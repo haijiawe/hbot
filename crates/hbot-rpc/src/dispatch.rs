@@ -165,6 +165,9 @@ impl Dispatcher {
             }
             Command::AgentSend { .. }
             | Command::AgentCancel { .. }
+            | Command::AgentSessions
+            | Command::AgentSessionLoad { .. }
+            | Command::AgentSessionDelete { .. }
             | Command::AgentApprove { .. }
             | Command::EditApply { .. }
             | Command::EditReject { .. } => {
@@ -261,7 +264,7 @@ mod tests {
         T::from_str(raw).expect("测试 UUID 必须合法")
     }
 
-    /// 38 条命令各一条样例；与 `Command` 的变体一一对应。
+    /// 41 条命令各一条样例；与 `Command` 的变体一一对应。
     fn sample_commands() -> Vec<Command> {
         vec![
             Command::AppInfo,
@@ -278,6 +281,13 @@ mod tests {
                 text: "hello".to_owned(),
             },
             Command::AgentCancel {
+                session_id: parse(SESSION),
+            },
+            Command::AgentSessions,
+            Command::AgentSessionLoad {
+                session_id: parse(SESSION),
+            },
+            Command::AgentSessionDelete {
                 session_id: parse(SESSION),
             },
             Command::AgentApprove {
@@ -418,7 +428,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            38,
+            41,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

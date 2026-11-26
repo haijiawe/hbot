@@ -14,10 +14,11 @@ use ts_rs::{Config, TS};
 
 use super::{GeneratedFile, HEADER, INDEX_FILE, TsGenError};
 use crate::dto::{
-    AdapterView, ApiError, AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary,
-    Command, ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus,
-    Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, Event,
-    FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
+    AdapterView, AgentSessionMessage, AgentSessionMessageRole, AgentSessionSummary,
+    AgentSessionView, AgentTurnState, ApiError, AppInfo, BotPersona, BotProfileView,
+    BotRuntimeView, BotSummary, Command, ConversationSummary, DebugBreakpoint, DebugScope,
+    DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing,
+    EditFile, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
     HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
     InspectionBotView, InspectionSnapshot, JobView, LogLevel, ProjectOpenResult, ProjectSummary,
     ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog,
@@ -50,6 +51,13 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
     export!(
         Command,
         Event,
+        // `agent.turn` 的载荷：UI 用这个枚举收口 busy 状态。
+        AgentTurnState,
+        // Agent 会话历史：列表 / 回放（`agent_sessions` / `agent_session_load`）。
+        AgentSessionSummary,
+        AgentSessionView,
+        AgentSessionMessage,
+        AgentSessionMessageRole,
         Response,
         ApiError,
         AppInfo,

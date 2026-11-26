@@ -17,6 +17,23 @@ use super::{
     SearchMatch, StackFrame,
 };
 
+/// 一轮 Agent 对话的生命周期状态（`agent.turn` 的载荷）。
+///
+/// 这是 UI 判断“还能不能发下一条”的唯一依据：`running` 到非 `running` 的变化
+/// 必须由核心发出，不能由前端根据 dispatch 返回时间推断。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTurnState {
+    /// 回合已开始，模型/工具正在跑。
+    Running,
+    /// 回合正常结束（包括模型给出最终回答）。
+    Finished,
+    /// 用户取消（取消令牌贯穿 provider / 工具 / 命令）。
+    Cancelled,
+    /// 回合失败（provider、工具或内部错误）。
+    Failed,
+}
+
 /// 核心推给 UI 的事件。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(
@@ -25,6 +42,22 @@ use super::{
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    /// Agent 回合生命周期。
+    ///
+    /// `agent_send` 只表示“已接受”，真正的忙闲由这条事件收口：`running` 时 UI
+    /// 应禁用输入与新会话；`finished` / `cancelled` / `failed` 才能恢复。
+    /// 没有这条事件时，前端只能在 dispatch 返回时猜“回合结束”，猜早就是假空闲。
+    #[serde(rename = "agent.turn")]
+    AgentTurn {
+        /// Agent 会话 ID。
+        session_id: SessionId,
+        /// 当前回合状态。
+        state: AgentTurnState,
+        /// `failed` 时的错误文案；其他状态为 `None`。
+        #[serde(default)]
+        error: Option<String>,
+    },
+
     /// 助手流式文本增量。
     #[serde(rename = "agent.delta")]
     AgentDelta {

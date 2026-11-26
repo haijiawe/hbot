@@ -4,6 +4,7 @@
  * 核心推给 UI 的事件。
  */
 
+import type { AgentTurnState } from "./AgentTurnState";
 import type { ApprovalId } from "./ApprovalId";
 import type { BotId } from "./BotId";
 import type { BotRuntimeView } from "./BotRuntimeView";
@@ -24,7 +25,19 @@ import type { StackFrame } from "./StackFrame";
 import type { Timestamp } from "./Timestamp";
 import type { ToolCall } from "./ToolCall";
 
-export type Event = { "type": "agent.delta", 
+export type Event = { "type": "agent.turn", 
+/**
+ * Agent 会话 ID。
+ */
+sessionId: SessionId, 
+/**
+ * 当前回合状态。
+ */
+state: AgentTurnState, 
+/**
+ * `failed` 时的错误文案；其他状态为 `None`。
+ */
+error: string | null, } | { "type": "agent.delta", 
 /**
  * Agent 会话 ID。
  */

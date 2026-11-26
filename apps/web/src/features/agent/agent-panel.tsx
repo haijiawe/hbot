@@ -22,6 +22,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ToolCall } from '../../generated'
 import { agentSuggestions } from '../../lib/agent-suggestions'
 import { basename } from '../../lib/paths'
 import { formatClock } from '../../lib/format'
@@ -49,19 +50,65 @@ export function shouldFollow(
   return isAtBottom(scrollTop, scrollHeight, clientHeight)
 }
 
+/** 工具卡里参数的短摘要：完整 JSON 只在展开时看，列表不被一页参数撑爆。 */
+function toolPreview(value: unknown, max = 220): string {
+  if (value === null || value === undefined) return '—'
+  const text =
+    typeof value === 'string'
+      ? value
+      : (() => {
+          try {
+            return JSON.stringify(value)
+          } catch {
+            return String(value)
+          }
+        })()
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+function ToolCard({ call }: { call: ToolCall }) {
+  const duration =
+    call.finishedAt === null ? '进行中' : `${call.finishedAt - call.createdAt} ms`
+  return (
+    <li className="tool-card">
+      <details>
+        <summary>
+          <span className="tool-card__name">{call.name}</span>
+          <span className="tool-card__meta">
+            {call.status} · {duration}
+          </span>
+        </summary>
+        <div className="tool-card__body">
+          <p className="tool-card__label">参数</p>
+          <pre>{toolPreview(call.args)}</pre>
+          <p className="tool-card__label">结果</p>
+          <pre>{toolPreview(call.result)}</pre>
+        </div>
+      </details>
+    </li>
+  )
+}
+
 export function AgentPanel() {
   const sessionId = useAgentStore((state) => state.sessionId)
+  const sessions = useAgentStore((state) => state.sessions)
   const messages = useAgentStore((state) => state.messages)
   const draft = useAgentStore((state) => state.draft)
   const sending = useAgentStore((state) => state.sending)
+  const cancelling = useAgentStore((state) => state.cancelling)
   const step = useAgentStore((state) => state.step)
   const tool = useAgentStore((state) => state.tool)
+  const tools = useAgentStore((state) => state.tools)
   const edit = useAgentStore((state) => state.edit)
   const approval = useAgentStore((state) => state.approval)
   const error = useAgentStore((state) => state.error)
   const setDraft = useAgentStore((state) => state.setDraft)
   const send = useAgentStore((state) => state.send)
+  const cancelTurn = useAgentStore((state) => state.cancelTurn)
   const newSession = useAgentStore((state) => state.newSession)
+  const loadSessions = useAgentStore((state) => state.loadSessions)
+  const openSession = useAgentStore((state) => state.openSession)
+  const deleteSession = useAgentStore((state) => state.deleteSession)
   const answerApproval = useAgentStore((state) => state.answerApproval)
   const rejectEdit = useAgentStore((state) => state.rejectEdit)
   const dismissError = useAgentStore((state) => state.dismissError)
@@ -70,6 +117,13 @@ export function AgentPanel() {
   const activePath = useWorkspaceStore((state) => state.activePath)
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const { health, manifest, entryPath } = useBotHealth()
+
+  useEffect(() => {
+    // 面板可能先于项目挂载（启动台还没打开项目时没有项目库，`agent_sessions`
+    // 会以 -32002 失败）。打开项目后必须重新读一次，否则下拉永远停在
+    // “当前会话（未落盘）”，直到下一轮回合结束才刷新。
+    void loadSessions()
+  }, [loadSessions, projectRoot])
 
   /** Diff 里要标"未保存"的文件：目标文件在编辑器里有未保存改动。 */
   const dirtyPaths = edit
@@ -125,18 +179,22 @@ export function AgentPanel() {
   const contextName = manifest?.name ?? null
   const contextFile = activePath !== null ? basename(activePath) : null
   const hasContext = projectRoot !== null && (contextName !== null || contextFile !== null)
+  const hasCurrentSession =
+    sessionId !== null && sessions.some((item) => item.sessionId === sessionId)
 
   // 「新会话」在会被拒绝的状态下**直接禁用**：一轮还在跑、有审批等着答复、或有待审阅改动。
   // 理由进 title —— 禁用而不说为什么，用户只会以为界面坏了。
   // ⚠️ 这里只是提前拦截；`newSession` 内部同名判据必须留着（点击与渲染之间状态会变）。
-  const newSessionBlocked = sending || approval !== null || edit?.status === 'pending'
+  const newSessionBlocked = sending || cancelling || approval !== null || edit?.status === 'pending'
   const newSessionReason = sending
     ? '这一轮还没结束，结束才能开新会话'
-    : approval !== null
-      ? '还有待答复的审批：先批准或拒绝，才能开新会话'
-      : edit?.status === 'pending'
-        ? '还有待审阅的改动：先接受或拒绝，才能开新会话'
-        : '开始新会话（当前对话会从界面上清掉，核心那边的会话仍保留）'
+    : cancelling
+      ? '正在停止当前回合，等核心收口后才能开新会话'
+      : approval !== null
+        ? '还有待答复的审批：先批准或拒绝，才能开新会话'
+        : edit?.status === 'pending'
+          ? '还有待审阅的改动：先接受或拒绝，才能开新会话'
+          : '开始新会话（当前对话会从界面上清掉，核心那边的会话仍保留）'
 
   return (
     <section className="agent" aria-label="Agent">
@@ -178,6 +236,53 @@ export function AgentPanel() {
         </p>
       ) : null}
 
+      <div className="agent__sessions">
+        <label className="agent__session-label">
+          <span>历史会话</span>
+          <select
+            aria-label="历史会话"
+            value={sessionId ?? ''}
+            disabled={sending || cancelling}
+            onChange={(event) => {
+              const next = event.target.value
+              if (next === '') {
+                newSession()
+                return
+              }
+              void openSession(next)
+            }}
+          >
+            <option value="">当前新会话</option>
+            {!hasCurrentSession && sessionId !== null ? (
+              <option value={sessionId}>当前会话（未落盘）</option>
+            ) : null}
+            {sessions.map((item) => (
+              <option
+                key={item.sessionId}
+                value={item.sessionId}
+                disabled={item.busy}
+              >
+                {item.title}
+                {item.busy ? '（运行中）' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        {hasCurrentSession ? (
+          <button
+            type="button"
+            className="button button--ghost agent__session-delete"
+            aria-label="删除当前会话"
+            title="删除当前会话的持久化文件；正在跑的会话会先取消"
+            onClick={() => {
+              if (sessionId !== null) void deleteSession(sessionId)
+            }}
+          >
+            删除
+          </button>
+        ) : null}
+      </div>
+
       <div
         className="agent__messages"
         ref={listRef}
@@ -209,6 +314,17 @@ export function AgentPanel() {
           ) : null}
         </ul>
       </div>
+
+      {tools.length > 0 ? (
+        <details className="agent__tools">
+          <summary>工具调用历史（{tools.length}）</summary>
+          <ul className="tool-cards">
+            {tools.map((call) => (
+              <ToolCard key={call.id} call={call} />
+            ))}
+          </ul>
+        </details>
+      ) : null}
 
       {/* 「跳到最新」浮标：只在暂停跟随时出现。样式沿用 icon-button（Agent 栏视觉不动，
           不新增样式表规则）；位置就在消息流下方，点一下回到底部并恢复跟随。 */}
@@ -297,13 +413,29 @@ export function AgentPanel() {
           rows={3}
         />
         <div className="composer__actions">
+          {sending ? (
+            <button
+              type="button"
+              className="button button--danger"
+              onClick={() => void cancelTurn()}
+              disabled={cancelling}
+              aria-label="停止当前回合"
+              title={
+                sessionId === null
+                  ? '会话 ID 还没返回；等“运行中”出现后再停止'
+                  : '取消这一轮：核心用取消令牌贯穿 provider 与工具调用'
+              }
+            >
+              {cancelling ? '停止中…' : '停止'}
+            </button>
+          ) : null}
           <button
             type="submit"
             className="button button--primary"
             disabled={sending || draft.trim().length === 0}
             aria-label="发送消息"
           >
-            {sending ? '发送中…' : '发送'}
+            {sending ? '运行中…' : '发送'}
           </button>
         </div>
       </form>

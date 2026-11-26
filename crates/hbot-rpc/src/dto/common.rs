@@ -14,7 +14,9 @@
 
 use std::collections::BTreeMap;
 
-use hbot_core::{BotId, BotStatus, ConversationId, HbotError, JobId, Timestamp, WaitId};
+use hbot_core::{
+    BotId, BotStatus, ConversationId, HbotError, JobId, SessionId, Timestamp, ToolCall, WaitId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -356,6 +358,62 @@ pub struct StudioProjectBotView {
     pub runtime: BotRuntimeView,
 }
 
+/// 会话列表里的一行（`agent_sessions`）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSessionSummary {
+    /// 会话 ID；继续对话时原样传回 `agent_send`。
+    pub session_id: SessionId,
+    /// 标题（第一条用户消息截断；当前没有重命名命令）。
+    pub title: String,
+    /// 最后写入时间（Unix 毫秒）。
+    pub updated_at: Timestamp,
+    /// 用户 / 助手文本条数（不含 system、tool 与空助手消息）。
+    pub message_count: u32,
+    /// 本进程里是否正在跑一轮；重启后从持久化加载的会话恒为 `false`。
+    pub busy: bool,
+}
+
+/// 会话回放里的一条消息角色。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentSessionMessageRole {
+    /// 用户输入。
+    User,
+    /// 助手文本（工具调用本身在 `tools` 里，不混进文本）。
+    Agent,
+    /// 保留给未来的系统行；当前 `history_messages` 不产出这个角色。
+    System,
+}
+
+/// 会话回放里的一条消息。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSessionMessage {
+    /// 角色。
+    pub role: AgentSessionMessageRole,
+    /// 文本。
+    pub text: String,
+    /// 展示时间；历史消息没有逐条时间戳时使用会话最后更新时间。
+    pub at: Timestamp,
+}
+
+/// 一个会话的完整回放（`agent_session_load`）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSessionView {
+    /// 会话 ID。
+    pub session_id: SessionId,
+    /// 标题。
+    pub title: String,
+    /// 最后写入时间。
+    pub updated_at: Timestamp,
+    /// 用户/助手文本（按时间顺序）。
+    pub messages: Vec<AgentSessionMessage>,
+    /// 工具调用历史（按完成顺序）。
+    pub tools: Vec<ToolCall>,
+}
+
 /// 宿主模型/沙箱设置的只读视图（`settings_get` 的 `data`）。
 ///
 /// 这是 `<data_dir>/agent.json` 的**安全投影**：`apiKey` 只返回“是否存在”，
@@ -388,8 +446,9 @@ pub struct HostSettingsView {
 
 /// `settings_set` 的可写字段。
 ///
-/// 全部是 `Option`：`None` = 这次不改该字段。`apiKey` 刻意不在这个结构里，
-/// 密钥只能由用户手工写 `agent.json` / 环境变量，设置页不提供回显或写入。
+/// 全部是 `Option`：`None` = 这次不改该字段。`apiKey` 是**只写**字段：可以写入
+/// 新的密钥，空字符串表示删除文件里的密钥；读取永远只返回
+/// [`HostSettingsView::api_key_present`]，不回显值。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HostSettingsPatch {
@@ -405,6 +464,8 @@ pub struct HostSettingsPatch {
     pub sandbox: Option<String>,
     /// 新命令白名单；整份替换，不是增量合并。
     pub allowed_programs: Option<Vec<String>>,
+    /// 只写不回显的 API key；`Some("")` = 清除文件里的密钥。
+    pub api_key: Option<String>,
 }
 
 /// 巡检告警的人为处置状态。

@@ -17,6 +17,8 @@
 
 import type {
   AdapterView as AdapterViewDto,
+  AgentSessionSummary as AgentSessionSummaryDto,
+  AgentSessionView as AgentSessionViewDto,
   BotPersona as BotPersonaDto,
   BotProfileView as BotProfileViewDto,
   BotRuntimeView as BotRuntimeViewDto,
@@ -128,7 +130,10 @@ export type HostProcessView = HostProcessViewDto
  */
 export type HostSettingsView = HostSettingsViewDto
 
-/** 设置页可写的字段；`apiKey` 不在其中，密钥只能由用户手工写文件/环境变量。 */
+/**
+ * 设置页可写字段；`apiKey` 是只写字段（`None` 不改，空串清除，非空写入），
+ * 读回的 `HostSettingsView` 只给存在性。密钥值不写日志、不进错误。
+ */
 export type HostSettingsPatch = HostSettingsPatchDto
 
 /**
@@ -346,7 +351,8 @@ export interface CommandInputs {
   /**
    * 写宿主模型/沙箱设置。只改给出的字段；校验失败 `-32002`，不会就近取合法值。
    *
-   * 不接收 `apiKey`：密钥只能由用户手工写 `agent.json` / 环境变量。
+   * `settings.apiKey` 是只写字段：新值会写入 `agent.json`，空串删除文件里的值；
+   * 返回值仍只给 `apiKeyPresent`，不回显密钥。
    */
   settings_set: { settings: HostSettingsPatchDto }
   /**
@@ -365,6 +371,12 @@ export interface CommandInputs {
   'agent.send': { text: string; sessionId: string | null }
   'agent.cancel': { sessionId: string }
   'agent.approve': { approvalId: string; decision: 'approve' | 'deny'; always: boolean }
+  /** 最近 Agent 会话（wire `agent_sessions`）；空数组合法。 */
+  agent_sessions: Record<never, never>
+  /** 回放一个已落盘的 Agent 会话（wire `agent_session_load`）。 */
+  agent_session_load: { sessionId: string }
+  /** 删除一个 Agent 会话的持久化文件（wire `agent_session_delete`）；幂等。 */
+  agent_session_delete: { sessionId: string }
   'edit.apply': { editId: string; acceptHunks: number[] }
   'edit.reject': { editId: string }
   /**
@@ -521,6 +533,12 @@ export interface CommandOutputs {
   'agent.send': AgentSendResult
   'agent.cancel': null
   'agent.approve': null
+  /** 最近会话（新→旧）；空数组合法。 */
+  agent_sessions: AgentSessionSummaryDto[]
+  /** 旧会话回放：用户/助手文本 + 工具卡历史。 */
+  agent_session_load: AgentSessionViewDto
+  /** 删除持久化文件；文件不存在也成功。 */
+  agent_session_delete: null
   'edit.apply': null
   'edit.reject': null
   'debug.set-breakpoints': null

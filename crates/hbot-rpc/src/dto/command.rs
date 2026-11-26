@@ -80,6 +80,21 @@ pub enum Command {
         session_id: SessionId,
     },
 
+    /// 列出当前项目最近的 Agent 会话（落盘在 `.hbot/agent_sessions/`）。
+    AgentSessions,
+
+    /// 回放一个已经落盘的会话；切回后继续 `agent_send` 会用同一段上下文。
+    AgentSessionLoad {
+        /// 会话 ID。
+        session_id: SessionId,
+    },
+
+    /// 删除一个会话的持久化文件。正在跑的会话会先取消，再删。
+    AgentSessionDelete {
+        /// 会话 ID。
+        session_id: SessionId,
+    },
+
     /// 回应一次审批请求。
     AgentApprove {
         /// 审批请求 ID（来自 `approval.request` 事件）。
@@ -393,9 +408,9 @@ pub enum Command {
 
     /// 写宿主模型/沙箱设置里**允许写**的字段。
     ///
-    /// 不接收 `apiKey`：密钥只能由用户手工写 `agent.json` / 环境变量。写入前逐字段
-    /// 校验；失败 `-32002`，不会“就近取合法值”。成功返回更新后的
-    /// [`HostSettingsView`](super::HostSettingsView)。
+    /// `settings.apiKey` 是只写字段：可以写入新密钥，空串表示清除；命令返回的
+    /// [`HostSettingsView`](super::HostSettingsView) 永远只给“是否已配置”，不回显值。
+    /// 写入前逐字段校验；失败 `-32002`，不会“就近取合法值”。
     SettingsSet {
         /// 只改给出的字段；`null` / 缺省表示不动。
         settings: super::HostSettingsPatch,
@@ -529,6 +544,9 @@ impl Command {
             Self::ProjectCreate { .. } => "project_create",
             Self::AgentSend { .. } => "agent_send",
             Self::AgentCancel { .. } => "agent_cancel",
+            Self::AgentSessions => "agent_sessions",
+            Self::AgentSessionLoad { .. } => "agent_session_load",
+            Self::AgentSessionDelete { .. } => "agent_session_delete",
             Self::AgentApprove { .. } => "agent_approve",
             Self::FileRead { .. } => "file_read",
             Self::FileWrite { .. } => "file_write",

@@ -74,12 +74,13 @@ impl LlmProvider {
 
 use async_trait::async_trait;
 use hbot_core::{HbotError, RedactedJson};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::cancel::CancellationToken;
 
 /// 对话消息。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ChatMessage {
     /// system prompt（含不可信数据规则）。
     System {
@@ -140,7 +141,7 @@ impl ChatMessage {
 }
 
 /// 模型请求的一次工具调用（参数已解析为 JSON）。
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCallRequest {
     /// provider 给的调用 ID；回填工具结果时必须原样带回。
     pub id: String,

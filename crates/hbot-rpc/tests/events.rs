@@ -28,6 +28,20 @@ fn agent_events_use_dotted_type_and_camel_case_fields() {
     );
 
     assert_event(
+        Event::AgentTurn {
+            session_id: session(),
+            state: hbot_rpc::dto::AgentTurnState::Running,
+            error: None,
+        },
+        json!({
+            "type": "agent.turn",
+            "sessionId": SESSION_UUID,
+            "state": "running",
+            "error": null,
+        }),
+    );
+
+    assert_event(
         Event::AgentStep {
             session_id: session(),
             step: 3,
@@ -322,8 +336,9 @@ fn diff_and_debug_events_use_dotted_type_and_camel_case_fields() {
 
 #[test]
 fn event_names_are_exactly_the_documented_set() {
-    // 防止改名/加变体时悄悄破坏 UI 订阅表：这里逐一列出 Event 的全部 wire 名（16 个）。
+    // 防止改名/加变体时悄悄破坏 UI 订阅表：这里逐一列出 Event 的全部 wire 名（17 个）。
     let names = [
+        "agent.turn",
         "agent.delta",
         "agent.step",
         "agent.tool",
@@ -341,7 +356,7 @@ fn event_names_are_exactly_the_documented_set() {
         "device.request",
         "device.settings",
     ];
-    assert_eq!(names.len(), 16);
+    assert_eq!(names.len(), 17);
 
     for name in names {
         let err = serde_json::from_value::<Event>(json!({ "type": name }));

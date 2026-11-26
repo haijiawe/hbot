@@ -17,10 +17,13 @@
 //! 的是本轮完整对话（用户 → 助手 → 工具结果 → … → 最终助手），下一轮原样接上。
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hbot_agent::{CancellationToken, ChatMessage};
-use hbot_core::{HbotError, SessionId};
+use hbot_core::{Clock, HbotError, SessionId, SystemClock, Timestamp, ToolCall};
+use serde::{Deserialize, Serialize};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -31,11 +34,51 @@ struct SessionInner {
     history: Vec<ChatMessage>,
     cancel: CancellationToken,
     busy: bool,
+    title: String,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    /// 已完成的工具卡历史；`agent.tool` 的同一份，重启后回放用。
+    tools: Vec<ToolCall>,
 }
 
-/// 一个 Agent 会话（进程内，不落库：M1 的重启恢复另做）。
+/// 一个 Agent 会话。
+///
+/// 有 `persist_path` 时，每次 `begin_turn` / `end_turn` 都把「历史 + 工具卡 +
+/// 标题 + 时间」写成 `<data_dir>/agent_sessions/<session_id>.json`。文件在
+/// `.hbot/` 里，`AppState::open` 会给该目录写自忽略文件；密钥仍只放在
+/// `agent.json`，不写进会话文件。
 pub struct SessionState {
+    id: SessionId,
     inner: Mutex<SessionInner>,
+    persist_path: Option<PathBuf>,
+    /// 删除后的墓碑：在跑的任务还持有 `Arc`，不能在收尾时把刚删掉的文件写回来。
+    deleted: AtomicBool,
+    clock: Arc<dyn Clock>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedSession {
+    session_id: SessionId,
+    title: String,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    history: Vec<ChatMessage>,
+    #[serde(default)]
+    tools: Vec<ToolCall>,
+}
+
+impl PersistedSession {
+    fn from_parts(id: SessionId, inner: &SessionInner) -> Self {
+        Self {
+            session_id: id,
+            title: inner.title.clone(),
+            created_at: inner.created_at,
+            updated_at: inner.updated_at,
+            history: inner.history.clone(),
+            tools: inner.tools.clone(),
+        }
+    }
 }
 
 impl Default for SessionState {
@@ -45,15 +88,82 @@ impl Default for SessionState {
 }
 
 impl SessionState {
-    /// 新建会话。
+    /// 新建一个不落盘的会话（会话单元测试用）。
     pub fn new() -> Self {
+        Self::unpersisted(SessionId::from_uuid(uuid::Uuid::nil()))
+    }
+
+    fn unpersisted(id: SessionId) -> Self {
+        Self::with_parts(
+            id,
+            None,
+            Arc::new(SystemClock),
+            Vec::new(),
+            String::new(),
+            Timestamp::from_unix_millis(0),
+            Vec::new(),
+        )
+    }
+
+    fn with_persistence(id: SessionId, path: PathBuf, clock: Arc<dyn Clock>) -> Self {
+        Self::with_parts(
+            id,
+            Some(path),
+            clock,
+            Vec::new(),
+            String::new(),
+            Timestamp::from_unix_millis(0),
+            Vec::new(),
+        )
+    }
+
+    fn from_persisted(path: PathBuf, clock: Arc<dyn Clock>, persisted: PersistedSession) -> Self {
+        Self::with_parts(
+            persisted.session_id,
+            Some(path),
+            clock,
+            persisted.history,
+            persisted.title,
+            persisted.created_at,
+            persisted.tools,
+        )
+        .with_updated_at(persisted.updated_at)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_parts(
+        id: SessionId,
+        persist_path: Option<PathBuf>,
+        clock: Arc<dyn Clock>,
+        history: Vec<ChatMessage>,
+        title: String,
+        created_at: Timestamp,
+        tools: Vec<ToolCall>,
+    ) -> Self {
+        let updated_at = created_at;
         Self {
+            id,
             inner: Mutex::new(SessionInner {
-                history: Vec::new(),
+                history,
                 cancel: CancellationToken::new(),
                 busy: false,
+                title,
+                created_at,
+                updated_at,
+                tools,
             }),
+            persist_path,
+            deleted: AtomicBool::new(false),
+            clock,
         }
+    }
+
+    /// 只在加载时用：保留已落盘的 `updated_at`。内部构造，不暴露写入口。
+    fn with_updated_at(self, updated_at: Timestamp) -> Self {
+        if updated_at.unix_millis() > 0 {
+            lock(&self.inner).updated_at = updated_at;
+        }
+        self
     }
 
     /// 开一轮：追加用户消息，返回本轮的取消令牌与历史快照。
@@ -68,9 +178,19 @@ impl SessionState {
         if inner.busy {
             return Err(HbotError::invalid("该会话上一轮还没结束：先取消或等它完成"));
         }
+        let now = self.clock.now();
+        if inner.created_at.unix_millis() == 0 {
+            inner.created_at = now;
+        }
+        if inner.title.is_empty() {
+            inner.title = title_of(text);
+        }
         inner.history.push(ChatMessage::user(text));
+        inner.updated_at = now;
         inner.busy = true;
-        Ok((inner.cancel.clone(), inner.history.clone()))
+        let snapshot = inner.history.clone();
+        self.persist(&inner);
+        Ok((inner.cancel.clone(), snapshot))
     }
 
     /// 结束一轮：写回历史（`None` 表示保持原样），换新令牌，复位忙标志。
@@ -79,8 +199,22 @@ impl SessionState {
         if let Some(history) = history {
             inner.history = history;
         }
+        inner.updated_at = self.clock.now();
         inner.cancel = CancellationToken::new();
         inner.busy = false;
+        self.persist(&inner);
+    }
+
+    /// 记一条工具卡；同一 call id 只保留最新一条。
+    pub fn record_tool(&self, call: ToolCall) {
+        let mut inner = lock(&self.inner);
+        if let Some(existing) = inner.tools.iter_mut().find(|item| item.id == call.id) {
+            *existing = call;
+        } else {
+            inner.tools.push(call);
+        }
+        inner.updated_at = self.clock.now();
+        self.persist(&inner);
     }
 
     /// 是否有一轮正在跑。
@@ -106,6 +240,11 @@ impl SessionState {
         true
     }
 
+    /// 打删除墓碑：之后任何 `end_turn` / `record_tool` 的落盘都会被跳过。
+    fn mark_deleted(&self) {
+        self.deleted.store(true, Ordering::Release);
+    }
+
     /// 历史条数（诊断/测试用）。
     pub fn history_len(&self) -> usize {
         lock(&self.inner).history.len()
@@ -114,6 +253,135 @@ impl SessionState {
     /// 历史快照（诊断/测试用）。
     pub fn history(&self) -> Vec<ChatMessage> {
         lock(&self.inner).history.clone()
+    }
+
+    /// 会话列表项。
+    pub fn summary(&self) -> crate::dto::AgentSessionSummary {
+        let inner = lock(&self.inner);
+        crate::dto::AgentSessionSummary {
+            session_id: self.id,
+            title: if inner.title.is_empty() {
+                "（未命名会话）".to_owned()
+            } else {
+                inner.title.clone()
+            },
+            updated_at: inner.updated_at,
+            message_count: ui_message_count(&inner.history),
+            busy: inner.busy,
+        }
+    }
+
+    /// 回放视图：用户/助手文本 + 工具卡历史。
+    ///
+    /// 工具卡里的 `args` / `result` 是**原样**的，可能含文件内容等敏感信息；会话
+    /// JSON 只做了 `.hbot/.gitignore` 的提交保护，没有加密。UI 只在展开时显示。
+    pub fn view(&self) -> crate::dto::AgentSessionView {
+        let inner = lock(&self.inner);
+        crate::dto::AgentSessionView {
+            session_id: self.id,
+            title: if inner.title.is_empty() {
+                "（未命名会话）".to_owned()
+            } else {
+                inner.title.clone()
+            },
+            updated_at: inner.updated_at,
+            messages: history_messages(&inner.history, inner.updated_at),
+            tools: inner.tools.clone(),
+        }
+    }
+
+    fn persist(&self, inner: &SessionInner) {
+        let Some(path) = &self.persist_path else {
+            return;
+        };
+        // 被删除的会话不再写回：删除时在跑的回合还持有 Arc，收尾时的
+        // `end_turn` 会把文件重新创建出来（用户看到"删了又回来"）。
+        if self.deleted.load(Ordering::Acquire) {
+            return;
+        }
+        let payload = PersistedSession::from_parts(self.id, inner);
+        match serde_json::to_vec_pretty(&payload) {
+            Ok(bytes) => {
+                if let Err(error) = write_atomic(path, &bytes) {
+                    // 写盘失败不能把这一轮搞崩：历史还在内存，下一次写会重试；
+                    // 但必须留痕，否则用户以为“重启后会话还在”。
+                    tracing::warn!(path = %path.display(), %error, "写 Agent 会话文件失败");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(session_id = %self.id, %error, "序列化 Agent 会话失败");
+            }
+        }
+    }
+}
+
+fn title_of(text: &str) -> String {
+    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut title: String = compact.chars().take(60).collect();
+    if compact.chars().count() > 60 {
+        title.push('…');
+    }
+    if title.is_empty() {
+        "（未命名会话）".to_owned()
+    } else {
+        title
+    }
+}
+
+fn ui_message_count(history: &[ChatMessage]) -> u32 {
+    history
+        .iter()
+        .filter(|message| match message {
+            ChatMessage::User { .. } => true,
+            ChatMessage::Assistant { content, .. } => {
+                content.as_deref().is_some_and(|text| !text.is_empty())
+            }
+            ChatMessage::System { .. } | ChatMessage::Tool { .. } => false,
+        })
+        .count() as u32
+}
+
+fn history_messages(
+    history: &[ChatMessage],
+    at: Timestamp,
+) -> Vec<crate::dto::AgentSessionMessage> {
+    history
+        .iter()
+        .filter_map(|message| match message {
+            ChatMessage::User { content } => Some(crate::dto::AgentSessionMessage {
+                role: crate::dto::AgentSessionMessageRole::User,
+                text: content.clone(),
+                at,
+            }),
+            ChatMessage::Assistant { content, .. } => {
+                let text = content.as_deref().unwrap_or("").trim();
+                if text.is_empty() {
+                    None
+                } else {
+                    Some(crate::dto::AgentSessionMessage {
+                        role: crate::dto::AgentSessionMessageRole::Agent,
+                        text: text.to_owned(),
+                        at,
+                    })
+                }
+            }
+            ChatMessage::System { .. } | ChatMessage::Tool { .. } => None,
+        })
+        .collect()
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes)?;
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(error)
+        }
     }
 }
 
@@ -150,31 +418,157 @@ impl Drop for TurnGuard<'_> {
     }
 }
 
-/// 进程级会话表。
-#[derive(Default)]
+/// 进程级会话表；带 `data_dir` 时同时是 `.hbot/agent_sessions/` 的索引。
 pub struct SessionRegistry {
     sessions: Mutex<HashMap<SessionId, Arc<SessionState>>>,
+    data_dir: Option<PathBuf>,
+    clock: Arc<dyn Clock>,
+}
+
+impl Default for SessionRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SessionRegistry {
-    /// 空会话表。
+    /// 空会话表（不落盘；单元测试用）。
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            sessions: Mutex::new(HashMap::new()),
+            data_dir: None,
+            clock: Arc::new(SystemClock),
+        }
     }
 
-    /// 取会话，没有就建一个。
+    /// 从 `<data_dir>/agent_sessions/` 加载会话。坏文件跳过并留 warn，不让一个
+    /// 手改过的 JSON 把整个项目起不来。
+    pub fn load(data_dir: PathBuf, clock: Arc<dyn Clock>) -> Self {
+        let registry = Self {
+            sessions: Mutex::new(HashMap::new()),
+            data_dir: Some(data_dir),
+            clock,
+        };
+        let Some(dir) = registry.sessions_dir() else {
+            return registry;
+        };
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return registry,
+            Err(error) => {
+                tracing::warn!(path = %dir.display(), %error, "读 Agent 会话目录失败");
+                return registry;
+            }
+        };
+        let mut sessions = lock(&registry.sessions);
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) => {
+                    tracing::warn!(path = %path.display(), %error, "读 Agent 会话文件失败");
+                    continue;
+                }
+            };
+            match serde_json::from_str::<PersistedSession>(&text) {
+                Ok(persisted) => {
+                    let session = Arc::new(SessionState::from_persisted(
+                        path,
+                        Arc::clone(&registry.clock),
+                        persisted,
+                    ));
+                    sessions.insert(session.id, session);
+                }
+                Err(error) => {
+                    tracing::warn!(path = %path.display(), %error, "Agent 会话文件格式坏，已跳过");
+                }
+            }
+        }
+        drop(sessions);
+        registry
+    }
+
+    fn sessions_dir(&self) -> Option<PathBuf> {
+        self.data_dir
+            .as_ref()
+            .map(|data_dir| data_dir.join("agent_sessions"))
+    }
+
+    fn path_for(&self, session_id: SessionId) -> Option<PathBuf> {
+        self.sessions_dir()
+            .map(|dir| dir.join(format!("{session_id}.json")))
+    }
+
+    /// 取会话，没有就建一个（带持久化目录时就同时登记文件路径）。
     pub fn get_or_create(&self, session_id: SessionId) -> Arc<SessionState> {
         let mut sessions = lock(&self.sessions);
-        Arc::clone(
-            sessions
-                .entry(session_id)
-                .or_insert_with(|| Arc::new(SessionState::new())),
-        )
+        if let Some(session) = sessions.get(&session_id) {
+            return Arc::clone(session);
+        }
+        let session = match self.path_for(session_id) {
+            Some(path) => Arc::new(SessionState::with_persistence(
+                session_id,
+                path,
+                Arc::clone(&self.clock),
+            )),
+            None => Arc::new(SessionState::unpersisted(session_id)),
+        };
+        sessions.insert(session_id, Arc::clone(&session));
+        session
     }
 
     /// 取会话（不存在时 `None`）。
     pub fn get(&self, session_id: SessionId) -> Option<Arc<SessionState>> {
         lock(&self.sessions).get(&session_id).map(Arc::clone)
+    }
+
+    /// 回放一个会话；内存没有时尝试直接读文件（另一个进程刚写过也能看见）。
+    pub fn view(&self, session_id: SessionId) -> Option<crate::dto::AgentSessionView> {
+        if let Some(session) = self.get(session_id) {
+            return Some(session.view());
+        }
+        let path = self.path_for(session_id)?;
+        let text = std::fs::read_to_string(&path).ok()?;
+        let persisted = serde_json::from_str::<PersistedSession>(&text).ok()?;
+        let session = SessionState::from_persisted(path, Arc::clone(&self.clock), persisted);
+        Some(session.view())
+    }
+
+    /// 删除会话：先打墓碑并取消在跑的回合，再删文件。
+    ///
+    /// 墓碑是必须的：删除返回后回合任务可能才收尾，`end_turn` 会重新创建文件。
+    /// 文件本来就不存在也算成功。
+    pub fn delete(&self, session_id: SessionId) -> Result<(), HbotError> {
+        if let Some(session) = self.get(session_id) {
+            session.mark_deleted();
+            session.cancel_turn();
+        }
+        lock(&self.sessions).remove(&session_id);
+        let Some(path) = self.path_for(session_id) else {
+            return Ok(());
+        };
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(HbotError::internal(format!(
+                "删除 Agent 会话文件 `{}` 失败：{error}",
+                path.display()
+            ))),
+        }
+    }
+
+    /// 最近会话列表（按 `updated_at` 新的在前，最多 `limit` 条）。
+    pub fn summaries(&self, limit: usize) -> Vec<crate::dto::AgentSessionSummary> {
+        let mut list: Vec<_> = lock(&self.sessions)
+            .values()
+            .map(|session| session.summary())
+            .collect();
+        list.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
+        list.truncate(limit);
+        list
     }
 
     /// 会话数量。
@@ -206,6 +600,8 @@ impl SessionRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::test_support::TempDir;
+    use hbot_core::ToolCallStatus;
 
     fn session_id() -> SessionId {
         SessionId::from_uuid(uuid::Uuid::nil())
@@ -279,5 +675,70 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &second));
         assert_eq!(registry.len(), 1);
         assert!(registry.get(session_id()).is_some());
+    }
+
+    #[test]
+    fn persisted_session_round_trips_history_tools_and_title() {
+        let dir = TempDir::new("agent-session-persist");
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let id = session_id();
+        let session = registry.get_or_create(id);
+        let (_token, _history) = session.begin_turn("你好，讲一下这个项目").expect("第一轮");
+        session.end_turn(Some(vec![
+            ChatMessage::user("你好，讲一下这个项目"),
+            ChatMessage::assistant_text("这是回答"),
+        ]));
+
+        let tool = ToolCall {
+            id: "call-1".to_owned(),
+            session_id: id,
+            name: "read_file".to_owned(),
+            args: serde_json::json!({ "path": "src/main.ts" }),
+            result: Some(serde_json::json!({ "content": "ok" })),
+            status: ToolCallStatus::Succeeded,
+            approval: None,
+            created_at: Timestamp::from_unix_millis(10),
+            finished_at: Some(Timestamp::from_unix_millis(11)),
+        };
+        session.record_tool(tool.clone());
+        assert_eq!(session.summary().message_count, 2);
+        assert_eq!(session.summary().title, "你好，讲一下这个项目");
+        let path = registry.path_for(id).expect("有持久化目录");
+        assert!(path.exists(), "写入后会话文件必须存在");
+
+        drop(session);
+        drop(registry);
+
+        let reloaded = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let view = reloaded.view(id).expect("重启后必须能回放");
+        assert_eq!(view.title, "你好，讲一下这个项目");
+        assert_eq!(view.messages.len(), 2);
+        assert_eq!(
+            view.messages[0].role,
+            crate::dto::AgentSessionMessageRole::User
+        );
+        assert_eq!(view.messages[1].text, "这是回答");
+        assert_eq!(view.tools.len(), 1);
+        assert_eq!(view.tools[0].id, "call-1");
+
+        reloaded.delete(id).expect("删除持久化会话");
+        assert!(!path.exists(), "删除后文件必须消失");
+        assert!(reloaded.summaries(50).is_empty());
+    }
+
+    #[test]
+    fn deleting_a_running_session_does_not_resurrect_its_file() {
+        let dir = TempDir::new("agent-session-delete-running");
+        let registry = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let id = session_id();
+        let session = registry.get_or_create(id);
+        let (_token, _history) = session.begin_turn("跑一半就删").expect("第一轮");
+        let path = registry.path_for(id).expect("有持久化目录");
+
+        registry.delete(id).expect("删除");
+        // 删除返回后，回合任务仍持有 Arc；它的收尾不能把文件写回来。
+        session.end_turn(Some(vec![ChatMessage::user("跑一半就删")]));
+
+        assert!(!path.exists(), "被删除的会话不能在收尾时复活");
     }
 }

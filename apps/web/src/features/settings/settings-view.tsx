@@ -5,7 +5,7 @@
  *
  * - 主题三选一（浅色 / 深色 / 跟随系统）现在是真的可写；
  * - 模型 / 沙箱 / 命令白名单走 `settings_get` / `settings_set`，落盘在
- *   `<data_dir>/agent.json`；`apiKey` 只显示存在性，页面不读也不写密钥；
+ *   `<data_dir>/agent.json`；`apiKey` 是只写字段：可以写入/清除，但读回来只给存在性；
  * - 布局宽度是从 `lib/layout.ts` 读出来的事实（拖拽分隔线才能改），所以只显示范围不假装能编辑；
  * - 运行时后端是只读事实。
  *
@@ -74,6 +74,10 @@ interface HostForm {
   maxSteps: string
   sandbox: string
   allowedPrograms: string
+  /** 只写字段；空串 = 这次不改，非空 = 写入新 key。 */
+  apiKey: string
+  /** 勾上后保存时删除 agent.json 里的 apiKey；用于轮换/撤销。 */
+  clearApiKey: boolean
 }
 
 function hostFormOf(settings: HostSettingsView): HostForm {
@@ -84,6 +88,8 @@ function hostFormOf(settings: HostSettingsView): HostForm {
     maxSteps: String(settings.maxSteps),
     sandbox: settings.sandbox,
     allowedPrograms: settings.allowedPrograms.join(', '),
+    apiKey: '',
+    clearApiKey: false,
   }
 }
 
@@ -111,6 +117,7 @@ function hostPatchOf(settings: HostSettingsView, form: HostForm): HostSettingsPa
     maxSteps: null,
     sandbox: null,
     allowedPrograms: null,
+    apiKey: null,
   }
 
   const baseUrl = form.baseUrl.trim()
@@ -137,6 +144,15 @@ function hostPatchOf(settings: HostSettingsView, form: HostForm): HostSettingsPa
   const programs = parsePrograms(form.allowedPrograms)
   if (programs.join('\n') !== settings.allowedPrograms.join('\n')) {
     patch.allowedPrograms = programs
+  }
+
+  // API key 只写：输入框非空 = 轮换；勾选“清除” = 删除文件里的值。
+  // 两者同时给是用户操作冲突，本地拦下，避免猜他想保留哪个。
+  if (form.clearApiKey) {
+    if (form.apiKey.trim()) return '不能同时填写新 key 和勾选“清除 key”。'
+    patch.apiKey = ''
+  } else if (form.apiKey.trim()) {
+    patch.apiKey = form.apiKey.trim()
   }
 
   return patch
@@ -293,8 +309,8 @@ export function SettingsView() {
           <header className="settings__group-head">
             <h3>模型与沙箱</h3>
             <p>
-              写入 `<code>agent.json</code>`（宿主级，所有项目共用）。这里只改模型与命令策略；
-              API key 只显示“有没有”，页面不读也不写密钥。
+              写入当前项目的 `<code>.hbot/agent.json</code>`（A 路线每个项目独立，不是宿主级共用）。
+              这里可改模型/命令策略，也可写入或清除 API key；key 只写不回显，页面永远只显示“有没有”。
             </p>
           </header>
 
@@ -338,6 +354,44 @@ export function SettingsView() {
                   <option value="anthropic">anthropic</option>
                 </select>
               </label>
+
+              <label className="settings__field settings__field--wide">
+                <span>API key</span>
+                <input
+                  type="password"
+                  aria-label="API key"
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  value={hostForm.apiKey}
+                  disabled={hostForm.clearApiKey}
+                  placeholder={
+                    host.apiKeyPresent
+                      ? '已配置；留空不修改，粘贴新值则轮换'
+                      : '粘贴 API key（只写入当前项目，不回显）'
+                  }
+                  onChange={(event) => updateHost({ apiKey: event.target.value })}
+                />
+                <small>
+                  写入当前项目 `.hbot/agent.json` 的 `apiKey`；环境变量
+                  `HBOT_LLM_API_KEY` 仍会覆盖它。输入框是 password，保存后清空，读回来只有“已配置”。
+                </small>
+              </label>
+
+              {host.apiKeyPresent ? (
+                <label className="settings__toggle settings__field--wide">
+                  <input
+                    type="checkbox"
+                    checked={hostForm.clearApiKey}
+                    onChange={(event) =>
+                      updateHost({
+                        clearApiKey: event.target.checked,
+                        ...(event.target.checked ? { apiKey: '' } : {}),
+                      })
+                    }
+                  />
+                  <span>清除当前项目文件里的 API key（环境变量不受影响）</span>
+                </label>
+              ) : null}
 
               <label className="settings__field">
                 <span>单轮最大步数</span>
@@ -396,7 +450,9 @@ export function SettingsView() {
                 </dd>
                 <dt>API key</dt>
                 <dd>
-                  {host.apiKeyPresent ? '已配置（值不显示）' : '未配置（需要时手工写 agent.json 或 HBOT_LLM_API_KEY）'}
+                  {host.apiKeyPresent
+                    ? '已配置（值不显示；可在上方轮换或清除）'
+                    : '未配置（可在上方粘贴；或设置 HBOT_LLM_API_KEY）'}
                 </dd>
                 <dt>环境变量覆盖</dt>
                 <dd>

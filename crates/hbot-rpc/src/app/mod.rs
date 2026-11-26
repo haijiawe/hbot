@@ -89,6 +89,37 @@ pub struct AppState {
     ids: Arc<dyn IdGenerator>,
 }
 
+/// 项目内 `.hbot/` 放数据库、日志和**明文**的 `agent.json`。根仓库的 `.gitignore`
+/// 只保护仓库根，对“任意 Git 项目作为工作区”不生效；这里给数据目录自己写一份
+/// ignore，保证它不会被顺手提交。失败只告警，不阻断启动。
+fn ensure_data_dir_gitignored(data_dir: &std::path::Path) {
+    const MARKER: &str = "# hbot runtime data";
+    const BLOCK: &str =
+        "# hbot runtime data\n# secrets / sqlite / logs must never be committed\n*\n!.gitignore\n";
+    let path = data_dir.join(".gitignore");
+    match std::fs::read_to_string(&path) {
+        Ok(existing) if existing.contains(MARKER) => {}
+        Ok(mut existing) => {
+            if !existing.ends_with('\n') {
+                existing.push('\n');
+            }
+            existing.push('\n');
+            existing.push_str(BLOCK);
+            if let Err(error) = std::fs::write(&path, existing) {
+                tracing::warn!(path = %path.display(), %error, "写 .hbot/.gitignore 失败");
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if let Err(error) = std::fs::write(&path, BLOCK) {
+                tracing::warn!(path = %path.display(), %error, "写 .hbot/.gitignore 失败");
+            }
+        }
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "读 .hbot/.gitignore 失败");
+        }
+    }
+}
+
 /// 存储层错误 → 领域错误。
 ///
 /// `hbot-store` 不认识 `hbot-core`（依赖方向只允许 store → core 的单向），所以
@@ -134,6 +165,7 @@ impl AppState {
             ))
         })?;
         phase.done();
+        ensure_data_dir_gitignored(&data_dir);
         let phase = hbot_store::startup_trace::Phase::start("app_store_open");
         let store = Arc::new(Store::open(data_dir.join("hbot.db")).map_err(store_failed)?);
         phase.done();
@@ -442,5 +474,36 @@ impl std::fmt::Debug for AppState {
             .field("data_dir", &self.data_dir)
             .field("project", &self.project_root())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_dir_gitignore_is_created_idempotent_and_appended() {
+        let dir = crate::app::test_support::TempDir::new("gitignore");
+        let data_dir = dir.path().join(".hbot");
+        std::fs::create_dir_all(&data_dir).expect("建 data_dir");
+
+        ensure_data_dir_gitignored(&data_dir);
+        let first = std::fs::read_to_string(data_dir.join(".gitignore")).expect("读 ignore");
+        assert!(first.contains("# hbot runtime data"));
+        assert!(
+            first.contains("*\n!.gitignore\n"),
+            "必须忽略运行数据但保留自身"
+        );
+
+        ensure_data_dir_gitignored(&data_dir);
+        let second = std::fs::read_to_string(data_dir.join(".gitignore")).expect("读 ignore");
+        assert_eq!(first, second, "第二次调用不能重复追加");
+
+        // 用户/旧版本已有内容时追加，不覆盖原内容。
+        std::fs::write(data_dir.join(".gitignore"), "target/\n").expect("写已有 ignore");
+        ensure_data_dir_gitignored(&data_dir);
+        let appended = std::fs::read_to_string(data_dir.join(".gitignore")).expect("读 ignore");
+        assert!(appended.starts_with("target/\n\n# hbot runtime data"));
+        assert!(appended.contains("!.gitignore\n"));
     }
 }

@@ -12,7 +12,7 @@
  * 4. **死分支已删**：`messages` 为空时不再渲染「还没有对话」空态（生产路径永远至少一条开场白）。
  */
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditFile } from '../../generated'
@@ -57,11 +57,14 @@ function mockScrollMetrics(list: HTMLElement, scrollHeight: number, clientHeight
 beforeEach(() => {
   useAgentStore.setState({
     sessionId: null,
+    sessions: [],
     messages: [{ id: 'welcome', role: 'system', text: '开场白', at: 1_700_000_000_000 }],
     draft: '',
     sending: false,
+    cancelling: false,
     step: 0,
     tool: null,
+    tools: [],
     edit: null,
     approval: null,
     error: null,
@@ -181,6 +184,50 @@ describe('Agent 栏：消息流跟随', () => {
     list.scrollTop = 900
     fireEvent.scroll(list)
     expect(screen.queryByRole('button', { name: '跳到最新消息' })).toBeNull()
+  })
+})
+
+describe('Agent 栏：会话历史', () => {
+  it('面板先于项目挂载时，打开项目后会重新读取会话列表', async () => {
+    render(<AgentPanel />)
+    expect(vi.mocked(dispatch)).toHaveBeenCalledWith({ type: 'agent_sessions' })
+    const initialCalls = vi.mocked(dispatch).mock.calls.length
+
+    act(() => useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' }))
+
+    await waitFor(() =>
+      expect(vi.mocked(dispatch).mock.calls.length).toBeGreaterThan(initialCalls),
+    )
+    expect(vi.mocked(dispatch)).toHaveBeenLastCalledWith({ type: 'agent_sessions' })
+  })
+
+  it('下拉列出已落盘会话，删除当前会话后回到新会话', async () => {
+    const user = userEvent.setup()
+    act(() =>
+      useAgentStore.setState({
+        sessionId: 'session-old',
+        sessions: [
+          {
+            sessionId: 'session-old',
+            title: '旧会话',
+            updatedAt: 1,
+            messageCount: 2,
+            busy: false,
+          },
+        ],
+        messages: [{ id: 'm1', role: 'user', text: '旧消息', at: 1 }],
+      }),
+    )
+    render(<AgentPanel />)
+
+    const select = screen.getByLabelText('历史会话') as HTMLSelectElement
+    expect(select.value).toBe('session-old')
+    expect(screen.getByRole('option', { name: '旧会话' })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: '删除当前会话' }))
+    await waitFor(() => expect(useAgentStore.getState().sessionId).toBeNull())
+    expect(select.value).toBe('')
+    expect(screen.queryByRole('button', { name: '删除当前会话' })).toBeNull()
   })
 })
 

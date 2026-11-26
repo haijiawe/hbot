@@ -12,7 +12,12 @@
  */
 
 import { create } from 'zustand'
-import type { EditFile, RiskLevel, ToolCall } from '../generated'
+import type {
+  AgentSessionSummary,
+  EditFile,
+  RiskLevel,
+  ToolCall,
+} from '../generated'
 import type { EditApplyHooks } from '../lib/edit-apply'
 import { errorMessage } from '../lib/format'
 import type { CoreEvent } from '../lib/ipc'
@@ -52,14 +57,20 @@ export type ApprovalDecisionInput = 'approve' | 'deny'
 export interface AgentState {
   /** 核心分配的会话 ID；`null` = 还没发过消息（下一条会新建会话）。 */
   sessionId: string | null
+  /** 最近会话列表（已落盘的 + 本进程内存里的）；面板启动时读一次。 */
+  sessions: AgentSessionSummary[]
   messages: AgentMessage[]
   draft: string
-  /** 消息命令在途（只用于禁用按钮；回合结束契约里没有事件，见文件头注释）。 */
+  /** 消息命令在途（`agent_send` 已接受，回合还没收口）。 */
   sending: boolean
+  /** 已发出 `agent.cancel`，等待核心发 `agent.turn cancelled`。 */
+  cancelling: boolean
   /** 最近一次 `agent.step` 的步号（0 = 还没有）。 */
   step: number
   /** 最近一次 `agent.tool` 的工具调用（含状态与结果）。 */
   tool: ToolCall | null
+  /** 本会话工具调用历史（按完成顺序；同一 call id 只保留最新一条）。 */
+  tools: ToolCall[]
   edit: PendingEdit | null
   approval: PendingApproval | null
   error: string | null
@@ -75,6 +86,14 @@ export interface AgentState {
    */
   newSession: () => void
   send: (text: string) => Promise<void>
+  /** 拉取最近会话列表（面板启动、每轮结束后各一次）。 */
+  loadSessions: () => Promise<void>
+  /** 切回一个已落盘的会话：恢复消息与工具卡，下一次 `send` 带同一个 ID。 */
+  openSession: (sessionId: string) => Promise<void>
+  /** 删除一个已落盘的会话；删的是当前会话时界面回到新会话。 */
+  deleteSession: (sessionId: string) => Promise<void>
+  /** 取消当前回合；按钮只在 `sending` 时可见，核心用取消令牌贯穿 provider/工具。 */
+  cancelTurn: () => Promise<void>
   ingestEvent: (event: CoreEvent) => void
   answerApproval: (decision: ApprovalDecisionInput, always: boolean) => Promise<void>
   /**
@@ -133,11 +152,14 @@ function welcomeMessage(): AgentMessage {
 }
 export const useAgentStore = create<AgentState>()((set, get) => ({
   sessionId: null,
+  sessions: [],
   messages: [welcomeMessage()],
   draft: '',
   sending: false,
+  cancelling: false,
   step: 0,
   tool: null,
+  tools: [],
   edit: null,
   approval: null,
   error: null,
@@ -149,7 +171,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
   newSession() {
     const state = get()
     // 在途回合不清：清掉会让那一刻正在写的流式输出落到一条已经不在列表里的消息上。
-    if (state.sending) return
+    if (state.sending || state.cancelling) return
     if (state.approval !== null || (state.edit !== null && state.edit.status === 'pending')) {
       set({ error: '还有待答复的审批或待审阅的改动，先处理完再开新会话。' })
       return
@@ -160,6 +182,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
       draft: '',
       step: 0,
       tool: null,
+      tools: [],
       edit: null,
       approval: null,
       error: null,
@@ -169,7 +192,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
 
   async send(text) {
     const trimmed = text.trim()
-    if (trimmed.length === 0 || get().sending) return
+    if (trimmed.length === 0 || get().sending || get().cancelling) return
 
     const sessionId = get().sessionId
     set((state) => ({
@@ -179,6 +202,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
       ],
       draft: '',
       sending: true,
+      cancelling: false,
       error: null,
       // 新一轮：上一次的流式消息不能再被追加（否则两轮的话会粘成一条）。
       streamId: null,
@@ -188,14 +212,141 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
 
     try {
       const result = await dispatch({ type: 'agent.send', text: trimmed, sessionId })
-      set({ sessionId: result.sessionId, sending: false })
+      // **不要**在这里把 sending 置 false：agent_send 的语义是“已接受”，
+      // 真正的回合收口只认 `agent.turn` finished/cancelled/failed。
+      set({ sessionId: result.sessionId })
     } catch (error) {
-      set({ sending: false, error: `发送失败：${errorMessage(error)}` })
+      set({ sending: false, cancelling: false, error: `发送失败：${errorMessage(error)}` })
+    }
+  },
+
+  async loadSessions() {
+    try {
+      const sessions = await dispatch({ type: 'agent_sessions' })
+      if (Array.isArray(sessions)) set({ sessions })
+    } catch (error) {
+      // 列表读不到不该把正在跑的回合弄出红条；但也不能假装“没有会话”。
+      console.error('[agent] 读取会话列表失败', error)
+    }
+  },
+
+  async openSession(sessionId) {
+    const state = get()
+    if (state.sending || state.cancelling) {
+      set({ error: '当前回合还没结束，先停止或等它完成再切换会话。' })
+      return
+    }
+    const summary = state.sessions.find((item) => item.sessionId === sessionId)
+    if (summary?.busy) {
+      set({ error: '这个会话正在另一个回合里运行，等它完成再切回来。' })
+      return
+    }
+    try {
+      const view = await dispatch({ type: 'agent_session_load', sessionId })
+      const restored: AgentMessage[] = view.messages.map((message, index) => ({
+        id: `history-${view.sessionId}-${index}`,
+        role:
+          message.role === 'user'
+            ? 'user'
+            : message.role === 'agent'
+              ? 'agent'
+              : 'system',
+        text: message.text,
+        at: Number(message.at),
+      }))
+      set({
+        sessionId,
+        messages: [welcomeMessage(), ...restored],
+        tools: view.tools,
+        sending: false,
+        cancelling: false,
+        step: 0,
+        tool: view.tools.length > 0 ? view.tools[view.tools.length - 1] : null,
+        edit: null,
+        approval: null,
+        error: null,
+        streamId: null,
+      })
+    } catch (error) {
+      set({ error: `恢复会话失败：${errorMessage(error)}` })
+    }
+  },
+
+  async deleteSession(sessionId) {
+    const state = get()
+    if (state.sending || state.cancelling) {
+      set({ error: '当前回合还没结束，先停止或等它完成再删除会话。' })
+      return
+    }
+    try {
+      await dispatch({ type: 'agent_session_delete', sessionId })
+      set((current) => ({
+        sessions: current.sessions.filter((item) => item.sessionId !== sessionId),
+        ...(current.sessionId === sessionId
+          ? {
+              sessionId: null,
+              messages: [welcomeMessage()],
+              tools: [],
+              step: 0,
+              tool: null,
+              edit: null,
+              approval: null,
+              error: null,
+              streamId: null,
+            }
+          : {}),
+      }))
+    } catch (error) {
+      set({ error: `删除会话失败：${errorMessage(error)}` })
+    }
+  },
+
+  async cancelTurn() {
+    const state = get()
+    if (!state.sending || state.cancelling) return
+    if (state.sessionId === null) {
+      // `agent_send` 的 sessionId 还没回来时没有合法的取消目标。这里给出可见反馈，
+      // 不静默 return（否则用户点了“停止”却什么都没发生）。
+      set({ error: '会话 ID 还没返回，等“运行中”出现后再点停止。' })
+      return
+    }
+    const sessionId = state.sessionId
+    set({ cancelling: true, error: null })
+    try {
+      await dispatch({ type: 'agent.cancel', sessionId })
+      // 核心收到取消后仍会跑完当前工具/请求，`agent.turn cancelled` 才是收口点。
+    } catch (error) {
+      set({ cancelling: false, error: `取消失败：${errorMessage(error)}` })
     }
   },
 
   ingestEvent(event) {
     switch (event.type) {
+      case 'agent.turn': {
+        const state = get()
+        // 一个窗口只显示一个会话。第一条 send 时 sessionId 还是 null，running 先到也
+        // 不是错误：把事件里的 ID 先记下，dispatch 返回后会再确认同一个值。
+        if (state.sessionId !== null && state.sessionId !== event.sessionId) return
+        if (event.state === 'running') {
+          set({
+            sessionId: event.sessionId,
+            sending: true,
+            cancelling: false,
+            error: null,
+          })
+          return
+        }
+        set({
+          sessionId: event.sessionId,
+          sending: false,
+          cancelling: false,
+          error: event.state === 'failed' ? (event.error ?? '本轮失败，详见日志。') : state.error,
+        })
+        // 会话文件在 end_turn 才写；收口后刷新一次标题/时间/条数。
+        void get().loadSessions()
+        return
+      }
+
       case 'agent.delta': {
         const state = get()
         const id = state.streamId ?? nextId('agent')
@@ -216,9 +367,13 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
         set({ step: event.step })
         return
 
-      case 'agent.tool':
-        set({ tool: event.call })
+      case 'agent.tool': {
+        const tools = get().tools.some((call) => call.id === event.call.id)
+          ? get().tools.map((call) => (call.id === event.call.id ? event.call : call))
+          : [...get().tools, event.call]
+        set({ tool: event.call, tools })
         return
+      }
 
       case 'approval.request':
         set({

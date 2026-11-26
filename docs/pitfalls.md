@@ -1261,3 +1261,19 @@ Windows Update 替换 `ntdll` / `kernel32` / `cmd.exe` 后挂起重启；但
 - 普通桌面令牌下 `WRITE_RESTRICTED` 仍可能让 `whoami.exe` 在 DLL 初始化阶段失败
   （`0xC0000142`），这是该机制的启动率代价；`probe` 用能起来的 `cmd.exe /c exit 0`，
   不能用 `whoami` 当探针。
+
+## 170. Tauri 的 `dispatchViaTauri` 是手写 switch：漏一条命令只表现为“空列表/按钮没反应”
+
+2026-11-27，真实 WebView2 验收 Agent 会话历史时发现。`agent_sessions` / `agent_session_load` /
+`agent_session_delete` 三条只在 `apps/web/src/lib/ipc-mock.ts` 里接过，桌面端 `ipc-tauri.ts`
+的 switch 没有分支，`dispatchViaTauri` 静默返回 `undefined`：会话下拉一直显示
+“当前会话（未落盘）”，点删除只清本地状态；`studio_project` / 三条 `release_*` 同样漏接，
+工坊与发布也会静默失效。类型层面不报错，因为 switch 的返回类型是 `Promise<unknown>`。
+
+规则：
+
+- `dispatchViaTauri` 的 switch 必须有 `default: { const unhandled: never = command; … }`
+  编译期兜底；新增 `Command` 变体后，先让这里红，再补 wire 调用。
+- `ipc-mock` 有分支不等于桌面端有分支；两边都要有测试钉 wire 形状（见
+  `apps/web/src/lib/ipc-tauri.agent-sessions.test.ts`）。
+- 验收清单里加一条“在真实 Tauri 窗口里看列表/按钮是否真的变化”，不要只在浏览器 mock 上点。

@@ -3,8 +3,9 @@
 /**
  * `settings_set` 的可写字段。
  *
- * 全部是 `Option`：`None` = 这次不改该字段。`apiKey` 刻意不在这个结构里，
- * 密钥只能由用户手工写 `agent.json` / 环境变量，设置页不提供回显或写入。
+ * 全部是 `Option`：`None` = 这次不改该字段。`apiKey` 是**只写**字段：可以写入
+ * 新的密钥，空字符串表示删除文件里的密钥；读取永远只返回
+ * [`HostSettingsView::api_key_present`]，不回显值。
  */
 
 export type HostSettingsPatch = { 
@@ -31,4 +32,8 @@ sandbox: string | null,
 /**
  * 新命令白名单；整份替换，不是增量合并。
  */
-allowedPrograms: Array<string> | null, };
+allowedPrograms: Array<string> | null, 
+/**
+ * 只写不回显的 API key；`Some("")` = 清除文件里的密钥。
+ */
+apiKey: string | null, };

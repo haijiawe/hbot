@@ -55,6 +55,14 @@ text: string, } | { "type": "agent_cancel",
 /**
  * Agent 会话 ID。
  */
+sessionId: SessionId, } | { "type": "agent_sessions" } | { "type": "agent_session_load", 
+/**
+ * 会话 ID。
+ */
+sessionId: SessionId, } | { "type": "agent_session_delete", 
+/**
+ * 会话 ID。
+ */
 sessionId: SessionId, } | { "type": "agent_approve", 
 /**
  * 审批请求 ID（来自 `approval.request` 事件）。

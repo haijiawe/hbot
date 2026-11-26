@@ -247,11 +247,48 @@ pub async fn edit_reject(state: &AppState, edit_id: EditId) -> Response {
     }
 }
 
+/// `agent_sessions`：最近会话列表；内存 + `.hbot/agent_sessions/` 落盘文件的并集。
+pub async fn sessions(state: &AppState) -> Response {
+    let list = state.agent().session_summaries(50);
+    json_response(&list)
+}
+
+/// `agent_session_load`：回放旧会话，供 UI 切回同一段上下文。
+pub async fn session_load(state: &AppState, session_id: SessionId) -> Response {
+    match state.agent().session_view(session_id) {
+        Some(view) => json_response(&view),
+        None => failed(HbotError::not_found(
+            "agent_session",
+            session_id.to_string(),
+        )),
+    }
+}
+
+/// `agent_session_delete`：删掉持久化文件；文件不存在也成功（幂等）。
+pub async fn session_delete(state: &AppState, session_id: SessionId) -> Response {
+    match state.agent().delete_session(session_id) {
+        Ok(()) => done(),
+        Err(error) => failed(error),
+    }
+}
+
+fn json_response<T: serde::Serialize>(value: &T) -> Response {
+    match serde_json::to_value(value) {
+        Ok(data) => Response::with_data(data),
+        Err(error) => failed(HbotError::internal(format!(
+            "序列化 Agent 会话失败：{error}"
+        ))),
+    }
+}
+
 /// 路由入口。
 pub async fn handle(state: &AppState, command: Command) -> Response {
     match command {
         Command::AgentSend { session_id, text } => send(state, session_id, text).await,
         Command::AgentCancel { session_id } => cancel(state, session_id).await,
+        Command::AgentSessions => sessions(state).await,
+        Command::AgentSessionLoad { session_id } => session_load(state, session_id).await,
+        Command::AgentSessionDelete { session_id } => session_delete(state, session_id).await,
         Command::AgentApprove {
             approval_id,
             decision,

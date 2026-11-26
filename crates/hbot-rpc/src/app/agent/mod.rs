@@ -45,7 +45,7 @@ use hbot_workspace::Workspace;
 
 use crate::app::EventBus;
 use crate::app::device::agent_backend::SessionScopedBackend;
-use crate::dto::{DiffHunk, EditFile, Event};
+use crate::dto::{AgentTurnState, DiffHunk, EditFile, Event};
 
 pub use approvals::ApprovalInbox;
 pub use config::{CONFIG_FILE, MISSING_CONFIG_MESSAGE, ProviderConfig, SandboxConfig};
@@ -134,12 +134,13 @@ impl AgentManager {
         clock: Arc<dyn Clock>,
         run_log: Arc<dyn RunLogSink>,
     ) -> Self {
+        let sessions = SessionRegistry::load(data_dir.clone(), Arc::clone(&clock));
         Self {
             data_dir,
             events,
             ids,
             clock,
-            sessions: SessionRegistry::new(),
+            sessions,
             edits: EditRegistry::new(),
             approvals: Arc::new(ApprovalInbox::new()),
             approval_store: Arc::new(ApprovalStore::new()),
@@ -222,6 +223,22 @@ impl AgentManager {
     /// 取会话（没有就建）。
     pub fn session(&self, session_id: SessionId) -> Arc<SessionState> {
         self.sessions.get_or_create(session_id)
+    }
+
+    /// 最近会话列表（只读；按最后写入时间倒序）。
+    pub fn session_summaries(&self, limit: usize) -> Vec<crate::dto::AgentSessionSummary> {
+        self.sessions.summaries(limit)
+    }
+
+    /// 回放一个旧会话。
+    pub fn session_view(&self, session_id: SessionId) -> Option<crate::dto::AgentSessionView> {
+        self.sessions.view(session_id)
+    }
+
+    /// 删除一个会话的持久化文件；在跑的回合先取消。
+    pub fn delete_session(&self, session_id: SessionId) -> Result<(), HbotError> {
+        self.approvals.deny_all(session_id);
+        self.sessions.delete(session_id)
     }
 
     /// 会话是否正在跑一轮（测试与诊断用）。
@@ -389,11 +406,20 @@ impl AgentManager {
         let sink = EventTurnSink::new(
             Arc::clone(&self.events),
             session_id,
+            Arc::clone(&session),
             Arc::clone(&self.clock),
             Arc::clone(&self.run_log),
         );
         let turn_config = TurnConfig::new(config.model()).with_max_steps(config.max_steps());
         let session_id_for_task = session_id;
+
+        // 回合开始的唯一信号。必须在 spawn 之前发出：spawn 后任务可能瞬间失败并
+        // 先发 finished，UI 会看到“先结束后开始”的倒序。
+        self.events.send(Event::AgentTurn {
+            session_id,
+            state: AgentTurnState::Running,
+            error: None,
+        });
 
         tokio::spawn(async move {
             run_turn_task(
@@ -499,9 +525,15 @@ async fn run_turn_task(
                 sink.emit_delta(&outcome.text);
             }
             guard.finish(without_system(outcome.messages));
+            sink.emit_turn(AgentTurnState::Finished, None);
         }
         Err(error) => {
             let cancelled = cancel.is_cancelled();
+            let state = if cancelled {
+                AgentTurnState::Cancelled
+            } else {
+                AgentTurnState::Failed
+            };
             let note = if cancelled {
                 "（本轮已取消）".to_string()
             } else {
@@ -523,6 +555,12 @@ async fn run_turn_task(
             let mut kept = without_system(history);
             kept.extend(sink.take_messages());
             guard.finish(kept);
+            let event_error = if cancelled {
+                None
+            } else {
+                Some(error.to_string())
+            };
+            sink.emit_turn(state, event_error);
         }
     }
 }
@@ -576,6 +614,8 @@ pub fn read_project_rules(workspace: &Workspace) -> Option<String> {
 pub struct EventTurnSink {
     events: Arc<EventBus>,
     session_id: SessionId,
+    /// 同一份会话：工具卡落进历史，下一次启动还能回放。
+    session: Arc<SessionState>,
     clock: Arc<dyn Clock>,
     /// 本轮已执行的工具调用（`on_tool_call` 记，`on_tool_result` 用）。
     calls: HashMap<String, ToolCallRequest>,
@@ -594,12 +634,14 @@ impl EventTurnSink {
     fn new(
         events: Arc<EventBus>,
         session_id: SessionId,
+        session: Arc<SessionState>,
         clock: Arc<dyn Clock>,
         run_log: Arc<dyn RunLogSink>,
     ) -> Self {
         Self {
             events,
             session_id,
+            session,
             clock,
             calls: HashMap::new(),
             started: HashMap::new(),
@@ -630,6 +672,15 @@ impl EventTurnSink {
         self.events.send(Event::AgentStep {
             session_id: self.session_id,
             step,
+        });
+    }
+
+    /// 回合收口：正常、失败、取消都从这里发。`sending` 的前端状态只认这一条。
+    fn emit_turn(&self, state: AgentTurnState, error: Option<String>) {
+        self.events.send(Event::AgentTurn {
+            session_id: self.session_id,
+            state,
+            error,
         });
     }
 
@@ -695,23 +746,25 @@ impl TurnSink for EventTurnSink {
             "isError": output.is_error,
             "truncated": output.truncated,
         });
+        let call_record = ToolCall {
+            id: call.id.clone(),
+            session_id: self.session_id,
+            name: call.name.clone(),
+            args: call.arguments.clone(),
+            result: Some(result),
+            status: if output.is_error {
+                ToolCallStatus::Failed
+            } else {
+                ToolCallStatus::Succeeded
+            },
+            approval: None,
+            created_at: now,
+            finished_at: Some(now),
+        };
+        self.session.record_tool(call_record.clone());
         self.events.send(Event::AgentTool {
             session_id: self.session_id,
-            call: ToolCall {
-                id: call.id.clone(),
-                session_id: self.session_id,
-                name: call.name.clone(),
-                args: call.arguments.clone(),
-                result: Some(result),
-                status: if output.is_error {
-                    ToolCallStatus::Failed
-                } else {
-                    ToolCallStatus::Succeeded
-                },
-                approval: None,
-                created_at: now,
-                finished_at: Some(now),
-            },
+            call: call_record,
         });
     }
 }
@@ -776,6 +829,7 @@ mod tests {
         let turn = EventTurnSink::new(
             Arc::new(EventBus::new()),
             session_id,
+            Arc::new(SessionState::new()),
             Arc::new(hbot_adapters::SystemClock),
             sink,
         );

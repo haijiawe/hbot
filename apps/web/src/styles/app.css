@@ -681,6 +681,45 @@ body.is-resizing {
   overflow: auto;
 }
 
+.agent__sessions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent__session-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.agent__session-label > span {
+  flex: 0 0 auto;
+}
+
+.agent__session-label select {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--fg);
+  font: inherit;
+}
+
+.agent__session-delete {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
 /* 「跳到最新」：跟在消息流下方而不是悬浮在上面。用 pill 而不是方块，避免和 header 的
    图标按钮混成一种东西 —— 它是**动作**（回到底部），不是开关。 */
 .agent__jump {
@@ -985,6 +1024,77 @@ body.is-resizing {
 .composer__actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- Agent 工具卡 ---------- */
+
+.agent__tools {
+  flex: 0 0 auto;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-panel);
+}
+
+.agent__tools > summary {
+  padding: 6px 8px;
+  color: var(--fg-dim);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.tool-cards {
+  margin: 0;
+  padding: 0 8px 8px;
+  list-style: none;
+}
+
+.tool-card {
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+  font-size: 12px;
+}
+
+.tool-card:first-child {
+  border-top: 0;
+}
+
+.tool-card > details > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.tool-card__name {
+  font-family: var(--font-mono);
+}
+
+.tool-card__meta {
+  color: var(--fg-dim);
+}
+
+.tool-card__body {
+  margin: 6px 0 0;
+}
+
+.tool-card__label {
+  margin: 4px 0 2px;
+  color: var(--fg-dim);
+}
+
+.tool-card pre {
+  margin: 0;
+  padding: 4px 6px;
+  max-height: 96px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--bg);
+  border-radius: 3px;
 }
 
 /* ---------- 设置 ---------- */

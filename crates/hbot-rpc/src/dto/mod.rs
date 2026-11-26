@@ -42,6 +42,9 @@
 //! | `AgentSend` | `{ sessionId }`（新建会话时返回；文本经 `agent.delta` 流式返回） |
 //! | `AgentCancel` | `null` |
 //! | `AgentApprove` | `null` |
+//! | `AgentSessions` | `Vec<`[`AgentSessionSummary`]`>`（最近会话；落盘在 `.hbot/agent_sessions/`） |
+//! | `AgentSessionLoad` | [`AgentSessionView`]（切回旧会话时回放消息与工具卡） |
+//! | `AgentSessionDelete` | `null`（删除持久化文件；运行中的会话先取消） |
 //! | `FileRead` | [`FileContent`] |
 //! | `FileWrite` | [`FileContent`]（写入后的新内容与新 `hash`） |
 //! | `DirList` | [`DirListing`]（宿主级：不经过 workspace，`path` 为空时是起点列表） |
@@ -92,7 +95,8 @@ pub mod event;
 
 pub use command::Command;
 pub use common::{
-    AdapterView, ApiError, AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary,
+    AdapterView, AgentSessionMessage, AgentSessionMessageRole, AgentSessionSummary,
+    AgentSessionView, ApiError, AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary,
     ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic,
     DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, FileChangeKind, FileContent,
     FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView,
@@ -101,4 +105,4 @@ pub use common::{
     ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
     StudioManifestView, StudioProjectBotView, StudioProjectView, WaitView,
 };
-pub use event::Event;
+pub use event::{AgentTurnState, Event};

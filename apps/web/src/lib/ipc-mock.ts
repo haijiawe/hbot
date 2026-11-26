@@ -1384,6 +1384,8 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
         if (interpreter) throw new Error(`白名单不能包含解释器/外壳程序：${interpreter}`)
         next.allowedPrograms = programs
       }
+      // 与核心一致：空串清除，非空写入；安全投影只翻 `apiKeyPresent`，mock 不存值。
+      if (patch.apiKey !== null) next.apiKeyPresent = patch.apiKey.trim().length > 0
       mockHostSettings = next
       return { ...mockHostSettings }
     }
@@ -1403,14 +1405,37 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
       }))
     }
 
-    case 'agent.send':
-      return { sessionId: command.sessionId ?? MOCK_SESSION_ID }
+    case 'agent.send': {
+      const sessionId = command.sessionId ?? MOCK_SESSION_ID
+      // mock 没有真实模型：按新契约发一轮 running → 一条明确标注的占位 delta → finished，
+      // 让“回合只由 agent.turn 收口”在浏览器里也能走完，而不是永远卡在“运行中…”。
+      setTimeout(() => {
+        emitMockEvent({ type: 'agent.turn', sessionId, state: 'running', error: null })
+        emitMockEvent({
+          type: 'agent.delta',
+          sessionId,
+          text: '（浏览器 mock 没有真实模型；这条只是占位回复。）',
+        })
+        emitMockEvent({ type: 'agent.turn', sessionId, state: 'finished', error: null })
+      }, 0)
+      return { sessionId }
+    }
 
     case 'agent.cancel':
     case 'agent.approve':
+    case 'agent_session_delete':
     case 'edit.apply':
     case 'edit.reject':
       return null
+
+    case 'agent_sessions':
+      // 浏览器 mock 没有持久化目录：返回空列表（合法结果），不伪造历史会话。
+      return []
+
+    case 'agent_session_load':
+      throw new Error(
+        `agent_session_load: 浏览器 mock 没有持久化会话（${command.sessionId}，-32001）`,
+      )
 
     case 'debug.set-breakpoints':
       // 全量覆盖：空数组 = 移除该文件（与核心 `Breakpoints::set` 一致）。

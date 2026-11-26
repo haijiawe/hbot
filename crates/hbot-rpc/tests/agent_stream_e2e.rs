@@ -27,7 +27,7 @@ use hbot_core::{ApprovalDecision, SessionId};
 use hbot_rpc::Dispatcher;
 use hbot_rpc::app::AppState;
 use hbot_rpc::app::ids::UuidIds;
-use hbot_rpc::dto::{Command, Event, Response};
+use hbot_rpc::dto::{AgentTurnState, Command, Event, Response};
 use serde_json::json;
 use tokio::time::{Instant, sleep, timeout_at};
 
@@ -315,6 +315,8 @@ async fn an_agent_turn_streams_text_then_applies_a_write_diff() {
     let mut delta_events = 0usize;
     let mut saw_approval = false;
     let mut applied = false;
+    let mut saw_running = false;
+    let mut saw_finished = false;
     let deadline = Instant::now() + Duration::from_secs(30);
 
     loop {
@@ -323,6 +325,18 @@ async fn an_agent_turn_streams_text_then_applies_a_write_diff() {
             .expect("30 秒内应收到下一条 Agent 事件")
             .expect("事件通道未关闭");
         match event {
+            Event::AgentTurn {
+                session_id: event_session,
+                state,
+                ..
+            } => {
+                assert_eq!(event_session, session_id);
+                match state {
+                    AgentTurnState::Running => saw_running = true,
+                    AgentTurnState::Finished => saw_finished = true,
+                    other => panic!("本轮不应以 {other:?} 收口"),
+                }
+            }
             Event::AgentDelta {
                 session_id: event_session,
                 text,
@@ -363,11 +377,13 @@ async fn an_agent_turn_streams_text_then_applies_a_write_diff() {
             _ => {}
         }
 
-        if applied && deltas.contains("文件已写好。") {
+        if applied && saw_finished && deltas.contains("文件已写好。") {
             break;
         }
     }
 
+    assert!(saw_running, "agent_send 必须先发 agent.turn running");
+    assert!(saw_finished, "回合结束必须发 agent.turn finished");
     assert!(saw_approval, "写文件必须先经过审批");
     assert!(applied, "必须收到 Diff 并成功应用");
     assert!(

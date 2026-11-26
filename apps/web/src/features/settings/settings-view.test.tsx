@@ -144,6 +144,21 @@ describe('模型与沙箱设置', () => {
     })
   })
 
+  it('API key 只写不回显：保存后输入框清空，页面里不出现密钥值', async () => {
+    const { container } = render(<SettingsView />)
+
+    const apiKey = await screen.findByLabelText('API key')
+    fireEvent.change(apiKey, { target: { value: 'sk-test-secret' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存模型与沙箱设置' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('已写入 agent.json')
+    })
+    expect((apiKey as HTMLInputElement).value).toBe('')
+    expect(container.textContent).not.toContain('sk-test-secret')
+    expect(container.textContent).toContain('已配置')
+  })
+
   it('非法 baseUrl 不静默成功：显示后端原文，表单仍可继续改', async () => {
     render(<SettingsView />)
 

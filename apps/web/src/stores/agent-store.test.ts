@@ -32,6 +32,15 @@ function delta(text: string): CoreEvent {
   return { type: 'agent.delta', sessionId: 'session-1', text }
 }
 
+function turn(state: 'running' | 'finished' | 'cancelled' | 'failed'): CoreEvent {
+  return {
+    type: 'agent.turn',
+    sessionId: 'mock-session',
+    state,
+    error: state === 'failed' ? 'provider down' : null,
+  }
+}
+
 function ingest(event: CoreEvent): void {
   useAgentStore.getState().ingestEvent(event)
 }
@@ -39,11 +48,14 @@ function ingest(event: CoreEvent): void {
 beforeEach(() => {
   useAgentStore.setState({
     sessionId: null,
+    sessions: [],
     messages: [],
     draft: '',
     sending: false,
+    cancelling: false,
     step: 0,
     tool: null,
+    tools: [],
     edit: null,
     approval: null,
     error: null,
@@ -146,15 +158,130 @@ describe('agentStore 用户动作', () => {
 
     const state = useAgentStore.getState()
     expect(state.sessionId).toBe('mock-session')
-    expect(state.sending).toBe(false)
+    // `agent_send` 只表示“已接受”，dispatch 返回不能把回合标成空闲。
+    expect(state.sending).toBe(true)
     expect(state.messages[0]?.role).toBe('user')
     expect(state.messages[0]?.text).toBe('看看 AGENTS.md')
+
+    ingest(turn('finished'))
+    expect(useAgentStore.getState().sending).toBe(false)
+  })
+
+  it('agent.turn 是 busy 的唯一收口：running 保持发送中，finished 才解除', () => {
+    ingest(turn('running'))
+    expect(useAgentStore.getState().sending).toBe(true)
+
+    ingest(delta('正在输出'))
+    expect(useAgentStore.getState().sending).toBe(true)
+
+    ingest(turn('finished'))
+    expect(useAgentStore.getState().sending).toBe(false)
+  })
+
+  it('agent.turn failed 解除 busy 并把原因写进 error', () => {
+    useAgentStore.setState({ sessionId: 'mock-session', sending: true })
+    ingest(turn('failed'))
+
+    const state = useAgentStore.getState()
+    expect(state.sending).toBe(false)
+    expect(state.error).toBe('provider down')
+  })
+
+  it('停止按钮只发 agent.cancel；cancelled 事件才解除 cancelling', async () => {
+    ingest(turn('running'))
+    await useAgentStore.getState().cancelTurn()
+
+    const during = useAgentStore.getState()
+    expect(during.cancelling).toBe(true)
+    expect(during.sending).toBe(true)
+
+    ingest(turn('cancelled'))
+    const after = useAgentStore.getState()
+    expect(after.cancelling).toBe(false)
+    expect(after.sending).toBe(false)
+  })
+
+  it('sessionId 还没回来时点停止给出可见错误，不静默吞掉', async () => {
+    useAgentStore.setState({ sending: true, sessionId: null, error: null })
+
+    await useAgentStore.getState().cancelTurn()
+
+    const state = useAgentStore.getState()
+    expect(state.cancelling).toBe(false)
+    expect(state.error).toContain('会话 ID 还没返回')
+  })
+
+  it('工具调用按 call id 累积成历史，重复事件只更新同一条', () => {
+    const call = {
+      id: 'call-1',
+      sessionId: 'mock-session',
+      name: 'read_file',
+      args: { path: 'src/main.ts' },
+      result: { content: 'ok' },
+      status: 'succeeded',
+      approval: null,
+      createdAt: 1,
+      finishedAt: 2,
+    } as const
+    ingest({ type: 'agent.tool', sessionId: 'mock-session', call })
+    ingest({ type: 'agent.tool', sessionId: 'mock-session', call })
+
+    expect(useAgentStore.getState().tools).toHaveLength(1)
+    expect(useAgentStore.getState().tool?.id).toBe('call-1')
+  })
+
+  it('删除当前会话后回到新会话；会话列表同步去掉这一条', async () => {
+    useAgentStore.setState({
+      sessionId: 'session-old',
+      sessions: [
+        {
+          sessionId: 'session-old',
+          title: '旧会话',
+          updatedAt: 1,
+          messageCount: 2,
+          busy: false,
+        },
+      ],
+      messages: [{ id: 'm1', role: 'user', text: '旧消息', at: 1 }],
+    })
+
+    await useAgentStore.getState().deleteSession('session-old')
+
+    const state = useAgentStore.getState()
+    expect(state.sessionId).toBeNull()
+    expect(state.sessions).toHaveLength(0)
+    expect(state.messages).toHaveLength(1)
+    expect(state.messages[0]?.role).toBe('system')
+  })
+
+  it('回合进行中拒绝切换/删除会话，并把原因写进 error', async () => {
+    useAgentStore.setState({
+      sessions: [
+        {
+          sessionId: 'session-1',
+          title: '会话一',
+          updatedAt: 1,
+          messageCount: 1,
+          busy: false,
+        },
+      ],
+      sending: true,
+    })
+
+    await useAgentStore.getState().openSession('session-1')
+    expect(useAgentStore.getState().error).toContain('结束')
+
+    useAgentStore.setState({ sending: true, error: null })
+    await useAgentStore.getState().deleteSession('session-1')
+    expect(useAgentStore.getState().error).toContain('结束')
+    expect(useAgentStore.getState().sessions).toHaveLength(1)
   })
 })
 describe('agentStore.newSession', () => {
   it('清空会话与消息，回到还没开始的状态', async () => {
     await useAgentStore.getState().send('看看 AGENTS.md')
     expect(useAgentStore.getState().messages.length).toBeGreaterThan(0)
+    ingest(turn('finished'))
 
     useAgentStore.getState().newSession()
 

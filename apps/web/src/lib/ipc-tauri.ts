@@ -43,6 +43,8 @@
 
 import type {
   AdapterView,
+  AgentSessionSummary,
+  AgentSessionView,
   ApiError,
   BotProfileView,
   BotRuntimeView,
@@ -62,9 +64,11 @@ import type {
   InspectionSnapshot,
   JobView,
   ProjectSummary,
+  ReleaseView,
   ReplayReport,
   Response,
   RunLog,
+  StudioProjectView,
   SavedFixture,
   WaitView,
 } from '../generated'
@@ -576,6 +580,19 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
       return callWire<InspectionSnapshot>('inspection_snapshot', {
         type: 'inspection_snapshot',
       })
+    // 工坊总览 / 本地发布：读模型与发布动作都有 data；`release_list` 空数组合法。
+    // 这三条 + `studio_project` 同样曾只在 `ipc-mock` 里接，桌面端会静默返回 undefined。
+    case 'studio_project':
+      return callWire<StudioProjectView>('studio_project', { type: 'studio_project' })
+    case 'release_publish':
+      return callWire<ReleaseView>('release_publish', { type: 'release_publish' })
+    case 'release_list':
+      return callWire<ReleaseView[]>('release_list', { type: 'release_list' })
+    case 'release_rollback':
+      return callWire<ReleaseView>('release_rollback', {
+        type: 'release_rollback',
+        version: command.version,
+      })
     // 告警处置：确认/静默/清除，写入 SQLite；回 null，结果由下一次快照读回。
     case 'inspection_alert_set':
       return callWire<null>('inspection_alert_set', {
@@ -614,6 +631,25 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         approvalId: command.approvalId,
         decision: command.decision,
         always: command.always,
+      })
+    // Agent 会话历史（`agent_sessions` / `agent_session_load` / `agent_session_delete`）：
+    // 三条都在 `crates/hbot-rpc/src/app/commands/agent.rs`，与其他 Agent 命令同一套 wire。
+    // ⚠️ 2026-11-27 真机验收发现它们只在 `ipc-mock` 里接了：桌面端 switch 没这三条，
+    // `dispatch` 返回 undefined，面板把列表当“没会话”（一直显示“未落盘”）。
+    // `loadSessions` 的 `Array.isArray` / `openSession` 的 `view.messages` 都会静默跳过或报错，
+    // 所以这里必须显式接上，并靠下面的 `never` 兜底防止下一条命令再漏。
+    case 'agent_sessions':
+      return callWire<AgentSessionSummary[]>('agent_sessions', { type: 'agent_sessions' })
+    case 'agent_session_load':
+      return callWire<AgentSessionView>('agent_session_load', {
+        type: 'agent_session_load',
+        sessionId: command.sessionId,
+      })
+    case 'agent_session_delete':
+      // 删除是幂等的：文件不存在也成功，所以没有 data，走 void 变体。
+      return callWireVoid('agent_session_delete', {
+        type: 'agent_session_delete',
+        sessionId: command.sessionId,
       })
     case 'edit.apply':
       return callWireVoid('edit_apply', {
@@ -738,6 +774,17 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         type: 'dir_list',
         path: command.path,
       })
+    default: {
+      // 编译期兜底：每个 `CommandType` 都必须在上面的 switch 里有分支。
+      // 没有这一句时，漏掉一条命令只会在运行时返回 undefined，调用方往往
+      // 只表现为“列表为空”“按钮没反应”，很难定位（真机会话历史就踩了）。
+      const unhandled: never = command
+      throw new IpcError({
+        code: INTERNAL_CODE,
+        message: `dispatchViaTauri: 命令没有接线（${JSON.stringify(unhandled)}）`,
+        data: null,
+      })
+    }
   }
 }
 

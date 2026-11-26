@@ -366,7 +366,7 @@ fn device_and_settings_commands_use_camel_case_fields() {
         }),
     );
 
-    // 宿主模型/沙箱设置：读命令无字段，写命令只收六个可写字段（没有 apiKey）。
+    // 宿主模型/沙箱设置：读命令无字段，写命令收七个可写字段（apiKey 只写不回显）。
     assert_command(Command::SettingsGet, json!({ "type": "settings_get" }));
     assert_command(
         Command::SettingsSet {
@@ -377,6 +377,7 @@ fn device_and_settings_commands_use_camel_case_fields() {
                 max_steps: Some(9),
                 sandbox: Some("read_only".to_string()),
                 allowed_programs: Some(vec!["git".to_string()]),
+                api_key: None,
             },
         },
         json!({
@@ -388,6 +389,7 @@ fn device_and_settings_commands_use_camel_case_fields() {
                 "maxSteps": 9,
                 "sandbox": "read_only",
                 "allowedPrograms": ["git"],
+                "apiKey": null,
             },
         }),
     );
@@ -554,6 +556,7 @@ fn command_fields_never_serialize_as_snake_case() {
                 max_steps: Some(8),
                 sandbox: Some("danger".to_string()),
                 allowed_programs: Some(vec!["git".to_string()]),
+                api_key: None,
             },
         },
         Command::ReplayRun {
