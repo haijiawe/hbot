@@ -1237,20 +1237,27 @@ Promise 里，UI 上不显示任何错误。「状态看起来对」是 `run-sto
 - 发布/回滚前都要求 Bot 已停止：运行中的文件可能在复制途中变化，旧 isolate 也可能继续用旧代码。
 - 制品哈希要覆盖“相对路径 + 文件字节”，回滚前重算；不一致就拒绝覆盖，不能信 `release.json` 里的自报值。
 
-## 169. Windows Update 替换了系统 DLL 但没重启时，受限令牌子进程一律 `0x20000005`
+## 169. 父令牌本身受限时再派生 `WRITE_RESTRICTED` 子令牌，`cmd.exe` 也返回 `0x20000005`
 
-2026-11-26。全量 `cargo test --workspace --tests` 突然有 9 条进程隔离用例红，`cmd.exe /c exit 0`
-和 `whoami.exe` 都一样返回 `536870917`（`0x20000005`），`stderr` 为空。代码没改过
-`hbot-command`；查 `ntdll.dll` / `kernel32.dll` / `cmd.exe` 的修改时间都是 2026-11-25 18:52，
-且注册表 `WindowsUpdate\Auto Update\RebootRequired` 仍挂着 —— 系统已经换完文件，但内核/已加载
-模块还是旧的，新起的子进程加载新 DLL 时在初始化阶段就失败。
+2026-11-26。全量 `cargo test --workspace --tests` 有 9 条进程隔离用例红，`cmd.exe /c exit 0`
+和 `whoami.exe` 都一样返回 `536870917`（`0x20000005`），`stderr` 为空。最初归因为
+Windows Update 替换 `ntdll` / `kernel32` / `cmd.exe` 后挂起重启；但
+`Get-CimInstance Win32_OperatingSystem` 的 `LastBootUpTime` 是 2026-11-25 18:59:58，
+已在 18:52 的文件替换之后启动，重启解释不成立。
+
+真正判据是当前进程令牌：`GetTokenInformation(TokenHasRestrictions = 21)` 返回 `1`。
+豆包 Agent 的执行 shell 本身就是受限令牌；`CreateRestrictedToken` 对已经是受限令牌的
+基令牌会做 restricting SID 交集，交集后派生出的 `WRITE_RESTRICTED` 子令牌连 `cmd.exe`
+的读/执行检查都过不了，于是统一死在启动阶段。同一份代码用计划任务以普通桌面令牌跑：
+`hbot-command --lib` 87、`isolation` 11、`limits` 10、`hbot-redteam` b 10 / e 12 全部通过。
 
 规则：
 
-- 看到“所有用受限令牌 `CreateProcessAsUserW` 起的子进程统一返回同一个奇怪退出码”时，先查
-  `Get-Item C:\Windows\System32\ntdll.dll,kernel32.dll,cmd.exe | Select LastWriteTime` 与
-  `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired`；
-  挂着重启就别改隔离代码，先重启再复跑。
-- 不要把这类环境失败改成 `#[ignore]` 或放宽断言；`WriteConfinement` 是 fail-closed 的，
-  测试红代表这台机器当前真的装不出写隔离，运行时该拒绝执行而不是静默降级。
-- 重启后先跑 `cargo test -p hbot-command -p hbot-redteam`，两个包绿了再跑全量。
+- 看到“所有 `CreateProcessAsUserW` 子进程统一返回同一个奇怪退出码”时，先查
+  `TokenHasRestrictions`；不要只看 `ntdll.dll` 修改时间或 `RebootRequired`。
+- `probe()` 现在先识别父令牌受限并返回「TokenHasRestrictions=1 …」的明确原因；
+  受限 shell 里的写隔离测试应跳过或断言 fail-closed，**不是** `#[ignore]` 掩盖。
+- 跑完整 Rust 闸门用普通桌面 PowerShell；不要从豆包 Agent 的受限 shell 里下结论。
+- 普通桌面令牌下 `WRITE_RESTRICTED` 仍可能让 `whoami.exe` 在 DLL 初始化阶段失败
+  （`0xC0000142`），这是该机制的启动率代价；`probe` 用能起来的 `cmd.exe /c exit 0`，
+  不能用 `whoami` 当探针。

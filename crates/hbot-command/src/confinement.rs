@@ -26,6 +26,13 @@ mod imp;
 mod imp;
 
 #[cfg(windows)]
+pub(crate) use imp::parent_token_is_restricted;
+#[cfg(not(windows))]
+pub(crate) const fn parent_token_is_restricted() -> bool {
+    false
+}
+
+#[cfg(windows)]
 pub(crate) use crate::child::NativeChild;
 
 /// Windows 原生启动参数：`std::process::Command` 表达不了「用哪个令牌」和句柄白名单。

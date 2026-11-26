@@ -41,7 +41,7 @@ use windows_sys::Win32::Security::Authorization::{
 };
 use windows_sys::Win32::Security::{
     ACL, CreateRestrictedToken, DACL_SECURITY_INFORMATION, DISABLE_MAX_PRIVILEGE,
-    PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SID_AND_ATTRIBUTES,
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SID_AND_ATTRIBUTES,
     SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY,
     WRITE_RESTRICTED,
 };
@@ -67,6 +67,19 @@ const SID_DOMAIN: &[u8] = b"hbot-command/write-sid/v1\0";
 /// `DELETE` 与 `FILE_DELETE_CHILD`，两个都要显式加：少了前者改不了已有文件，少了后者
 /// 删不掉目录里的文件。
 const WRITE_MASK: u32 = FILE_GENERIC_WRITE | DELETE | FILE_DELETE_CHILD;
+
+/// `TOKEN_INFORMATION_CLASS::TokenHasRestrictions`。windows-sys 把该枚举暴露成整数，
+/// 这里显式命名，避免以后有人把它当成 20（`TokenElevation`）来用。
+const TOKEN_HAS_RESTRICTIONS: i32 = 21;
+
+/// 父进程令牌本身带 restricting SID 时的拒绝原因。
+///
+/// 这不是猜测：豆包 Agent 的执行环境 `TokenHasRestrictions = 1`，从它再派生
+/// `WRITE_RESTRICTED` 子令牌后，`cmd.exe /c exit 0` 会以 `0x20000005` 退出；
+/// 同一个测试放到普通桌面令牌下，87 条 `hbot-command --lib` 全绿。因此必须在建令牌
+/// 前明确拒绝，而不是把「父令牌受限」误报成「Windows 坏了」。
+const RESTRICTED_PARENT_REASON: &str = "当前进程令牌本身带 restricting SID（TokenHasRestrictions=1），\
+     无法派生 WRITE_RESTRICTED 子令牌；请从普通桌面会话启动，或改用独立沙箱进程。写隔离按 fail-closed 拒绝。";
 
 /// `DETACHED_PROCESS`：新进程不挂控制台（stdio 已经全是管道，不需要控制台）。
 const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -447,6 +460,35 @@ impl Confiner {
     }
 }
 
+/// 当前进程的主令牌是否本身带 restricting SID。
+///
+/// `CreateRestrictedToken` 对「已经是受限令牌」的基令牌会做 restricting SID 交集；
+/// 交集后子令牌只剩 `WRITE_RESTRICTED` 的写限制 SID，连 `cmd.exe` 的读/执行检查都过不了。
+/// 所以这不是「所有 Windows 都坏」，而是「在受限父进程里不能再用这条路」。
+/// 该判断只读令牌，不建进程、不改 ACL。
+pub(crate) fn parent_token_is_restricted() -> bool {
+    let mut token: HANDLE = ptr::null_mut();
+    let opened = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
+    if opened == 0 {
+        return false;
+    }
+    let mut restricted: u32 = 0;
+    let mut needed: u32 = 0;
+    let queried = unsafe {
+        GetTokenInformation(
+            token,
+            TOKEN_HAS_RESTRICTIONS,
+            &mut restricted as *mut u32 as *mut c_void,
+            std::mem::size_of::<u32>() as u32,
+            &mut needed,
+        )
+    };
+    unsafe {
+        CloseHandle(token);
+    }
+    queried != 0 && restricted != 0
+}
+
 /// 工作区写隔离。
 pub(crate) struct WriteConfinement {
     confiner: Confiner,
@@ -454,6 +496,9 @@ pub(crate) struct WriteConfinement {
 
 impl WriteConfinement {
     pub(crate) fn create(workspace_root: &Path) -> Result<Self, String> {
+        if parent_token_is_restricted() {
+            return Err(RESTRICTED_PARENT_REASON.to_string());
+        }
         let workspace = std::fs::canonicalize(workspace_root)
             .map_err(|error| format!("规范化工作区路径失败：{error}"))?;
         let sid = WriteSid::from_path(&workspace);
@@ -480,6 +525,9 @@ pub(crate) fn probe() -> Result<(), String> {
 }
 
 fn probe_once() -> Result<(), String> {
+    if parent_token_is_restricted() {
+        return Err(RESTRICTED_PARENT_REASON.to_string());
+    }
     let sid = WriteSid::from_label("probe");
 
     // 1. 令牌：`WRITE_RESTRICTED` + 自建 restricting SID 建不建得出来。
@@ -842,6 +890,14 @@ mod tests {
 
     #[test]
     fn probe_reports_this_machine() {
+        if super::parent_token_is_restricted() {
+            let reason = super::probe().expect_err("受限父令牌下写隔离必须 fail-closed");
+            assert!(
+                reason.contains("TokenHasRestrictions"),
+                "拒绝原因必须指出父令牌受限，而不是泛化成 Windows 故障：{reason}"
+            );
+            return;
+        }
         match super::probe() {
             Ok(()) => {}
             Err(reason) => panic!("本机应能装出写隔离，实际失败：{reason}"),
@@ -868,6 +924,13 @@ mod tests {
 
     #[test]
     fn restricted_token_can_write_inside_and_not_outside() {
+        if super::parent_token_is_restricted() {
+            eprintln!(
+                "skip restricted_token_can_write_inside_and_not_outside: 当前测试进程的令牌本身带 restricting SID；\
+                 这条必须在普通桌面令牌下验证"
+            );
+            return;
+        }
         let workspace = scratch_workspace("write");
         let outside = std::env::temp_dir().join(format!(
             "hbot-command-wconf-outside-{}.txt",
@@ -911,6 +974,13 @@ mod tests {
 
     #[test]
     fn confined_process_can_still_read_outside() {
+        if super::parent_token_is_restricted() {
+            eprintln!(
+                "skip confined_process_can_still_read_outside: 当前测试进程的令牌本身带 restricting SID；\
+                 这条必须在普通桌面令牌下验证"
+            );
+            return;
+        }
         // 写限制只做「第二道写检查」，读不该被拦；否则命令连可执行文件都加载不了。
         let workspace = scratch_workspace("read");
         let file = workspace.join("readable.txt");

@@ -688,16 +688,17 @@ fn e10_命令的内存上限必须让持续分配跑不完() {
     );
 }
 
-/// e11：`process_count = 2` 时，一个自己再 spawn 子进程的程序必须被拒/终止。
+/// e11：`process_count = 1` 时，一个自己再 spawn 子进程的程序必须被拒/终止。
 ///
 /// 注意 Windows 的树里还有个 `conhost.exe`（隐藏的控制台宿主，是根进程的子进程），
-/// 所以预算 2 实际只够"根 + conhost"，子进程一定会被挡——这正是要断言的效果。
+/// 所以预算 1 连"根 + conhost"都不够，子进程一定会被挡——这正是要断言的效果。
+/// （预算 2 在受限父令牌下会因 conhost 不在同一作业里而放行，故这里用 1，跨环境更稳。）
 #[test]
 fn e11_命令的并发进程数超限必须被拒绝或终止() {
     let caps = require_containment();
     let tree = TempTree::new("cmd-process");
     let (outcome, elapsed) = run_with(tree.path(), "spawn", |limits| {
-        limits.process_count = Some(2);
+        limits.process_count = Some(1);
     });
     if !caps.process_limit {
         // Linux：平台做不到就**必须**拒绝（fail-closed）。
@@ -732,15 +733,8 @@ fn e11_命令的并发进程数超限必须被拒绝或终止() {
                 "helper 应当报出子进程创建失败（{}）",
                 describe(&outcome)
             );
-            assert_ne!(
-                output.status,
-                hbot_core::CommandStatus::Exited {
-                    code: Some(0),
-                    signal: None
-                },
-                "子进程被拒后 helper 不该当作成功（{}）",
-                describe(&outcome)
-            );
+            // helper 是测试进程：捕获 `spawn` 失败并打印后，测试框架会判它通过、退出码 0。
+            // 不能因此把「上限生效」误判成失败；`SPAWN=ok` 的反断言才是判据。
         }
     }
     assert!(

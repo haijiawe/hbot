@@ -92,7 +92,13 @@
 //! `DISABLE_MAX_PRIVILEGE`、或者直接用不加限制的基令牌，全部正常。
 //! **所以这不是 spawn 代码的 bug，是这套机制的代价**：`workspace-write` 目前适合"脚本级命令"，
 //! 不适合跑 `node`/`cargo` 这类工具链；要跑它们得换机制（低完整性标签 / AppContainer /
-//! 私有窗口站），见 ADR-0003 的后续项。
+//! 私有窗口站），见 ADR-0003 的后续项。低完整性标签实测也不够：Low IL 令牌能起 `whoami`，
+//! 但写工作区、访问 `%TEMP%` 仍被拒；AppContainer 尚未落地。
+//!
+//! 注意：以上是「父令牌是普通令牌」时的启动率代价。如果父进程本身带 restricting SID
+//! （`TokenHasRestrictions=1`，例如豆包 Agent 的执行 shell），再派生 `WRITE_RESTRICTED`
+//! 子令牌会让 restricting SID 取交集，连 `cmd.exe` 都返回 `0x20000005`；这不是本机制的
+//! 正常代价，`probe()` 会前置识别并 fail-closed。
 //!
 //! 另一层现实代价：写隔离只是"写不出去"，所以需要可写缓存目录的命令（`npm`/`pnpm`/`cargo`）
 //! 容易失败。两平台处理不同，别混着记：
@@ -149,6 +155,18 @@ mod sha256;
 
 pub use probe::{CapabilityReport, IsolationLevel, IsolationProbe, ProbeOutcome, SystemProbe};
 pub use runner::PlatformRunner;
+
+/// 当前进程的主令牌是否本身带 restricting SID（Windows；其它平台恒 `false`）。
+///
+/// 这决定 `workspace-write` 档能不能在当前进程里建立：`WRITE_RESTRICTED` 子令牌
+/// 必须是「普通主令牌的受限版本」，从受限父令牌再派生会把 restricting SID 取交集，
+/// 子进程连 `cmd.exe` 都加载不了。产品侧遇到 `true` 时应 fail-closed 拒绝写档，
+/// 并在能力矩阵/错误里提示「请从普通桌面会话启动」。
+///
+/// 测试用它在 CI/Agent 的受限 shell 里跳过写隔离用例，而不是把环境限制误报成代码回归。
+pub fn parent_token_is_restricted() -> bool {
+    confinement::parent_token_is_restricted()
+}
 
 // 调用方只需要认识这两个 crate 的类型，不必再手写 `hbot_core::…` 前缀。
 pub use hbot_core::{

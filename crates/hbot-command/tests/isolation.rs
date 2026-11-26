@@ -58,13 +58,25 @@ fn require_containment() {
 }
 
 /// 同上，但要求**写隔离**真的装得出来（`workspace-write` 档）。
-fn require_write_confinement() {
+///
+/// 返回 `false` 表示当前进程的令牌本身带 restricting SID（豆包 Agent 的受限 shell
+/// 就是这样）：`WRITE_RESTRICTED` 子令牌在这里建不出来，但同一份代码在普通桌面令牌下
+/// 全绿。这类环境限制应跳过，而不是把 9 条隔离用例误报成 Windows/代码回归。
+fn require_write_confinement() -> bool {
+    if hbot_command::parent_token_is_restricted() {
+        eprintln!(
+            "skip write-confinement test: 当前测试进程的令牌本身带 restricting SID；\
+             请在普通桌面会话运行 cargo test"
+        );
+        return false;
+    }
     let caps = PlatformRunner::system().capabilities();
     assert!(
         caps.supports(SandboxMode::WorkspaceWrite),
         "本机无法建立写隔离，本测试无法验证（{}）",
         caps.summary_zh()
     );
+    true
 }
 
 fn expect_exited(output: &CommandOutput) -> i32 {
@@ -312,7 +324,9 @@ fn outcome(output: &str, label: &str) -> String {
 
 #[test]
 fn workspace_write_mode_can_write_inside_the_workspace() {
-    require_write_confinement();
+    if !require_write_confinement() {
+        return;
+    }
 
     let root = common::test_root("wconf-inside");
     let mut spec = common::helper_spec(&root, "write");
@@ -373,7 +387,9 @@ fn nested_workspace(tag: &str) -> (PathBuf, PathBuf) {
 
 #[test]
 fn workspace_write_mode_cannot_write_outside_the_workspace() {
-    require_write_confinement();
+    if !require_write_confinement() {
+        return;
+    }
 
     let (container, root) = nested_workspace("wconf-outside");
     let outside = container.join("outside.txt");
@@ -518,6 +534,26 @@ fn without_write_confinement_the_same_helper_writes_outside() {
 #[test]
 fn capability_report_advertises_write_confinement() {
     let caps = PlatformRunner::system().capabilities();
+    if hbot_command::parent_token_is_restricted() {
+        // 受限父令牌下不能派生 WRITE_RESTRICTED 子令牌，能力矩阵必须**如实报不可用**，
+        // 而不是把环境限制伪装成"可用，只是跑不起来"。
+        assert!(
+            !caps.write_confinement.available,
+            "受限父令牌下写隔离必须 fail-closed，实际：{}",
+            caps.summary_zh()
+        );
+        assert!(
+            caps.write_confinement
+                .detail
+                .contains("TokenHasRestrictions")
+                || caps.write_confinement.detail.contains("restricting SID"),
+            "拒绝原因必须指出父令牌受限：{}",
+            caps.write_confinement.detail
+        );
+        assert!(!caps.supports(SandboxMode::WorkspaceWrite));
+        assert!(!caps.supports(SandboxMode::ReadOnly));
+        return;
+    }
     assert!(
         caps.write_confinement.available,
         "Windows 上写隔离应可用，实际：{}",

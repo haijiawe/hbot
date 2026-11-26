@@ -114,7 +114,7 @@ P5-02 的 390 截图也来自这条路径。
 - 本轮实测（2026-11-26 第七批）：`cargo fmt --all`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p hbot-rpc --test releases`（8 条）、`cargo test -p hbot-rpc --test bot_runtime --test commands --test events --test debug_commands`、
   `cargo run -p xtask -- gen --check`（**71 个生成文件 + 3 个示例 `hbot.d.ts`** 一致）、`cargo test --workspace --doc` 全绿；
   web `tsc --noEmit`、IPC no-any、`vitest run` **77 文件 / 913 用例**、`vite build` 通过。
-- 全量 `cargo test --workspace --tests --no-fail-fast` 共 **2100 条 / 120 个测试二进制 / 2077 passed / 14 ignored / 9 failed**；9 条失败全在 `hbot-command` 的 `confinement_win` 与 `hbot-redteam` 的进程隔离用例，原因是本机 Windows Update 已替换 `ntdll` / `kernel32` / `cmd.exe` 但未重启（受限令牌子进程含 `whoami.exe` 都返回 `0x20000005`）。这不是本批代码回归；重启后必须重跑 5 个失败目标。
+- 全量 `cargo test --workspace --tests --no-fail-fast` 在普通桌面令牌下 **2096 条 / 116 个测试二进制 / 2082 passed / 14 ignored / 0 failed**。此前误判为 Windows Update 挂起重启；实际是豆包 Agent shell 的 `TokenHasRestrictions=1`，从受限父令牌派生 `WRITE_RESTRICTED` 子令牌失败。`probe()` 已在受限父令牌下明确 fail-closed。
 - 全量 `cargo test --workspace` 的 doctest 步骤已在本机全绿（adapters 5、code 1、command 1、core 4、rpc 1、store 1，desktop 0）；
   此前 `hbot-desktop` 的 `os error 206` 未再复现。
 - Tauri 2 真壳 E2E：`botdeck-acceptance` 项目启动台 → 工坊 → 项目 → 代码（打开 / 编辑 / 保存）→ 启动 Bot（真实 `conversationId = 7c1e4e4c-f6a8-8c04-b0ab-afe1b11dd542`）→ 返回启动台（在线实例 1 / 运行中）→ 停止（回到 stopped）。
@@ -131,7 +131,7 @@ P5-02 的 390 截图也来自这条路径。
 4. **工坊四面的真实数据已完成**：蓝图/编排/评测/发布都有真实来源；发布已从“自检”升级为本地版本化发布 + 回滚（ADR-0010）。
 5. **模板建项与角色人设写回已完成**：11 个模板 `scaffold_template` 可生成可编译项目；角色写 `hbot.json` 的 `persona`。
 6. **发布域已落地（本地）**：`release_publish` / `release_list` / `release_rollback`，制品不含凭据、回滚校验哈希；远端仍不做。
-7. **P5 验收已收口**：代码功能矩阵、Tauri E2E、当前构建三档截图都已完成；fmt / workspace clippy / deps / gen / web 913 用例 / build 全绿；全量 tests 2077 passed / 14 ignored，剩 9 条 Windows 隔离用例因本机挂起重启待复跑（见 §4）。390×844 的抽屉 / Agent 底浮层 / 表格卡片已在真实 Tauri 小窗实测；桌面 Tauri 最小宽度为 390。
+7. **P5 验收已收口**：代码功能矩阵、Tauri E2E、当前构建三档截图都已完成；fmt / workspace clippy / deps / gen / web 913 用例 / build 全绿；全量 tests 在普通桌面令牌下 2082 passed / 14 ignored / 0 failed；Agent 受限父令牌下写隔离用例跳过或断言 fail-closed（见 §4）。390×844 的抽屉 / Agent 底浮层 / 表格卡片已在真实 Tauri 小窗实测；桌面 Tauri 最小宽度为 390。
 
 ## 6. 证据入口
 

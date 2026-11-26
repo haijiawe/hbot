@@ -408,6 +408,13 @@ fn b06_环境变量默认不继承() {
 /// 而"沙箱只保护项目根"这条前提当场失效。
 #[test]
 fn b07_工作目录在项目外必须被拒() {
+    if hbot_command::parent_token_is_restricted() {
+        eprintln!(
+            "skip b07: 当前测试进程的令牌本身带 restricting SID，workspace-write 在探测阶段\
+             就 fail-closed，走不到 cwd 校验；请在普通桌面会话运行"
+        );
+        return;
+    }
     let tree = TempTree::new("b07");
     let outside = TempTree::new("b07-outside");
 

@@ -216,15 +216,9 @@ fn process_limit_refuses_an_extra_child() {
                 "helper 应当报出子进程创建失败（{}）",
                 message_of(&outcome)
             );
-            assert_ne!(
-                output.status,
-                hbot_core::CommandStatus::Exited {
-                    code: Some(0),
-                    signal: None
-                },
-                "子进程被拒后 helper 不该当作成功（{}）",
-                message_of(&outcome)
-            );
+            // 不能把「helper 退出码 0」当成失败：helper 是一个测试进程，它捕获了
+            // `spawn_child` 的失败并打印 `SPAWN=fail`，测试框架自然判这条 helper 测试通过。
+            // 真正要钉的是「子进程没起来」，上面的 `SPAWN=ok` 反断言已经足够。
         }
     }
     assert!(
