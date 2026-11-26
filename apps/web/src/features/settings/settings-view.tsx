@@ -285,7 +285,7 @@ export function SettingsView() {
               checked={autoReopenLastProject}
               onChange={(event) => setAutoReopenLastProject(event.target.checked)}
             />
-            <span>启动时自动打开最近项目（默认关闭）</span>
+            <span>启动时自动打开最近项目（默认开启）</span>
           </label>
         </div>
 

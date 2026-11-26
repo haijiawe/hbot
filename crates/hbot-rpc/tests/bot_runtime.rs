@@ -454,6 +454,10 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
     assert_eq!(event_runtime.bot_id, harness.bot);
     assert_eq!(event_runtime.status, BotStatus::Running);
     assert!(event_runtime.started_at.is_some());
+    assert!(
+        event_runtime.isolate_count.unwrap_or(0) >= 1,
+        "启动钩子会起 isolate，事件里必须已有真实 isolate 数"
+    );
 
     // 启动后：只断言核心真的能给出的字段，不假设 PID / 延迟这些当前没有的值。
     let running = ok_runtime(&harness.runtime().await);
@@ -464,6 +468,11 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
         running.host_pid,
         Some(std::process::id()),
         "同进程宿主 PID 来自真实 process id"
+    );
+    assert_eq!(running.isolate_count, Some(1), "启动钩子只起槽位 0");
+    assert!(
+        running.isolate_memory_bytes.unwrap_or(0) > 0,
+        "isolate 堆来自 QuickJS malloc_size，不能是 0"
     );
     assert!(running.queue_depth.is_some());
     assert!(running.startup_steps.iter().any(|step| step == "reading"));
@@ -478,6 +487,8 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
     assert_eq!(after.status, BotStatus::Stopped);
     assert!(after.started_at.is_none());
     assert!(after.uptime_sec.is_none());
+    assert!(after.isolate_memory_bytes.is_none());
+    assert!(after.isolate_count.is_none());
     assert!(after.queue_depth.is_none());
     assert!(after.outbox_sent.is_none());
 }

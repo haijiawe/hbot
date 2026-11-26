@@ -65,6 +65,10 @@
 //! | `AdapterList` | `Vec<`[`AdapterView`]`>`（当前项目每个 bot 一条；`connected` 来自适配器自报，`null` = 该平台没有连接概念） |
 //! | `InspectionSnapshot` | [`InspectionSnapshot`]（只读聚合：运行态 + 最近 200 条日志的错误/警告计数 + 确认/静默状态；不派发恢复） |
 //! | `InspectionAlertSet` | `null`（确认/静默写入 `inspection_alert_states`；`clear` 清掉两者） |
+//! | `StudioProject` | [`StudioProjectView`]（项目根 / 文件数 / 清单摘要 / Bot 摘要 + 运行态） |
+//! | `ReleasePublish` | [`ReleaseView`]（本地版本库；不推送远端，运行中的 Bot 不能发布） |
+//! | `ReleaseList` | `Vec<`[`ReleaseView`]`>`（本地版本，从新到旧） |
+//! | `ReleaseRollback` | [`ReleaseView`]（校验哈希后写回项目，不删除制品外文件） |
 //! | `BotConversations` | `Vec<`[`ConversationSummary`]`>`（`bot_inject` 需要的 `conversationId` 由这里给；空数组表示还没有会话） |
 //! | `DebugSetBreakpoints` | `null`（断点是整份替换：`breakpoints: []` 取消该文件的全部断点） |
 //! | `DebugResume` | `null`（结果经 `debug.resumed` / `debug.paused`） |
@@ -93,7 +97,8 @@ pub use common::{
     DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, FileChangeKind, FileContent,
     FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView,
     InspectionAlertAction, InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView,
-    LogLevel, ProjectOpenResult, ProjectSummary, ReplayEntry, ReplayReplyChange, ReplayReport,
-    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, WaitView,
+    LogLevel, ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange,
+    ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
+    StudioManifestView, StudioProjectBotView, StudioProjectView, WaitView,
 };
 pub use event::Event;

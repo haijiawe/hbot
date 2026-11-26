@@ -20,6 +20,8 @@ import type {
   HostSettingsView,
   InspectionAlertAction,
   InspectionSnapshot,
+  ReleaseView,
+  StudioProjectView,
 } from './ipc'
 import { dispatch } from './ipc'
 
@@ -79,4 +81,24 @@ export function setInspectionAlert(
   silenceMinutes: number | null = null,
 ): Promise<null> {
   return dispatch({ type: 'inspection_alert_set', botId, action, silenceMinutes })
+}
+
+/** 工坊项目页的聚合快照：项目根 / 文件数 / 清单摘要 / Bot 摘要 + 运行态。 */
+export function getStudioProject(): Promise<StudioProjectView> {
+  return dispatch({ type: 'studio_project' })
+}
+
+/** 本地发布版本列表（从新到旧）；不是远端发布。 */
+export function listReleases(): Promise<ReleaseView[]> {
+  return dispatch({ type: 'release_list' })
+}
+
+/** 把当前项目源文件冻结成本地版本；运行中的 Bot 会拒绝。 */
+export function publishRelease(): Promise<ReleaseView> {
+  return dispatch({ type: 'release_publish' })
+}
+
+/** 校验制品哈希后写回项目；运行中的 Bot 会拒绝。 */
+export function rollbackRelease(version: string): Promise<ReleaseView> {
+  return dispatch({ type: 'release_rollback', version })
 }

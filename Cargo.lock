@@ -2057,6 +2057,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "blake3",
  "futures-util",
  "hbot-adapters",
  "hbot-agent",

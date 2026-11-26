@@ -26,6 +26,7 @@ pub use dto::{
     Command, DebugBreakpoint, DebugScope, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry,
     DirListing, EditFile, Event, FileChangeKind, FileContent, HostProcessView, HostSettingsPatch,
     HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionSnapshot, LogLevel,
-    ProjectSummary, Response, RiskLevel, RunLog, SearchMatch, StackFrame, StepKind,
+    ProjectSummary, ReleaseView, Response, RiskLevel, RunLog, SearchMatch, StackFrame, StepKind,
+    StudioManifestView, StudioProjectBotView, StudioProjectView,
 };
 pub use ws::{WsConfig, WsHandle, WsMetrics, WsServer, serve};

@@ -352,7 +352,12 @@ async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<(), HbotErr
     let started_at = state.clock().now();
     state.bots().insert(
         bot_id,
-        running_bot(bot.platform.clone(), started_at, Arc::clone(&supervisor)),
+        running_bot(
+            bot.platform.clone(),
+            started_at,
+            Arc::clone(&supervisor),
+            Some(Arc::clone(&executor)),
+        ),
     );
 
     // 定时器 tick：每 `TICK_INTERVAL` 问执行器一次"有没有计划到点"。
@@ -436,9 +441,12 @@ async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<(), HbotErr
             bot.name.clone(),
             bot.platform.clone(),
             BotStatus::Running,
-            Some(started_at),
-            state.bots().supervisor_of(&bot_id).map(|s| s.snapshot()),
-            state.clock().now(),
+            RuntimeFacts {
+                started_at: Some(started_at),
+                snapshot: state.bots().supervisor_of(&bot_id).map(|s| s.snapshot()),
+                isolate_usage: state.bots().isolate_usage(&bot_id),
+                now: state.clock().now(),
+            },
         ),
     });
     tracing::info!(
@@ -1096,9 +1104,12 @@ pub async fn bot_runtime(state: &AppState, bot_id: BotId) -> Response {
         name,
         platform,
         status,
-        started_at,
-        snapshot,
-        state.clock().now(),
+        RuntimeFacts {
+            started_at,
+            snapshot,
+            isolate_usage: state.bots().isolate_usage(&bot_id),
+            now: state.clock().now(),
+        },
     );
     match serde_json::to_value(runtime) {
         Ok(value) => Response::with_data(value),
@@ -1106,6 +1117,14 @@ pub async fn bot_runtime(state: &AppState, bot_id: BotId) -> Response {
             "bot_runtime 序列化失败：{error}"
         ))),
     }
+}
+
+/// 运行态视图的四个时间 / 快照输入。收在一组，避免 `runtime_view` 参数越界。
+struct RuntimeFacts {
+    started_at: Option<Timestamp>,
+    snapshot: Option<BotSnapshot>,
+    isolate_usage: Option<(u64, u32)>,
+    now: Timestamp,
 }
 
 /// 把 `BotSnapshot` + 启动时间折叠成 UI 的读模型。
@@ -1117,10 +1136,14 @@ fn runtime_view(
     name: String,
     platform: String,
     status: BotStatus,
-    started_at: Option<Timestamp>,
-    snapshot: Option<BotSnapshot>,
-    now: Timestamp,
+    facts: RuntimeFacts,
 ) -> BotRuntimeView {
+    let RuntimeFacts {
+        started_at,
+        snapshot,
+        isolate_usage,
+        now,
+    } = facts;
     let uptime_sec = match (snapshot.as_ref(), started_at) {
         (Some(_), Some(start)) => {
             let elapsed = now.unix_millis().saturating_sub(start.unix_millis());
@@ -1158,6 +1181,12 @@ fn runtime_view(
         started_at: snapshot.as_ref().and(started_at),
         uptime_sec,
         host_pid: snapshot.as_ref().map(|_| std::process::id()),
+        isolate_memory_bytes: snapshot
+            .as_ref()
+            .and_then(|_| isolate_usage.map(|(bytes, _)| bytes)),
+        isolate_count: snapshot
+            .as_ref()
+            .and_then(|_| isolate_usage.map(|(_, count)| count)),
         queue_depth,
         startup_steps,
         consecutive_failures,
@@ -1188,9 +1217,12 @@ pub(crate) fn runtime_for_summary(
         summary.name.clone(),
         summary.platform.clone(),
         summary.status,
-        started_at,
-        snapshot,
-        now,
+        RuntimeFacts {
+            started_at,
+            snapshot,
+            isolate_usage: state.bots().isolate_usage(&summary.bot_id),
+            now,
+        },
     )
 }
 

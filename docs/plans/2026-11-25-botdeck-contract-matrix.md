@@ -2,7 +2,7 @@
 
 > 日期：2026-11-26（第五批收口）。目的：BotDeck 每个页面上的字段，必须能指出 hbot 的哪条命令/事件/本地文件是来源；没有来源的写“缺”，不用假数据补位。
 >
-> 当前契约：`Command` 47 条、`Event` 点分事件、生成物 `apps/web/src/generated` 67 个文件；唯一真源 `crates/hbot-rpc/src/dto/`。改字段的顺序固定：`dto` → `cargo xtask gen` → `apps/web` 消费点。
+> 当前契约：`Command` 51 条、`Event` 点分事件、生成物 `apps/web/src/generated` 71 个文件；唯一真源 `crates/hbot-rpc/src/dto/`。改字段的顺序固定：`dto` → `cargo xtask gen` → `apps/web` 消费点。
 
 ## 1. 启动台（hub）
 
@@ -13,7 +13,7 @@
 | Bot 列表（id/name/platform/status/updatedAt） | `bot_list` → `BotSummary` | 已有 |
 | Bot 运行指标（运行时长 / 队列 / 已发 / 重试 / 失败 / 启动步骤 / 连续失败 / 降级 / 恢复待发） | `bot_runtime` → `BotRuntimeView`；`bot.runtime` 启动成功推一次，之后 UI 5s 轮询 | 已有 |
 | PID / CPU / 内存 / 运行时长（宿主进程） | `host_process` → `HostProcessView`（同进程，5s 轮询） | 已有 |
-| Bot 端口 / 网络延迟 | 无来源（`BotSnapshot` 不含，宿主指标也不含） | **缺**：UI 显示 `—`，不补 0 |
+| Bot 端口 / 网络延迟 | 端口由适配器脱敏端点解析（`adapter_list.endpoint`）；网络延迟无来源 | 端口已有；延迟显示 `—` |
 | 消息流 | `run.log` / `logs_tail` → `RunLog` | 已有 |
 | 平台分组 | `BotSummary.platform` + `adapter_list` 的适配器连接状态 | 已有；第六批补了脱敏端点 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT |
 | 预览模式 / 只看失败 | `RunLog` + `lib/log-filter.ts`（纯前端） | 已有 |
@@ -85,7 +85,7 @@
 | 模板库 11 卡 | `studio-catalog.ts` 静态目录 + `project_create.template` / `scaffold_template` | 可创建真实项目 |
 | 角色库 6 卡 | 同上 + `bot_persona_set` | 可填草稿 / 可写回人设 |
 | 蓝图 / 编排 / 评测 3 个面 | 清单 + `bot.list` / `bot_jobs` / `bot_waits` / 回放与夹具 | 已有；不是假画布 |
-| 发布面 | 发布前自检（清单/入口/Bot/启动历史/模型存在性/通道） | 明确不做发布域，ADR-0009 |
+| 发布面 | 本地版本化发布：`release_publish` / `release_list` / `release_rollback` + `ReleaseView` | 已有；不推送远端，ADR-0010 |
 | 工作台（workbench）/ 能力 / 观察 / 工程 | 现有 IDE 面板与 store | 基本可用 |
 | 项目健康 / 6 步 stepper | `project-facts` 本地计算 + `bot_list` | 已有 |
 
@@ -102,11 +102,11 @@
 
 ## 9. 明确没有来源的字段（汇总）
 
-1. Bot 端口 / 网络延迟 / 进程树；宿主 PID / CPU / 内存 / 运行时长已有 `host_process`。
-2. 平台适配器连接心跳、连接数、凭据状态、适配器目录（连接状态已由 `adapter_list` 给出）。
+1. 网络延迟 / 进程树仍缺；Bot 端口由适配器端点解析；宿主 PID / CPU / 内存 / 运行时长已有 `host_process`，单 Bot 内存已有 `isolateMemoryBytes` / `isolateCount`，单 Bot CPU 仍缺。
+2. 平台适配器凭据内容 / 适配器目录仍缺；连接状态、连接数、最近活动、启动耗时与心跳 RTT 已由 `adapter_list` 给出。
 3. 巡检心跳；告警确认/静默已落地，自动恢复仍不做。
 4. 单 Bot 的模型 / 知识 / 工具配置（项目级人设已由 `bot_profile` / `bot_persona_set` 提供）。
-5. 发布域模型（ADR-0009 明确不做）；`StudioProjectView` 聚合命令不新增，页面用现有快照组合。
+5. 远端发布域（ADR-0010 明确不做）；`StudioProjectView` 已新增聚合命令，本地版本化发布已有命令。
 6. 代码功能矩阵的逐项验收记录（P1-06）。
 
 这些字段在 UI 上一律显示“未接入 / 缺”或 `—`，不得用 0、假对象、假成功顶替。

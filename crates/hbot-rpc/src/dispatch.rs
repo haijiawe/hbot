@@ -156,6 +156,10 @@ impl Dispatcher {
             Command::InspectionSnapshot | Command::InspectionAlertSet { .. } => {
                 crate::app::commands::inspection::handle(state, command).await
             }
+            Command::StudioProject => crate::app::releases::project(state).await,
+            Command::ReleasePublish => crate::app::releases::publish(state).await,
+            Command::ReleaseList => crate::app::releases::list(state),
+            Command::ReleaseRollback { version } => crate::app::releases::rollback(state, version),
             Command::SettingsGet | Command::SettingsSet { .. } => {
                 crate::app::commands::settings::handle(state, command).await
             }

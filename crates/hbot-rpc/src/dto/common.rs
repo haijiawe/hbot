@@ -210,9 +210,10 @@ pub struct HostProcessView {
 /// 一个 bot 的运行态读模型（`bot_runtime` 的 `data`，也随 `bot.runtime` 事件推送）。
 ///
 /// 只放当前核心**真的能给出**的字段：`BotSnapshot` 的启动步骤、队列深度、连续失败、
-/// 降级标记、outbox 计数，加 `BotRegistry` 的启动时刻。PID / 端口 / 延迟 / CPU / 内存
-/// 这类按平台或进程采集的指标当前没有来源，**不要用 0 或假值补位**；UI 对 `null`
-/// 显示 `—`，表示"核心没有这份数据"，不是"值就是零"。
+/// 降级标记、outbox 计数，加 `BotRegistry` 的启动时刻与 QuickJS isolate 堆占用。
+/// PID 是宿主进程 PID；CPU 仍是宿主总量（同进程无法按 Bot 拆分），端口由平台端点
+/// 表达；**不要用 0 或假值补位**。UI 对 `null` 显示 `—`，表示"核心没有这份数据"，
+/// 不是"值就是零"。
 ///
 /// `name` / `platform` 是运行态快照的一部分，避免 UI 为了一张卡再查一次 `bot_list`。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -235,8 +236,20 @@ pub struct BotRuntimeView {
     /// **不是每 Bot 独立进程**：所有 Bot 都在同一个 hbot 宿主里跑（QuickJS isolate
     /// 隔离，不是进程隔离），所以同时运行的多个 Bot 会看到同一个 PID。
     #[serde(default)]
-    #[ts(optional)]
+    #[ts(optional = nullable)]
     pub host_pid: Option<u32>,
+    /// 这个 Bot 所有活 isolate 的 QuickJS 堆字节数（`malloc_size` 求和）。
+    ///
+    /// 未运行时为 `null`；运行中但还没起 isolate（例如刚启动、还没收到消息）为 `0`，
+    /// 这是"确实没有活 isolate"，不是缺数据。不含宿主进程本身、WebView、Rust 堆等
+    /// 共用内存，所以不能当成整机或整进程的 RSS。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub isolate_memory_bytes: Option<u64>,
+    /// 这个 Bot 当前活 isolate 数（0..=2）；未运行时为 `null`。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub isolate_count: Option<u32>,
     /// 会话队列当前深度；未运行时为 `null`（0 是"在跑但队列空"，不是"没跑"）。
     pub queue_depth: Option<u64>,
     /// 最近一次启动的步骤名（供启动台显示进度）；未运行时为空数组。
@@ -253,6 +266,73 @@ pub struct BotRuntimeView {
     pub outbox_retried: Option<u64>,
     /// outbox 失败条数；未运行时为 `null`。
     pub outbox_failed: Option<u64>,
+}
+
+/// 一个本地发布版本（`release_publish` / `release_list` / `release_rollback` 的 `data` 元素）。
+///
+/// 这是**本地版本库**，不是远端发布：制品留在 `<data_dir>/releases/<project>/vN/`，
+/// 不推送、不托管、没有渠道/灰度/签名。`artifactHash` 覆盖发布时的源文件（不含
+/// `bots.json` 等配置），回滚会先重算哈希再写回，避免拿被篡改的包覆盖项目。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseView {
+    /// 版本号，单调递增的 `v1`、`v2`……
+    pub version: String,
+    /// 发布时间。
+    pub created_at: Timestamp,
+    /// 制品内容哈希（相对路径 + 文件字节的 blake3）。
+    pub artifact_hash: String,
+    /// `hbot.json` 内容哈希；清单文件不存在时为空串。
+    pub manifest_hash: String,
+    /// 制品中的文件数。
+    pub file_count: u32,
+    /// 制品总字节数。
+    pub size_bytes: u64,
+}
+
+/// 一个工坊项目页的聚合读模型（`studio_project` 的 `data`）。
+///
+/// 只聚合**已经在核心里有真源**的字段：项目根 / 文件数、清单摘要、Bot 摘要与
+/// 运行态。评测、发布等面继续用各自的命令，不把不同刷新频率的数据硬塞进一张快照。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioProjectView {
+    /// 规范化后的项目根（显示用，不参与路径守卫）。
+    pub project_root: String,
+    /// 项目展示名：优先清单 `name`，否则目录名。
+    pub project_name: String,
+    /// 源文件数（排除 `.git` / `.hbot` / `node_modules` / `target` 等）。
+    pub file_count: u64,
+    /// 清单摘要；清单不存在或读不了时为 `null`，原因在 `manifestError`。
+    pub manifest: Option<StudioManifestView>,
+    /// 清单读取错误；成功时为 `null`。
+    pub manifest_error: Option<String>,
+    /// 当前项目的 Bot 摘要 + 运行态，一条一个对象，UI 不必再逐 Bot 拉取。
+    pub bots: Vec<StudioProjectBotView>,
+}
+
+/// `StudioProjectView` 里的清单摘要。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioManifestView {
+    /// 清单里的项目名。
+    pub name: String,
+    /// 生效入口（相对路径）。
+    pub entry: String,
+    /// 平台标识。
+    pub platform: String,
+    /// `hbot.json` 内容哈希。
+    pub manifest_hash: String,
+}
+
+/// `StudioProjectView` 里的一个 Bot。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioProjectBotView {
+    /// `bot_list` 的摘要。
+    pub summary: BotSummary,
+    /// `bot_runtime` 的运行态。
+    pub runtime: BotRuntimeView,
 }
 
 /// 宿主模型/沙箱设置的只读视图（`settings_get` 的 `data`）。

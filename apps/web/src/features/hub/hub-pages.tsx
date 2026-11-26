@@ -156,6 +156,14 @@ function BotCard({
             <dt>已发</dt>
             <dd>{metricValue(runtime?.outboxSent)}</dd>
           </div>
+          <div>
+            <dt>隔离内存</dt>
+            <dd>
+              {runtime?.isolateMemoryBytes === null || runtime?.isolateMemoryBytes === undefined
+                ? '—'
+                : formatBytes(runtime.isolateMemoryBytes)}
+            </dd>
+          </div>
         </dl>
       )}
       <div className="bd-bot-card__foot">
@@ -188,10 +196,22 @@ function BotCard({
 }
 
 function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '—'
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes === 0) return '0 B'
   const mb = bytes / (1024 * 1024)
   if (mb < 1024) return `${mb.toFixed(1)} MB`
   return `${(mb / 1024).toFixed(2)} GB`
+}
+
+/** 从脱敏端点读端口；没写端口时按 scheme 的默认端口算，解析不了就显示 `—`。 */
+function adapterPort(endpoint: string): string {
+  try {
+    const url = new URL(endpoint)
+    if (url.port !== '') return url.port
+    return url.protocol === 'https:' || url.protocol === 'wss:' ? '443' : '80'
+  } catch {
+    return '—'
+  }
 }
 
 function KpiCard({
@@ -349,7 +369,7 @@ export function HubOverview({ onNavigate }: HubPageProps) {
           <header className="bd-card__head">
             <div>
               <h2>Bot 集群</h2>
-              <p>状态来自事件与 bot.list；单 Bot PID / 延迟 / 消息量尚未由核心提供。</p>
+              <p>状态来自事件与 bot.list；单 Bot 内存来自 QuickJS isolate，CPU 是宿主进程总量（同进程无法按 Bot 拆分）。</p>
             </div>
             <button type="button" className="bd-link" onClick={() => onNavigate('bots')}>
               全部 Bot <BotDeckIcon name="arrow" size={12} />
@@ -668,6 +688,10 @@ export function HubPlatforms() {
                       adapter === undefined || adapter.heartbeatRttMs === null
                         ? '心跳 RTT 不适用'
                         : `心跳 RTT ${adapter.heartbeatRttMs} ms`
+                    const endpointPort =
+                      adapter === undefined || adapter.endpoint === null
+                        ? '端口 —'
+                        : `端口 ${adapterPort(adapter.endpoint)}`
                     return (
                       <li key={bot.botId}>
                         <span className={statusDotClass(bot.status)} aria-hidden="true" />
@@ -680,8 +704,8 @@ export function HubPlatforms() {
                           {connection}
                         </small>
                         {adapter?.endpoint ? <small>端点 {adapter.endpoint}</small> : null}
-                        <small>{connections} · {activity} · {latency}</small>
-                        <small>{heartbeatRtt}</small>
+                        <small>{endpointPort} · {connections} · {activity}</small>
+                        <small>{latency} · {heartbeatRtt}</small>
                         {adapter?.detail ? <small>{adapter.detail}</small> : null}
                       </li>
                     )

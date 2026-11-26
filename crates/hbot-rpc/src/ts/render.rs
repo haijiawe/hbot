@@ -20,8 +20,9 @@ use crate::dto::{
     FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
     HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
     InspectionBotView, InspectionSnapshot, JobView, LogLevel, ProjectOpenResult, ProjectSummary,
-    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
-    SearchMatch, StackFrame, StepKind, WaitView,
+    ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog,
+    SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView, StudioProjectBotView,
+    StudioProjectView, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -86,6 +87,12 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         InspectionBotView,
         InspectionAlertPhase,
         InspectionAlertAction,
+        // 工坊项目聚合读模型（`studio_project`）。
+        StudioProjectView,
+        StudioManifestView,
+        StudioProjectBotView,
+        // 本地发布版本（`release_publish` / `release_list` / `release_rollback`）。
+        ReleaseView,
         // `project_create` 的结果：新项目的根 / 名字 / 入口文件。
         ProjectSummary,
         // `project_open` 的结果：只有规范化后的项目根（打开不要求已有 hbot.json）。

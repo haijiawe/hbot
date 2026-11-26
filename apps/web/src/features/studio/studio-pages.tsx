@@ -11,8 +11,16 @@ import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../.
 import type { ManifestView } from '../../lib/bot-manifest'
 import { limitsSummary } from '../../lib/bot-manifest'
 import { errorMessage } from '../../lib/format'
-import { getBotProfile, getHostSettings, setBotPersona } from '../../lib/hub-api'
-import type { HostSettingsView } from '../../lib/ipc'
+import {
+  getBotProfile,
+  getHostSettings,
+  getStudioProject,
+  listReleases,
+  publishRelease,
+  rollbackRelease,
+  setBotPersona,
+} from '../../lib/hub-api'
+import type { HostSettingsView, ReleaseView, StudioProjectView } from '../../lib/ipc'
 import {
   countFiles,
   flattenFiles,
@@ -810,13 +818,25 @@ export function EvaluationSurface() {
   )
 }
 
+function formatReleaseBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} kB`
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
+}
+
 export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => void }) {
   const health = useBotHealth()
   const bots = useRunStore((state) => state.bots)
   const files = useWorkspaceStore((state) => state.files)
+  const loadTree = useWorkspaceStore((state) => state.loadTree)
+  const refreshManifest = useWorkspaceStore((state) => state.refreshManifest)
   const paths = useMemo(() => new Set(flattenFiles(files).map((file) => file.path)), [files])
   const [settings, setSettings] = useState<HostSettingsView | null>(null)
   const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [releases, setReleases] = useState<ReleaseView[]>([])
+  const [releaseError, setReleaseError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [releaseBusy, setReleaseBusy] = useState<'publish' | 'rollback' | null>(null)
 
   useEffect(() => {
     let active = true
@@ -826,6 +846,13 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
       })
       .catch((reason: unknown) => {
         if (active) setSettingsError(reason instanceof Error ? reason.message : String(reason))
+      })
+    void listReleases()
+      .then((next) => {
+        if (active) setReleases(next)
+      })
+      .catch((reason: unknown) => {
+        if (active) setReleaseError(errorMessage(reason))
       })
     return () => {
       active = false
@@ -837,6 +864,14 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
     settings !== null &&
     (settings.apiKeyPresent || settings.envOverrides.some((name) => name.includes('API_KEY')))
   const ran = bots.some((bot) => bot.updatedAt > 0)
+  const running = bots.some((bot) => bot.status === 'running')
+  const latest = releases[0] ?? null
+  const canPublish =
+    manifest !== null &&
+    health.entrySource !== null &&
+    bots.length > 0 &&
+    !running &&
+    releaseBusy === null
   const checks = [
     {
       label: '清单可解析',
@@ -871,19 +906,63 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
               : '未发现 apiKey / HBOT_LLM_API_KEY',
     },
     {
-      label: '发布通道',
-      state: 'todo',
-      detail: 'hbot 没有发布 command/DTO；这里只做发布前自检，不提供假发布按钮',
+      label: '本地版本库',
+      state: latest === null ? 'warn' : 'ok',
+      detail:
+        latest === null
+          ? '还没有本地版本（发布只把源码冻结到应用数据区，不推送远端）'
+          : `最新 ${latest.version} · ${latest.fileCount} 个文件 · ${formatReleaseBytes(latest.sizeBytes)}`,
     },
   ] as const
+
+  async function onPublish(): Promise<void> {
+    setReleaseBusy('publish')
+    setReleaseError(null)
+    setNotice(null)
+    try {
+      const next = await publishRelease()
+      setReleases((current) => [next, ...current.filter((item) => item.version !== next.version)])
+      setNotice(`已发布 ${next.version}（${next.fileCount} 个文件，${formatReleaseBytes(next.sizeBytes)}）`)
+    } catch (reason) {
+      setReleaseError(errorMessage(reason))
+    } finally {
+      setReleaseBusy(null)
+    }
+  }
+
+  async function onRollback(version: string): Promise<void> {
+    if (
+      !window.confirm(
+        `回滚到 ${version} 会用该版本覆盖项目源码。当前未提交的改动可能丢失，确定继续？`,
+      )
+    ) {
+      return
+    }
+    setReleaseBusy('rollback')
+    setReleaseError(null)
+    setNotice(null)
+    try {
+      const rolled = await rollbackRelease(version)
+      setNotice(`已回滚到 ${rolled.version}；项目文件已从制品写回`)
+      await loadTree()
+      await refreshManifest()
+    } catch (reason) {
+      setReleaseError(errorMessage(reason))
+    } finally {
+      setReleaseBusy(null)
+    }
+  }
 
   return (
     <div className="bd-workbench">
       <section className="bd-card">
         <header className="bd-card__head">
           <div>
-            <h2>发布前自检</h2>
-            <p>判据全部来自当前项目与宿主设置；没有“已发布”状态，也没有上传/托管命令。</p>
+            <h2>发布与本地版本</h2>
+            <p>
+              发布只把当前项目源码冻结到应用数据区的版本目录，不上传、不托管；制品不含
+              <code>bots.json</code> / <code>.env</code> 等凭据文件，回滚前会重算哈希。
+            </p>
           </div>
           <span className={`bd-chip bd-chip--${health.worst === 'ok' ? 'ok' : health.worst === 'warn' ? 'warn' : 'danger'}`}>
             健康 {health.counts.ok}/{health.counts.total}
@@ -901,6 +980,23 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
         <div className="bd-hero__actions">
           <button
             type="button"
+            className="bd-btn bd-btn--primary bd-btn--sm"
+            disabled={!canPublish}
+            title={
+              running
+                ? '先停止 Bot：运行中的文件可能在复制途中变化'
+                : manifest === null
+                  ? '清单不可解析，不能发布'
+                  : bots.length === 0
+                    ? 'bots.json 里还没有 Bot'
+                    : undefined
+            }
+            onClick={() => void onPublish()}
+          >
+            {releaseBusy === 'publish' ? '正在发布…' : '发布到本地版本库'}
+          </button>
+          <button
+            type="button"
             className="bd-btn bd-btn--sm"
             disabled={!paths.has('hbot.json')}
             onClick={() => onOpenCode('hbot.json')}
@@ -911,6 +1007,43 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
             打开代码
           </button>
         </div>
+        {releaseError !== null ? <p className="bd-inline-error">{releaseError}</p> : null}
+        {notice !== null ? <p className="bd-inline-note">{notice}</p> : null}
+      </section>
+
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>本地版本</h2>
+            <p>从新到旧；回滚只写回制品里的文件，不会删除项目中的其它文件。</p>
+          </div>
+          <span className="bd-chip">{releases.length} 个</span>
+        </header>
+        {releases.length === 0 ? (
+          <p className="bd-release-empty">还没有本地版本。先停 Bot，再点上面的“发布到本地版本库”。</p>
+        ) : (
+          <ul className="bd-release-list bd-release-list--versions">
+            {releases.map((release) => (
+              <li key={release.version} data-state="ok">
+                <span className="bd-release-list__dot" aria-hidden="true" />
+                <b>{release.version}</b>
+                <small>
+                  {new Date(release.createdAt).toLocaleString()} · {release.fileCount} 个文件 ·{' '}
+                  {formatReleaseBytes(release.sizeBytes)} · hash {release.artifactHash.slice(0, 12)}
+                </small>
+                <button
+                  type="button"
+                  className="bd-btn bd-btn--sm"
+                  disabled={releaseBusy !== null || running}
+                  title={running ? '先停止 Bot 再回滚' : undefined}
+                  onClick={() => void onRollback(release.version)}
+                >
+                  {releaseBusy === 'rollback' ? '回滚中…' : '回滚'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   )
@@ -938,12 +1071,33 @@ export function StudioProjectPage({
   const stop = useRunStore((state) => state.stop)
   const health = useBotHealth()
   const [surfaceState, setSurfaceState] = useState<StudioSurface>('workbench')
+  const [snapshot, setSnapshot] = useState<StudioProjectView | null>(null)
   const activeSurface = surface ?? surfaceState
+
+  useEffect(() => {
+    if (projectRoot === null) {
+      setSnapshot(null)
+      return
+    }
+    let active = true
+    setSnapshot(null)
+    void getStudioProject()
+      .then((next) => {
+        if (active) setSnapshot(next)
+      })
+      .catch(() => {
+        // 聚合快照只是加速首屏；失败时回落到 store 的即时数据，不让项目页变红。
+        if (active) setSnapshot(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [projectRoot])
 
   if (projectRoot === null) return <StudioEmptyProject />
 
-  const name = projectName(rootName, projectRoot)
-  const fileCount = countFiles(files)
+  const name = snapshot?.projectName ?? projectName(rootName, projectRoot)
+  const fileCount = snapshot?.fileCount ?? countFiles(files)
   const action = primaryAction(status)
   const running = isRunning(status)
   const noBot = bots.length === 0

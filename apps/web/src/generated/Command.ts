@@ -183,7 +183,11 @@ persona: BotPersona,
 /**
  * 期望的 `hbot.json` 内容哈希；`None` 表示使用已记住的哈希。
  */
-baseHash: string | null, } | { "type": "host_process" } | { "type": "adapter_list" } | { "type": "inspection_snapshot" } | { "type": "inspection_alert_set", 
+baseHash: string | null, } | { "type": "host_process" } | { "type": "adapter_list" } | { "type": "inspection_snapshot" } | { "type": "studio_project" } | { "type": "release_publish" } | { "type": "release_list" } | { "type": "release_rollback", 
+/**
+ * 版本号（`v1`、`v2`……）。
+ */
+version: string, } | { "type": "inspection_alert_set", 
 /**
  * Bot ID。
  */

@@ -4,9 +4,10 @@
  * 一个 bot 的运行态读模型（`bot_runtime` 的 `data`，也随 `bot.runtime` 事件推送）。
  *
  * 只放当前核心**真的能给出**的字段：`BotSnapshot` 的启动步骤、队列深度、连续失败、
- * 降级标记、outbox 计数，加 `BotRegistry` 的启动时刻。PID / 端口 / 延迟 / CPU / 内存
- * 这类按平台或进程采集的指标当前没有来源，**不要用 0 或假值补位**；UI 对 `null`
- * 显示 `—`，表示"核心没有这份数据"，不是"值就是零"。
+ * 降级标记、outbox 计数，加 `BotRegistry` 的启动时刻与 QuickJS isolate 堆占用。
+ * PID 是宿主进程 PID；CPU 仍是宿主总量（同进程无法按 Bot 拆分），端口由平台端点
+ * 表达；**不要用 0 或假值补位**。UI 对 `null` 显示 `—`，表示"核心没有这份数据"，
+ * 不是"值就是零"。
  *
  * `name` / `platform` 是运行态快照的一部分，避免 UI 为了一张卡再查一次 `bot_list`。
  */
@@ -46,7 +47,19 @@ uptimeSec: number | null,
  * **不是每 Bot 独立进程**：所有 Bot 都在同一个 hbot 宿主里跑（QuickJS isolate
  * 隔离，不是进程隔离），所以同时运行的多个 Bot 会看到同一个 PID。
  */
-hostPid?: number, 
+hostPid?: number | null, 
+/**
+ * 这个 Bot 所有活 isolate 的 QuickJS 堆字节数（`malloc_size` 求和）。
+ *
+ * 未运行时为 `null`；运行中但还没起 isolate（例如刚启动、还没收到消息）为 `0`，
+ * 这是"确实没有活 isolate"，不是缺数据。不含宿主进程本身、WebView、Rust 堆等
+ * 共用内存，所以不能当成整机或整进程的 RSS。
+ */
+isolateMemoryBytes?: number | null, 
+/**
+ * 这个 Bot 当前活 isolate 数（0..=2）；未运行时为 `null`。
+ */
+isolateCount?: number | null, 
 /**
  * 会话队列当前深度；未运行时为 `null`（0 是"在跑但队列空"，不是"没跑"）。
  */

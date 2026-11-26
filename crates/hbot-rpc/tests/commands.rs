@@ -780,6 +780,8 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
         started_at: Some(at()),
         uptime_sec: Some(42),
         host_pid: Some(4321),
+        isolate_memory_bytes: Some(2_621_440),
+        isolate_count: Some(1),
         queue_depth: Some(3),
         startup_steps: vec!["reading".to_string()],
         consecutive_failures: Some(0),
@@ -801,6 +803,8 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
             "consecutiveFailures",
             "degraded",
             "hostPid",
+            "isolateCount",
+            "isolateMemoryBytes",
             "name",
             "outboxFailed",
             "outboxRetried",
@@ -825,6 +829,8 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
             "startedAt": AT,
             "uptimeSec": 42,
             "hostPid": 4321,
+            "isolateMemoryBytes": 2_621_440,
+            "isolateCount": 1,
             "queueDepth": 3,
             "startupSteps": ["reading"],
             "consecutiveFailures": 0,
@@ -844,6 +850,8 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
         status: BotStatus::Stopped,
         started_at: None,
         uptime_sec: None,
+        isolate_memory_bytes: None,
+        isolate_count: None,
         queue_depth: None,
         consecutive_failures: None,
         degraded: None,
@@ -856,6 +864,8 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
     };
     let value = serde_json::to_value(&stopped).expect("ser");
     assert_eq!(value["uptimeSec"], json!(null));
+    assert_eq!(value["isolateMemoryBytes"], json!(null));
+    assert_eq!(value["isolateCount"], json!(null));
     assert_eq!(value["queueDepth"], json!(null));
     assert_eq!(value["outboxSent"], json!(null));
 }

@@ -1339,6 +1339,37 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
   background: var(--bd-danger);
 }
 
+/* 版本列表：多一列放“回滚”，详情与按钮各自占位，窄屏不挤成两行文字。 */
+.bd-release-list--versions li {
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-template-areas: 'dot label action' 'dot detail action';
+}
+
+.bd-release-list--versions li button {
+  grid-area: action;
+}
+
+.bd-release-empty {
+  margin: 4px 0 0;
+  color: var(--bd-ink-3);
+  font-size: 11px;
+}
+
+.bd-inline-error,
+.bd-inline-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.bd-inline-error {
+  color: var(--bd-danger);
+}
+
+.bd-inline-note {
+  color: var(--bd-ok);
+}
+
 /* ---------- 启动台布局 ---------- */
 
 .bd-columns {

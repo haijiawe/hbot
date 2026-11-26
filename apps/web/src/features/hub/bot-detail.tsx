@@ -36,6 +36,14 @@ function metric(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : String(value)
 }
 
+/** 隔离堆字节数；null/undefined 是"核心没这份数据"，不是 0。 */
+function formatBytesOrDash(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
+}
+
 function BotConversations({ botId }: { botId: string }) {
   const [rows, setRows] = useState<ConversationSummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -233,6 +241,8 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
             <dl className="bd-detail-metrics">
               <div><dt>运行时长</dt><dd>{formatDuration(runtime?.uptimeSec)}</dd></div>
               <div><dt>宿主 PID</dt><dd>{metric(runtime?.hostPid)}</dd></div>
+              <div><dt>隔离内存</dt><dd>{formatBytesOrDash(runtime?.isolateMemoryBytes)}</dd></div>
+              <div><dt>isolate 数</dt><dd>{metric(runtime?.isolateCount)}</dd></div>
               <div><dt>队列深度</dt><dd>{metric(runtime?.queueDepth)}</dd></div>
               <div><dt>启动步数</dt><dd>{runtime ? String(runtime.startupSteps.length) : '—'}</dd></div>
               <div><dt>连续失败</dt><dd>{metric(runtime?.consecutiveFailures)}</dd></div>

@@ -256,6 +256,31 @@ pub enum Command {
     /// 读日志失败 `-32006`。这是只读命令，不派发恢复、不写告警。
     InspectionSnapshot,
 
+    /// 读工坊项目聚合视图（`studio_project`）。
+    ///
+    /// `data` 是 [`StudioProjectView`](super::StudioProjectView)：项目根 / 文件数、
+    /// 清单摘要、Bot 摘要与运行态。没有打开项目时 `-32002`。
+    StudioProject,
+
+    /// 发布一个本地版本（`release_publish`）。
+    ///
+    /// 校验清单、入口和 Bot 登记后，把源文件（不含 `bots.json` 等配置与密钥）复制到
+    /// `<data_dir>/releases/<project>/vN/`，返回 [`ReleaseView`](super::ReleaseView)。
+    /// 运行中的 Bot 不能发布：先停机，避免快照到半个文件。
+    ReleasePublish,
+
+    /// 列出本地发布版本（`release_list`），按版本号从新到旧。
+    ReleaseList,
+
+    /// 回滚到某个本地版本（`release_rollback`）。
+    ///
+    /// 先重算并核对 `artifactHash`，再把制品里的文件写回项目；不会删除制品之外的文件。
+    /// 运行中的 Bot 不能回滚；没有项目 `-32002`，版本不存在 `-32001`。
+    ReleaseRollback {
+        /// 版本号（`v1`、`v2`……）。
+        version: String,
+    },
+
     /// 处置一个 Bot 的巡检告警（`inspection_alert_set`）。
     ///
     /// `data` 为空；写成功返回 ok，写失败 `-32006`。`ack` 记录确认时间，`silence`
@@ -526,6 +551,10 @@ impl Command {
             Self::BotPersonaSet { .. } => "bot_persona_set",
             Self::HostProcess => "host_process",
             Self::InspectionSnapshot => "inspection_snapshot",
+            Self::StudioProject => "studio_project",
+            Self::ReleasePublish => "release_publish",
+            Self::ReleaseList => "release_list",
+            Self::ReleaseRollback { .. } => "release_rollback",
             Self::AdapterList => "adapter_list",
             Self::InspectionAlertSet { .. } => "inspection_alert_set",
             Self::BotConversations { .. } => "bot_conversations",

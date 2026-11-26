@@ -53,10 +53,12 @@ describe('prefs version migration', () => {
     expect(prefs.bottomPanelTab).toBe('device')
   })
 
-  it('does not auto-open a project unless the save explicitly opted in', () => {
+  it('auto-opens a project by default and preserves an explicit opt-out', () => {
     expect(sanitizePrefs({ version: PREFS_VERSION, sidebarView: 'home' }).autoReopenLastProject)
-      .toBe(false)
+      .toBe(true)
     expect(sanitizePrefs({ version: PREFS_VERSION, autoReopenLastProject: 'yes' }).autoReopenLastProject)
+      .toBe(true)
+    expect(sanitizePrefs({ version: PREFS_VERSION, autoReopenLastProject: false }).autoReopenLastProject)
       .toBe(false)
     expect(sanitizePrefs({ version: PREFS_VERSION, autoReopenLastProject: true }).autoReopenLastProject)
       .toBe(true)

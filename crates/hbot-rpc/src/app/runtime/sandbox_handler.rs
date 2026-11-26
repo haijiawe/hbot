@@ -37,7 +37,7 @@
 //!   改代码（新指纹）自动重置（[`CRASH_BUDGET_LIMIT`]，风格对齐 `queue.rs` 的
 //!   `FailureTracker`）。
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -336,6 +336,15 @@ pub struct SandboxHandler {
     /// 真正执行过几次编译（测试断言"连番保存只编译一次"用）。
     compiles: AtomicU64,
     workers: Vec<tokio::sync::Mutex<Option<Worker>>>,
+    /// 每个 worker 槽位最近一次成功执行后的 QuickJS `malloc_size`（字节）。
+    ///
+    /// 读侧（`bot_runtime` / 巡检）只拿这个缓存，**不**在 UI 线程上发
+    /// `Sandbox::memory()` 命令：那会排队等当前 dispatch，既慢又可能把面板拖住。
+    /// 未执行的槽位保持 0；是否算作"活 isolate"看 `worker_live`。
+    worker_memory: Vec<AtomicU64>,
+    /// 每个 worker 槽位是否有活 isolate。与 `workers[i]` 的 `Some` 同步维护，
+    /// 这样读侧不用等槽位锁，busy 的 isolate 也不会从统计里消失。
+    worker_live: Vec<AtomicBool>,
     /// 调试登记表：新 isolate 出生时从这里取断点，dispatch 时把
     /// [`BotDebugSink`] 挂上去（§6.5.1）。
     ///
@@ -405,6 +414,8 @@ impl SandboxHandler {
         let workers = (0..MAX_ISOLATES)
             .map(|_| tokio::sync::Mutex::new(None))
             .collect();
+        let worker_memory = (0..MAX_ISOLATES).map(|_| AtomicU64::new(0)).collect();
+        let worker_live = (0..MAX_ISOLATES).map(|_| AtomicBool::new(false)).collect();
         Self {
             bot_id: config.bot_id,
             project_root: config.project_root,
@@ -419,6 +430,8 @@ impl SandboxHandler {
             debounce: HOT_RELOAD_DEBOUNCE,
             compiles: AtomicU64::new(0),
             workers,
+            worker_memory,
+            worker_live,
             debug: crate::app::debug::registry(),
             device: None,
             state: config.state,
@@ -428,6 +441,52 @@ impl SandboxHandler {
             send: None,
             sql: config.sql,
             files: config.files,
+        }
+    }
+
+    /// 这个 Bot 当前所有活 isolate 的堆占用（字节）与 isolate 数。
+    ///
+    /// 只读缓存：`worker_memory[i]` 是第 i 个槽位最近一次成功执行的
+    /// QuickJS `malloc_size`，`worker_live[i]` 由创建 / 回收路径同步维护。
+    /// 没有活 isolate 时返回 `(0, 0)`——这是真实状态，不是缺数据。
+    pub fn isolate_usage(&self) -> (u64, u32) {
+        let mut bytes = 0_u64;
+        let mut count = 0_u32;
+        for (memory, live) in self.worker_memory.iter().zip(&self.worker_live) {
+            if live.load(Ordering::Acquire) {
+                count = count.saturating_add(1);
+                bytes = bytes.saturating_add(memory.load(Ordering::Relaxed));
+            }
+        }
+        (bytes, count)
+    }
+
+    /// 标记槽位有活 isolate；新 isolate 的堆从 0 开始，等第一次执行后再采样。
+    fn isolate_started(&self, index: usize) {
+        if let Some(memory) = self.worker_memory.get(index) {
+            memory.store(0, Ordering::Relaxed);
+        }
+        if let Some(live) = self.worker_live.get(index) {
+            live.store(true, Ordering::Release);
+        }
+    }
+
+    /// 标记槽位的 isolate 已回收（或即将回收）。
+    fn isolate_stopped(&self, index: usize) {
+        if let Some(live) = self.worker_live.get(index) {
+            live.store(false, Ordering::Release);
+        }
+        if let Some(memory) = self.worker_memory.get(index) {
+            memory.store(0, Ordering::Relaxed);
+        }
+    }
+
+    /// 记录一次成功执行的堆采样。失败路径不更新：isolate 可能已经死了，
+    /// 保留上一次成功读数比写入一个坏的 0 更诚实。
+    fn note_memory(&self, index: usize, report: hbot_code::MemoryReport) {
+        if let Some(memory) = self.worker_memory.get(index) {
+            let bytes = u64::try_from(report.heap_bytes.max(0)).unwrap_or(u64::MAX);
+            memory.store(bytes, Ordering::Relaxed);
         }
     }
 
@@ -715,6 +774,7 @@ impl SandboxHandler {
             // 发生在最后一个强引用被 drop 的那一刻，而 `guard.take()` 之后最后那个引用
             // 就在 `previous` 里——只丢 clone 的话，真正触发 join 的是 `previous` 在
             // async 线程上的析构，等于没搬，reactor 照样卡满整个预算。
+            self.isolate_stopped(index);
             if let Some(previous) = guard.take() {
                 tokio::task::spawn_blocking(move || drop(previous))
                     .await
@@ -841,6 +901,7 @@ impl SandboxHandler {
                 fingerprint: fingerprint.to_owned(),
                 sandbox,
             });
+            self.isolate_started(index);
         }
 
         Ok(guard)
@@ -1031,6 +1092,7 @@ impl SandboxHandler {
                 .await;
             match outcome {
                 Ok(outcome) => {
+                    self.note_memory(index, outcome.memory);
                     self.record_logs(outcome.logs).await;
                     if let Err(error) = self.deliver_timer_replies(&due, outcome.replies).await {
                         // 回复没进 outbox 等于丢了：留痕，不静默吞。
@@ -1384,6 +1446,7 @@ impl SandboxHandler {
             .await;
         match outcome {
             Ok(outcome) => {
+                self.note_memory(index, outcome.memory);
                 self.record_logs(outcome.logs).await;
                 if let Err(error) = self.deliver_job_replies(&row, outcome.replies).await {
                     // 回复没进 outbox 等于丢了：留痕，但不改终态 —— 作业体本身跑成功了，
@@ -1682,6 +1745,7 @@ impl SandboxHandler {
         match dispatched {
             Ok((outcome, response)) => {
                 lock(&self.hot).crashes.record_success();
+                self.note_memory(index, outcome.memory);
                 self.record_logs(outcome.logs).await;
                 // 返回值缺失 = handler 没回答（undefined/null）→ 204。契约里这是合法形状。
                 match response {
@@ -1692,6 +1756,9 @@ impl SandboxHandler {
             Err(failure) => {
                 let mapped = remap_error(&failure.error, &project);
                 let crash = is_crash_class(&failure.error);
+                if crash {
+                    self.isolate_stopped(index);
+                }
                 let dead = if crash { guard.take() } else { None };
                 drop(guard);
                 self.record_logs(failure.logs).await;
@@ -1788,6 +1855,7 @@ impl SandboxHandler {
         match dispatched {
             Ok(outcome) => {
                 lock(&self.hot).crashes.record_success();
+                self.note_memory(0, outcome.memory);
                 self.record_logs(outcome.logs).await;
                 Ok(())
             }
@@ -1953,6 +2021,7 @@ impl SandboxHandler {
         match dispatched {
             Ok(outcome) => {
                 lock(&self.hot).crashes.record_success();
+                self.note_memory(index, outcome.memory);
                 self.record_logs(outcome.logs).await;
                 // 恢复事件的 `reply_to` 恒为 `None`：这条回复回答的是**之前**那次提问，
                 // 冒用当前消息的 ID 会把它绑到一条错误的引用上。
@@ -1962,6 +2031,9 @@ impl SandboxHandler {
             Err(failure) => {
                 let mapped = remap_error(&failure.error, &project);
                 let crash = is_crash_class(&failure.error);
+                if crash {
+                    self.isolate_stopped(index);
+                }
                 // 崩溃类的 isolate 已经不可用：清空槽位后再去阻塞线程里 drop。
                 let dead = if crash { guard.take() } else { None };
                 drop(guard);
@@ -2069,6 +2141,7 @@ impl SandboxHandler {
         })?;
         let outcome = match dispatched {
             Ok(outcome) => {
+                self.note_memory(worker_index, outcome.memory);
                 drop(guard);
                 lock(&self.hot).crashes.record_success();
                 outcome
@@ -2076,6 +2149,9 @@ impl SandboxHandler {
             Err(failure) => {
                 let mapped = remap_error(&failure.error, &project);
                 let crash = is_crash_class(&failure.error);
+                if crash {
+                    self.isolate_stopped(worker_index);
+                }
                 // 崩溃类的 isolate 已经不可用：必须丢掉，否则下一条消息继续撞同一个死运行时。
                 // 先把槽位清空、放开槽位锁，再去阻塞线程里 drop（isolate 的 Drop 会 join
                 // 它的 OS 线程，不能在 reactor 线程上做，也不能持锁做）。

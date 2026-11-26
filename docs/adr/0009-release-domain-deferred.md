@@ -1,6 +1,6 @@
 # ADR-0009 · MVP 不建发布域：发布面只做发布前自检
 
-- 状态：**Accepted**（2026-11-26）
+- 状态：**Superseded by [ADR-0010](0010-local-release-history.md)**（2026-11-26）。本 ADR 仍然成立的部分：**不做远端发布、渠道、灰度、签名与制品仓库**；被取代的部分：不再拒绝“本地版本化发布 + 回滚”。
 - 相关：`docs/12-hub-ui-migration.md`（P4-04）、`docs/13-botdeck-gap-audit.md`（发布面）、[ADR-0008](0008-botdeck-single-shell.md)（单壳与工坊）
 - 取代：无。
 

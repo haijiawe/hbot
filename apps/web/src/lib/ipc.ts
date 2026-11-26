@@ -39,10 +39,12 @@ import type {
   JobView as JobViewDto,
   ProjectOpenResult as ProjectOpenResultDto,
   ProjectSummary as ProjectSummaryDto,
+  ReleaseView as ReleaseViewDto,
   ReplayReport as ReplayReportDto,
   RunLog as RunLogDto,
   SavedFixture as SavedFixtureDto,
   StepKind as StepKindDto,
+  StudioProjectView as StudioProjectViewDto,
   WaitView as WaitViewDto,
 } from '../generated'
 import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tauri'
@@ -131,6 +133,12 @@ export type HostSettingsPatch = HostSettingsPatchDto
  * 但没在跑”的 bot；`alertPhase` 是已持久化的确认/静默状态，不是自动恢复。
  */
 export type InspectionSnapshot = InspectionSnapshotDto
+
+/** 工坊项目页的聚合读模型（`studio_project` 的 `data`；生成物，勿手改）。 */
+export type StudioProjectView = StudioProjectViewDto
+
+/** 本地发布版本（`release_*` 的 `data`；不是远端发布记录）。 */
+export type ReleaseView = ReleaseViewDto
 
 /** 巡检快照里的单 bot 行；`null` 的运行指标表示“核心没有这份数据”，不是 0。 */
 export type InspectionBotView = InspectionBotViewDto
@@ -315,6 +323,14 @@ export interface CommandInputs {
     action: InspectionAlertAction
     silenceMinutes?: number | null
   }
+  /** 读工坊项目聚合快照（wire `studio_project`）；没有打开项目时 -32002。 */
+  studio_project: Record<never, never>
+  /** 发布本地版本（wire `release_publish`）；运行中的 Bot 会拒绝。 */
+  release_publish: Record<never, never>
+  /** 列本地版本（wire `release_list`），从新到旧；空数组合法。 */
+  release_list: Record<never, never>
+  /** 回滚到某个本地版本（wire `release_rollback`）；版本不存在 -32001。 */
+  release_rollback: { version: string }
   /**
    * 读宿主模型/沙箱设置（`agent.json` 的安全投影）。
    *
@@ -488,6 +504,13 @@ export interface CommandOutputs {
   inspection_snapshot: InspectionSnapshotDto
   /** 告警处置只回"命令已接受"（`data: null`）；状态看下一次 `inspection_snapshot`。 */
   inspection_alert_set: null
+  /** 工坊项目聚合快照；没有项目时命令失败（不是返回空对象）。 */
+  studio_project: StudioProjectViewDto
+  /** 发布返回新版本记录；制品在应用数据区，不在项目里。 */
+  release_publish: ReleaseViewDto
+  release_list: ReleaseViewDto[]
+  /** 回滚返回被写回的版本记录；写入后项目源码变更经 `project.changed` 通知。 */
+  release_rollback: ReleaseViewDto
   /** 日志行（核心按从旧到新返回，最新一行在末尾；面板按原顺序渲染）。 */
   'logs.tail': RunLogDto[]
   'agent.send': AgentSendResult

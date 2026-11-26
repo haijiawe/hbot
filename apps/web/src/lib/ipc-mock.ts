@@ -30,10 +30,12 @@ import type {
   HostSettingsView,
   InspectionSnapshot,
   JobView,
+  ReleaseView,
   ReplayEntry,
   ReplayReport,
   RunLog,
   SavedFixture,
+  StudioProjectView,
   WaitView,
 } from '../generated'
 import type {
@@ -490,6 +492,9 @@ function mockBotRuntime(): BotRuntimeView {
         ? Math.max(0, Math.floor((Date.now() - mockStartedAt) / 1000))
         : null,
     queueDepth: running ? 0 : null,
+    hostPid: running ? 4321 : null,
+    isolateMemoryBytes: running ? 1_048_576 : null,
+    isolateCount: running ? 1 : null,
     startupSteps: running ? ['bot_row', 'conversations', 'subscribe', 'recover_outbox', 'replay_inbound', 'reading'] : [],
     consecutiveFailures: running ? 0 : null,
     degraded: running ? false : null,
@@ -498,6 +503,62 @@ function mockBotRuntime(): BotRuntimeView {
     outboxRetried: running ? mockOutbox.retried : null,
     outboxFailed: running ? mockOutbox.failed : null,
   }
+}
+
+/** mock 的本地发布版本；只在浏览器内存里，重载即清空（真机落盘见 `app/releases.rs`）。 */
+const mockReleases: ReleaseView[] = []
+const mockReleaseArtifacts = new Map<string, Map<string, string>>()
+
+function mockStudioProject(): StudioProjectView {
+  const runtime = mockBotRuntime()
+  return {
+    projectRoot: MOCK_PROJECT_PATH,
+    projectName: 'hbot-demo',
+    fileCount: FILES.size,
+    manifest: {
+      name: 'hbot-demo',
+      entry: 'src/main.ts',
+      platform: 'onebot11',
+      manifestHash: mockManifestHash,
+    },
+    manifestError: null,
+    bots: [{ summary: mockBotSummary(), runtime }],
+  }
+}
+
+function mockPublishRelease(): ReleaseView {
+  if (mockStatus === 'running') throw new Error('release_publish: 先停止 Bot 再发布')
+  const version = `v${mockReleases.length + 1}`
+  const sizeBytes = [...FILES.values()].reduce(
+    (total, content) => total + new TextEncoder().encode(content).length,
+    0,
+  )
+  const release: ReleaseView = {
+    version,
+    createdAt: Date.now(),
+    artifactHash: `mock-${version}-${Date.now()}`,
+    manifestHash: mockManifestHash,
+    fileCount: FILES.size,
+    sizeBytes,
+  }
+  mockReleases.unshift(release)
+  mockReleaseArtifacts.set(version, new Map(FILES))
+  return release
+}
+
+function mockRollbackRelease(version: string): ReleaseView {
+  if (mockStatus === 'running') throw new Error('release_rollback: 先停止 Bot 再回滚')
+  const release = mockReleases.find((item) => item.version === version)
+  const artifact = mockReleaseArtifacts.get(version)
+  if (release === undefined || artifact === undefined) {
+    throw new Error(`release_rollback: 版本不存在（${version}）`)
+  }
+  FILES.clear()
+  for (const [path, content] of artifact) FILES.set(path, content)
+  VERSIONS.clear()
+  let nextVersion = 1
+  for (const path of FILES.keys()) VERSIONS.set(path, nextVersion++)
+  return release
 }
 
 /** mock 的清单人设：`null` = 清单没有 `persona`（与真机“不伪造默认人设”同口径）。 */
@@ -1248,6 +1309,19 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
     // 巡检快照：与真机同口径的只读聚合，数据来自同一个 mockStatus / mockRunLogs。
     case 'inspection_snapshot':
       return mockInspectionSnapshot()
+
+    // 工坊项目聚合：mock 的项目只有一套演示文件，所以这里从同一份 FILES / bot 状态拼。
+    case 'studio_project':
+      return mockStudioProject()
+
+    case 'release_list':
+      return [...mockReleases]
+
+    case 'release_publish':
+      return mockPublishRelease()
+
+    case 'release_rollback':
+      return mockRollbackRelease(command.version)
 
     case 'inspection_alert_set': {
       if (command.botId !== BOT_ID) throw new Error(`inspection_alert_set: 未知 bot（${command.botId}）`)

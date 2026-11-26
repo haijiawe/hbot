@@ -39,7 +39,12 @@ export interface WorkspacePrefs {
   layout: LayoutState
   sidebarView: SidebarView
   bottomPanelTab: BottomPanelTab
-  /** 启动时自动打开最近项目；默认关闭（显式 opt-in，不让首次启动就动磁盘）。 */
+  /**
+   * 启动时自动打开最近项目；默认开启，显式 `false` 才关闭。
+   *
+   * 首次启动没有最近项目时仍然停在启动台，不会凭空造一个项目；这个开关只影响
+   * "已经选过项目"的后续启动。
+   */
   autoReopenLastProject: boolean
 }
 
@@ -49,7 +54,7 @@ export const DEFAULT_WORKSPACE_PREFS: WorkspacePrefs = {
   layout: DEFAULT_LAYOUT,
   sidebarView: 'home',
   bottomPanelTab: 'logs',
-  autoReopenLastProject: false,
+  autoReopenLastProject: true,
 }
 
 const SIDEBAR_VIEWS: readonly SidebarView[] = [
@@ -117,8 +122,12 @@ export function sanitizePrefs(raw: unknown): WorkspacePrefs {
     },
     sidebarView: sidebarView ?? DEFAULT_WORKSPACE_PREFS.sidebarView,
     bottomPanelTab: bottomPanelTab ?? DEFAULT_WORKSPACE_PREFS.bottomPanelTab,
-    // 只有明确的 `true` 才打开：老存档没有这个字段，不能因为 `undefined` 就自动动磁盘。
-    autoReopenLastProject: raw.autoReopenLastProject === true,
+    // 默认开启：老存档没有这个字段时按 true；只有用户显式存了 `false` 才关闭。
+    // 非布尔坏值不采信，回默认值而不是把 `"false"` 当真。
+    autoReopenLastProject:
+      typeof raw.autoReopenLastProject === 'boolean'
+        ? raw.autoReopenLastProject
+        : DEFAULT_WORKSPACE_PREFS.autoReopenLastProject,
   }
 }
 

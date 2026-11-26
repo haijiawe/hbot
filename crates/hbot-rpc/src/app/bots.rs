@@ -44,6 +44,10 @@ pub struct RunningBot {
     /// supervisor 本体：`bot_inject` 要借它走"落库 → 入队"的同一条路，
     /// 而不是直接调执行器（那样就绕过了去重与串行）。
     pub supervisor: Arc<Supervisor>,
+    /// 这个 bot 的 QuickJS 执行器。读运行指标（isolate 堆占用）时直接问它，
+    /// 不走 supervisor 的 trait object；执行器与 supervisor 持有的是同一个
+    /// `Arc<SandboxHandler>`。测试里用 fake supervisor 时没有执行器，留 `None`。
+    pub executor: Option<Arc<crate::app::runtime::sandbox_handler::SandboxHandler>>,
     /// 停止信号：supervisor 收到后停止读取并排空。
     stop: oneshot::Sender<()>,
     /// 等待停止信号并调用 `supervisor.stop()` 的后台任务。
@@ -132,6 +136,18 @@ impl BotRegistry {
         self.lock().get(bot_id).map(|bot| bot.started_at)
     }
 
+    /// 正在运行的 bot 的 isolate 堆占用（字节）与活 isolate 数。
+    ///
+    /// `None` = 这个 bot 没在跑，或者测试里的 fake supervisor 没挂执行器；
+    /// `Some((0, 0))` = 在跑但还没起 isolate，是真实状态。
+    pub fn isolate_usage(&self, bot_id: &BotId) -> Option<(u64, u32)> {
+        self.lock().get(bot_id).and_then(|bot| {
+            bot.executor
+                .as_ref()
+                .map(|executor| executor.isolate_usage())
+        })
+    }
+
     /// 启动次数（含已停止的）。
     pub fn starts(&self) -> u64 {
         self.starts.load(Ordering::Relaxed)
@@ -214,6 +230,7 @@ pub fn running_bot(
     platform: impl Into<String>,
     started_at: Timestamp,
     supervisor: Arc<Supervisor>,
+    executor: Option<Arc<crate::app::runtime::sandbox_handler::SandboxHandler>>,
 ) -> RunningBot {
     let (stop, stopped) = oneshot::channel();
     let bot_id = supervisor.bot_id();
@@ -230,6 +247,7 @@ pub fn running_bot(
         platform: platform.into(),
         started_at,
         supervisor,
+        executor,
         stop,
         task,
         aux: Vec::new(),

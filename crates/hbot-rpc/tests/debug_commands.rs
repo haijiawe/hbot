@@ -177,6 +177,7 @@ impl Harness {
                 "fake",
                 Timestamp::from_unix_millis(1_700_000_000_000),
                 supervisor,
+                None,
             ),
         );
         assert!(previous.is_none(), "同一个 bot 只该登记一次");

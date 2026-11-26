@@ -1210,3 +1210,47 @@ Promise 里，UI 上不显示任何错误。「状态看起来对」是 `run-sto
 - 是否渲染逐块选择，用 `edit.files` 摊平后的**总块数**判断；每个 `<input>` 绑全局 `hunk.index`。
 - 单文件内一块、但总块数大于一时也要渲染：用户可能在另一个文件里保留一块。
 - 测试要覆盖“两个文件各一块，取消其中一块后 `acceptHunks` 只含另一块”。
+
+## 167. `#[ts(optional)]` 会把 `Option<T>` 生成成 `t?: T`，丢掉 `null`
+
+2026-11-26。给 `BotRuntimeView` 的 `hostPid` / `isolateMemoryBytes` / `isolateCount`
+加 `#[serde(default)] #[ts(optional)]` 后，生成的 TS 是 `hostPid?: number`，不含 `| null`；
+而线上真实值未运行时是 `null`，于是 `ipc-mock.ts` 与测试 fixture 的 `hostPid: null` 全被 TS 拒绝。
+
+规则：
+
+- “旧 UI 可省略，但线上可能显式 null”的字段用 `#[ts(optional = nullable)]`，生成 `t?: T | null`。
+- `#[ts(optional)]` 只适合“省略 = 没有该字段”的语义；不要拿它表达 `Option` 的 null。
+- 改完必须 `cargo run -p xtask -- gen` 并看生成物，不能只看 Rust 类型。
+
+## 168. 本地发布制品不能把 `bots.json` / `.env` 一起复制
+
+2026-11-26。做本地版本化发布时，最省事的做法是把项目目录整个复制进 `releases/vN/files/`。
+但 `bots.json` 里有 token / clientSecret，`.env` 也可能有密钥；这会让发布目录变成第二份凭据副本，
+而且回滚时还会用旧配置覆盖用户当前配置。
+
+规则：
+
+- 发布制品只收源码：`hbot.json`、`src/**`、测试、README、`hbot.d.ts`、`tsconfig.json` 等；
+  `bots.json` / `.env*` / `*.pem` / `*.key` / `*.db` / `*.log` / 依赖目录一律排除。
+- 回滚只写回制品内文件，**不删除**制品外文件，也不动项目现有 `bots.json`。
+- 发布/回滚前都要求 Bot 已停止：运行中的文件可能在复制途中变化，旧 isolate 也可能继续用旧代码。
+- 制品哈希要覆盖“相对路径 + 文件字节”，回滚前重算；不一致就拒绝覆盖，不能信 `release.json` 里的自报值。
+
+## 169. Windows Update 替换了系统 DLL 但没重启时，受限令牌子进程一律 `0x20000005`
+
+2026-11-26。全量 `cargo test --workspace --tests` 突然有 9 条进程隔离用例红，`cmd.exe /c exit 0`
+和 `whoami.exe` 都一样返回 `536870917`（`0x20000005`），`stderr` 为空。代码没改过
+`hbot-command`；查 `ntdll.dll` / `kernel32.dll` / `cmd.exe` 的修改时间都是 2026-11-25 18:52，
+且注册表 `WindowsUpdate\Auto Update\RebootRequired` 仍挂着 —— 系统已经换完文件，但内核/已加载
+模块还是旧的，新起的子进程加载新 DLL 时在初始化阶段就失败。
+
+规则：
+
+- 看到“所有用受限令牌 `CreateProcessAsUserW` 起的子进程统一返回同一个奇怪退出码”时，先查
+  `Get-Item C:\Windows\System32\ntdll.dll,kernel32.dll,cmd.exe | Select LastWriteTime` 与
+  `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired`；
+  挂着重启就别改隔离代码，先重启再复跑。
+- 不要把这类环境失败改成 `#[ignore]` 或放宽断言；`WriteConfinement` 是 fail-closed 的，
+  测试红代表这台机器当前真的装不出写隔离，运行时该拒绝执行而不是静默降级。
+- 重启后先跑 `cargo test -p hbot-command -p hbot-redteam`，两个包绿了再跑全量。

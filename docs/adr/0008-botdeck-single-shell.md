@@ -36,7 +36,7 @@ hbot 现有 `apps/web` 是 IDE 形态：活动栏、Bot 工作台、Agent 栏、
 
 ### D3 「开发」是 Bot 工坊，不是 IDE
 
-开发模式默认进入工坊总览；工坊项目页保留 8 个 surface（蓝图、工作窗口、能力、编排、评测、发布、观测、工程），模板库与角色库继续作为开发模式内的目录页。发布面在没有发布 command/DTO 时只做“发布前自检”，不提供假发布按钮。
+开发模式默认进入工坊总览；工坊项目页保留 8 个 surface（蓝图、工作窗口、能力、编排、评测、发布、观测、工程），模板库与角色库继续作为开发模式内的目录页。发布面接本地版本化发布（发布/回滚真实命令，不推送远端，见 ADR-0010），不提供假按钮。
 
 ### D4 IDE 降为工坊项目里的代码编辑子工作区
 
@@ -47,7 +47,7 @@ hbot 现有 `apps/web` 是 IDE 形态：活动栏、Bot 工作台、Agent 栏、
 ### D5 一套技术栈、一套契约、一套状态边界
 
 - Rust + Tauri 2 + React 19/TS + Vite 8 + Zustand 5；
-- 所有 IPC 仍走 `lib/ipc.ts` 的 `dispatch`，底层是 `crates/hbot-rpc/src/dto` 生成的 47 条命令 / 67 个生成文件；
+- 所有 IPC 仍走 `lib/ipc.ts` 的 `dispatch`，底层是 `crates/hbot-rpc/src/dto` 生成的 51 条命令 / 71 个生成文件；
 - 三个主 store 仍是 `workspace` / `agent` / `run`，工坊与代码视图只放本地 UI 状态；
 - 视觉令牌集中在 `styles/theme.css` 与 `styles/hub.css`（后者 scope 到 `[data-shell='botdeck']`），组件样式不写死十六进制色值。
 
@@ -57,9 +57,9 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 
 ### D7 没有来源的能力明确标缺
 
-已落地 `AdapterView`、`BotProfileView`、`HostProcessView`、告警持久化、模板脚手架与 `persona` 字段；宿主 PID / CPU / 内存来自 `host_process`，Bot 运行态的 `host_pid` 只是同进程宿主 PID；适配器端点 / 连接数 / 最近活动 / 启动握手耗时与协议心跳 RTT 来自 `health()`。端口、网络延迟与凭据内容仍没有来源，UI 显示 `—`、写“不适用”或“未接入”，不补 0。
+已落地 `AdapterView`、`BotProfileView`、`HostProcessView`、告警持久化、模板脚手架与 `persona` 字段；宿主 PID / CPU / 内存来自 `host_process`，Bot 运行态的 `host_pid` 只是同进程宿主 PID；适配器端点 / 端口 / 连接数 / 最近活动 / 启动握手耗时与协议心跳 RTT 来自 `health()`；单 Bot 内存来自 QuickJS isolate 堆（`isolateMemoryBytes` / `isolateCount`）。网络延迟、单 Bot CPU 与凭据内容仍没有来源，UI 显示 `—`、写“不适用”或“未接入”，不补 0。
 
-工坊项目页的 `StudioProjectView` 不新增 Rust 命令：项目名、文件数、清单、Bot、健康与工作面已经分别由 `workspace.tree` / `bot.list` / `bot_runtime` / 前端 `useBotHealth` 的真实快照组合，重复造一个聚合 DTO 只会让口径出现第二份。发布面明确只做自检，见 [ADR-0009](0009-release-domain-deferred.md)。
+工坊项目页的 `StudioProjectView` 是聚合命令：项目名、文件数、清单摘要、Bot 摘要与运行态由 `studio_project` 一次读回；发布面接本地版本命令，见 [ADR-0010](0010-local-release-history.md)。
 
 缺什么、为什么缺，写在 `docs/13-botdeck-gap-audit.md`。
 
@@ -97,7 +97,7 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 
 - `apps/web/src/app/botdeck-shell.tsx` 是唯一根；
 - `docs/12-hub-ui-migration.md` 的 DoD 与 `docs/13-botdeck-gap-audit.md` 的 **32 / 0 / 0** 计数（390×844 响应式已在真实 Tauri 小窗验收；P1-06 与 P5-02/P5-04 已真机验收）；
-- `cargo run -p xtask -- gen --check` 通过（67 个生成文件）；
+- `cargo run -p xtask -- gen --check` 通过（71 个生成文件）；
 - web `tsc --noEmit`、IPC no-any、`vitest run`（77 文件 / 913 用例）与 `vite build` 通过。
 
 ---
@@ -106,8 +106,8 @@ BotDeck 的 Node server、`store.ts`、demo data、HTTP client、`agent-runtime.
 
 以下不改变本 ADR 的壳决策：
 
-1. 启动自动重开上次项目已做成默认关闭的显式开关（`autoReopenLastProject`），默认值是否改为开启仍待产品确认；
-2. 端口与网络延迟仍没有核心来源，是否另做网络探针；
+1. 启动自动重开上次项目已改为默认开启（`autoReopenLastProject` 缺失/坏值回落 `true`，显式 `false` 仍关）；
+2. 网络延迟与单 Bot CPU 仍没有核心来源，是否另做探针/采样；
 3. 适配器实时心跳 RTT 已用 `health()` 的 `heartbeat_rtt_ms` 读模型落地；OneBot 主动 WS ping/pong，QQ op:1/op:11 ACK，local 不适用。
 
-已定：模板建真实脚手架（11 个模板）、角色写 `hbot.json` 的 `persona` 字段、`AdapterView` 走适配器 `health()`；发布域明确不做，见 ADR-0009；评测/编排/蓝图继续复用现有回放、`bot_jobs`/`bot_waits` 与清单，不另开域。
+已定：模板建真实脚手架（11 个模板）、角色写 `hbot.json` 的 `persona` 字段、`AdapterView` 走适配器 `health()`；发布走本地版本化（ADR-0010），远端不做；评测/编排/蓝图继续复用现有回放、`bot_jobs`/`bot_waits` 与清单，不另开域。

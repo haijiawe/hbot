@@ -123,13 +123,15 @@ describe('工坊工作面', () => {
     expect(screen.getByText(/用当前代码重跑历史入站/)).toBeTruthy()
   })
 
-  it('发布面只做自检，明确没有发布通道', () => {
+  it('发布面有真实本地版本按钮，并明确不推送远端', () => {
     render(<ReleaseSurface onOpenCode={() => undefined} />)
 
-    expect(screen.getByText('发布前自检')).toBeTruthy()
-    expect(screen.getByText('发布通道')).toBeTruthy()
-    expect(screen.getByText(/没有发布 command\/DTO/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /^发布$/ })).toBeNull()
+    expect(screen.getByText('发布与本地版本')).toBeTruthy()
+    expect(screen.getByText('本地版本库')).toBeTruthy()
+    expect(screen.getByText(/不推送远端/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '发布到本地版本库' })).toBeTruthy()
+    expect(screen.queryByText(/没有发布 command\/DTO/)).toBeNull()
+    expect(screen.getByText('还没有本地版本。先停 Bot，再点上面的“发布到本地版本库”。')).toBeTruthy()
   })
 
   it('角色卡把角色说明填进 Agent 草稿，而不是伪造“已应用”', () => {
