@@ -16,7 +16,7 @@
 //! `run_turn` 每轮自己拼 system prompt，所以历史**不含** system 消息；结束时写回
 //! 的是本轮完整对话（用户 → 助手 → 工具结果 → … → 最终助手），下一轮原样接上。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -707,7 +707,12 @@ impl SessionRegistry {
     }
 
     /// 最近会话列表（按 `updated_at` 新的在前，最多 `limit` 条）。
+    ///
+    /// 先扫一遍磁盘：另一个进程刚写出的会话文件也要能出现在列表里，而且必须
+    /// 同时登记进内存 registry——否则用户点开后继续发消息，`get_or_create` 会
+    /// 拿一个空会话把原文件覆盖掉。
     pub fn summaries(&self, limit: usize) -> Vec<crate::dto::AgentSessionSummary> {
+        self.load_unknown_sessions_from_disk();
         let mut list: Vec<_> = lock(&self.sessions)
             .values()
             .map(|session| session.summary())
@@ -715,6 +720,58 @@ impl SessionRegistry {
         list.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
         list.truncate(limit);
         list
+    }
+
+    /// 把目录里尚未登记的会话文件读进内存；坏文件跳过，不阻塞列表。
+    fn load_unknown_sessions_from_disk(&self) {
+        let Some(dir) = self.sessions_dir() else {
+            return;
+        };
+        let known: HashSet<SessionId> = lock(&self.sessions).keys().copied().collect();
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        let mut loaded = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(id) = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .and_then(|stem| stem.parse::<SessionId>().ok())
+            else {
+                continue;
+            };
+            if known.contains(&id) {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            let Ok((json, _)) = decode_session(&bytes) else {
+                continue;
+            };
+            let Ok(persisted) = serde_json::from_slice::<PersistedSession>(&json) else {
+                continue;
+            };
+            // 文件名只是索引，真正的身份以文件内容为准；两者不一致时不要按
+            // 文件名登记，否则 `get_or_create` 会拿错 key。
+            let id = persisted.session_id;
+            if known.contains(&id) {
+                continue;
+            }
+            let session = SessionState::from_persisted(path, Arc::clone(&self.clock), persisted);
+            loaded.push((id, Arc::new(session)));
+        }
+
+        let mut sessions = lock(&self.sessions);
+        for (id, session) in loaded {
+            // 扫描期间可能已有同名会话被 `get_or_create` 建出来（空历史），
+            // 以先登记的那个为准，避免第二次扫描把正在跑的会话换掉。
+            sessions.entry(id).or_insert(session);
+        }
     }
 
     /// 会话数量。
@@ -906,6 +963,30 @@ mod tests {
                 .iter()
                 .any(|message| message.role == crate::dto::AgentSessionMessageRole::System)
         );
+    }
+
+    #[test]
+    fn summaries_pick_up_sessions_written_by_another_runtime() {
+        let dir = TempDir::new("agent-session-external-list");
+        // 先建 reader，模拟它启动时目录还是空的；writer 再落一个会话。
+        let reader = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let writer = SessionRegistry::load(dir.path().to_path_buf(), Arc::new(SystemClock));
+        let id = session_id();
+        let session = writer.get_or_create(id);
+        let (_token, _history) = session.begin_turn("另一个进程写的").expect("第一轮");
+        session.end_turn(
+            Some(vec![
+                ChatMessage::user("另一个进程写的"),
+                ChatMessage::assistant_text("回答"),
+            ]),
+            false,
+        );
+
+        let list = reader.summaries(50);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].session_id, id);
+        // 列表必须把文件读进 registry；否则点开会拿空会话覆盖原文件。
+        assert_eq!(reader.get_or_create(id).history_len(), 2);
     }
 
     #[test]
