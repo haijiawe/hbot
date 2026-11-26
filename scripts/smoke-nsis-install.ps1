@@ -23,11 +23,11 @@
         -InstallDir     安装目标目录，默认 %LOCALAPPDATA%\hbot-smoke
         -WindowTimeoutSec  等窗口出现的上限，默认 30
         -KeepInstalled  装完不卸载（排查用；此时不检查残留）
-        -UninstallInPlace  NSIS 卸载器用 `_?=<InstallDir>` 原地运行。
-                         受限令牌（如 Agent/CI 服务账户）下，普通 `/S` 会让卸载器
-                         再拉一个临时副本，CreateProcess 被拒后静默返回 0 —— 这不是
-                         产品卸载逻辑失败。此开关跳过那次副本，直接跑卸载段；卸载器
-                         自身无法自删，由脚本在退出后补删。
+        -UninstallInPlace  NSIS 卸载器用 `_?=<InstallDir>` 原地运行，跳过“复制自身到
+                         %TEMP% 再拉起副本”那一步。本机自动化环境里这条链对**任意
+                         NSIS 卸载器**都 exit 0 且不执行卸载段（最小 NSIS 安装器已复现），
+                         不是 hbot/Tauri 的产品缺陷；此开关只用来隔离并验证卸载段。
+                         卸载器自身无法自删，由脚本在退出后补删。
 
     退出码：0 = 五项全过；1 = 任一失败（逐步打印结果）。
 #>

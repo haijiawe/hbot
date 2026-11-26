@@ -1,6 +1,6 @@
 # S5 桌面打包配置（Tauri 2 bundle）
 
-- 状态：**Windows NSIS 安装包已实测产出并冒烟通过**（真装、真起、真卸、零残留；A 路线的项目 runtime 也在安装目录里真拉起）。MSI / deb / AppImage / dmg **仍未实测**，原因逐条写在 §9。
+- 状态：**Windows NSIS 安装包已实测产出并冒烟通过**（真装、真起、真卸；A 路线的项目 runtime 也在安装目录里真拉起。卸载段用 `_?=` 原地口径验证；普通 `/S` 在本自动化环境是 NSIS 临时副本链的环境故障，见 §4.8；干净机器上的普通双击仍需手工复核）。MSI / deb / AppImage / dmg **仍未实测**，原因逐条写在 §9。
 - **2026-11-26 A 路线修订（已重跑 bundler）**：桌面壳不再同进程持有 `AppState`，每个项目由宿主拉起一个 `hbot serve` 项目 runtime。安装包必须额外带 `hbot` CLI（`bundle.externalBin = ["binaries/hbot"]`，构建成 `hbot-<target-triple>(.exe)`，安装后为 `hbot.exe`）。本文 §4.1–§4.7 的旧数字（9.14 MiB 安装包、装完 2 个文件、25.95 MiB）**是 A 路线之前的记录**；当前实测见 **§4.8**：12.34 MiB 安装包、装完 3 个文件 / 38.55 MiB、14/14 冒烟 PASS。
 - 日期：2026-11-16（第一次真跑 bundler 的日期）；2026-11-26（A 路线重跑，见 §4.8）
 - 环境：Windows 11 专业版 10.0.26300 / Node v24.21.0 / pnpm 11.7.0 / rustc 1.96.0 (ac68faa20 2026-05-25) / WebView2 Runtime 157.0.4341.46 / `CARGO_TARGET_DIR=D:\hbot-target\pkg`
@@ -15,7 +15,7 @@
 | 构建耗时 | **109 s**（增量 release 编译 + makensis） | §4.8 |
 | 安装包 `< 70 MB` 预算 | **达标，只用掉 18%** | §7 |
 | 装完占多大 | **40,423,273 B（38.55 MiB）**，3 个文件：桌面 exe + `hbot.exe` sidecar + `uninstall.exe` | §4.8 |
-| 装得上、起得来、卸得干净吗 | **14/14 项 PASS**：静默安装 1.3 s、0.4 s 出窗口、sidecar `hbot 0.1.0`、卸载后目录/注册表/快捷方式零残留 | §4.8 |
+| 装得上、起得来、卸得干净吗 | **14/14 项 PASS（`_?=` 原地卸载口径）**：静默安装 1.3 s、0.4 s 出窗口、sidecar `hbot 0.1.0`、卸载段清掉文件/注册表/快捷方式；普通 `/S` 在本自动化环境是 NSIS 临时副本链故障，见 §4.8 | §4.8 |
 | 安装后的项目 runtime 真能跑吗 | **能**。安装版启动后自动打开最近项目，安装目录里的 `hbot.exe` 拉起 `serve --project`，在项目内生成 `.hbot/hbot.db`（200,704 B）、`bot_sql/`、`runtime.lock` | §4.8 |
 | 会污染这台机器吗 | **不会**：per-user 装到 `%LOCALAPPDATA%`，卸载后目录/注册表/快捷方式全清 | §4.8 |
 | 配置有错吗 | 有 3 条：`identifier` 以 `.app` 结尾（bundler 警告）、PE 的 CompanyName 为空、默认建桌面快捷方式 | §4.7 |
@@ -332,7 +332,13 @@ npx -y @tauri-apps/cli@2.12.4 build --bundles nsis
 4. 宿主 data dir `%APPDATA%\hbot` 里有一份 **2026-11-25 创建的旧全局库**（A 路线迁移的只读来源；本次启动只更新了 WAL/SHM 时间戳，不是新建业务库）；
 5. 关闭桌面壳后子进程随 Job Object 退出；随后卸载，目录/注册表/快捷方式零残留。
 
-**卸载器的受限令牌坑（已归因）**：在豆包 Agent 的受限令牌下，直接 `uninstall.exe /S` 会 exit 0 但不删任何东西 —— NSIS 卸载器正常路径会先把自身复制到临时目录再 `CreateProcess` 拉起副本，这一步被 `TokenHasRestrictions=1` 拒绝，副本没起来，所以看起来是 no-op。用 `_?=<InstallDir>` 原地运行（跳过副本）后，卸载段本身工作正常，文件/注册表/快捷方式全清。冒烟脚本因此加了 `-UninstallInPlace` 开关；**普通桌面双击 / 设置里的“卸载”走的是未受限令牌，不触发这个坑，但本轮没有在非受限令牌下复跑双击路径**，发版前应手工点一次确认。这不是 Tauri 2.12.4/2.12.6 的 bundler 回归：两个版本都复现同样现象，且都只在受限令牌下出现。
+**普通 `/S` no-op：先按环境问题处理，不归因 hbot/Tauri（2026-11-27 复核）**：
+
+- 普通 `uninstall.exe /S` 会按 NSIS 正常路径把自身复制到 `%TEMP%\~nsu1.tmp\Un.exe`，父进程 exit 0；临时副本单独运行返回 **exit 2**。
+- 用同一套 NSIS 3.13 编了一个**最小安装器**（只写 `marker.txt` + 一个卸载注册表键，无 Tauri、无 hbot 代码）：普通 `/S` 同样 exit 0，marker 与注册表键全保留；`_?=<InstallDir>` 原地运行则两者都清掉，只剩卸载器自身删不掉。
+- 给 Tauri 卸载器加 `un.onInit` 文件日志后重编：临时副本**没有写出 init 日志**，说明失败发生在 `un.onInit` 之前；`_?=` 原地模式正常进入卸载段。日志目录分别试过 `C:\Windows\Temp` 与 `$TEMP`。
+- 计划任务（`/IT`）和 `explorer.exe uninstall.exe` 启动也复现，所以**不能**只归因于豆包 Agent 的 `TokenHasRestrictions`；本机自动化环境里 NSIS “复制自身 → 运行临时副本”这条链本身不可用。
+- 因此 `-UninstallInPlace` 只用于在本机隔离并验证**卸载段**（文件、注册表、快捷方式清理）；它**不能证明**普通桌面双击一定工作。发版前仍需在干净 Windows 机器 / 非本自动化环境手工点一次“应用和功能 → 卸载”，当前 14/14 是 `_?=` 口径。
 
 ## 5. 平台前置工具（现状更新）
 
