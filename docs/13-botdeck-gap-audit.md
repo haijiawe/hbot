@@ -15,7 +15,7 @@
   平台已有适配器端点 / 端口 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT；开发 8 个 surface **8 个都有真实数据**（四个原未接入面已补齐）；模板 11 **可创建**、角色 6 **可写回**。
 - 后端：`InspectionSnapshot` / `HostSettingsView` / `AdapterView` / `BotProfileView` / `HostProcessView` / `StudioProjectView` / `ReleaseView` 已落地（命令数 **51**、生成物 **71**）；发布走本地版本化（ADR-0010），不推送远端。
 - 验收：DoD 16 项**全部勾选**；生产无 Node 由依赖检查 + Tauri 运行时子进程树证明（只有 `msedgewebview2.exe` / `conhost.exe`，无 `node.exe`）。
-  web 全量 **77 文件 / 913 用例**、`vite build`、`fmt` / workspace `clippy` / `cargo test --workspace --tests` / `deps` 与 `gen --check` 已绿；
+  web 全量 **77 文件 / 914 用例**、`vite build`、`fmt` / workspace `clippy` / `cargo test --workspace --tests` / `deps` 与 `gen --check` 已绿；
   完整 `cargo test --workspace --doc` 已在本机全绿（adapters 5、code 1、command 1、core 4、rpc 1、store 1，desktop 0）；此前 `os error 206` 未再复现。
 - 本批实机验收：`examples/chat` 与临时 `botdeck-acceptance` 两个项目在 Tauri 2 真壳里走通启动台 → 工坊 → 项目 → 代码 → 编辑/保存 → 启动 Bot → 返回启动台；全局搜索命中的 `file.search` 事件终于能到 UI（此前被事件外层形状吞掉）。
 - 文档：P0-01 视觉基线、P0-02 契约矩阵、P0-08 `hub-api`、ADR-0008 单壳决策、ADR-0010 本地发布均已补；ADR-0009 标记为 Superseded（远端仍不做）。
@@ -93,7 +93,7 @@ P5-02 的 390 截图也来自这条路径。
 
 当前 `apps/web/src/generated` 是 **71** 个生成文件（`gen --check` 已核对一致），已没有“发布/StudioProject 无命令”的缺口：
 
-- `StudioProjectView`：`studio_project` 聚合项目根 / 文件数 / 清单摘要 / `manifestError` / Bot 摘要 + 运行态；项目页首屏一次读回，失败回落到 store。
+- `StudioProjectView`：`studio_project` 聚合项目根 / 文件数 / 清单摘要 / `manifestError` / Bot 摘要 + 运行态；项目页首屏一次读回，失败回落到 store。`bots` 已用于项目页「Bot 登记」卡（快照摘要 + 宿主 PID / 隔离内存 / isolate 数 / 队列，实时 runtimes 覆盖）。
 - 发布：`release_publish` / `release_list` / `release_rollback` + `ReleaseView`；本地版本目录、blake3 制品哈希、回滚前重算；ADR-0010。
 
 `BotProfileView`（2026-11-26 第四批）已落地：`bot_profile` 读 Bot 身份 + 当前项目清单的 `persona` / 能力 / 入口 / `manifestHash`，`bot_persona_set` 带 `baseHash` 写回 `hbot.json`。
@@ -113,7 +113,7 @@ P5-02 的 390 截图也来自这条路径。
 - `docs/12` DoD 16 项**全部勾选**。
 - 本轮实测（2026-11-26 第七批）：`cargo fmt --all`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p hbot-rpc --test releases`（8 条）、`cargo test -p hbot-rpc --test bot_runtime --test commands --test events --test debug_commands`、
   `cargo run -p xtask -- gen --check`（**71 个生成文件 + 3 个示例 `hbot.d.ts`** 一致）、`cargo test --workspace --doc` 全绿；
-  web `tsc --noEmit`、IPC no-any、`vitest run` **77 文件 / 913 用例**、`vite build` 通过。
+  web `tsc --noEmit`、IPC no-any、`vitest run` **77 文件 / 914 用例**、`vite build` 通过。
 - 全量 `cargo test --workspace --tests --no-fail-fast` 在普通桌面令牌下 **2096 条 / 116 个测试二进制 / 2082 passed / 14 ignored / 0 failed**。此前误判为 Windows Update 挂起重启；实际是豆包 Agent shell 的 `TokenHasRestrictions=1`，从受限父令牌派生 `WRITE_RESTRICTED` 子令牌失败。`probe()` 已在受限父令牌下明确 fail-closed。
 - 全量 `cargo test --workspace` 的 doctest 步骤已在本机全绿（adapters 5、code 1、command 1、core 4、rpc 1、store 1，desktop 0）；
   此前 `hbot-desktop` 的 `os error 206` 未再复现。
@@ -131,7 +131,7 @@ P5-02 的 390 截图也来自这条路径。
 4. **工坊四面的真实数据已完成**：蓝图/编排/评测/发布都有真实来源；发布已从“自检”升级为本地版本化发布 + 回滚（ADR-0010）。
 5. **模板建项与角色人设写回已完成**：11 个模板 `scaffold_template` 可生成可编译项目；角色写 `hbot.json` 的 `persona`。
 6. **发布域已落地（本地）**：`release_publish` / `release_list` / `release_rollback`，制品不含凭据、回滚校验哈希；远端仍不做。
-7. **P5 验收已收口**：代码功能矩阵、Tauri E2E、当前构建三档截图都已完成；fmt / workspace clippy / deps / gen / web 913 用例 / build 全绿；全量 tests 在普通桌面令牌下 2082 passed / 14 ignored / 0 failed；Agent 受限父令牌下写隔离用例跳过或断言 fail-closed（见 §4）。390×844 的抽屉 / Agent 底浮层 / 表格卡片已在真实 Tauri 小窗实测；桌面 Tauri 最小宽度为 390。
+7. **P5 验收已收口**：代码功能矩阵、Tauri E2E、当前构建三档截图都已完成；fmt / workspace clippy / deps / gen / web 914 用例 / build 全绿；全量 tests 在普通桌面令牌下 2082 passed / 14 ignored / 0 failed；Agent 受限父令牌下写隔离用例跳过或断言 fail-closed（见 §4）。390×844 的抽屉 / Agent 底浮层 / 表格卡片已在真实 Tauri 小窗实测；桌面 Tauri 最小宽度为 390。
 
 ## 6. 证据入口
 

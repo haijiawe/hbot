@@ -2378,6 +2378,33 @@ html[data-theme='dark'] .bd-surface-tabs button[data-active='true'] {
   font-size: 9px;
 }
 
+.bd-bot-snapshot {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-lg);
+  background: var(--bd-surface-soft);
+}
+
+.bd-bot-snapshot + .bd-bot-snapshot {
+  margin-top: 7px;
+}
+
+.bd-bot-snapshot__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.bd-bot-snapshot__head small {
+  margin-left: auto;
+  color: var(--bd-ink-3);
+  font-size: 9px;
+}
+
 .bd-summary-row {
   display: flex;
   align-items: baseline;

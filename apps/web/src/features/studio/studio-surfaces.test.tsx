@@ -9,7 +9,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ManifestView } from '../../lib/bot-manifest'
-import { getBotProfile, setBotPersona } from '../../lib/hub-api'
+import { getBotProfile, getStudioProject, setBotPersona } from '../../lib/hub-api'
 import { useAgentStore } from '../../stores/agent-store'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
@@ -18,6 +18,7 @@ import {
   EvaluationSurface,
   OrchestrationSurface,
   ReleaseSurface,
+  StudioProjectPage,
   StudioRoleLibrary,
 } from './studio-pages'
 
@@ -39,6 +40,48 @@ vi.mock('../../lib/hub-api', async (importOriginal) => {
   return {
     ...actual,
     getBotProfile: vi.fn(async () => profile),
+    getStudioProject: vi.fn(async () => ({
+      projectRoot: 'C:/work/demo',
+      projectName: 'demo',
+      fileCount: 2,
+      manifest: {
+        name: 'hbot-demo',
+        entry: 'src/main.ts',
+        platform: 'local',
+        manifestHash: 'hash-1',
+      },
+      manifestError: null,
+      bots: [
+        {
+          summary: {
+            botId: 'bot-1',
+            name: '客服助手',
+            platform: 'local',
+            status: 'running',
+            updatedAt: 1000,
+          },
+          runtime: {
+            botId: 'bot-1',
+            name: '客服助手',
+            platform: 'local',
+            status: 'running',
+            startedAt: null,
+            uptimeSec: 12,
+            hostPid: 4321,
+            isolateMemoryBytes: 4096,
+            isolateCount: 1,
+            queueDepth: 2,
+            startupSteps: [],
+            consecutiveFailures: 0,
+            degraded: false,
+            restoredOutbound: 0,
+            outboxSent: 0,
+            outboxRetried: 0,
+            outboxFailed: 0,
+          },
+        },
+      ],
+    })),
     setBotPersona: vi.fn(async () => profile),
   }
 })
@@ -147,6 +190,28 @@ describe('工坊工作面', () => {
     const draft = useAgentStore.getState().draft
     expect(draft.startsWith('你是「')).toBe(true)
     expect(draft).toContain('不要引入 Node 运行时')
+  })
+
+  it('项目页把 studio_project 的 Bot 运行态快照渲染进 Bot 登记', async () => {
+    useRunStore.setState((state) => ({
+      bots: state.bots.map((bot) => (bot.botId === 'bot-1' ? { ...bot, status: 'running' } : bot)),
+      status: 'running',
+    }))
+    render(
+      <StudioProjectPage
+        surface="workbench"
+        onSurface={() => undefined}
+        onOpenCode={() => undefined}
+        onStudioHome={() => undefined}
+      />,
+    )
+
+    await waitFor(() => expect(screen.getByText('宿主 PID')).toBeTruthy())
+    expect(getStudioProject).toHaveBeenCalledOnce()
+    expect(screen.getByText('4321')).toBeTruthy()
+    expect(screen.getByText('4.0 kB')).toBeTruthy()
+    expect(screen.getByText('队列')).toBeTruthy()
+    expect(screen.getByText(/运行中/)).toBeTruthy()
   })
 
   it('写回人设读取当前清单哈希，并把角色真实字段交给命令', async () => {

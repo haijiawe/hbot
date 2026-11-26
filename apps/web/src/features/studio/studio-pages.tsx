@@ -20,6 +20,7 @@ import {
   rollbackRelease,
   setBotPersona,
 } from '../../lib/hub-api'
+import type { StudioProjectBotView } from '../../generated'
 import type { HostSettingsView, ReleaseView, StudioProjectView } from '../../lib/ipc'
 import {
   countFiles,
@@ -542,14 +543,34 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
 
 function WorkbenchSurface({
   onOpenCode,
+  snapshotBots,
 }: {
   onOpenCode: (path?: string) => void
+  snapshotBots: StudioProjectBotView[]
 }) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const files = useWorkspaceStore((state) => state.files)
   const bots = useRunStore((state) => state.bots)
+  const runtimes = useRunStore((state) => state.runtimes)
   const health = useBotHealth()
   const fileCount = countFiles(files)
+  const roster = useMemo(() => {
+    if (snapshotBots.length === 0) {
+      return bots.map((summary) => ({ summary, runtime: runtimes[summary.botId] ?? null }))
+    }
+    const known = new Set(snapshotBots.map((row) => row.summary.botId))
+    return [
+      ...snapshotBots.map((row) => ({
+        // 快照负责“这个项目有哪些 Bot + 打开时的运行态”；状态仍以实时
+        // `bot.list` / `bot.runtime` 为准，避免启动后一直显示旧的 stopped。
+        summary: bots.find((bot) => bot.botId === row.summary.botId) ?? row.summary,
+        runtime: runtimes[row.summary.botId] ?? row.runtime,
+      })),
+      ...bots
+        .filter((summary) => !known.has(summary.botId))
+        .map((summary) => ({ summary, runtime: runtimes[summary.botId] ?? null })),
+    ]
+  }, [bots, runtimes, snapshotBots])
 
   return (
     <div className="bd-workbench">
@@ -584,20 +605,34 @@ function WorkbenchSurface({
 
       <section className="bd-card">
         <header className="bd-card__head">
-          <div><h2>Bot 登记</h2><p>来自 `bot.list` 的当前项目 Bot。</p></div>
+          <div>
+            <h2>Bot 登记</h2>
+            <p>来自 `studio_project` 快照与 `bot.list`；状态实时合并，声明了但没启动也会列出。</p>
+          </div>
         </header>
-        {bots.length === 0 ? (
+        {roster.length === 0 ? (
           <p className="bd-inline-empty">还没有 Bot。清单与入口就绪后由核心拉起。</p>
         ) : (
-          <ul className="bd-mini-bots">
-            {bots.map((bot) => (
-              <li key={bot.botId}>
-                <span className={statusDotClass(bot.status)} aria-hidden="true" />
-                <b>{bot.name}</b>
-                <small>{platformLabel(bot.platform)} · {BOT_STATUS_LABEL[bot.status]}</small>
-              </li>
-            ))}
-          </ul>
+          roster.map(({ summary, runtime }) => (
+            <div key={summary.botId} className="bd-bot-snapshot">
+              <div className="bd-bot-snapshot__head">
+                <span className={statusDotClass(summary.status)} aria-hidden="true" />
+                <b>{summary.name}</b>
+                <small>{platformLabel(summary.platform)} · {BOT_STATUS_LABEL[summary.status]}</small>
+              </div>
+              {runtime === null ? null : (
+                <dl className="bd-facts">
+                  <div><dt>宿主 PID</dt><dd>{runtime.hostPid ?? '—'}</dd></div>
+                  <div>
+                    <dt>隔离内存</dt>
+                    <dd>{runtime.isolateMemoryBytes == null ? '—' : formatBytes(runtime.isolateMemoryBytes)}</dd>
+                  </div>
+                  <div><dt>isolate</dt><dd>{runtime.isolateCount ?? '—'}</dd></div>
+                  <div><dt>队列</dt><dd>{runtime.queueDepth ?? '—'}</dd></div>
+                </dl>
+              )}
+            </div>
+          ))
         )}
       </section>
 
@@ -818,7 +853,7 @@ export function EvaluationSurface() {
   )
 }
 
-function formatReleaseBytes(bytes: number): string {
+function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} kB`
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`
@@ -911,7 +946,7 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
       detail:
         latest === null
           ? '还没有本地版本（发布只把源码冻结到应用数据区，不推送远端）'
-          : `最新 ${latest.version} · ${latest.fileCount} 个文件 · ${formatReleaseBytes(latest.sizeBytes)}`,
+          : `最新 ${latest.version} · ${latest.fileCount} 个文件 · ${formatBytes(latest.sizeBytes)}`,
     },
   ] as const
 
@@ -922,7 +957,7 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
     try {
       const next = await publishRelease()
       setReleases((current) => [next, ...current.filter((item) => item.version !== next.version)])
-      setNotice(`已发布 ${next.version}（${next.fileCount} 个文件，${formatReleaseBytes(next.sizeBytes)}）`)
+      setNotice(`已发布 ${next.version}（${next.fileCount} 个文件，${formatBytes(next.sizeBytes)}）`)
     } catch (reason) {
       setReleaseError(errorMessage(reason))
     } finally {
@@ -1029,7 +1064,7 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
                 <b>{release.version}</b>
                 <small>
                   {new Date(release.createdAt).toLocaleString()} · {release.fileCount} 个文件 ·{' '}
-                  {formatReleaseBytes(release.sizeBytes)} · hash {release.artifactHash.slice(0, 12)}
+                  {formatBytes(release.sizeBytes)} · hash {release.artifactHash.slice(0, 12)}
                 </small>
                 <button
                   type="button"
@@ -1173,7 +1208,9 @@ export function StudioProjectPage({
       </nav>
 
       <div className="bd-surface">
-        {activeSurface === 'workbench' ? <WorkbenchSurface onOpenCode={onOpenCode} /> : null}
+        {activeSurface === 'workbench' ? (
+          <WorkbenchSurface onOpenCode={onOpenCode} snapshotBots={snapshot?.bots ?? []} />
+        ) : null}
         {activeSurface === 'capability' ? (
           <section className="bd-card bd-card--embed">
             <CapabilitiesView />
