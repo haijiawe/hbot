@@ -147,6 +147,10 @@ impl Dispatcher {
             | Command::BotList
             | Command::BotRuntime { .. }
             | Command::BotProfile { .. }
+            | Command::BotCreate { .. }
+            | Command::BotUpdate { .. }
+            | Command::BotDelete { .. }
+            | Command::BotProfileSet { .. }
             | Command::BotPersonaSet { .. }
             | Command::AdapterList
             | Command::BotConversations { .. }
@@ -356,6 +360,30 @@ mod tests {
                 text: "ping".to_owned(),
             },
             Command::BotList,
+            Command::BotCreate {
+                name: "新建 Bot".to_owned(),
+                platform: Some("local".to_owned()),
+                profile: None,
+                connection: None,
+                base_hash: None,
+            },
+            Command::BotUpdate {
+                bot_id: parse(BOT),
+                name: Some("改名".to_owned()),
+                platform: None,
+                profile: None,
+                connection: None,
+                base_hash: None,
+            },
+            Command::BotDelete {
+                bot_id: parse(BOT),
+                base_hash: None,
+            },
+            Command::BotProfileSet {
+                bot_id: parse(BOT),
+                profile: crate::dto::BotProfileConfig::default(),
+                base_hash: None,
+            },
             Command::BotConversations { bot_id: parse(BOT) },
             Command::BotJobs {
                 bot_id: parse(BOT),
@@ -439,7 +467,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            43,
+            47,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

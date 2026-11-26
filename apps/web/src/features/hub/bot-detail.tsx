@@ -9,12 +9,12 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import type { BotProfileView, ConversationSummary } from '../../lib/ipc'
+import type { BotProfileConfig, BotProfileView, ConversationSummary } from '../../lib/ipc'
 import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { getBotProfile } from '../../lib/hub-api'
+import { deleteBot, getBotProfile, updateBot } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
@@ -22,15 +22,25 @@ import { CapabilitiesView } from '../workbench/capabilities-view'
 import { JobsBoardView } from '../workbench/jobs-board-view'
 import { RunLog } from '../run/run-log'
 
-type DetailTab = 'overview' | 'capabilities' | 'board' | 'conversations' | 'logs'
+type DetailTab = 'overview' | 'config' | 'capabilities' | 'board' | 'conversations' | 'logs'
 
 const TABS: readonly { id: DetailTab; label: string }[] = [
   { id: 'overview', label: '概览' },
+  { id: 'config', label: '配置' },
   { id: 'capabilities', label: '能力' },
   { id: 'board', label: '作业 / 等待' },
   { id: 'conversations', label: '会话' },
   { id: 'logs', label: '日志' },
 ]
+
+const EMPTY_PROFILE: BotProfileConfig = {
+  persona: null,
+  systemPrompt: '',
+  model: { provider: null, model: null, temperature: null },
+  knowledge: [],
+  tools: [],
+  permissions: { allow: [], deny: [] },
+}
 
 function metric(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : String(value)
@@ -103,6 +113,209 @@ function BotConversations({ botId }: { botId: string }) {
           </li>
         ))}
       </ul>
+    </section>
+  )
+}
+
+function linesOf(values: string[]): string {
+  return values.join('\n')
+}
+
+function splitNames(text: string): string[] {
+  return text
+    .split(/[\n,，]/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+}
+
+/** 每 Bot 配置编辑器：人设 / 系统提示 / 模型 / 知识 / 工具策略，写回 bots.json。 */
+function BotConfig({
+  profile,
+  onSaved,
+  onDeleted,
+}: {
+  profile: BotProfileView
+  onSaved: (view: BotProfileView) => void
+  onDeleted: () => void
+}) {
+  const refresh = useRunStore((state) => state.refresh)
+  const initial = profile.profile ?? EMPTY_PROFILE
+  const [name, setName] = useState(profile.name)
+  const [personaName, setPersonaName] = useState(initial.persona?.name ?? profile.persona?.name ?? '')
+  const [personaTitle, setPersonaTitle] = useState(initial.persona?.title ?? profile.persona?.title ?? '')
+  const [summary, setSummary] = useState(initial.persona?.summary ?? profile.persona?.summary ?? '')
+  const [systemPrompt, setSystemPrompt] = useState(initial.systemPrompt)
+  const [provider, setProvider] = useState(initial.model.provider ?? '')
+  const [model, setModel] = useState(initial.model.model ?? '')
+  const [temperature, setTemperature] = useState(
+    initial.model.temperature === null || initial.model.temperature === undefined
+      ? ''
+      : String(initial.model.temperature),
+  )
+  const [knowledge, setKnowledge] = useState(
+    initial.knowledge.map((item) => `${item.id}|${item.path}|${item.description}`).join('\n'),
+  )
+  const [tools, setTools] = useState(linesOf(initial.tools))
+  const [allow, setAllow] = useState(linesOf(initial.permissions.allow))
+  const [deny, setDeny] = useState(linesOf(initial.permissions.deny))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+
+  const save = async () => {
+    if (name.trim().length === 0) {
+      setError('名称不能为空')
+      return
+    }
+    const parsedTemperature = temperature.trim().length === 0 ? null : Number(temperature)
+    if (parsedTemperature !== null && (!Number.isFinite(parsedTemperature) || parsedTemperature < 0 || parsedTemperature > 2)) {
+      setError('temperature 必须在 0..2 之间')
+      return
+    }
+    const refs = knowledge
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .map((line) => {
+        const [id, path, ...rest] = line.split('|').map((part) => part.trim())
+        return { id: id ?? '', path: path ?? '', description: rest.join('|') }
+      })
+    if (refs.some((item) => item.id.length === 0 || item.path.length === 0)) {
+      setError('知识源每行格式：id|项目内相对路径|说明（后两项可空说明）')
+      return
+    }
+    const next: BotProfileConfig = {
+      persona:
+        personaName.trim().length === 0 && personaTitle.trim().length === 0 && summary.trim().length === 0
+          ? null
+          : {
+              name: personaName.trim(),
+              title: personaTitle.trim(),
+              summary: summary.trim(),
+              boundaries: profile.persona?.boundaries ?? [],
+              channels: profile.persona?.channels ?? [],
+              tags: profile.persona?.tags ?? [],
+              source: profile.persona?.source ?? null,
+            },
+      systemPrompt,
+      model: {
+        provider: provider.trim() || null,
+        model: model.trim() || null,
+        temperature: parsedTemperature,
+      },
+      knowledge: refs,
+      tools: splitNames(tools),
+      permissions: { allow: splitNames(allow), deny: splitNames(deny) },
+    }
+    setBusy(true)
+    setError(null)
+    setNote(null)
+    try {
+      const view = await updateBot({
+        botId: profile.botId,
+        name: name.trim(),
+        profile: next,
+        baseHash: profile.botsHash,
+      })
+      onSaved(view)
+      await refresh()
+      setNote('已写入 bots.json')
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async () => {
+    if (!window.confirm(`删除 Bot「${profile.name}」？这会删除 bots.json 条目与库里的登记。`)) return
+    setBusy(true)
+    setError(null)
+    try {
+      await deleteBot(profile.botId, profile.botsHash)
+      await refresh()
+      onDeleted()
+    } catch (cause) {
+      setError(errorMessage(cause))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="bd-card">
+      <header className="bd-card__head">
+        <div>
+          <h2>每 Bot 配置</h2>
+          <p>
+            写在项目 <code>bots.json</code> 的 <code>profile</code> 块；不写 <code>hbot.json</code>，
+            也不把密钥回显到界面。
+          </p>
+        </div>
+        {profile.profileError ? <span className="bd-chip bd-chip--bad">配置读不了</span> : null}
+      </header>
+      {profile.profileError ? <p className="inline-error">{profile.profileError}</p> : null}
+      <div className="bd-form-grid bd-form-grid--wide">
+        <label>
+          <span>展示名</span>
+          <input value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <label>
+          <span>人设名</span>
+          <input value={personaName} onChange={(event) => setPersonaName(event.target.value)} />
+        </label>
+        <label>
+          <span>职位</span>
+          <input value={personaTitle} onChange={(event) => setPersonaTitle(event.target.value)} />
+        </label>
+        <label>
+          <span>Provider（空 = 跟随宿主）</span>
+          <input value={provider} onChange={(event) => setProvider(event.target.value)} placeholder="openai / anthropic / …" />
+        </label>
+        <label>
+          <span>模型（空 = 跟随宿主）</span>
+          <input value={model} onChange={(event) => setModel(event.target.value)} />
+        </label>
+        <label>
+          <span>Temperature（0–2，空 = 跟随宿主）</span>
+          <input value={temperature} onChange={(event) => setTemperature(event.target.value)} />
+        </label>
+      </div>
+      <div className="bd-form-stack">
+        <label>
+          <span>人设简介</span>
+          <textarea rows={2} value={summary} onChange={(event) => setSummary(event.target.value)} />
+        </label>
+        <label>
+          <span>系统提示词</span>
+          <textarea rows={4} value={systemPrompt} onChange={(event) => setSystemPrompt(event.target.value)} />
+        </label>
+        <label>
+          <span>知识源（每行 id|项目内相对路径|说明）</span>
+          <textarea rows={3} value={knowledge} onChange={(event) => setKnowledge(event.target.value)} placeholder="faq|docs/faq.md|常见问题" />
+        </label>
+        <label>
+          <span>工具（每行一个）</span>
+          <textarea rows={2} value={tools} onChange={(event) => setTools(event.target.value)} />
+        </label>
+        <label>
+          <span>允许工具（每行一个；空 = 不额外限制）</span>
+          <textarea rows={2} value={allow} onChange={(event) => setAllow(event.target.value)} />
+        </label>
+        <label>
+          <span>拒绝工具（优先级高于允许）</span>
+          <textarea rows={2} value={deny} onChange={(event) => setDeny(event.target.value)} />
+        </label>
+      </div>
+      {error ? <p className="bd-form-error">{error}</p> : null}
+      {note ? <p className="bd-form-success">{note}</p> : null}
+      <div className="bd-form-actions">
+        <button type="button" className="bd-btn bd-btn--danger" onClick={() => void remove()} disabled={busy}>
+          删除这个 Bot
+        </button>
+        <button type="button" className="bd-btn bd-btn--primary" onClick={() => void save()} disabled={busy}>
+          {busy ? '写入中…' : '保存配置'}
+        </button>
+      </div>
     </section>
   )
 }
@@ -199,7 +412,7 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
             <header className="bd-card__head">
               <div>
                 <h2>人设与项目</h2>
-                <p>来自 bot_profile；人设写在当前项目 hbot.json 的 persona，多个 Bot 共享。</p>
+                <p>来自 bot_profile；人设优先每 Bot 的 bots.json profile，旧项目回落到 hbot.json 的项目级 persona。</p>
               </div>
               {profile?.manifestError ? <span className="bd-chip bd-chip--bad">清单读不了</span> : null}
             </header>
@@ -216,6 +429,7 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
                 <dl className="bd-detail-metrics">
                   <div><dt>人设</dt><dd>{profile.persona.name}</dd></div>
                   <div><dt>职位</dt><dd>{profile.persona.title || '—'}</dd></div>
+                  <div><dt>人设来源</dt><dd>{profile.personaSource === 'bots' ? '每 Bot 配置' : profile.personaSource === 'project' ? '项目级兼容' : '—'}</dd></div>
                   <div><dt>项目</dt><dd>{profile.projectName ?? '—'}</dd></div>
                   <div><dt>入口</dt><dd>{profile.entry ?? '—'}</dd></div>
                 </dl>
@@ -282,6 +496,19 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
             )}
           </section>
         </div>
+      ) : null}
+
+      {tab === 'config' ? (
+        profile === null ? (
+          <div className="bd-card bd-card--center">正在读取配置…</div>
+        ) : (
+          <BotConfig
+            key={`${profile.botId}-${profile.botsHash ?? 'none'}`}
+            profile={profile}
+            onSaved={(view) => setProfile(view)}
+            onDeleted={onBack}
+          />
+        )
       ) : null}
 
       {tab === 'capabilities' ? (

@@ -62,6 +62,12 @@ pub(crate) fn update_status(
     Ok(changed == 1)
 }
 
+/// 删除一个 bot 行；子表靠 `ON DELETE CASCADE` 清理。返回是否命中一行。
+pub(crate) fn delete(conn: &Connection, id: &BotId) -> Result<bool> {
+    let changed = conn.execute("DELETE FROM bots WHERE id = ?1", [id.to_string()])?;
+    Ok(changed == 1)
+}
+
 /// 读 bot 的运行状态；不存在返回 `Ok(None)`。
 pub(crate) fn get_status(conn: &Connection, id: &BotId) -> Result<Option<BotStatusRow>> {
     let sql = format!("SELECT {BOT_STATUS_COLUMNS} FROM bots WHERE id = ?1");

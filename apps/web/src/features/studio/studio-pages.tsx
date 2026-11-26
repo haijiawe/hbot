@@ -18,9 +18,9 @@ import {
   listReleases,
   publishRelease,
   rollbackRelease,
-  setBotPersona,
+  setBotProfile,
 } from '../../lib/hub-api'
-import type { StudioProjectBotView } from '../../generated'
+import type { BotProfileConfig, StudioProjectBotView } from '../../generated'
 import type { HostSettingsView, ReleaseView, StudioProjectView } from '../../lib/ipc'
 import {
   countFiles,
@@ -407,7 +407,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
     setTarget((current) => (bots.some((bot) => bot.botId === current) ? current : bots[0]?.botId ?? ''))
   }, [bots])
 
-  /** 把角色卡的真实字段写回选中 Bot 的 `hbot.json`（带 baseHash，外部改动会被拒绝）。 */
+  /** 把角色卡的真实字段写回选中 Bot 的 `bots.json` profile（带 botsHash，外部改动会被拒绝）。 */
   const applyRole = async (role: (typeof STUDIO_ROLES)[number]) => {
     if (target.length === 0) {
       setNotice('当前项目还没有 Bot：先在启动台启动 / 登记一个 Bot，再写回人设。')
@@ -417,24 +417,32 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
     setNotice(null)
     try {
       const profile = await getBotProfile(target)
-      if (profile.manifestError !== null) {
-        throw new Error(`hbot.json 读不了：${profile.manifestError}`)
+      const current: BotProfileConfig = profile.profile ?? {
+        persona: null,
+        systemPrompt: '',
+        model: { provider: null, model: null, temperature: null },
+        knowledge: [],
+        tools: [],
+        permissions: { allow: [], deny: [] },
       }
-      await setBotPersona(
+      await setBotProfile(
         target,
         {
-          name: role.name,
-          title: role.title,
-          summary: role.summary,
-          boundaries: role.boundaries,
-          channels: role.channels,
-          tags: role.tags,
-          source: role.id,
+          ...current,
+          persona: {
+            name: role.name,
+            title: role.title,
+            summary: role.summary,
+            boundaries: role.boundaries,
+            channels: role.channels,
+            tags: role.tags,
+            source: role.id,
+          },
         },
-        profile.manifestHash,
+        profile.botsHash,
       )
       setApplied(role.id)
-      setNotice(`已写回「${role.name}」→ ${profile.projectName ?? target} 的 hbot.json。`)
+      setNotice(`已写回「${role.name}」→ ${profile.name} 的 bots.json。`)
     } catch (error) {
       setNotice(`写回失败：${errorMessage(error)}`)
     } finally {
@@ -467,7 +475,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
         eyebrow="BOT STUDIO · ROLE LIBRARY"
         icon="users"
         title="角色库"
-        detail="角色卡是产品目录：可以填入 Agent 草稿，也可以把真实人设写回选中 Bot 的 hbot.json（清单 persona 字段）。"
+        detail="角色卡是产品目录：可以填入 Agent 草稿，也可以把真实人设写回选中 Bot 的 bots.json（每 Bot profile.persona）。"
         count={`${STUDIO_ROLES.length} 个角色 · 可写回人设`}
         onBack={onBack}
       />

@@ -11,7 +11,9 @@
 
 import type {
   AdapterView,
+  BotConnectionInput,
   BotPersona,
+  BotProfileConfig,
   BotProfileView,
   BotRuntimeView,
   BotSummary,
@@ -52,6 +54,43 @@ export function setBotPersona(
   baseHash: string | null = null,
 ): Promise<BotProfileView> {
   return dispatch({ type: 'bot.persona-set', botId, persona, baseHash })
+}
+
+/** 新建配置化 Bot（写 `bots.json`，不启动）；连接参数只写。 */
+export function createBot(input: {
+  name: string
+  platform?: string | null
+  profile?: BotProfileConfig | null
+  connection?: BotConnectionInput | null
+  baseHash?: string | null
+}): Promise<BotProfileView> {
+  return dispatch({ type: 'bot.create', ...input })
+}
+
+/** 改名字 / 平台 / 配置档 / 连接参数；只发给出的字段。 */
+export function updateBot(input: {
+  botId: string
+  name?: string | null
+  platform?: string | null
+  profile?: BotProfileConfig | null
+  connection?: BotConnectionInput | null
+  baseHash?: string | null
+}): Promise<BotProfileView> {
+  return dispatch({ type: 'bot.update', ...input })
+}
+
+/** 删除一个停止中的 Bot；运行中由核心拒绝。 */
+export function deleteBot(botId: string, baseHash: string | null = null): Promise<null> {
+  return dispatch({ type: 'bot.delete', botId, baseHash })
+}
+
+/** 只写每 Bot 配置档（人设 / 系统提示 / 模型 / 知识 / 工具策略）。 */
+export function setBotProfile(
+  botId: string,
+  profile: BotProfileConfig,
+  baseHash: string | null = null,
+): Promise<BotProfileView> {
+  return dispatch({ type: 'bot.profile-set', botId, profile, baseHash })
 }
 
 /** 宿主进程指标；Bot 与桌面壳同进程，没有每 Bot 的 PID。 */

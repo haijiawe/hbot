@@ -1870,6 +1870,125 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
   font-size: 9px;
 }
 
+.bd-bots-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bd-bots-toolbar .bd-filters {
+  margin-bottom: 12px;
+}
+
+.bd-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  color: var(--bd-ink-3);
+  font-size: 10px;
+}
+
+.bd-search input {
+  width: 190px;
+  padding: 5px 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: 7px;
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font: inherit;
+  font-size: 11px;
+}
+
+.bd-bot-create {
+  margin-bottom: 14px;
+}
+
+.bd-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 14px;
+  padding: 0 16px 12px;
+}
+
+.bd-form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--bd-ink-3);
+  font-size: 10px;
+}
+
+.bd-form-grid input,
+.bd-form-grid select,
+.bd-form-grid textarea {
+  padding: 6px 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: 7px;
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font: inherit;
+  font-size: 11px;
+}
+
+.bd-form-error {
+  margin: 0 16px 10px;
+  color: #b54545;
+  font-size: 11px;
+}
+
+.bd-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+
+.bd-form-grid--wide {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.bd-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 12px;
+}
+
+.bd-form-stack label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--bd-ink-3);
+  font-size: 10px;
+}
+
+.bd-form-stack textarea {
+  resize: vertical;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: 7px;
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font: inherit;
+  font-size: 11px;
+}
+
+.bd-form-success {
+  margin: 0 16px 10px;
+  color: #2f7a4f;
+  font-size: 11px;
+}
+
+.bd-btn--danger {
+  margin-right: auto;
+  color: #b54545;
+  border-color: color-mix(in srgb, #b54545 35%, var(--bd-line));
+}
+
 .bd-platform-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));

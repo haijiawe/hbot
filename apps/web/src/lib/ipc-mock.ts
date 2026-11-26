@@ -18,6 +18,7 @@
 
 import type {
   BotPersona,
+  BotProfileConfig,
   BotProfileView,
   DebugBreakpoint,
   DeviceSettings,
@@ -575,6 +576,16 @@ let mockPersona: BotPersona | null = {
   source: null,
 }
 let mockManifestHash = 'mock-manifest-hash'
+let mockBotsHash = 'mock-bots-hash'
+let mockPersonaSource: 'bots' | 'project' = 'bots'
+let mockProfileConfig: BotProfileConfig = {
+  persona: mockPersona,
+  systemPrompt: '只回答演示项目里的问题。',
+  model: { provider: null, model: null, temperature: null },
+  knowledge: [],
+  tools: [],
+  permissions: { allow: [], deny: [] },
+}
 
 /** mock 的项目级资料：身份来自 demo bot，人设来自上面的内存状态。 */
 function mockBotProfile(): BotProfileView {
@@ -586,10 +597,14 @@ function mockBotProfile(): BotProfileView {
     projectRoot: '/mock/project',
     projectName: '演示项目',
     entry: 'src/main.ts',
-    persona: mockPersona,
+    persona: mockProfileConfig.persona ?? mockPersona,
+    personaSource: mockPersonaSource,
+    profile: mockProfileConfig,
+    profileError: null,
     capabilities: ['history', 'kv', 'ai'],
     manifestError: null,
     manifestHash: mockManifestHash,
+    botsHash: mockBotsHash,
   }
 }
 
@@ -1198,6 +1213,34 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
       if (command.botId !== BOT_ID) throw new Error(`bot_profile: 未知 bot（${command.botId}）`)
       return mockBotProfile()
 
+    case 'bot.profile-set':
+      if (command.botId !== BOT_ID) throw new Error(`bot_profile_set: 未知 bot（${command.botId}）`)
+      if (command.baseHash !== undefined && command.baseHash !== null && command.baseHash !== mockBotsHash) {
+        throw new Error('bot_profile_set: bots.json 已被外部改动（baseHash 不匹配）')
+      }
+      mockProfileConfig = command.profile
+      mockPersonaSource = 'bots'
+      mockBotsHash = `mock-bots-${Date.now()}`
+      return mockBotProfile()
+
+    case 'bot.create':
+    case 'bot.update': {
+      if (command.type === 'bot.update' && command.botId !== BOT_ID) {
+        throw new Error('bot_update: 未知 bot')
+      }
+      if ('name' in command && command.name !== undefined && command.name !== null && command.name.trim().length === 0) {
+        throw new Error(`${command.type}: 名称不能为空`)
+      }
+      if (command.profile) mockProfileConfig = command.profile
+      mockPersonaSource = 'bots'
+      mockBotsHash = `mock-bots-${Date.now()}`
+      return mockBotProfile()
+    }
+
+    case 'bot.delete':
+      if (command.botId !== BOT_ID) throw new Error('bot_delete: 未知 bot')
+      throw new Error('bot_delete: 演示后端只有这一个 bot，不能删除')
+
     case 'bot.persona-set': {
       if (command.botId !== BOT_ID) throw new Error(`bot_persona_set: 未知 bot（${command.botId}）`)
       if (command.persona.name.trim().length === 0) throw new Error('bot_persona_set: 人设名不能为空')
@@ -1205,6 +1248,8 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
         throw new Error('bot_persona_set: hbot.json 已被外部改动（baseHash 不匹配）')
       }
       mockPersona = command.persona
+      mockProfileConfig = { ...mockProfileConfig, persona: command.persona }
+      mockPersonaSource = 'project'
       mockManifestHash = `mock-manifest-${Date.now()}`
       return mockBotProfile()
     }

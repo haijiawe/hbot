@@ -9,6 +9,7 @@
 
 import type { BotId } from "./BotId";
 import type { BotPersona } from "./BotPersona";
+import type { BotProfileConfig } from "./BotProfileConfig";
 import type { BotStatus } from "./BotStatus";
 
 export type BotProfileView = { 
@@ -41,9 +42,21 @@ projectName: string | null,
  */
 entry: string | null, 
 /**
- * 人设；清单没有 `persona` 时为 `null`。
+ * **生效**的人设：优先 `bots.json` 的每 Bot profile，缺省回落到项目级 `persona`。
  */
 persona: BotPersona | null, 
+/**
+ * `persona` 的来源：`bots`（每 Bot） / `project`（旧项目级） / `null`（没有）。
+ */
+personaSource: string | null, 
+/**
+ * 每 Bot 配置档；旧项目没有时为 `null`。
+ */
+profile: BotProfileConfig | null, 
+/**
+ * 每 Bot 配置的读取错误；成功或旧项目没有 profile 时为 `null`。
+ */
+profileError: string | null, 
 /**
  * 已声明能力（`ai`、`kv`、`history`、`jobs:<name>` 等）；没有清单时为空。
  */
@@ -55,4 +68,8 @@ manifestError: string | null,
 /**
  * 清单文件的内容哈希；没有清单时为 `null`。写回人设时作为 `baseHash`，防止覆盖外部改动。
  */
-manifestHash: string | null, };
+manifestHash: string | null, 
+/**
+ * `bots.json` 的内容哈希；写每 Bot 配置时作为 `baseHash`。
+ */
+botsHash: string | null, };

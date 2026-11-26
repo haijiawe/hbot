@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ManifestView } from '../../lib/bot-manifest'
 import type { ReleaseView } from '../../lib/ipc'
-import { getBotProfile, getStudioProject, listReleases, setBotPersona } from '../../lib/hub-api'
+import { getBotProfile, getStudioProject, listReleases, setBotProfile } from '../../lib/hub-api'
 import { useAgentStore } from '../../stores/agent-store'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
@@ -34,13 +34,21 @@ vi.mock('../../lib/hub-api', async (importOriginal) => {
     projectName: 'demo',
     entry: 'src/main.ts',
     persona: null,
+    personaSource: null,
+    profile: null,
+    profileError: null,
     capabilities: ['ai'],
     manifestError: null,
     manifestHash: 'hash-1',
+    botsHash: 'hash-1',
   }
   return {
     ...actual,
     getBotProfile: vi.fn(async () => profile),
+    setBotProfile: vi.fn(async (_botId: string, next: unknown) => ({
+      ...profile,
+      profile: next,
+    })),
     getStudioProject: vi.fn(async () => ({
       projectRoot: 'C:/work/demo',
       projectName: 'demo',
@@ -242,7 +250,7 @@ describe('工坊工作面', () => {
 
   it('写回人设读取当前清单哈希，并把角色真实字段交给命令', async () => {
     vi.mocked(getBotProfile).mockClear()
-    vi.mocked(setBotPersona).mockClear()
+    vi.mocked(setBotProfile).mockClear()
     render(<StudioRoleLibrary onBack={() => undefined} />)
 
     const buttons = screen.getAllByRole('button', { name: '写回 Bot 人设' })
@@ -253,10 +261,10 @@ describe('工坊工作面', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: '已写回人设' })).toBeTruthy())
     expect(getBotProfile).toHaveBeenCalledWith('bot-1')
-    const call = vi.mocked(setBotPersona).mock.calls[0]
+    const call = vi.mocked(setBotProfile).mock.calls[0]
     expect(call?.[0]).toBe('bot-1')
-    expect(call?.[1]).toMatchObject({ source: expect.any(String) })
-    expect(Array.isArray(call?.[1].boundaries)).toBe(true)
+    expect(call?.[1].persona).toMatchObject({ source: expect.any(String) })
+    expect(Array.isArray(call?.[1].persona?.boundaries)).toBe(true)
     expect(call?.[2]).toBe('hash-1')
     expect(screen.getByRole('status').textContent).toContain('已写回')
   })

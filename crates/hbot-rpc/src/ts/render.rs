@@ -16,7 +16,8 @@ use super::{GeneratedFile, HEADER, INDEX_FILE, TsGenError};
 use crate::dto::{
     AdapterView, AgentSessionCursor, AgentSessionMessage, AgentSessionMessageRole,
     AgentSessionPruneResult, AgentSessionSummary, AgentSessionView, AgentTurnState, ApiError,
-    ApiKeyStorage, AppInfo, BotPersona, BotProfileView, BotRuntimeView, BotSummary, Command,
+    ApiKeyStorage, AppInfo, BotConnectionInput, BotKnowledgeRef, BotModelConfig, BotPersona,
+    BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary, BotToolPolicy, Command,
     ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic,
     DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, Event, FileChangeKind,
     FileContent, FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch,
@@ -89,6 +90,11 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         BotRuntimeView,
         // `bot_profile` 的载荷：身份 + 项目 hbot.json 的人设/能力。
         BotProfileView,
+        BotProfileConfig,
+        BotModelConfig,
+        BotKnowledgeRef,
+        BotToolPolicy,
+        BotConnectionInput,
         BotPersona,
         // `host_process` 的载荷：宿主进程 PID / CPU / 内存。
         HostProcessView,

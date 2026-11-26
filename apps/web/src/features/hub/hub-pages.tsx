@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
-import { getHostProcess, listAdapters } from '../../lib/hub-api'
+import { getHostProcess, listAdapters, createBot } from '../../lib/hub-api'
 import {
   listProjectRuntimes,
   stopProjectRuntime,
@@ -623,13 +623,30 @@ export function HubOverview({ onNavigate }: HubPageProps) {
 export function HubBots({ onNavigate }: HubPageProps) {
   const bots = useRunStore((state) => state.bots)
   const hydrated = useRunStore((state) => state.hydrated)
+  const refresh = useRunStore((state) => state.refresh)
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const [filter, setFilter] = useState<'all' | BotStatus>('all')
+  const [query, setQuery] = useState('')
   const [detailId, setDetailId] = useState<string | null>(null)
-  const visible = useMemo(
-    () => bots.filter((bot) => (filter === 'all' ? true : bot.status === filter)),
-    [bots, filter],
-  )
+  const [creating, setCreating] = useState(false)
+  const [form, setForm] = useState({
+    name: '',
+    platform: 'local',
+    url: '',
+    token: '',
+    appId: '',
+    clientSecret: '',
+  })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return bots.filter((bot) => {
+      if (filter !== 'all' && bot.status !== filter) return false
+      if (needle.length === 0) return true
+      return bot.name.toLowerCase().includes(needle) || bot.botId.toLowerCase().includes(needle)
+    })
+  }, [bots, filter, query])
   const detail = detailId === null ? undefined : bots.find((bot) => bot.botId === detailId)
   const counts = useMemo(() => {
     const table: Record<string, number> = { all: bots.length }
@@ -640,6 +657,35 @@ export function HubBots({ onNavigate }: HubPageProps) {
   if (projectRoot === null) return <EmptyProject />
   if (detail) return <BotDetail bot={detail} onBack={() => setDetailId(null)} />
 
+  const submit = async () => {
+    if (form.name.trim().length === 0) {
+      setError('名称不能为空')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const connection =
+        form.platform === 'onebot11'
+          ? { url: form.url, token: form.token || null }
+          : form.platform === 'qq_official'
+            ? { appId: form.appId, clientSecret: form.clientSecret }
+            : null
+      await createBot({
+        name: form.name.trim(),
+        platform: form.platform,
+        connection,
+      })
+      await refresh()
+      setCreating(false)
+      setForm({ name: '', platform: 'local', url: '', token: '', appId: '', clientSecret: '' })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="bd-page">
       <div className="bd-page__head">
@@ -649,9 +695,13 @@ export function HubBots({ onNavigate }: HubPageProps) {
             BOT INSTANCES
           </span>
           <h1 className="bd-title">Bot 实例</h1>
-          <p className="bd-sub">启停走同一条 runStore 命令；卡片上的指标只显示后端确实给出的字段。</p>
+          <p className="bd-sub">启停走同一条 runStore 命令；配置写在项目的 bots.json，不写项目级清单。</p>
         </div>
         <div className="bd-page__actions">
+          <button type="button" className="bd-btn bd-btn--primary" onClick={() => setCreating((open) => !open)}>
+            <BotDeckIcon name="plus" size={14} />
+            新建 Bot
+          </button>
           <button type="button" className="bd-btn" onClick={() => onNavigate('overview')}>
             <BotDeckIcon name="home" size={14} />
             返回启动台
@@ -659,28 +709,119 @@ export function HubBots({ onNavigate }: HubPageProps) {
         </div>
       </div>
 
-      <div className="bd-filters" role="tablist" aria-label="Bot 状态筛选">
-        {(['all', 'running', 'stopped', 'degraded', 'starting', 'stopping'] as const).map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={filter === key}
-            data-active={filter === key}
-            onClick={() => setFilter(key)}
-          >
-            {key === 'all' ? '全部' : BOT_STATUS_LABEL[key]}
-            <span>{counts[key] ?? 0}</span>
-          </button>
-        ))}
+      {creating ? (
+        <section className="bd-card bd-bot-create" aria-label="新建 Bot">
+          <header className="bd-card__head">
+            <div>
+              <h2>新建配置化 Bot</h2>
+              <p>平台连接参数只写不读；建好后是停止状态，要跑再点启动。</p>
+            </div>
+          </header>
+          <div className="bd-form-grid">
+            <label>
+              <span>名称</span>
+              <input
+                value={form.name}
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
+                placeholder="例如 售后值班"
+              />
+            </label>
+            <label>
+              <span>平台</span>
+              <select
+                value={form.platform}
+                onChange={(event) => setForm({ ...form, platform: event.target.value })}
+              >
+                <option value="local">本地试跑</option>
+                <option value="onebot11">OneBot 11</option>
+                <option value="qq_official">QQ 官方</option>
+              </select>
+            </label>
+            {form.platform === 'onebot11' ? (
+              <>
+                <label>
+                  <span>正向 WebSocket 地址</span>
+                  <input
+                    value={form.url}
+                    onChange={(event) => setForm({ ...form, url: event.target.value })}
+                    placeholder="ws://127.0.0.1:3001"
+                  />
+                </label>
+                <label>
+                  <span>Access Token（可空）</span>
+                  <input
+                    type="password"
+                    value={form.token}
+                    onChange={(event) => setForm({ ...form, token: event.target.value })}
+                  />
+                </label>
+              </>
+            ) : null}
+            {form.platform === 'qq_official' ? (
+              <>
+                <label>
+                  <span>AppID</span>
+                  <input
+                    value={form.appId}
+                    onChange={(event) => setForm({ ...form, appId: event.target.value })}
+                  />
+                </label>
+                <label>
+                  <span>AppSecret</span>
+                  <input
+                    type="password"
+                    value={form.clientSecret}
+                    onChange={(event) => setForm({ ...form, clientSecret: event.target.value })}
+                  />
+                </label>
+              </>
+            ) : null}
+          </div>
+          {error ? <p className="bd-form-error">{error}</p> : null}
+          <div className="bd-form-actions">
+            <button type="button" className="bd-btn" onClick={() => setCreating(false)} disabled={busy}>
+              取消
+            </button>
+            <button type="button" className="bd-btn bd-btn--primary" onClick={() => void submit()} disabled={busy}>
+              {busy ? '写入中…' : '创建'}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      <div className="bd-bots-toolbar">
+        <div className="bd-filters" role="tablist" aria-label="Bot 状态筛选">
+          {(['all', 'running', 'stopped', 'degraded', 'starting', 'stopping'] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={filter === key}
+              data-active={filter === key}
+              onClick={() => setFilter(key)}
+            >
+              {key === 'all' ? '全部' : BOT_STATUS_LABEL[key]}
+              <span>{counts[key] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        <label className="bd-search">
+          <span>搜索</span>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="名称或 Bot ID"
+            aria-label="搜索 Bot"
+          />
+        </label>
       </div>
 
       {!hydrated ? (
         <div className="bd-card bd-card--center">正在读取 bot 列表…</div>
       ) : visible.length === 0 ? (
         <div className="bd-card bd-card--center">
-          <p>这个筛选下还没有 Bot。</p>
-          <span>切换到「全部」，或先从工坊创建一个 Bot 项目。</span>
+          <p>没有匹配的 Bot。</p>
+          <span>清空搜索、切换筛选，或点右上角「新建 Bot」。</span>
         </div>
       ) : (
         <div className="bd-bot-grid bd-bot-grid--full">

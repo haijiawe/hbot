@@ -21,7 +21,9 @@ import type {
   AgentSessionPruneResult as AgentSessionPruneResultDto,
   AgentSessionSummary as AgentSessionSummaryDto,
   AgentSessionView as AgentSessionViewDto,
+  BotConnectionInput as BotConnectionInputDto,
   BotPersona as BotPersonaDto,
+  BotProfileConfig as BotProfileConfigDto,
   BotProfileView as BotProfileViewDto,
   BotRuntimeView as BotRuntimeViewDto,
   BotStatus as BotStatusDto,
@@ -121,6 +123,12 @@ export type BotProfileView = BotProfileViewDto
 
 /** 清单里的 `persona` 读模型；只描述身份与边界，不授予能力。 */
 export type BotPersona = BotPersonaDto
+
+/** 每 Bot 配置档（`bots.json` 的 `profile` 块）；不授予沙箱能力。 */
+export type BotProfileConfig = BotProfileConfigDto
+
+/** 新建 / 更新 Bot 时的连接参数；密钥只写不读。 */
+export type BotConnectionInput = BotConnectionInputDto
 
 /** 宿主进程指标（`host_process`）；Bot 与桌面壳同进程，不是每个 Bot 一个 PID。 */
 export type HostProcessView = HostProcessViewDto
@@ -271,6 +279,27 @@ export interface CommandInputs {
    * `manifestError` 有值、`persona` 为 `null`，不会伪造默认人设。
    */
   'bot.profile': { botId: string }
+  /** 新建一个配置化 Bot（写 `bots.json`，不启动）。 */
+  'bot.create': {
+    name: string
+    platform?: string | null
+    profile?: BotProfileConfigDto | null
+    connection?: BotConnectionInputDto | null
+    baseHash?: string | null
+  }
+  /** 改名字 / 平台 / 配置档 / 连接参数；只改给出的字段。 */
+  'bot.update': {
+    botId: string
+    name?: string | null
+    platform?: string | null
+    profile?: BotProfileConfigDto | null
+    connection?: BotConnectionInputDto | null
+    baseHash?: string | null
+  }
+  /** 删除一个停止中的 Bot；运行中拒绝（先 stop）。 */
+  'bot.delete': { botId: string; baseHash?: string | null }
+  /** 只写每 Bot 配置档。 */
+  'bot.profile-set': { botId: string; profile: BotProfileConfigDto; baseHash?: string | null }
   /**
    * 把角色库选中的人设写回 `hbot.json`（wire `bot_persona_set`）。
    *
@@ -509,6 +538,10 @@ export interface CommandOutputs {
   /** 单个 bot 的运行指标；未运行时的可空字段见 `BotRuntimeView`。 */
   'bot.runtime': BotRuntimeViewDto
   'bot.profile': BotProfileViewDto
+  'bot.create': BotProfileViewDto
+  'bot.update': BotProfileViewDto
+  'bot.delete': null
+  'bot.profile-set': BotProfileViewDto
   'bot.persona-set': BotProfileViewDto
   host_process: HostProcessViewDto
   /** 适配器健康度；`connected: null` = 该平台没有连接概念。 */

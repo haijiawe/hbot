@@ -10,8 +10,10 @@
 import type { AgentSessionCursor } from "./AgentSessionCursor";
 import type { ApprovalDecision } from "./ApprovalDecision";
 import type { ApprovalId } from "./ApprovalId";
+import type { BotConnectionInput } from "./BotConnectionInput";
 import type { BotId } from "./BotId";
 import type { BotPersona } from "./BotPersona";
+import type { BotProfileConfig } from "./BotProfileConfig";
 import type { ConversationId } from "./ConversationId";
 import type { DebugBreakpoint } from "./DebugBreakpoint";
 import type { DeviceSettings } from "./DeviceSettings";
@@ -200,7 +202,71 @@ botId: BotId, } | { "type": "bot_profile",
 /**
  * Bot ID。
  */
-botId: BotId, } | { "type": "bot_persona_set", 
+botId: BotId, } | { "type": "bot_create", 
+/**
+ * 展示名；不能为空。
+ */
+name: string, 
+/**
+ * 平台标识；不写等价于 `onebot11`。
+ */
+platform: string | null, 
+/**
+ * 每 Bot 配置档；缺省为空配置。
+ */
+profile: BotProfileConfig | null, 
+/**
+ * 平台连接参数。
+ */
+connection: BotConnectionInput | null, 
+/**
+ * 期望的 `bots.json` 内容哈希；`None` 表示不检查。
+ */
+baseHash: string | null, } | { "type": "bot_update", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 新展示名。
+ */
+name: string | null, 
+/**
+ * 新平台标识。
+ */
+platform: string | null, 
+/**
+ * 新配置档。
+ */
+profile: BotProfileConfig | null, 
+/**
+ * 新连接参数（只写；不会回读密钥）。
+ */
+connection: BotConnectionInput | null, 
+/**
+ * 期望的 `bots.json` 内容哈希；`None` 表示不检查。
+ */
+baseHash: string | null, } | { "type": "bot_delete", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 期望的 `bots.json` 内容哈希；`None` 表示不检查。
+ */
+baseHash: string | null, } | { "type": "bot_profile_set", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 新配置档。
+ */
+profile: BotProfileConfig, 
+/**
+ * 期望的 `bots.json` 内容哈希；`None` 表示使用已记住的哈希。
+ */
+baseHash: string | null, } | { "type": "bot_persona_set", 
 /**
  * Bot ID。
  */

@@ -328,6 +328,7 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
         name,
         platform,
         limits: limits_entry,
+        profile: _,
     } = entry;
 
     // `platform` 的"没写 = onebot11"只在 `effective_platform` 判定一次。
@@ -647,6 +648,8 @@ fn closest_known_field(field: &str, candidates: &[&'static str]) -> Option<&'sta
     best.map(|(_, candidate)| candidate)
 }
 
+use crate::dto::BotProfileConfig;
+
 /// 标准 Levenshtein 距离（按 `char` 算，键名里可能有非 ASCII 字符）。
 fn edit_distance(left: &str, right: &str) -> usize {
     let left: Vec<char> = left.chars().collect();
@@ -702,6 +705,9 @@ struct BotEntry {
     platform: Option<String>,
     #[serde(default)]
     limits: Option<LimitsEntry>,
+    /// 每 Bot 配置档；旧文件没有这一块时为 `None`。
+    #[serde(default)]
+    profile: Option<BotProfileConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -735,6 +741,7 @@ impl std::fmt::Debug for BotEntry {
             .field("name", &self.name)
             .field("platform", &self.platform)
             .field("limits", &self.limits)
+            .field("profile", &self.profile.as_ref().map(|_| "<set>"))
             .finish()
     }
 }

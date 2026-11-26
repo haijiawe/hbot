@@ -136,6 +136,10 @@ enum StoreOp {
         updated_at: i64,
         reply: Reply<bool>,
     },
+    DeleteBot {
+        id: BotId,
+        reply: Reply<bool>,
+    },
     ListPendingOutbound {
         limit: u32,
         reply: Reply<Vec<OutboundRow>>,
@@ -690,6 +694,12 @@ impl Store {
             updated_at,
             reply,
         })
+    }
+
+    /// 删除一个 bot 行（子表级联）；返回是否命中一行。
+    pub fn delete_bot(&self, id: &BotId) -> Result<bool> {
+        let id = *id;
+        self.submit(|reply| StoreOp::DeleteBot { id, reply })
     }
 
     /// 读 bot 的运行状态（`status` + `updated_at`）；不存在返回 `Ok(None)`。
@@ -1701,6 +1711,9 @@ fn store_loop(connection: Connection, receiver: Receiver<StoreOp>) {
                     reply,
                     repositories::bot::update_status(&connection, &id, &status, updated_at),
                 );
+            }
+            StoreOp::DeleteBot { id, reply } => {
+                reply_send(reply, repositories::bot::delete(&connection, &id));
             }
             StoreOp::ListPendingOutbound { limit, reply } => {
                 reply_send(

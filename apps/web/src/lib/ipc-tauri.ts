@@ -539,6 +539,38 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         persona: command.persona,
         baseHash: command.baseHash ?? null,
       })
+    case 'bot.create':
+      return callWire<BotProfileView>('bot_create', {
+        type: 'bot_create',
+        name: command.name,
+        platform: command.platform ?? null,
+        profile: command.profile ?? null,
+        connection: command.connection ?? null,
+        baseHash: command.baseHash ?? null,
+      })
+    case 'bot.update':
+      return callWire<BotProfileView>('bot_update', {
+        type: 'bot_update',
+        botId: command.botId,
+        name: command.name ?? null,
+        platform: command.platform ?? null,
+        profile: command.profile ?? null,
+        connection: command.connection ?? null,
+        baseHash: command.baseHash ?? null,
+      })
+    case 'bot.delete':
+      return callWireVoid('bot_delete', {
+        type: 'bot_delete',
+        botId: command.botId,
+        baseHash: command.baseHash ?? null,
+      })
+    case 'bot.profile-set':
+      return callWire<BotProfileView>('bot_profile_set', {
+        type: 'bot_profile_set',
+        botId: command.botId,
+        profile: command.profile,
+        baseHash: command.baseHash ?? null,
+      })
     case 'host_process':
       return callWire<HostProcessView>('host_process', { type: 'host_process' })
     case 'adapter_list':

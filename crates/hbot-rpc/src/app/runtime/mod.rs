@@ -29,6 +29,7 @@
 //! * [`outbox_source`]：进程重启后按 bot 续发未发 outbound 的 store 实现；
 //! * [`AdapterFactory`]：[`PlatformRouter`] 是生产用的按平台路由，测试可注入假适配器。
 
+pub mod bots_doc;
 pub mod config;
 pub mod files;
 pub mod fingerprint_cache;

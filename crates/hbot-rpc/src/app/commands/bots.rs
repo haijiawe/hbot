@@ -48,7 +48,8 @@ use tokio::sync::mpsc;
 use crate::app::AppState;
 use crate::app::bots::running_bot;
 use crate::app::commands::{done, failed, unimplemented};
-use crate::app::runtime::config::{BotConfig, read_bot_config};
+use crate::app::runtime::bots_doc;
+use crate::app::runtime::config::{BOTS_FILE, BotConfig, read_bot_config};
 use crate::app::runtime::files::{ProjectFiles, declared_file_quota};
 use crate::app::runtime::jobs::StoreJobQueue;
 use crate::app::runtime::local;
@@ -63,8 +64,8 @@ use crate::app::runtime::waits::StoreWaitQueue;
 use crate::app::runtime::{AdapterPorts, conversation_kind_from_str, conversation_kind_str};
 use crate::app::store_failed;
 use crate::dto::{
-    AdapterView, BotPersona, BotProfileView, BotRuntimeView, BotSummary, Command,
-    ConversationSummary, Event, JobView, LogLevel, Response, RunLog, WaitView,
+    AdapterView, BotConnectionInput, BotPersona, BotProfileConfig, BotProfileView, BotRuntimeView,
+    BotSummary, Command, ConversationSummary, Event, JobView, LogLevel, Response, RunLog, WaitView,
 };
 
 /// `bot_inject` 伪造的发送者 id。
@@ -95,6 +96,32 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
         Command::BotList => bot_list(state).await,
         Command::BotRuntime { bot_id } => bot_runtime(state, bot_id).await,
         Command::BotProfile { bot_id } => bot_profile(state, bot_id).await,
+        Command::BotCreate {
+            name,
+            platform,
+            profile,
+            connection,
+            base_hash,
+        } => bot_create(state, name, platform, profile, connection, base_hash).await,
+        Command::BotUpdate {
+            bot_id,
+            name,
+            platform,
+            profile,
+            connection,
+            base_hash,
+        } => {
+            bot_update(
+                state, bot_id, name, platform, profile, connection, base_hash,
+            )
+            .await
+        }
+        Command::BotDelete { bot_id, base_hash } => bot_delete(state, bot_id, base_hash).await,
+        Command::BotProfileSet {
+            bot_id,
+            profile,
+            base_hash,
+        } => bot_profile_set(state, bot_id, profile, base_hash).await,
         Command::BotPersonaSet {
             bot_id,
             persona,
@@ -893,27 +920,49 @@ pub async fn bot_profile(state: &AppState, bot_id: BotId) -> Response {
     let loaded = state
         .blocking(move || {
             let manifest = manifest::load(&root_for_load);
-            let hash = workspace
+            let manifest_hash = workspace
                 .read_file(Path::new(MANIFEST_FILE), 1_048_576)
                 .ok()
                 .map(|file| file.hash);
-            Ok((manifest, hash))
+            let bots_hash = workspace
+                .read_file(Path::new(BOTS_FILE), 1_048_576)
+                .ok()
+                .map(|file| file.hash);
+            let bots = bots_doc::read_doc(&root_for_load);
+            Ok((manifest, manifest_hash, bots_hash, bots))
         })
         .await;
 
-    let (manifest, manifest_hash) = match loaded {
+    let (manifest, manifest_hash, bots_hash, bots) = match loaded {
         Ok(value) => value,
         Err(error) => return failed(error),
     };
-    let (project_name, entry, persona, capabilities, manifest_error) = match manifest {
+    let (profile, profile_error) = match bots {
+        Ok(doc) => match bots_doc::profile_of(&doc, bot_id) {
+            Ok(profile) => (profile, None),
+            Err(error) => (None, Some(error.to_string())),
+        },
+        Err(error) => (None, Some(error.to_string())),
+    };
+    let (project_name, entry, project_persona, capabilities, manifest_error) = match manifest {
         Ok(manifest) => (
             Some(manifest.name.clone()),
             Some(manifest.entry_name()),
-            manifest.persona.as_ref().map(persona_to_dto),
+            manifest
+                .persona
+                .as_ref()
+                .map(|persona| bots_doc::persona_from_manifest(persona)),
             capabilities_of(&manifest),
             None,
         ),
         Err(error) => (None, None, None, Vec::new(), Some(error.to_string())),
+    };
+    let bot_persona = profile.as_ref().and_then(|profile| profile.persona.clone());
+    // 生效人设：每 Bot profile 优先；没有才回落到项目级 persona。
+    let (persona, persona_source) = match (bot_persona, project_persona) {
+        (Some(persona), _) => (Some(persona), Some("bots".to_owned())),
+        (None, Some(persona)) => (Some(persona), Some("project".to_owned())),
+        (None, None) => (None, None),
     };
 
     let view = BotProfileView {
@@ -925,15 +974,146 @@ pub async fn bot_profile(state: &AppState, bot_id: BotId) -> Response {
         project_name,
         entry,
         persona,
+        persona_source,
+        profile,
+        profile_error,
         capabilities,
         manifest_error,
         manifest_hash,
+        bots_hash,
     };
     match serde_json::to_value(view) {
         Ok(value) => Response::with_data(value),
         Err(error) => failed(HbotError::internal(format!(
             "序列化 BotProfileView 失败：{error}"
         ))),
+    }
+}
+
+/// 对 `bots.json` 做一次“读 → 改 → 原子写”；`baseHash` 非空时拒绝覆盖外部改动。
+async fn write_bots<F>(
+    state: &AppState,
+    base_hash: Option<String>,
+    mutate: F,
+) -> Result<(), HbotError>
+where
+    F: FnOnce(&mut serde_json::Value) -> Result<(), HbotError> + Send + 'static,
+{
+    let Some(root) = state.project_root() else {
+        return Err(HbotError::invalid(
+            "没有打开的项目：Bot 配置要写进当前项目的 bots.json",
+        ));
+    };
+    let workspace = state.workspace()?;
+    state
+        .blocking(move || {
+            let mut doc = bots_doc::read_doc(&root)?;
+            mutate(&mut doc)?;
+            let text = bots_doc::serialize_doc(&doc)?;
+            workspace.write_file(Path::new(BOTS_FILE), &text, base_hash.as_deref())?;
+            Ok(())
+        })
+        .await
+}
+
+/// `bot_create`：在 `bots.json` 新建条目，然后返回同一套资料读模型。
+pub async fn bot_create(
+    state: &AppState,
+    name: String,
+    platform: Option<String>,
+    profile: Option<BotProfileConfig>,
+    connection: Option<BotConnectionInput>,
+    base_hash: Option<String>,
+) -> Response {
+    let bot_id = state.ids().bot_id();
+    let result = write_bots(state, base_hash, move |doc| {
+        bots_doc::create(
+            doc,
+            bot_id,
+            &name,
+            platform.as_deref(),
+            profile.as_ref(),
+            connection.as_ref(),
+        )
+    })
+    .await;
+    match result {
+        Ok(()) => bot_profile(state, bot_id).await,
+        Err(error) => failed(error),
+    }
+}
+
+/// `bot_update`：改名称 / 平台 / 配置档 / 连接参数；返回新的资料读模型。
+pub async fn bot_update(
+    state: &AppState,
+    bot_id: BotId,
+    name: Option<String>,
+    platform: Option<String>,
+    profile: Option<BotProfileConfig>,
+    connection: Option<BotConnectionInput>,
+    base_hash: Option<String>,
+) -> Response {
+    let result = write_bots(state, base_hash, move |doc| {
+        bots_doc::update(
+            doc,
+            bot_id,
+            name.as_deref(),
+            platform.as_deref(),
+            profile.as_ref(),
+            connection.as_ref(),
+        )
+    })
+    .await;
+    match result {
+        Ok(()) => bot_profile(state, bot_id).await,
+        Err(error) => failed(error),
+    }
+}
+
+/// `bot_delete`：运行中拒绝；先删 `bots.json` 条目，再删库里的登记。
+pub async fn bot_delete(state: &AppState, bot_id: BotId, base_hash: Option<String>) -> Response {
+    if state.bots().is_running(&bot_id) || state.bots().is_reserved(&bot_id) {
+        return failed(HbotError::conflict(format!(
+            "bot {bot_id} 正在运行或正在启动：先 bot_stop 再删（-32003）"
+        )));
+    }
+    let result = write_bots(state, base_hash, move |doc| {
+        bots_doc::delete(doc, bot_id).map(|_| ())
+    })
+    .await;
+    if let Err(error) = result {
+        return failed(error);
+    }
+    let store = Arc::clone(state.store());
+    match state
+        .blocking(move || store.delete_bot(&bot_id).map_err(store_failed))
+        .await
+    {
+        Ok(_) => done(),
+        Err(error) => failed(error),
+    }
+}
+
+/// `bot_profile_set`：写整份 per-Bot 配置档（不进项目级 `hbot.json`）。
+pub async fn bot_profile_set(
+    state: &AppState,
+    bot_id: BotId,
+    profile: BotProfileConfig,
+    base_hash: Option<String>,
+) -> Response {
+    if let Err(error) = bots_doc::validate_profile(&profile) {
+        return failed(error);
+    }
+    let result = write_bots(state, base_hash, move |doc| {
+        if !bots_doc::contains(doc, bot_id) {
+            return Err(HbotError::not_found("bot", bot_id.to_string()));
+        }
+        bots_doc::update(doc, bot_id, None, None, Some(&profile), None)
+    })
+    .await;
+    match result {
+        Ok(()) => bot_profile(state, bot_id).await,
+        Err(error) => failed(error),
     }
 }
 
@@ -997,18 +1177,6 @@ pub async fn bot_persona_set(
     match result {
         Ok(()) => bot_profile(state, bot_id).await,
         Err(error) => failed(error),
-    }
-}
-
-fn persona_to_dto(persona: &Persona) -> BotPersona {
-    BotPersona {
-        name: persona.name.clone(),
-        title: persona.title.clone(),
-        summary: persona.summary.clone(),
-        boundaries: persona.boundaries.clone(),
-        channels: persona.channels.clone(),
-        tags: persona.tags.clone(),
-        source: persona.source.clone(),
     }
 }
 
@@ -1766,5 +1934,196 @@ mod tests {
             "按 bot 过滤不该看到 Agent 行：{bot_only:?}"
         );
         assert_eq!(bot_only[0]["source"], json!("bot"));
+    }
+
+    fn sample_profile() -> BotProfileConfig {
+        BotProfileConfig {
+            persona: Some(BotPersona {
+                name: "售后助手".to_owned(),
+                title: "值班".to_owned(),
+                summary: "先查订单再回答。".to_owned(),
+                ..BotPersona::default()
+            }),
+            system_prompt: "只回答售后问题。".to_owned(),
+            model: crate::dto::BotModelConfig {
+                model: Some("doubao".to_owned()),
+                temperature: Some(0.5),
+                ..crate::dto::BotModelConfig::default()
+            },
+            knowledge: vec![crate::dto::BotKnowledgeRef {
+                id: "faq".to_owned(),
+                path: "docs/faq.md".to_owned(),
+                description: "常见问题".to_owned(),
+            }],
+            tools: vec!["read_file".to_owned()],
+            permissions: crate::dto::BotToolPolicy {
+                allow: vec!["read_file".to_owned()],
+                deny: vec!["run_command".to_owned()],
+            },
+        }
+    }
+
+    /// 取 `bot_create` / `bot_profile` 的 data。`bot_profile` 允许 `manifestError`
+    /// 存在（临时项目没有 hbot.json），但 profile / 人设必须来自 bots.json。
+    fn data_of(response: Response) -> serde_json::Value {
+        response
+            .into_result()
+            .expect("命令不该失败")
+            .expect("命令必须带 data")
+    }
+
+    #[tokio::test]
+    async fn bot_create_writes_a_config_bot_and_profile_is_visible() {
+        let (_dir, state, _root) = async_temp_state_with_project().await;
+
+        let created = data_of(
+            bot_create(
+                &state,
+                "新建 Bot".to_owned(),
+                Some("local".to_owned()),
+                Some(sample_profile()),
+                None,
+                None,
+            )
+            .await,
+        );
+        assert_eq!(created["name"], json!("新建 Bot"));
+        assert_eq!(created["platform"], json!("local"));
+        assert_eq!(created["persona"]["name"], json!("售后助手"));
+        assert_eq!(created["personaSource"], json!("bots"));
+        assert_eq!(
+            created["profile"]["systemPrompt"],
+            json!("只回答售后问题。")
+        );
+        assert_eq!(created["profile"]["model"]["temperature"], json!(0.5));
+        assert!(
+            created["botsHash"].is_string(),
+            "写入后应回传 bots.json 哈希"
+        );
+
+        let root = state.project_root().expect("已打开项目");
+        let raw = std::fs::read_to_string(root.join(BOTS_FILE)).expect("bots.json 应该已落盘");
+        let doc: serde_json::Value = serde_json::from_str(&raw).expect("合法 JSON");
+        assert_eq!(doc["bots"].as_array().expect("数组").len(), 1);
+        assert_eq!(
+            doc["bots"][0]["profile"]["knowledge"][0]["id"],
+            json!("faq")
+        );
+        // 连接字段只写、不读：local 没有连接参数，密钥也不会出现在返回值里。
+        assert!(!raw.contains("token"));
+    }
+
+    #[tokio::test]
+    async fn bot_update_changes_name_and_profile_without_touching_secrets() {
+        let (_dir, state, _root) = async_temp_state_with_project().await;
+        let created = data_of(
+            bot_create(
+                &state,
+                "旧名字".to_owned(),
+                Some("local".to_owned()),
+                None,
+                None,
+                None,
+            )
+            .await,
+        );
+        let bot_id: BotId = created["botId"]
+            .as_str()
+            .expect("botId")
+            .parse()
+            .expect("uuid");
+
+        let updated = data_of(
+            bot_update(
+                &state,
+                bot_id,
+                Some("新名字".to_owned()),
+                None,
+                Some(sample_profile()),
+                None,
+                None,
+            )
+            .await,
+        );
+        assert_eq!(updated["name"], json!("新名字"));
+        assert_eq!(
+            updated["profile"]["systemPrompt"],
+            json!("只回答售后问题。")
+        );
+    }
+
+    #[tokio::test]
+    async fn bot_delete_removes_the_entry_and_the_store_row() {
+        let (_dir, state, _root) = async_temp_state_with_project().await;
+        let created = data_of(
+            bot_create(
+                &state,
+                "待删除".to_owned(),
+                Some("local".to_owned()),
+                None,
+                None,
+                None,
+            )
+            .await,
+        );
+        let bot_id: BotId = created["botId"]
+            .as_str()
+            .expect("botId")
+            .parse()
+            .expect("uuid");
+
+        let response = bot_delete(&state, bot_id, None).await;
+        assert!(response.into_result().expect("删除不该失败").is_none());
+        let root = state.project_root().expect("已打开项目");
+        let raw = std::fs::read_to_string(root.join(BOTS_FILE)).expect("bots.json");
+        let doc: serde_json::Value = serde_json::from_str(&raw).expect("JSON");
+        assert!(doc["bots"].as_array().expect("数组").is_empty());
+
+        // 再删一次幂等。
+        assert!(bot_delete(&state, bot_id, None).await.into_result().is_ok());
+    }
+
+    #[tokio::test]
+    async fn bot_profile_set_changes_only_the_profile() {
+        let (_dir, state, _root) = async_temp_state_with_project().await;
+        let created = data_of(
+            bot_create(
+                &state,
+                "配置 Bot".to_owned(),
+                Some("local".to_owned()),
+                None,
+                None,
+                None,
+            )
+            .await,
+        );
+        let bot_id: BotId = created["botId"]
+            .as_str()
+            .expect("botId")
+            .parse()
+            .expect("uuid");
+        let mut profile = sample_profile();
+        profile.system_prompt = "新的系统提示。".to_owned();
+        profile.persona.as_mut().expect("人设").name = "新名字".to_owned();
+
+        let view = data_of(bot_profile_set(&state, bot_id, profile, None).await);
+        assert_eq!(view["name"], json!("配置 Bot"), "profile_set 不改展示名");
+        assert_eq!(view["persona"]["name"], json!("新名字"));
+        assert_eq!(view["personaSource"], json!("bots"));
+        assert_eq!(view["profile"]["systemPrompt"], json!("新的系统提示。"));
+    }
+
+    #[tokio::test]
+    async fn bot_create_without_a_usable_connection_is_32002() {
+        let (_dir, state, _root) = async_temp_state_with_project().await;
+        let response = bot_create(&state, "没有地址".to_owned(), None, None, None, None).await;
+        match response.into_result() {
+            Ok(_) => panic!("OneBot 缺 url 时必须失败"),
+            Err(error) => assert_eq!(error.code, -32002, "{error:?}"),
+        }
+        assert!(
+            !state.project_root().expect("项目").join(BOTS_FILE).exists(),
+            "校验失败不能留下半条配置"
+        );
     }
 }

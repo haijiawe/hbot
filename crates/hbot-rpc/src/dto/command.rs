@@ -264,11 +264,82 @@ pub enum Command {
         bot_id: BotId,
     },
 
+    /// 在项目根 `bots.json` 新建一个 Bot（`bot_create`）。
+    ///
+    /// `profile` 是每 Bot 配置档；`connection` 是平台连接参数。密钥只进输入，
+    /// 不会出现在返回的 `BotProfileView`。`baseHash` 用于拒绝覆盖外部改动。
+    BotCreate {
+        /// 展示名；不能为空。
+        name: String,
+        /// 平台标识；不写等价于 `onebot11`。
+        #[serde(default)]
+        platform: Option<String>,
+        /// 每 Bot 配置档；缺省为空配置。
+        #[serde(default)]
+        profile: Option<super::BotProfileConfig>,
+        /// 平台连接参数。
+        #[serde(default)]
+        connection: Option<super::BotConnectionInput>,
+        /// 期望的 `bots.json` 内容哈希；`None` 表示不检查。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
+    /// 更新一个 Bot 的名称 / 平台 / 配置档 / 连接参数（`bot_update`）。
+    ///
+    /// 字段为 `None` 表示不改；要清空配置档就传空对象，不是传 `null`。
+    BotUpdate {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 新展示名。
+        #[serde(default)]
+        name: Option<String>,
+        /// 新平台标识。
+        #[serde(default)]
+        platform: Option<String>,
+        /// 新配置档。
+        #[serde(default)]
+        profile: Option<super::BotProfileConfig>,
+        /// 新连接参数（只写；不会回读密钥）。
+        #[serde(default)]
+        connection: Option<super::BotConnectionInput>,
+        /// 期望的 `bots.json` 内容哈希；`None` 表示不检查。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
+    /// 删除一个 Bot 的 `bots.json` 条目和库里的登记（`bot_delete`）。
+    ///
+    /// 正在运行的 Bot 返回 -32003；先 `bot_stop` 再删。
+    BotDelete {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 期望的 `bots.json` 内容哈希；`None` 表示不检查。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
+    /// 写一个 Bot 的完整配置档（`bot_profile_set`）。
+    ///
+    /// 与 `bot_persona_set` 的区别：后者只改人设，这条改 systemPrompt / 模型 /
+    /// 知识 / 工具 / 权限。写入 `bots.json` 的 `profile`，不写项目级 `hbot.json`。
+    BotProfileSet {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 新配置档。
+        profile: super::BotProfileConfig,
+        /// 期望的 `bots.json` 内容哈希；`None` 表示使用已记住的哈希。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
     /// 把人设写回当前项目的 `hbot.json`（`bot_persona_set`）。
     ///
     /// 写入前校验字段长度与空项；`baseHash` 用于拒绝覆盖外部改动，缺省时使用
     /// 最近一次 `bot_profile` / `file_read` 记住的哈希。成功后返回新的
     /// [`BotProfileView`](super::BotProfileView)。
+    /// 旧项目没有 `bots.json` 条目时仍写项目级 `persona`；有 per-Bot 条目时写该
+    /// Bot 的 `profile.persona`（这是配置化迁移路径）。
     BotPersonaSet {
         /// Bot ID。
         bot_id: BotId,
@@ -595,6 +666,10 @@ impl Command {
             Self::BotList => "bot_list",
             Self::BotRuntime { .. } => "bot_runtime",
             Self::BotProfile { .. } => "bot_profile",
+            Self::BotCreate { .. } => "bot_create",
+            Self::BotUpdate { .. } => "bot_update",
+            Self::BotDelete { .. } => "bot_delete",
+            Self::BotProfileSet { .. } => "bot_profile_set",
             Self::BotPersonaSet { .. } => "bot_persona_set",
             Self::HostProcess => "host_process",
             Self::InspectionSnapshot => "inspection_snapshot",
