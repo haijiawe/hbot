@@ -15,7 +15,7 @@
 | 你想干什么 | 读这份 |
 |---|---|
 | 接手这个仓库 | [HANDOFF.md](HANDOFF.md) —— 快照：已完成 / 剩余 / 闸门现状 / 外部依赖 |
-| 补一条踩过的坑 | [pitfalls.md](pitfalls.md) —— 169 条，编号稳定，别重排 |
+| 补一条踩过的坑 | [pitfalls.md](pitfalls.md) —— 174 条，编号稳定，别重排 |
 | 五分钟装上并跑起来 | [quickstart-desktop.md](quickstart-desktop.md) |
 | 改代码前确认落点 | [03-directory.md](03-directory.md) + 各目录的 README.md |
 | 改能力面（6 组能力 / 4 类 bot） | [07-bot-runtime-blueprint.md](07-bot-runtime-blueprint.md) |
@@ -44,7 +44,7 @@
 | [14-per-bot-process.md](14-per-bot-process.md) | A 路线：一个项目一个文件夹/一个 `.hbot/hbot.db`/一个 runtime 进程；P0 已落地 `hbot serve --project`，B 路线（host API 代理）不再作为主线 |
 | [previews/botdeck-single-shell.html](previews/botdeck-single-shell.html) | 单壳静态预览：`?view=studio` 看工坊，`?view=project` 看工坊项目，`?view=code` 看代码编辑面，`?view=hub` 看启动台；`?studio=templates\|roles` 看只读目录；不接后端 |
 | [HANDOFF.md](HANDOFF.md) | 交接快照：当前 HEAD、闸门数字、剩余清单、卡住的外部条件 |
-| [pitfalls.md](pitfalls.md) | 踩过的坑全表（169 条）。每条都是实测过的，不是推测 |
+| [pitfalls.md](pitfalls.md) | 踩过的坑全表（174 条）。每条都是实测过的，不是推测 |
 | [quickstart-desktop.md](quickstart-desktop.md) | 五分钟上手：装包 → 新建项目 → 试跑 → 看到回复 |
 
 ## 子目录
