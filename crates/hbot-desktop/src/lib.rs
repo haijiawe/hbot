@@ -1172,6 +1172,436 @@ mod tests {
         assert_eq!(projects.len(), 8);
     }
 
+    /// 8 个项目长时压测：每个项目一个 `local` bot，持续注入消息，
+    /// 检查吞吐、队列深度、内存峰值、崩溃与退出清理。
+    ///
+    /// 默认 30 秒；`HBOT_SOAK_SECONDS` / `HBOT_SOAK_INTERVAL_MS` 可调。
+    /// 必须手动跑：
+    /// `cargo test -p hbot-desktop eight_project_runtimes_sustain_message_load -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    #[ignore = "长时压测；默认 30s，手动带 --ignored 运行"]
+    async fn eight_project_runtimes_sustain_message_load() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let runtime = manifest.join("../../target/debug").join(if cfg!(windows) {
+            "hbot.exe"
+        } else {
+            "hbot"
+        });
+        let Ok(runtime) = std::fs::canonicalize(&runtime) else {
+            eprintln!(
+                "跳过：没找到 {}，先 cargo build -p hbot-cli",
+                runtime.display()
+            );
+            return;
+        };
+
+        let seconds: u64 = std::env::var("HBOT_SOAK_SECONDS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(30);
+        let interval_ms: u64 = std::env::var("HBOT_SOAK_INTERVAL_MS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(250);
+        assert!(seconds > 0, "HBOT_SOAK_SECONDS 必须大于 0");
+        assert!(interval_ms >= 50, "HBOT_SOAK_INTERVAL_MS 不能低于 50");
+        let estimated_per_project = seconds.saturating_mul(1000).saturating_div(interval_ms);
+        assert!(
+            estimated_per_project <= 900,
+            "logs_tail 单次上限 1000；缩短时长或加大间隔（estimated={estimated_per_project}）"
+        );
+
+        let dir = TempDir::new("soak-eight");
+        let data_dir = dir.path().join("data");
+        let host = DesktopHost::with_runtime_binary(data_dir, runtime);
+        let outcome = soak_eight_projects(
+            &host,
+            dir.path(),
+            seconds,
+            std::time::Duration::from_millis(interval_ms),
+        )
+        .await;
+        host.shutdown_all().await;
+
+        match outcome {
+            Ok(report) => println!(
+                "[soak] 8 projects {}s: injected={} replies={} pids={:?} mem_start={:.1}MiB mem_peak={:.1}MiB mem_end={:.1}MiB queue_peak={} cpu_peak={:.1}% db={:?}",
+                report.elapsed_sec,
+                report.injected,
+                report.replies,
+                report.pids,
+                report.memory_start as f64 / 1_048_576.0,
+                report.memory_peak as f64 / 1_048_576.0,
+                report.memory_end as f64 / 1_048_576.0,
+                report.queue_peak,
+                report.cpu_peak,
+                report.db_bytes,
+            ),
+            Err(error) => panic!("8 项目长时压测失败：{error}"),
+        }
+    }
+
+    /// 长时压测的实现：建 8 个独立项目、各起一个 `local` bot，再按固定间隔注入。
+    ///
+    /// 返回前会主动停掉所有项目并核对进程表为空；失败路径由调用方 `shutdown_all` 兜底。
+    async fn soak_eight_projects(
+        host: &DesktopHost,
+        parent: &Path,
+        seconds: u64,
+        interval: std::time::Duration,
+    ) -> Result<SoakReport, String> {
+        use hbot_core::ConversationId;
+        use serde_json::Value;
+
+        let mut projects = Vec::with_capacity(8);
+        let mut bot_ids = Vec::with_capacity(8);
+        let mut conversation_ids = Vec::with_capacity(8);
+        let mut db_bytes = Vec::with_capacity(8);
+
+        for index in 0..8 {
+            let (project, bot_id) = write_soak_project(parent, index)?;
+            soak_open(host, &project).await?;
+            let db = project.join(".hbot").join("hbot.db");
+            if !db.is_file() {
+                return Err(format!("第 {index} 个项目没有自己的库：{}", db.display()));
+            }
+
+            soak_ok(
+                host,
+                Command::BotStart { bot_id },
+                &format!("第 {index} 个项目 bot_start"),
+            )
+            .await?;
+
+            let data = soak_data(
+                host,
+                Command::BotConversations { bot_id },
+                &format!("第 {index} 个项目 bot_conversations"),
+            )
+            .await?;
+            let conversations = data
+                .as_array()
+                .ok_or_else(|| format!("第 {index} 个项目 bot_conversations 不是数组：{data}"))?;
+            let text = conversations
+                .first()
+                .and_then(|row| row.get("conversationId"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("第 {index} 个项目没有 local 试跑会话：{data}"))?;
+            conversation_ids.push(
+                text.parse::<ConversationId>()
+                    .map_err(|error| format!("第 {index} 个项目会话 id 非法：{error}"))?,
+            );
+
+            db_bytes.push(soak_db_bytes(&project));
+            bot_ids.push(bot_id);
+            projects.push(project);
+        }
+
+        let initial = host.project_snapshots().await;
+        if initial.len() != 8 {
+            return Err(format!(
+                "应有 8 个项目 runtime，实际 {}：{initial:?}",
+                initial.len()
+            ));
+        }
+        if !initial.iter().all(|info| info.alive) {
+            return Err(format!("有项目 runtime 启动后不活：{initial:?}"));
+        }
+        let pids: Vec<u32> = initial.iter().map(|info| info.pid).collect();
+        let unique_pids: std::collections::HashSet<u32> = pids.iter().copied().collect();
+        if unique_pids.len() != 8 {
+            return Err(format!("8 个项目 PID 必须互不相同：{pids:?}"));
+        }
+        if initial.iter().any(|info| info.memory_bytes == 0) {
+            return Err(format!("有项目 runtime 没采到真实内存：{initial:?}"));
+        }
+        if host.data_dir.join("hbot.db").exists() {
+            return Err("宿主数据目录出现了全局业务库".to_owned());
+        }
+
+        let memory_start: u64 = initial.iter().map(|info| info.memory_bytes).sum();
+        let mut memory_peak = memory_start;
+        let mut queue_peak = 0u64;
+        let mut cpu_peak = 0f32;
+        let mut sent = vec![0u64; 8];
+        let mut seq = 0u64;
+        let load_started = std::time::Instant::now();
+        let mut next_sample = load_started + std::time::Duration::from_secs(2);
+
+        while load_started.elapsed() < std::time::Duration::from_secs(seconds) {
+            for (index, project) in projects.iter().enumerate() {
+                soak_open(host, project).await?;
+                soak_ok(
+                    host,
+                    Command::BotInject {
+                        bot_id: bot_ids[index],
+                        conversation_id: conversation_ids[index],
+                        text: format!("soak-{index}-{seq}-{}", "x".repeat(40)),
+                    },
+                    &format!("第 {index} 个项目 bot_inject"),
+                )
+                .await?;
+                sent[index] += 1;
+            }
+            seq += 1;
+
+            if std::time::Instant::now() >= next_sample {
+                let snapshots = host.project_snapshots().await;
+                if snapshots.len() != 8 || !snapshots.iter().all(|info| info.alive) {
+                    return Err(format!("压测中项目 runtime 掉线：{snapshots:?}"));
+                }
+                memory_peak = memory_peak.max(snapshots.iter().map(|info| info.memory_bytes).sum());
+                cpu_peak = cpu_peak.max(
+                    snapshots
+                        .iter()
+                        .map(|info| info.cpu_percent)
+                        .fold(0.0f32, f32::max),
+                );
+
+                for (index, project) in projects.iter().enumerate() {
+                    soak_open(host, project).await?;
+                    let runtime = soak_data(
+                        host,
+                        Command::BotRuntime {
+                            bot_id: bot_ids[index],
+                        },
+                        &format!("第 {index} 个项目 bot_runtime"),
+                    )
+                    .await?;
+                    let depth = runtime
+                        .get("queueDepth")
+                        .and_then(Value::as_u64)
+                        .ok_or_else(|| format!("第 {index} 个项目缺 queueDepth：{runtime}"))?;
+                    queue_peak = queue_peak.max(depth);
+                }
+                println!(
+                    "[soak] t={:.1}s sent={} queue_peak={queue_peak} mem_peak={:.1}MiB",
+                    load_started.elapsed().as_secs_f64(),
+                    sent.iter().sum::<u64>(),
+                    memory_peak as f64 / 1_048_576.0,
+                );
+                next_sample = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            }
+
+            tokio::time::sleep(interval).await;
+        }
+
+        // 等队列排空，并核对每个项目的 `[reply]` 行数不少于注入数。
+        // 每个项目默认只跑 240 条，远低于 logs_tail 的 1000 上限。
+        let drain_started = std::time::Instant::now();
+        let mut replies = vec![0usize; 8];
+        loop {
+            let mut all_done = true;
+            for (index, project) in projects.iter().enumerate() {
+                soak_open(host, project).await?;
+                let logs = soak_data(
+                    host,
+                    Command::LogsTail {
+                        bot_id: Some(bot_ids[index]),
+                        limit: 1000,
+                    },
+                    &format!("第 {index} 个项目 logs_tail"),
+                )
+                .await?;
+                let rows = logs
+                    .as_array()
+                    .ok_or_else(|| format!("第 {index} 个项目 logs_tail 不是数组：{logs}"))?;
+                replies[index] = rows
+                    .iter()
+                    .filter(|row| {
+                        row.get("line")
+                            .and_then(Value::as_str)
+                            .is_some_and(|line| line.starts_with("[reply] "))
+                    })
+                    .count();
+                if replies[index] < sent[index] as usize {
+                    all_done = false;
+                }
+
+                let runtime = soak_data(
+                    host,
+                    Command::BotRuntime {
+                        bot_id: bot_ids[index],
+                    },
+                    &format!("第 {index} 个项目 bot_runtime（收尾）"),
+                )
+                .await?;
+                let depth = runtime
+                    .get("queueDepth")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| format!("第 {index} 个项目收尾缺 queueDepth：{runtime}"))?;
+                queue_peak = queue_peak.max(depth);
+                if depth != 0 {
+                    all_done = false;
+                }
+            }
+
+            if all_done {
+                break;
+            }
+            if drain_started.elapsed() > std::time::Duration::from_secs(30) {
+                return Err(format!(
+                    "30s 内没有排空：sent={sent:?} replies={replies:?} queue_peak={queue_peak}"
+                ));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+
+        let end = host.project_snapshots().await;
+        if end.len() != 8 || !end.iter().all(|info| info.alive) {
+            return Err(format!("收尾前项目 runtime 不完整：{end:?}"));
+        }
+        let memory_end: u64 = end.iter().map(|info| info.memory_bytes).sum();
+
+        for (index, project) in projects.iter().enumerate() {
+            match host.stop_project(project).await {
+                Ok(true) => {}
+                Ok(false) => return Err(format!("第 {index} 个项目本来就没在跑，压测期间已退出")),
+                Err(error) => {
+                    return Err(format!(
+                        "停第 {index} 个项目失败：{} ({})",
+                        error.message, error.code
+                    ));
+                }
+            }
+        }
+        if !host.running_projects().await.is_empty() {
+            return Err("停完所有项目后 running_projects 仍非空".to_owned());
+        }
+        if !host.project_snapshots().await.is_empty() {
+            return Err("停完所有项目后仍有 degraded 条目".to_owned());
+        }
+        if host.data_dir.join("hbot.db").exists() {
+            return Err("宿主数据目录出现了全局业务库".to_owned());
+        }
+
+        Ok(SoakReport {
+            pids,
+            injected: sent.iter().sum(),
+            replies: replies.iter().sum(),
+            elapsed_sec: load_started.elapsed().as_secs_f64(),
+            memory_start,
+            memory_peak,
+            memory_end,
+            queue_peak,
+            cpu_peak,
+            db_bytes,
+        })
+    }
+
+    struct SoakReport {
+        pids: Vec<u32>,
+        injected: u64,
+        replies: usize,
+        elapsed_sec: f64,
+        memory_start: u64,
+        memory_peak: u64,
+        memory_end: u64,
+        queue_peak: u64,
+        cpu_peak: f32,
+        db_bytes: Vec<u64>,
+    }
+
+    async fn soak_open(host: &DesktopHost, project: &Path) -> Result<(), String> {
+        soak_ok(
+            host,
+            Command::ProjectOpen {
+                path: project.to_string_lossy().into_owned(),
+            },
+            &format!("project_open {}", project.display()),
+        )
+        .await
+    }
+
+    async fn soak_ok(host: &DesktopHost, command: Command, what: &str) -> Result<(), String> {
+        match dispatch_on(host, command).await {
+            Response::Ok { .. } => Ok(()),
+            Response::Error { error } => {
+                Err(format!("{what}：{}（{}）", error.message, error.code))
+            }
+        }
+    }
+
+    async fn soak_data(
+        host: &DesktopHost,
+        command: Command,
+        what: &str,
+    ) -> Result<serde_json::Value, String> {
+        match dispatch_on(host, command).await {
+            Response::Ok { data: Some(data) } => Ok(data),
+            Response::Ok { data: None } => Err(format!("{what}：缺少 data")),
+            Response::Error { error } => {
+                Err(format!("{what}：{}（{}）", error.message, error.code))
+            }
+        }
+    }
+
+    /// 项目库当前占用：主库 + WAL + SHM。
+    ///
+    /// 刚写入时数据往往还在 WAL，只看 `hbot.db` 会把“真有消息”误报成 4 KiB 空库。
+    fn soak_db_bytes(project: &Path) -> u64 {
+        let hbot = project.join(".hbot");
+        ["hbot.db", "hbot.db-wal", "hbot.db-shm"]
+            .iter()
+            .filter_map(|name| std::fs::metadata(hbot.join(name)).ok())
+            .map(|metadata| metadata.len())
+            .sum()
+    }
+
+    /// 写一个最小可跑的 `local` 项目：清单 + 登记 + 回显 handler。
+    fn write_soak_project(
+        parent: &Path,
+        index: usize,
+    ) -> Result<(PathBuf, hbot_core::BotId), String> {
+        let project = parent.join(format!("project-{index}"));
+        std::fs::create_dir_all(project.join("src"))
+            .map_err(|error| format!("建项目 {index} 目录失败：{error}"))?;
+
+        let bot_text = format!("00000000-0000-4000-8000-{index:012}");
+        let bot_id = bot_text
+            .parse::<hbot_core::BotId>()
+            .map_err(|error| format!("bot id 非法：{error}"))?;
+        let manifest = serde_json::json!({
+            "name": format!("soak-{index}"),
+            "entry": "src/main.ts",
+            "platform": { "kind": "local" },
+            "limits": { "handlerMs": 2000, "heapMb": 32 }
+        });
+        let bots = serde_json::json!({
+            "bots": [{
+                "id": bot_text,
+                "name": format!("soak-{index}"),
+                "platform": "local"
+            }]
+        });
+        std::fs::write(
+            project.join("hbot.json"),
+            serde_json::to_vec_pretty(&manifest)
+                .map_err(|error| format!("序列化 hbot.json 失败：{error}"))?,
+        )
+        .map_err(|error| format!("写 hbot.json 失败：{error}"))?;
+        std::fs::write(
+            project.join("bots.json"),
+            serde_json::to_vec_pretty(&bots)
+                .map_err(|error| format!("序列化 bots.json 失败：{error}"))?,
+        )
+        .map_err(|error| format!("写 bots.json 失败：{error}"))?;
+        std::fs::write(
+            project.join("src").join("main.ts"),
+            "import { defineBot, reply } from 'hbot';\n\
+             export default defineBot({\n\
+               async onMessage(ctx) {\n\
+                 const text = (ctx.text ?? '').trim();\n\
+                 if (text.length === 0) return;\n\
+                 reply('ok:' + text);\n\
+               },\n\
+             });\n",
+        )
+        .map_err(|error| format!("写 main.ts 失败：{error}"))?;
+
+        Ok((project, bot_id))
+    }
+
     /// 通道名是协议常量（§9.2 改名 = 协议变更），钉住它防止静默漂移。
     #[test]
     fn event_channel_is_the_documented_protocol_name() {
