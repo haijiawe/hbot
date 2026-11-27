@@ -493,11 +493,6 @@ impl SessionState {
         lock(&self.inner).busy
     }
 
-    /// 当前（或下一次）回合的取消令牌。
-    pub fn cancel_token(&self) -> CancellationToken {
-        lock(&self.inner).cancel.clone()
-    }
-
     /// 取消当前回合；返回是否确实有回合在跑。
     ///
     /// 即使没有在跑也把令牌置位是**有害的**（下一轮一启动就退出），所以只在

@@ -180,6 +180,9 @@ fn apply_write_ace(path: &Path, sid: &WriteSid) -> Result<(), String> {
 
     let mut old_descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
     let mut old_dacl: *mut ACL = ptr::null_mut();
+    // SAFETY: `wide` 是 `wide_cstr` 生成的 NUL 结尾 UTF-16 串，调用期间存活；三个
+    // 输出参数都是本栈帧上的指针，API 只写它们；成功后返回的 descriptor 由本函数
+    // 在两条退出路径上用 `LocalFree` 释放。
     let status = unsafe {
         GetNamedSecurityInfoW(
             wide.as_ptr(),
@@ -208,8 +211,13 @@ fn apply_write_ace(path: &Path, sid: &WriteSid) -> Result<(), String> {
         Trustee: trustee(sid),
     };
     let mut new_dacl: *mut ACL = ptr::null_mut();
+    // SAFETY: `access` 在栈上，其中的 SID 指针借用自调用方且调用期间存活；`old_dacl`
+    // 来自上面的 `GetNamedSecurityInfoW` 且尚未释放；`new_dacl` 由该 API 分配，随后
+    // 统一 `LocalFree`。
     let status = unsafe { SetEntriesInAclW(1, &access, old_dacl, &mut new_dacl) };
     if status != ERROR_SUCCESS {
+        // SAFETY: `old_descriptor` 是上一段 `GetNamedSecurityInfoW` 成功分配的安全
+        // 描述符，这条失败路径上还没有释放过；`LocalFree` 只接受该 API 分配的块。
         unsafe {
             LocalFree(old_descriptor);
         }
@@ -219,6 +227,8 @@ fn apply_write_ace(path: &Path, sid: &WriteSid) -> Result<(), String> {
         ));
     }
 
+    // SAFETY: `wide` 在调用期间存活；`new_dacl` 由 `SetEntriesInAclW` 分配且尚未释放；
+    // owner / group / sacl 传空指针是该 API 允许的「不改」语义，不会解引用空指针。
     let status = unsafe {
         SetNamedSecurityInfoW(
             wide.as_ptr(),
@@ -231,6 +241,9 @@ fn apply_write_ace(path: &Path, sid: &WriteSid) -> Result<(), String> {
         )
     };
 
+    // SAFETY: `new_dacl` 由 `SetEntriesInAclW` 分配、`old_descriptor` 由
+    // `GetNamedSecurityInfoW` 分配，二者都在本函数内且各自只释放一次；
+    // `SetNamedSecurityInfoW` 已把所需内容复制进系统结构，释放后不再使用。
     unsafe {
         LocalFree(new_dacl as *mut c_void);
         LocalFree(old_descriptor);
@@ -251,6 +264,8 @@ fn effective_rights(path: &Path, sid: &WriteSid) -> Result<u32, String> {
         .map_err(|error| format!("路径无法转成 UTF-16（{error}）：{}", path.display()))?;
     let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
     let mut dacl: *mut ACL = ptr::null_mut();
+    // SAFETY: `wide` 在调用期间存活；`&mut dacl` / `&mut descriptor` 都指向本栈帧，
+    // 成功后 `descriptor` 由本函数 `LocalFree` 释放。
     let status = unsafe {
         GetNamedSecurityInfoW(
             wide.as_ptr(),
@@ -272,7 +287,11 @@ fn effective_rights(path: &Path, sid: &WriteSid) -> Result<u32, String> {
     }
 
     let mut rights: u32 = 0;
+    // SAFETY: `dacl` 属于仍然存活的 `descriptor`；`trustee(sid)` 的 `ptstrName` 指向
+    // 调用方借出的 SID 字节（调用期间存活）；`rights` 是栈上 `u32`，API 只写它。
     let status = unsafe { GetEffectiveRightsFromAclW(dacl, &trustee(sid), &mut rights) };
+    // SAFETY: `descriptor` 由上面的 `GetNamedSecurityInfoW` 分配且只在这里释放一次；
+    // 有效权限已经算完，释放后不再使用。
     unsafe {
         LocalFree(descriptor);
     }
@@ -301,11 +320,15 @@ struct Confiner {
     token: HANDLE,
 }
 
-// 令牌句柄可以在线程间移动（与其它内核句柄一样），只是不能同时被两个线程用。
+// SAFETY: `token` 是内核对象句柄而不是指向进程内存的指针，跨线程移动只转移所有权；
+// `Confiner` 的使用都要求独占（`create_process` 取 `&self`，但令牌只在创建子进程时
+// 读取，不跨线程并发调用），`Drop` 只执行一次。
 unsafe impl Send for Confiner {}
 
 impl Drop for Confiner {
     fn drop(&mut self) {
+        // SAFETY: `token` 由 `create_token` 的成功路径产生且非空；`Drop` 只执行一次，
+        // 关闭后不再有任何方法使用它。
         unsafe {
             CloseHandle(self.token);
         }
@@ -319,6 +342,8 @@ impl Confiner {
 
     fn create_token(sid: Option<&WriteSid>) -> Result<Self, String> {
         let mut base: HANDLE = ptr::null_mut();
+        // SAFETY: `GetCurrentProcess()` 返回的伪句柄始终有效；`&mut base` 指向本栈帧，
+        // 成功后 `base` 由本函数在复制令牌之后关闭。
         let opened = unsafe {
             OpenProcessToken(
                 GetCurrentProcess(),
@@ -339,6 +364,9 @@ impl Confiner {
         };
         let count = u32::from(sid.is_some());
         let mut restricted: HANDLE = ptr::null_mut();
+        // SAFETY: `base` 是上一步成功打开的有效令牌句柄；`restricted_sid` 在栈上，其中
+        // 的 SID 指针借用自调用方且调用期间存活（`count == 0` 时整个指针为空，API 会
+        // 忽略它）；输出写入本栈帧的 `restricted`。
         let created = unsafe {
             CreateRestrictedToken(
                 base,
@@ -357,6 +385,8 @@ impl Confiner {
             )
         };
         let error = io::Error::last_os_error();
+        // SAFETY: `base` 是 `OpenProcessToken` 成功返回的句柄，尚未关闭、且只在这里
+        // 关闭一次；新令牌已经独立复制，关闭基令牌不影响它。
         unsafe {
             CloseHandle(base);
         }
@@ -410,6 +440,9 @@ impl Confiner {
         let handles = [stdin.0, stdout_write.0, stderr_write.0];
         let attribute_list = AttributeList::new(&handles)?;
 
+        // SAFETY: `STARTUPINFOEXW` 的零值是合法初始状态（全空指针 / 0 标志），随后
+        // 本段代码只填写 `cb`、`dwFlags`、标准句柄与 `lpAttributeList`，没有遗留的
+        // 未初始化字段被 API 读取。
         let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
         startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -425,6 +458,10 @@ impl Confiner {
             dwProcessId: 0,
             dwThreadId: 0,
         };
+        // SAFETY: 三个字符串缓冲区都已在本函数内补了结尾 NUL 且调用期间不被移动
+        // （`&mut` 借用覆盖整个调用）；`environment` 是同样处理过的块；`startup` 的
+        // `lpAttributeList` 指向仍存活的 `attribute_list`，它在调用返回后才 drop；
+        // `self.token` 由 `create_token` 成功路径产生且有效。
         let created = unsafe {
             CreateProcessAsUserW(
                 self.token,
@@ -444,9 +481,13 @@ impl Confiner {
         drop(attribute_list);
 
         if created == 0 {
+            // SAFETY: `GetLastError` 只读本线程的错误码，没有前置条件；必须紧跟在
+            // 可能失败的 Win32 调用之后读取，这里正是如此。
             let code = unsafe { GetLastError() };
             return Err(process_error(code));
         }
+        // SAFETY: `hThread` 由 `CreateProcessAsUserW` 成功返回，是有效线程句柄；本进程
+        // 不使用该线程，立即关闭避免句柄泄漏，之后不再使用。
         unsafe {
             CloseHandle(process.hThread);
         }
@@ -468,12 +509,16 @@ impl Confiner {
 /// 该判断只读令牌，不建进程、不改 ACL。
 pub(crate) fn parent_token_is_restricted() -> bool {
     let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: `GetCurrentProcess()` 是始终有效的伪句柄；`&mut token` 指向本栈帧，
+    // 成功后由本函数在查询结束时关闭。
     let opened = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
     if opened == 0 {
         return false;
     }
     let mut restricted: u32 = 0;
     let mut needed: u32 = 0;
+    // SAFETY: `token` 来自上面成功打开的令牌；缓冲区指向栈上的 `u32`，长度正好是
+    // `size_of::<u32>()`，`needed` 也是本栈帧上的输出参数，API 只写这两个单元。
     let queried = unsafe {
         GetTokenInformation(
             token,
@@ -483,6 +528,8 @@ pub(crate) fn parent_token_is_restricted() -> bool {
             &mut needed,
         )
     };
+    // SAFETY: `token` 有效且只在这里关闭一次；查询结果已经写入 `restricted`，关闭后
+    // 不再使用该句柄。
     unsafe {
         CloseHandle(token);
     }
@@ -631,6 +678,8 @@ struct AttributeList {
 impl AttributeList {
     fn new(handles: &[HANDLE]) -> io::Result<Self> {
         let mut size: usize = 0;
+        // SAFETY: 空指针是 API 规定的「只查询所需大小」模式，不会解引用；`size` 是
+        // 本栈帧上的输出参数，API 只写它。
         unsafe {
             InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &mut size);
         }
@@ -640,6 +689,8 @@ impl AttributeList {
         // `Vec<u8>` 的对齐只有 1，而属性列表要求指针对齐 —— 用 `usize` 缓冲。
         let mut buffer = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
         let raw = buffer.as_mut_ptr() as LPPROC_THREAD_ATTRIBUTE_LIST;
+        // SAFETY: `raw` 指向 `vec![0usize; …]` 的堆缓冲区，长度不小于查询到的 `size`
+        // 且按 `usize` 对齐；缓冲区随后移进 `Self`，堆地址不变，属性列表指针不会悬空。
         if unsafe { InitializeProcThreadAttributeList(raw, 1, 0, &mut size) } == 0 {
             return Err(io::Error::last_os_error());
         }
@@ -648,6 +699,8 @@ impl AttributeList {
             raw,
         };
         let bytes = std::mem::size_of_val(handles);
+        // SAFETY: `list.raw` 是刚初始化成功的属性列表；`handles` 是调用方切片，调用
+        // 期间存活，元素都是已打开的句柄；`bytes` 正是该切片的字节长度。
         if unsafe {
             UpdateProcThreadAttribute(
                 list.raw,
@@ -672,6 +725,8 @@ impl AttributeList {
 
 impl Drop for AttributeList {
     fn drop(&mut self) {
+        // SAFETY: `self.raw` 由 `InitializeProcThreadAttributeList` 成功初始化，
+        // `Drop` 只执行一次；删除后不再使用该指针。
         unsafe {
             DeleteProcThreadAttributeList(self.raw);
         }
@@ -690,6 +745,8 @@ impl OwnedHandle {
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
         if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
+            // SAFETY: 只关闭非空、非 `INVALID_HANDLE_VALUE` 的句柄；`OwnedHandle` 独占
+            // 所有权，`take()` 会把字段置空，`Drop` 只执行一次。
             unsafe {
                 CloseHandle(self.0);
             }
@@ -700,12 +757,16 @@ impl Drop for OwnedHandle {
 fn create_pipe(inheritable: &SECURITY_ATTRIBUTES) -> io::Result<(OwnedHandle, OwnedHandle)> {
     let mut read: HANDLE = ptr::null_mut();
     let mut write: HANDLE = ptr::null_mut();
+    // SAFETY: `read` / `write` 都是本栈帧上的输出参数；`inheritable` 指向调用方栈上的
+    // `SECURITY_ATTRIBUTES`，调用期间一直有效。返回的两个句柄立即交给 `OwnedHandle`。
     if unsafe { CreatePipe(&mut read, &mut write, inheritable, 0) } == 0 {
         return Err(io::Error::last_os_error());
     }
     let read = OwnedHandle(read);
     let write = OwnedHandle(write);
     // 读端留在父进程：不能被继承，否则子进程退出后读端等不到 EOF。
+    // SAFETY: `read.0` 是上一步刚创建、由 `OwnedHandle` 独占的有效句柄；这里只改
+    // 继承标志位，不解引用句柄指向的对象。
     if unsafe { SetHandleInformation(read.0, HANDLE_FLAG_INHERIT, 0) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -715,6 +776,9 @@ fn create_pipe(inheritable: &SECURITY_ATTRIBUTES) -> io::Result<(OwnedHandle, Ow
 fn open_nul(inheritable: &SECURITY_ATTRIBUTES) -> io::Result<OwnedHandle> {
     let path = wide_cstr(r"\\.\NUL")
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    // SAFETY: `path` 是 `wide_cstr` 生成的 NUL 结尾 UTF-16 串，调用期间存活；
+    // `inheritable` 指向调用方栈上的 `SECURITY_ATTRIBUTES`；返回的句柄接着交给
+    // `OwnedHandle`，由它负责关闭。
     let handle = unsafe {
         CreateFileW(
             path.as_ptr(),

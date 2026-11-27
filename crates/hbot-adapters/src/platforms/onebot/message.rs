@@ -234,11 +234,6 @@ impl MessagePayload {
             }
         })
     }
-
-    /// 是否没有任何可见内容（空段数组 / 空字符串 / 只有引用段）。
-    pub fn is_empty_text(&self) -> bool {
-        self.to_plain_text().is_empty()
-    }
 }
 
 /// 把出站纯文本编成 OneBot 可发送的 `message` 字段。

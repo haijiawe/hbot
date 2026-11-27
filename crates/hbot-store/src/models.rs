@@ -69,13 +69,6 @@ pub struct NewInbound {
     pub received_at: i64,
 }
 
-impl NewInbound {
-    /// 幂等键 `(bot_id, external_id)` 的便捷视图，便于日志与测试断言。
-    pub fn dedupe_key(&self) -> (&BotId, &str) {
-        (&self.bot_id, self.external_id.as_str())
-    }
-}
-
 /// `outbound` 的插入参数。初始态固定为 [`OUTBOUND_STATE_PENDING`]，attempts 从 0 开始。
 ///
 /// 发送目标与回复引用不放这里（会破坏已有调用方的结构体字面量），由

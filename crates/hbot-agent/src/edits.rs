@@ -59,14 +59,6 @@ impl EditHunk {
             .map(|line| line[1..].to_string())
             .collect()
     }
-
-    /// 去掉前缀后的正文（UI 展示用）。
-    pub fn display_lines(&self) -> Vec<&str> {
-        self.lines
-            .iter()
-            .map(|line| line.get(1..).unwrap_or(""))
-            .collect()
-    }
 }
 
 /// 待审编辑：一次工具写入产出的完整提案。

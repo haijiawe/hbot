@@ -194,12 +194,6 @@ impl HttpConfig {
         self
     }
 
-    /// Install an already-shared transport (`Arc<dyn HttpTransport>`).
-    pub fn with_shared_transport(mut self, transport: Arc<dyn HttpTransport>) -> Self {
-        self.transport = Some(transport);
-        self
-    }
-
     /// Override the per-request timeout (clamped to `1 ms ..= `[`MAX_TIMEOUT`]).
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = clamp_timeout(timeout);

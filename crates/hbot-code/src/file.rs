@@ -42,11 +42,6 @@ impl FileSlot {
         self.lock().backend = Some(backend);
     }
 
-    /// 宿主是否已经装好后端。
-    pub(crate) fn is_assembled(&self) -> bool {
-        self.lock().backend.is_some()
-    }
-
     fn lock(&self) -> std::sync::MutexGuard<'_, FileSlotState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

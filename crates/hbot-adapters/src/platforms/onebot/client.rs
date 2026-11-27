@@ -195,12 +195,6 @@ impl OneBotConfig {
         self
     }
 
-    /// 注入时钟。
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = clock;
-        self
-    }
-
     /// 注入抖动源。
     pub fn with_jitter(mut self, jitter: Arc<dyn Jitter>) -> Self {
         self.jitter = jitter;

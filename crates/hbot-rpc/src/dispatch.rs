@@ -46,18 +46,6 @@ impl Dispatcher {
         Self::default()
     }
 
-    /// 注入时钟（命令实现里需要"现在"时用，便于测试注入固定时间）。
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = Some(clock);
-        self
-    }
-
-    /// 注入 ID 生成器（审批 / 编辑 / 搜索等关联键只能由它产出）。
-    pub fn with_ids(mut self, ids: Arc<dyn IdGenerator>) -> Self {
-        self.ids = Some(ids);
-        self
-    }
-
     /// 注入事件出口（`EventSink<Event>`；`hbot-core` 不依赖 `hbot-rpc`，所以这里具体化）。
     pub fn with_events(mut self, events: Arc<dyn EventSink<Event>>) -> Self {
         self.events = Some(events);

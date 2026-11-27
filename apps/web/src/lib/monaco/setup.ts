@@ -104,11 +104,6 @@ export function setupMonaco(): void {
   })
 }
 
-/** Monaco 的 model 是全局资源：tab 关闭时由编辑器层显式 dispose。 */
-export function disposeModel(uri: string): void {
-  monaco.editor.getModel(monaco.Uri.parse(uri))?.dispose()
-}
-
 /** 主题名：Monaco 只认自己注册过的名字，所以这里做一次映射而不是把字符串散在组件里。 */
 export function monacoTheme(theme: 'light' | 'dark'): string {
   return theme === 'dark' ? 'hbot-dark' : 'hbot-light'

@@ -64,7 +64,6 @@ use hbot_core::{
 };
 use hbot_store::{Bot as StoreBot, NewLog, Store};
 use serde_json::Value;
-use tokio::sync::mpsc;
 use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
 use tokio::task::JoinHandle;
 
@@ -1048,11 +1047,4 @@ fn conversation_kind_of(raw: &str) -> ConversationKind {
         "channel" => ConversationKind::Channel,
         _ => ConversationKind::Unknown,
     }
-}
-
-/// 建一个订阅通道，返回（交给适配器的发送端, 交给 supervisor 的订阅句柄）。
-///
-/// 只是便捷函数：适配器实现可以直接用 [`AdapterSubscription::channel`]。
-pub fn adapter_channel() -> (mpsc::Sender<PlatformEvent>, AdapterSubscription) {
-    AdapterSubscription::channel(ADAPTER_EVENT_CAPACITY)
 }

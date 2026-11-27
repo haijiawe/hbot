@@ -51,11 +51,6 @@ impl ReqwestTransport {
         Ok(Self { client })
     }
 
-    /// 用现成的 client 构造（测试或需要自定义连接池时用）。
-    pub fn with_client(client: reqwest::Client) -> Self {
-        Self { client }
-    }
-
     /// 一次请求的实体：把响应体分块喂给 `sink`。
     async fn stream(
         &self,

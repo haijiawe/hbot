@@ -741,8 +741,6 @@ export interface CommandOutputs {
   fixtureRun: FixtureRunReportDto
 }
 
-export type CommandResult<T extends Command> = CommandOutputs[T['type']]
-
 /**
  * 旧的真实后端接入点（M0 遗留）：页面加载前挂 `window.__HBOT__ = { dispatch }`。
  *

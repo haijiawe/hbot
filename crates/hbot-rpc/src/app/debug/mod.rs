@@ -202,19 +202,6 @@ impl DebugRegistry {
             .unwrap_or_default()
     }
 
-    /// 清空断点（不唤醒暂停，也不动等待者）。
-    pub fn clear_breakpoints(&self, bot_id: &BotId) {
-        let (empty, targets) = {
-            let mut bots = self.lock();
-            let state = bots.entry(*bot_id).or_default();
-            state.breakpoints.clear();
-            (Breakpoints::new(), live(state))
-        };
-        for target in targets {
-            target.apply_breakpoints(empty.clone());
-        }
-    }
-
     /// 登记一个刚出生的 isolate：把当前断点套上去，并记住它（下次设断点时推给它）。
     ///
     /// 由 [`crate::app::runtime::sandbox_handler`] 在 **isolate 建好之后、接受第一条消息

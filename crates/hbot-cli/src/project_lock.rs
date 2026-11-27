@@ -59,6 +59,8 @@ pub fn acquire(data_dir: &Path) -> anyhow::Result<ProjectLock> {
         .truncate(false)
         .open(&path)
         .with_context(|| format!("打开 runtime 锁失败：{}", path.display()))?;
+    // SAFETY: `OVERLAPPED` 的零值就是「Offset/OffsetHigh 全 0、事件句柄为空」的合法
+    // 初始状态；`LockFileEx` 只把它当作偏移与事件载体，零值不会产生悬垂指针。
     #[cfg(windows)]
     let overlapped = Box::new(unsafe { std::mem::zeroed() });
     let mut lock = ProjectLock {
@@ -90,6 +92,9 @@ mod imp {
 
     pub(super) fn try_lock(lock: &mut ProjectLock) -> io::Result<()> {
         let handle = lock.file.as_raw_handle() as HANDLE;
+        // SAFETY: `handle` 来自仍存活的 `File`（`as_raw_handle` 调用期间文件没有关闭）；
+        // `overlapped` 是 `Box<OVERLAPPED>` 指向的堆内存，生命周期覆盖整个调用，且
+        // `LockFileEx` 只读写这个结构、不保留指针。
         let ok = unsafe {
             LockFileEx(
                 handle,
@@ -108,6 +113,8 @@ mod imp {
 
     pub(super) fn unlock(lock: &mut ProjectLock) {
         let handle = lock.file.as_raw_handle() as HANDLE;
+        // SAFETY: 同上：句柄与 `OVERLAPPED` 在调用期间都有效，`UnlockFileEx` 只释放
+        // 本进程持有的字节范围锁。
         unsafe {
             UnlockFileEx(
                 handle,
@@ -133,11 +140,15 @@ mod imp {
     const LOCK_NB: i32 = 4;
     const LOCK_UN: i32 = 8;
 
+    // SAFETY: `flock` 的签名与 glibc / musl / BSD 的 `int flock(int, int)` 一致；这里
+    // 只声明符号、不定义实现，链接时由系统 libc 提供。调用方只在持有有效 fd 时调用。
     unsafe extern "C" {
         fn flock(fd: i32, operation: i32) -> i32;
     }
 
     pub(super) fn try_lock(lock: &mut ProjectLock) -> io::Result<()> {
+        // SAFETY: `lock.file` 在 `ProjectLock` 存活期间一直打开，`as_raw_fd` 给出的 fd
+        // 有效；`flock` 只按 fd 操作内核文件锁，不解引用用户指针。
         let rc = unsafe { flock(lock.file.as_raw_fd(), LOCK_EX | LOCK_NB) };
         if rc != 0 {
             return Err(io::Error::last_os_error());
@@ -146,6 +157,7 @@ mod imp {
     }
 
     pub(super) fn unlock(lock: &mut ProjectLock) {
+        // SAFETY: 同上，fd 仍然有效；`LOCK_UN` 只释放本进程持有的锁，不触碰其它资源。
         unsafe {
             flock(lock.file.as_raw_fd(), LOCK_UN);
         }

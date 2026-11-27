@@ -560,37 +560,6 @@ impl SandboxHandler {
         self
     }
 
-    /// 装配智能能力（`ctx.ai.complete` 的工厂）。在 [`Self::new`] 之后立刻调。
-    ///
-    /// 不调用本方法 = `ctx.ai.complete` 每次回 `HBOT_AI_UNAVAILABLE`，明确失败，
-    /// 不是静默返回一段假文本。
-    ///
-    /// 声明闸不在这里：清单的 `capabilities.ai` 由工厂现读（每个新 isolate 一次），
-    /// 这里只负责"把工厂装进去"。
-    pub fn with_ai(mut self, source: Arc<dyn crate::app::ai::AiSource>) -> Self {
-        self.ai = Some(source);
-        self
-    }
-
-    /// 装配作业能力（`ctx.jobs.enqueue` 的入队端口）。在 [`Self::new`] 之后立刻调。
-    ///
-    /// 不调用本方法 = `ctx.jobs.enqueue` 每次回 `HBOT_JOBS_UNAVAILABLE`，明确失败，
-    /// 不是静默把作业收进内存。声明闸不在这里：清单的 `capabilities.jobs` 在每次起
-    /// isolate 时现读（见 [`Self::worker`]），这里只负责"把端口装进去"。
-    pub fn with_jobs(mut self, queue: Arc<crate::app::runtime::jobs::StoreJobQueue>) -> Self {
-        self.jobs = Some(queue);
-        self
-    }
-
-    /// 装配会话等待能力（`ctx.session.*` + `onResume` 的端口）。在 [`Self::new`] 之后立刻调。
-    ///
-    /// 不调用本方法 = `ctx.session.prompt` 每次回 `HBOT_SESSION_UNAVAILABLE`，明确失败，
-    /// 不是把等待收进内存（旧项目 `wait_input` 的失败形状，见 `docs/00` P0-3）。
-    pub fn with_waits(mut self, queue: Arc<crate::app::runtime::waits::StoreWaitQueue>) -> Self {
-        self.waits = Some(queue);
-        self
-    }
-
     /// 装配出站能力（`ctx.send` / `ctx.notify` 的端口）。在 [`Self::new`] 之后立刻调。
     ///
     /// 不调用本方法 = `ctx.send` 每次回 `HBOT_SEND_UNAVAILABLE`，明确失败，不是静默把消息丢掉。
@@ -598,24 +567,6 @@ impl SandboxHandler {
     /// （见 [`Self::worker`]），这里只负责「把端口装进去」。
     pub fn with_send(mut self, queue: Arc<dyn hbot_code::send::SendQueue>) -> Self {
         self.send = Some(queue);
-        self
-    }
-
-    /// 装配 SQL 能力（`ctx.sql.*` 的后端）。在 [`Self::new`] 之后立刻调。
-    ///
-    /// 不调用本方法 = `ctx.sql.query` 每次回 `HBOT_SQL_UNAVAILABLE`，明确失败，
-    /// 不是返回一个空结果集（那会让「表里没有数据」与「能力没装配」分不清）。
-    pub fn with_sql(mut self, backend: Arc<crate::app::runtime::sql::StoreSqlBackend>) -> Self {
-        self.sql = Some(backend);
-        self
-    }
-
-    /// 装配文件能力（`ctx.files.*` 的后端）。在 [`Self::new`] 之后立刻调。
-    ///
-    /// 不调用本方法 = `ctx.files.read` 每次回 `HBOT_FILE_UNAVAILABLE`，明确失败，
-    /// 不是返回空内容（那会让「文件是空的」与「能力没装配」分不清）。
-    pub fn with_files(mut self, backend: Arc<crate::app::runtime::files::ProjectFiles>) -> Self {
-        self.files = Some(backend);
         self
     }
 

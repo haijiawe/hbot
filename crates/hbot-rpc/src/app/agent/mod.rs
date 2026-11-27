@@ -191,12 +191,6 @@ impl AgentManager {
         self
     }
 
-    /// 换一个 `RunLog` 落点（测试/诊断用；生产装配由 [`Self::new`] 注入）。
-    pub fn with_run_log_sink(mut self, sink: Arc<dyn RunLogSink>) -> Self {
-        self.run_log = sink;
-        self
-    }
-
     /// 当前 `RunLog` 落点（测试与诊断用）。
     pub fn run_log_sink(&self) -> &Arc<dyn RunLogSink> {
         &self.run_log

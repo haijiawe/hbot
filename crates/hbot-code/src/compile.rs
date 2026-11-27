@@ -82,15 +82,6 @@ impl DebugInfo {
             .map(String::as_str)
     }
 
-    /// The id assigned to a module, for tests and for the debugger UI.
-    #[must_use]
-    pub fn id_of(&self, name: &str) -> Option<u32> {
-        self.files
-            .iter()
-            .position(|file| file == name)
-            .and_then(|index| u32::try_from(index).ok())
-    }
-
     /// Every path, indexed by id.
     #[must_use]
     pub fn files(&self) -> &[String] {

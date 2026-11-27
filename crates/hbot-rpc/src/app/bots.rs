@@ -119,11 +119,6 @@ impl BotRegistry {
         ids
     }
 
-    /// 正在运行的平台标识。
-    pub fn platform_of(&self, bot_id: &BotId) -> Option<String> {
-        self.lock().get(bot_id).map(|bot| bot.platform.clone())
-    }
-
     /// 正在运行的 supervisor（`bot_inject` 用）。
     pub fn supervisor_of(&self, bot_id: &BotId) -> Option<Arc<Supervisor>> {
         self.lock()

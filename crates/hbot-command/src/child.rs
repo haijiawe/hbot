@@ -147,7 +147,9 @@ pub(crate) struct NativeChild {
     exit: Option<i32>,
 }
 
-// 句柄本身是内核对象标识，跨线程移动是安全的（与 `std::process::Child` 同理）。
+// SAFETY: `HANDLE` 是内核对象标识而不是指向进程内存的指针，跨线程移动只转移所有权；
+// 本结构的方法都取 `&self` / `&mut self`，同一时刻只有一个调用方能使用它，`Drop`
+// 也只执行一次，因此移动不会产生悬垂引用或重复关闭。
 #[cfg(windows)]
 unsafe impl Send for NativeChild {}
 
@@ -175,6 +177,9 @@ impl NativeChild {
         if let Some(code) = self.exit {
             return Ok(Some(Exit::Code(code)));
         }
+        // SAFETY: `self.process` 由 `new()` 接收自 `CreateProcessW` 的成功返回值，非空
+        // 且由本结构独占，直到 `Drop` 才关闭；`WaitForSingleObject` 只读内核对象状态，
+        // 超时值 `0` 不会阻塞。
         let waited = unsafe { WaitForSingleObject(self.process, 0) };
         if waited == WAIT_TIMEOUT {
             return Ok(None);
@@ -182,6 +187,8 @@ impl NativeChild {
         if waited != WAIT_OBJECT_0 {
             return Err(io::Error::last_os_error());
         }
+        // SAFETY: 句柄同上且已等到 `WAIT_OBJECT_0`；`&mut code` 指向本栈帧上的 `u32`，
+        // 调用期间一直有效，API 只写这一个 4 字节单元。
         let mut code: u32 = 0;
         if unsafe { GetExitCodeProcess(self.process, &mut code) } == 0 {
             return Err(io::Error::last_os_error());
@@ -200,10 +207,13 @@ impl NativeChild {
         if let Some(code) = self.exit {
             return Ok(Exit::Code(code));
         }
+        // SAFETY: 句柄由本结构独占且非空；`INFINITE` 的阻塞正是 `wait()` 的语义，
+        // 调用方线程接受无限等待。
         let waited = unsafe { WaitForSingleObject(self.process, INFINITE) };
         if waited != WAIT_OBJECT_0 {
             return Err(io::Error::last_os_error());
         }
+        // SAFETY: 同上：句柄有效且独占，`code` 是本栈帧上的 `u32`，API 只写它。
         let mut code: u32 = 0;
         if unsafe { GetExitCodeProcess(self.process, &mut code) } == 0 {
             return Err(io::Error::last_os_error());
@@ -216,6 +226,8 @@ impl NativeChild {
     pub(crate) fn kill(&mut self) -> io::Result<()> {
         use windows_sys::Win32::System::Threading::TerminateProcess;
 
+        // SAFETY: 句柄有效且由本结构独占；`TerminateProcess` 只接受句柄与固定退出码，
+        // 不解引用任何用户指针。
         if unsafe { TerminateProcess(self.process, 1) } == 0 {
             return Err(io::Error::last_os_error());
         }
@@ -236,6 +248,9 @@ impl Drop for NativeChild {
     fn drop(&mut self) {
         use windows_sys::Win32::Foundation::CloseHandle;
 
+        // SAFETY: 只关闭 `new()` 成功路径保留下来的句柄：`process` 先判空，
+        // stdout/stderr 已经 `take()`（每个句柄只会被关闭一次）；`Drop` 本身只执行
+        // 一次，关闭后不再有任何方法使用这些字段。
         unsafe {
             if !self.process.is_null() {
                 CloseHandle(self.process);
@@ -254,5 +269,8 @@ impl Drop for NativeChild {
 fn file_from_handle(handle: windows_sys::Win32::Foundation::HANDLE) -> Box<dyn Read + Send> {
     use std::os::windows::io::{FromRawHandle, RawHandle};
 
+    // SAFETY: `handle` 由 `take_stdout` / `take_stderr` 从本结构 `take()` 出来，所有权
+    // 随这次调用转移给 `File`；`File` 的 `Drop` 负责关闭，调用后本结构不再持有或关闭
+    // 该句柄，因此不会出现双重关闭。
     Box::new(unsafe { std::fs::File::from_raw_handle(handle as RawHandle) })
 }

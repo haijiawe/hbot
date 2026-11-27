@@ -170,18 +170,6 @@ impl WsConfig {
         }
     }
 
-    /// 设置监听地址。
-    pub fn with_bind(mut self, bind: SocketAddr) -> Self {
-        self.bind = bind;
-        self
-    }
-
-    /// 追加一个允许的 `Origin`。
-    pub fn with_origin(mut self, origin: impl Into<String>) -> Self {
-        self.allowed_origins.push(origin.into());
-        self
-    }
-
     /// 设置单帧上限。
     pub fn with_max_message_bytes(mut self, bytes: usize) -> Self {
         self.max_message_bytes = bytes;
