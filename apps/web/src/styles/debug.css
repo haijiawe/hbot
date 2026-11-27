@@ -1,949 +1,475 @@
 /* BotDeck 页面样式：调试面板。从 app.css 拆出，随对应懒加载入口加载。 */
-
 /* ---------- 调试面板 ---------- */
 
-
-
 /*
-
  * 调试面板挂在底部面板的"调试"页签里：高度/开合由 `--bottom-panel-height` 决定
-
  * （`lib/layout.ts` 是唯一真源），这里只排内部结构，不写面板级尺寸。
-
  */
-
 .debug {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 8px;
-
   height: 100%;
-
   min-height: 0;
-
   padding: 8px;
-
   box-sizing: border-box;
-
 }
-
-
 
 .debug-toolbar {
-
   display: flex;
-
   flex: 0 0 auto;
-
   flex-wrap: wrap;
-
   align-items: center;
-
   gap: 6px;
-
 }
-
-
 
 .debug-toolbar__status {
-
   margin-left: auto;
-
   color: var(--fg-dim);
-
   font-family: var(--font-mono);
-
   font-size: 11px;
-
 }
-
-
 
 .debug-toolbar__status--paused {
-
   color: var(--warn);
-
 }
-
-
 
 .debug__idle {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 2px;
-
 }
-
-
 
 .debug__body {
-
   display: flex;
-
   flex: 1 1 auto;
-
   align-items: stretch;
-
   min-height: 0;
-
   border: 1px solid var(--border);
-
   border-radius: var(--radius-row);
-
   overflow: auto;
-
 }
-
-
 
 .debug__stack {
-
   flex: 0 0 auto;
-
   display: flex;
-
   flex-direction: column;
-
   min-width: 0;
-
   overflow: auto;
-
   border-right: 1px solid var(--border);
-
 }
-
-
 
 .debug__frame {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 2px;
-
   padding: 4px 8px;
-
   border: 0;
-
   background: transparent;
-
   color: var(--fg);
-
   font-size: 12px;
-
   text-align: left;
-
   cursor: pointer;
-
 }
-
-
 
 .debug__frame:hover {
-
   background: var(--bg-hover);
-
 }
-
-
 
 .debug__frame--active {
-
   background: var(--bg-active);
-
   box-shadow: inset 2px 0 0 var(--accent);
-
 }
-
-
 
 .debug__frame-name {
-
   overflow: hidden;
-
   text-overflow: ellipsis;
-
   white-space: nowrap;
-
 }
-
-
 
 .debug__frame-location {
-
   overflow: hidden;
-
   color: var(--fg-dim);
-
   font-family: var(--font-mono);
-
   font-size: 11px;
-
   text-overflow: ellipsis;
-
   white-space: nowrap;
-
 }
-
-
 
 .debug__scopes {
-
   display: flex;
-
   flex: 1 1 auto;
-
   flex-direction: column;
-
   gap: 8px;
-
   min-width: 0;
-
   padding: 4px 8px;
-
   overflow: auto;
-
 }
-
-
 
 .debug__scope {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 2px;
-
 }
-
-
 
 .debug__scope-title {
-
   margin: 0;
-
   color: var(--fg-muted);
-
   font-size: 11px;
-
   font-weight: 600;
-
   letter-spacing: 0.04em;
-
 }
-
-
 
 .debug__vars {
-
   display: flex;
-
   flex-direction: column;
-
   margin: 0;
-
 }
-
-
 
 .debug__var {
-
   display: grid;
-
   gap: 8px;
-
   grid-template-columns: minmax(72px, auto) minmax(0, 1fr);
-
   padding: 1px 0;
-
   font-family: var(--font-mono);
-
   font-size: 12px;
-
 }
-
-
 
 .debug__var-name {
-
   margin: 0;
-
   color: var(--fg-muted);
-
 }
-
-
 
 .debug__var-value {
-
   margin: 0;
-
   color: var(--fg);
-
   overflow-wrap: anywhere;
-
   white-space: pre-wrap;
-
 }
-
-
 
 .debug__note {
-
   flex: 0 0 auto;
-
   margin: 0;
-
   color: var(--fg-dim);
-
   font-size: 11px;
-
 }
-
-
 
 /* 底部面板"调试"页签上的暂停小圆点（暂停时即使停在别的页签也看得见）。 */
-
 .panel-tab__dot {
-
   display: inline-block;
-
   width: 6px;
-
   height: 6px;
-
   margin-left: 4px;
-
   border-radius: var(--radius-pill);
-
   background: var(--warn);
-
 }
 
-
-
 /*
-
  * 编辑器里的两块调试装饰。
-
  * 断点圆点画在行号左侧的 glyph margin 里（`glyphMarginClassName`），尺寸是字形槽位
-
  * 的一部分，不是布局数值；暂停行用整行底色 + 左侧竖条（`className` + isWholeLine）。
-
  */
-
 .debug-breakpoint {
-
   background: radial-gradient(circle at center, var(--danger) 0 4px, transparent 4.5px);
-
   cursor: pointer;
-
 }
-
-
 
 /*
-
  * 有条件断点：空心圆点 + 右下角问号。
-
  *
-
  * 只靠颜色区分不够（色弱、以及暂停行本身就是暖色底）；这里用**形状**分辨：
-
  * 实心 = 无条件，空心带问号 = 有条件的。
-
  */
-
 .debug-breakpoint--conditional {
-
   background: radial-gradient(
-
     circle at center,
-
     transparent 0 3px,
-
     var(--danger) 3.4px 4.6px,
-
     transparent 5px
-
   );
-
   position: relative;
-
 }
-
-
 
 .debug-breakpoint--conditional::after {
-
   content: '?';
-
   position: absolute;
-
   right: 0;
-
   bottom: -1px;
-
   color: var(--danger-text);
-
   font-size: 9px;
-
   font-weight: 700;
-
   line-height: 1;
-
 }
 
-
-
 /*
-
  * 日志点：**实心方块**（断点是圆点）。
-
  *
-
  * 形状必须和圆点分得开：日志点命中**不暂停**，把它画成圆点会让人以为这里会停下来。
-
  * 用 `--accent`（与断点的 `--danger` 区分）：这不是"危险操作"，是一条观察。
-
  */
-
 .debug-logpoint {
-
   background: linear-gradient(var(--accent), var(--accent)) center / 8px 8px no-repeat;
-
   cursor: pointer;
-
 }
-
-
 
 /*
-
  * 行槽位的右键菜单（`editor-surface.tsx`）：绝对定位在 `.editor-surface` 里，
-
  * 内联条件输入框换掉同一块面板，不弹 `window.prompt`（那是阻塞式的）。
-
  */
-
 .breakpoint-menu {
-
   position: absolute;
-
   z-index: 30;
-
   display: flex;
-
   flex-direction: column;
-
   gap: 2px;
-
   min-width: 168px;
-
   max-width: 320px;
-
   padding: 4px;
-
   border: 1px solid var(--border-strong);
-
   border-radius: var(--radius-card);
-
   background: var(--bg-panel);
-
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-
 }
-
-
 
 /* 透明遮罩：点别处关菜单；`z-index` 比菜单低，所以菜单里的点击不会被吞。 */
-
 .breakpoint-menu__backdrop {
-
   position: absolute;
-
   inset: 0;
-
   z-index: 29;
-
 }
-
-
 
 .breakpoint-menu__item {
-
   padding: 5px 8px;
-
   border: 0;
-
   border-radius: var(--radius-row);
-
   background: transparent;
-
   color: var(--fg);
-
   font-size: 12px;
-
   text-align: left;
-
   cursor: pointer;
-
 }
-
-
 
 .breakpoint-menu__item:hover:not(:disabled) {
-
   background: var(--bg-hover);
-
 }
-
-
 
 .breakpoint-menu__item:disabled {
-
   color: var(--fg-dim);
-
   cursor: default;
-
 }
-
-
 
 .breakpoint-menu__form {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 6px;
-
   padding: 4px;
-
 }
-
-
 
 .breakpoint-menu__label {
-
   color: var(--fg-muted);
-
   font-size: 11px;
-
 }
-
-
 
 .breakpoint-menu__input {
-
   width: 100%;
-
   padding: 4px 6px;
-
   border: 1px solid var(--border-strong);
-
   border-radius: var(--radius-control);
-
   background: var(--bg-elevated);
-
   color: var(--fg);
-
   font-family: var(--font-mono);
-
   font-size: 12px;
-
   box-sizing: border-box;
-
 }
-
-
 
 .breakpoint-menu__actions {
-
   display: flex;
-
   gap: 6px;
-
 }
-
-
 
 .breakpoint-menu__hint {
-
   margin: 0;
-
   color: var(--fg-dim);
-
   font-size: 11px;
-
   line-height: 1.4;
-
 }
-
-
 
 /* 暂停时"命中的条件"：一行文本，不占面板高度。 */
-
 .debug__condition {
-
   display: flex;
-
   flex: 0 0 auto;
-
   gap: 8px;
-
   align-items: baseline;
-
   margin: 0;
-
   padding: 2px 0;
-
   font-size: 12px;
-
 }
-
-
 
 .debug__condition-label {
-
   color: var(--warn);
-
   font-weight: 600;
-
 }
-
-
 
 .debug__condition-text {
-
   color: var(--fg);
-
   font-family: var(--font-mono);
-
   overflow-wrap: anywhere;
-
 }
-
-
 
 /* 断点清单：固定在面板底部，长了就自己滚，不挤占调用栈。 */
-
 .debug__breakpoints {
-
   display: flex;
-
   flex: 0 0 auto;
-
   flex-direction: column;
-
   gap: 4px;
-
   max-height: 40%;
-
   overflow: auto;
-
   padding-top: 4px;
-
   border-top: 1px solid var(--border);
-
 }
-
-
 
 .debug__bp-heading {
-
   margin: 0;
-
   color: var(--fg-muted);
-
   font-size: 11px;
-
   font-weight: 600;
-
   letter-spacing: 0.04em;
-
 }
-
-
 
 .debug__bp-file {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 2px;
-
 }
-
-
 
 .debug__bp-title {
-
   margin: 0;
-
   color: var(--fg-muted);
-
   font-family: var(--font-mono);
-
   font-size: 11px;
-
   font-weight: 500;
-
   overflow: hidden;
-
   text-overflow: ellipsis;
-
   white-space: nowrap;
-
 }
-
-
 
 .debug__bp-list {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 1px;
-
   margin: 0;
-
   padding: 0;
-
   list-style: none;
-
 }
-
-
 
 .debug__bp {
-
   display: flex;
-
   gap: 8px;
-
   width: 100%;
-
   padding: 1px 4px;
-
   border: 0;
-
   border-radius: var(--radius-sm);
-
   background: transparent;
-
   font-family: var(--font-mono);
-
   font-size: 12px;
-
   text-align: left;
-
   cursor: pointer;
-
 }
-
-
 
 .debug__bp:hover {
-
   background: var(--bg-hover);
-
 }
-
-
 
 .debug__bp-line {
-
   flex: 0 0 auto;
-
   color: var(--fg-muted);
-
 }
-
-
 
 .debug__bp-condition {
-
   color: var(--fg);
-
   overflow: hidden;
-
   text-overflow: ellipsis;
-
   white-space: nowrap;
-
 }
-
-
 
 .debug__bp-condition--none {
-
   color: var(--fg-dim);
-
   font-style: italic;
-
 }
-
-
 
 /* 日志点条目：模板用等宽 + 强调色的小标签区分（它不会停，别和断点混同）。 */
-
 .debug__bp-condition--log {
-
   color: var(--fg);
-
 }
-
-
 
 /* ---------- 日志点输出 ---------- */
 
-
-
 /*
-
  * 日志缓冲（`debug.log` 的环形缓冲，上限 2000 行）。新的一条在最上面：
-
  * 长跑时用户要的是"刚才那几条"，不是从头读。
-
  */
-
 .debug__logs-section {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 4px;
-
   min-height: 0;
-
   margin-top: 8px;
-
 }
-
-
 
 .debug__logs-header {
-
   display: flex;
-
   align-items: center;
-
   gap: 8px;
-
 }
-
-
 
 .debug__logs-header .panel-hint {
-
   flex: 1 1 auto;
-
   margin: 0;
-
 }
-
-
 
 .debug__logs {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 1px;
-
   margin: 0;
-
   padding: 0;
-
   overflow: auto;
-
   max-height: 200px;
-
   list-style: none;
-
 }
-
-
 
 .debug__log {
-
   display: flex;
-
   gap: 8px;
-
   width: 100%;
-
   padding: 1px 4px;
-
   border: 0;
-
   border-radius: var(--radius-sm);
-
   background: transparent;
-
   font-family: var(--font-mono);
-
   font-size: 12px;
-
   text-align: left;
-
   cursor: pointer;
-
 }
-
-
 
 .debug__log:hover {
-
   background: var(--bg-hover);
-
 }
-
-
 
 .debug__log-location {
-
   flex: 0 0 auto;
-
   color: var(--fg-muted);
-
 }
-
-
 
 .debug__log-message {
-
   color: var(--fg);
-
   overflow: hidden;
-
   text-overflow: ellipsis;
-
   white-space: nowrap;
-
 }
-
-
 
 .debug-paused-line {
-
   background-color: color-mix(in srgb, var(--warn) 16%, transparent);
-
   box-shadow: inset 2px 0 0 var(--warn);
-
 }
-
 

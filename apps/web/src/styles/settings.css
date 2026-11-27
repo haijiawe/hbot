@@ -1,513 +1,257 @@
 /* BotDeck 页面样式：设置页 / 宿主设备设置卡片。从 app.css 拆出，随对应懒加载入口加载。 */
-
 /* ---------- 设置 ---------- */
 
-
-
 .settings {
-
   display: flex;
-
   flex-direction: column;
-
   min-height: 0;
-
   height: 100%;
-
 }
-
-
 
 .settings__list {
-
   display: grid;
-
   grid-template-columns: auto minmax(0, 1fr);
-
   gap: 6px 12px;
-
   padding: 0 12px 12px;
-
   font-size: 12px;
-
 }
-
-
 
 .settings__list dt {
-
   color: var(--fg-muted);
-
 }
-
-
 
 .settings__list dd {
-
   word-break: break-word;
-
 }
-
-
 
 /* 模型/沙箱设置：表单 + 只读事实混排，避免把“能改的”和“不能改的”混成一片。 */
-
 .settings__group {
-
   margin: 0 12px 14px;
-
   padding: 12px;
-
   border: 1px solid var(--border);
-
   border-radius: 8px;
-
   background: var(--bg-elevated);
-
 }
-
-
 
 .settings__group-head h3 {
-
   margin: 0 0 4px;
-
   font-size: 13px;
-
 }
-
-
 
 .settings__group-head p {
-
   margin: 0 0 10px;
-
   color: var(--fg-muted);
-
   font-size: 12px;
-
   line-height: 1.6;
-
 }
-
-
 
 .settings__group-head code,
-
 .settings__list--host code {
-
   padding: 1px 4px;
-
   border-radius: 4px;
-
   background: var(--bg);
-
   font-family: var(--font-mono);
-
   font-size: 11px;
-
 }
-
-
 
 .settings__toggle {
-
   display: flex;
-
   align-items: center;
-
   gap: 8px;
-
   font-size: 12px;
-
   color: var(--fg);
-
   cursor: pointer;
-
 }
-
-
 
 .settings__toggle input {
-
   width: 14px;
-
   height: 14px;
-
   accent-color: var(--accent);
-
 }
-
-
 
 .settings__form {
-
   display: grid;
-
   grid-template-columns: repeat(2, minmax(0, 1fr));
-
   gap: 10px 12px;
-
 }
-
-
 
 .settings__field {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 4px;
-
   min-width: 0;
-
   font-size: 12px;
-
 }
-
-
 
 .settings__field > span {
-
   color: var(--fg-muted);
-
 }
-
-
 
 .settings__field input,
-
 .settings__field select,
-
 .settings__field textarea {
-
   width: 100%;
-
   box-sizing: border-box;
-
   padding: 6px 8px;
-
   border: 1px solid var(--border);
-
   border-radius: 5px;
-
   background: var(--bg);
-
   color: var(--fg);
-
   font: inherit;
-
 }
-
-
 
 .settings__field textarea {
-
   resize: vertical;
-
   font-family: var(--font-mono);
-
 }
-
-
 
 .settings__field small {
-
   color: var(--fg-muted);
-
   line-height: 1.5;
-
 }
-
-
 
 .settings__field--wide {
-
   grid-column: 1 / -1;
-
 }
-
-
 
 .settings__actions {
-
   grid-column: 1 / -1;
-
   display: flex;
-
   align-items: center;
-
   gap: 10px;
-
   flex-wrap: wrap;
-
 }
-
-
 
 .settings__notice,
-
 .settings__error {
-
   font-size: 12px;
-
   line-height: 1.5;
-
 }
-
-
 
 .settings__error {
-
   margin: 0 0 10px;
-
   color: var(--danger);
-
 }
-
-
 
 .settings__list--host {
-
   margin-top: 12px;
-
   padding: 10px 0 0;
-
   border-top: 1px dashed var(--border);
-
 }
-
-
 
 .settings__readonly {
-
   margin-left: 6px;
-
   padding: 1px 5px;
-
   border: 1px solid var(--border);
-
   border-radius: 999px;
-
   color: var(--fg-muted);
-
   font-size: 10px;
-
 }
-
-
 
 .settings__warning {
-
   display: block;
-
   color: var(--warn);
-
 }
-
-
 
 @media (max-width: 760px) {
-
   .settings__form {
-
     grid-template-columns: minmax(0, 1fr);
-
   }
-
 }
-
-
 
 /* ---------- 宿主设备设置卡片（features/device/settings-card.tsx） ---------- */
 
-
-
 /*
-
  * 设置卡片与"会话状态"同处设备页签，用一条上边框把"这台机器允许什么"与"这次会话授权了
-
  * 什么"分开：两者语义不同（长期 vs 本次），视觉上不该混成一堆。
-
  */
-
 .device-settings {
-
   padding-top: 10px;
-
   border-top: 1px solid var(--border-strong);
-
 }
-
-
 
 .device-settings__switch {
-
   display: flex;
-
   align-items: center;
-
   gap: 8px;
-
   font-size: 12px;
-
 }
-
-
 
 .device-settings__switch-label {
-
   color: var(--fg);
-
 }
-
-
 
 .device-settings__group {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 4px;
-
   margin: 0;
-
   padding: 0;
-
   border: none;
-
 }
-
-
 
 /* `fieldset` 的 `legend` 不参与 flex 布局，这里让它能和别的标题对齐。 */
-
 .device-settings__group > legend {
-
   padding: 0;
-
   margin-bottom: 2px;
-
 }
-
-
 
 .device-settings__option {
-
   display: flex;
-
   flex-wrap: wrap;
-
   align-items: baseline;
-
   gap: 8px;
-
   font-size: 12px;
-
 }
-
-
 
 .device-settings__option-label {
-
   color: var(--fg);
-
 }
-
-
 
 .device-settings__option-hint {
-
   color: var(--fg-dim);
-
   font-size: 11px;
-
 }
-
-
 
 .device-settings__field {
-
   display: flex;
-
   flex-direction: column;
-
   gap: 4px;
-
 }
-
-
 
 .device-settings__numbers {
-
   display: flex;
-
   flex-wrap: wrap;
-
   gap: 12px;
-
 }
-
-
 
 .device-settings__field--number {
-
   min-width: 140px;
-
 }
-
-
 
 .device-settings__textarea,
-
 .device-settings__number {
-
   padding: 6px 8px;
-
   border: 1px solid var(--border-strong);
-
   border-radius: var(--radius-control);
-
   background: var(--bg);
-
   color: var(--fg);
-
   font-family: var(--font-ui);
-
   font-size: 12px;
-
 }
-
-
 
 .device-settings__number {
-
   width: 96px;
-
   font-family: var(--font-mono);
-
 }
-
-
 
 .device-settings__textarea {
-
   resize: vertical;
-
 }
-
-
 
 .device-settings__textarea:focus,
-
 .device-settings__number:focus {
-
   outline: 2px solid var(--focus);
-
   outline-offset: -1px;
-
 }
-
 
