@@ -32,8 +32,8 @@
 |---|---|---|---|
 | 启动台概览 | 四 KPI + 消息曲线 + 平台分布 | 四 KPI（在线/接入/状态/文件）+ Bot 卡 + 宿主指标；**没有消息曲线/平台分布** | P2（平台分布可由 `bot.platform` 真算；消息曲线无计数来源，不造假） |
 | Bot 实例 | 新建/删除/搜索/账号/端口/分组/自启 | 状态筛选 + 启停；无新建/删除/搜索 | **P0**（M1 的 CRUD 一起做） |
-| Bot 详情 | 5 页签 `run/config/chat/plugins/logs` | `overview/capabilities/board/conversations/logs`；缺 config/chat/plugins，多 capabilities/board/conversations | **P0**（config/chat/plugins 随 M1） |
-| Bot 资料 | 每 Bot persona/systemPrompt/模型/知识/工具/权限/接入 | 项目级 persona 7 字段只读；多 Bot 共享；persona 不驱动提示词 | **P0**（M1 核心） |
+| Bot 详情 | 5 页签 `run/config/chat/plugins/logs` | `overview/config/chat/plugins/capabilities/board/conversations/logs`；config/chat/plugins 均已接真实后端，多出的 capabilities/board/conversations 是 hbot 自有真实面 | 已对齐（2026-11-27） |
+| Bot 资料 | 每 Bot persona/systemPrompt/模型/知识/工具/权限/接入 | 每 Bot profile 7 字段可编辑；`persona`/`systemPrompt` 已进入 `ctx.ai` 提示词；模型只覆盖模型名/温度，接入仍是 `bots.json` | P0 剩余：每 Bot 独立 baseUrl/key 未做 |
 | 角色库 | 选角色 → 生成/套用到 Bot | 已能从启动侧进入 `StudioRoleLibrary`；仍写项目级 `persona` | P0 收口（M1 改 per-Bot） |
 | 能力中心 | Agent 工具目录 + 平台能力库 + 插件目录 | 只显示 `hbot.json` 的声明/授权/装配 | P1（M3） |
 | 平台接入 | 9 平台目录 + adapter action/control/events | 3 个生产适配器 + 健康读模型 | P1（M3，先补目录与缺口提示，不伪造 9 个实现） |
