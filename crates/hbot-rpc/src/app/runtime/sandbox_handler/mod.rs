@@ -14,9 +14,10 @@
 //!
 //! * `assembly.rs`：装配参数与能力端口（谁必须被接进来）；
 //! * `compile.rs`：编译与 isolate 生命周期（代码变了怎么办）；
-//! * `hot.rs`：热重载状态机（纯状态转换，不碰 I/O）；
-//! * `message.rs`：入站消息路径（等待认领、恢复、执行、失败落账）；
+//! * `feedback.rs`：日志落表、崩溃记账、回复投递；`hot.rs`：热重载状态机；
+//! * `lifecycle.rs`：启动期 SQL 迁移与生命周期引导；`message.rs`：入站消息路径；
 //! * `tick.rs`：周期路径（定时器、会话等待、作业、webhook 派发）；
+//! * `util.rs`：错误映射、稳定哈希、锁与 isolate 回收；
 //! * `tests.rs`：单元测试。
 //!
 //! ## 三条硬约束
@@ -48,9 +49,12 @@
 
 mod assembly;
 mod compile;
+mod feedback;
 mod hot;
+mod lifecycle;
 mod message;
 mod tick;
+mod util;
 
 pub use assembly::{DeviceAssembly, SandboxCapabilities, SandboxHandlerConfig};
 
@@ -60,20 +64,18 @@ use hot::CrashBudget;
 use hot::HotReload;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hbot_bot::{MessageCtx, OutboundRequest};
-use hbot_code::{CodeError, CompiledProject, Limits};
-use hbot_core::{BotId, Clock, EventSink, HbotError};
-use hbot_store::{NewLog, Store};
-use serde_json::Value;
+use hbot_bot::OutboundRequest;
+use hbot_code::Limits;
+use hbot_core::{BotId, Clock, HbotError};
+use hbot_store::Store;
 use tokio::sync::mpsc;
 
+use crate::app::EventBus;
 use crate::app::debug::DebugRegistry;
 use crate::app::runtime::fingerprint_cache::FingerprintCache;
-use crate::app::{EventBus, store_failed};
-use crate::dto::{Event, LogLevel};
 
 /// 每个 bot 最多几个 isolate（§6.3：默认 2 个 worker）。
 ///
@@ -378,285 +380,6 @@ impl SandboxHandler {
                 ))
             })?
     }
-
-    /// 把 `EventOutcome.logs` 落到日志表并推 `RunLog` 事件。
-    ///
-    /// 日志写失败不改变 handler 结果（回复已经产出），但必须留痕——不许静默吞。
-    pub(super) async fn record_logs(&self, logs: Vec<String>) {
-        if logs.is_empty() {
-            return;
-        }
-        let store = Arc::clone(&self.store);
-        let bot_id = self.bot_id;
-        let at = self.clock.now().unix_millis();
-        // 落库用副本：`lines` 之后还要拿去推 `RunLog`，不能 move 进阻塞任务。
-        let to_write = logs.clone();
-        let written = tokio::task::spawn_blocking(move || {
-            for line in &to_write {
-                store.append_log(NewLog {
-                    bot_id,
-                    level: "info".to_owned(),
-                    line: line.clone(),
-                    at,
-                })?;
-            }
-            Ok::<(), hbot_store::StoreError>(())
-        })
-        .await;
-        match written {
-            Err(error) => tracing::error!(bot = %bot_id, error = %error, "日志写入任务失败"),
-            Ok(Err(error)) => {
-                tracing::error!(bot = %bot_id, error = %store_failed(error), "日志写入失败");
-            }
-            Ok(Ok(())) => {}
-        }
-        let at = self.clock.now();
-        for line in logs {
-            self.events.emit(Event::RunLog {
-                bot_id,
-                level: LogLevel::Info,
-                line,
-                at,
-            });
-        }
-    }
-
-    /// 写一条 `error` 级日志（日志表 + `Event::RunLog`）。
-    ///
-    /// 平台自身的问题（编译失败、崩溃预算封顶）走这里：UI 的日志面板与
-    /// `bot_logs_tail` 读的是同一份数据。写失败只 warn，但 warn 本身不会被吞。
-    pub(super) async fn record_error_line(&self, line: String) {
-        let store = Arc::clone(&self.store);
-        let bot_id = self.bot_id;
-        let at = self.clock.now().unix_millis();
-        let to_write = line.clone();
-        let written = tokio::task::spawn_blocking(move || {
-            store.append_log(NewLog {
-                bot_id,
-                level: "error".to_owned(),
-                line: to_write,
-                at,
-            })
-        })
-        .await;
-        match written {
-            Err(error) => tracing::error!(bot = %bot_id, error = %error, "错误日志写入任务失败"),
-            Ok(Err(error)) => {
-                tracing::error!(bot = %bot_id, error = %store_failed(error), "错误日志写入失败");
-            }
-            Ok(Ok(())) => {}
-        }
-        self.events.emit(Event::RunLog {
-            bot_id,
-            level: LogLevel::Error,
-            line,
-            at: self.clock.now(),
-        });
-    }
-
-    /// 记一次 isolate 崩溃；连续崩溃达到预算时写 error 日志与事件（停止自动重启）。
-    pub(super) async fn record_crash(&self, fingerprint: &str) {
-        let (exhausted, consecutive) = { lock(&self.hot).record_crash(fingerprint) };
-        if exhausted {
-            tracing::error!(
-                bot = %self.bot_id,
-                consecutive,
-                limit = CRASH_BUDGET_LIMIT,
-                "isolate crash budget exhausted; auto-restart disabled"
-            );
-            self.record_error_line(format!(
-                "isolate 连续崩溃 {consecutive} 次（指纹 {fingerprint}）：已停止自动重启，\
-                 请查看日志定位代码问题；改动代码（新指纹）会自动重置预算"
-            ))
-            .await;
-        } else {
-            tracing::warn!(
-                bot = %self.bot_id,
-                consecutive,
-                limit = CRASH_BUDGET_LIMIT,
-                "isolate 崩溃，丢弃后重建"
-            );
-        }
-    }
-
-    /// 把 handler 产出的回复交给 supervisor 的 outbox 通道。
-    ///
-    /// 每条回复都带上触发它的**平台消息 ID**（`AGENTS.md` §4.1 被动回复语义）：
-    /// 缺了它，OneBot 侧无法组 `reply` 段，也就无法计入被动回复配额。
-    pub(super) async fn deliver_replies(
-        &self,
-        ctx: &MessageCtx,
-        replies: Vec<String>,
-    ) -> Result<(), HbotError> {
-        let reply_to = passive_reply_id(ctx);
-        for text in replies {
-            let request = OutboundRequest {
-                conversation: ctx.conversation.clone(),
-                text,
-                reply_to: reply_to.clone(),
-                attachment: None,
-            };
-            self.replies.send(request).await.map_err(|_| {
-                HbotError::internal(format!(
-                    "回复通道已关闭（bot {}）：supervisor 已停止，这条回复没有进入 outbox",
-                    self.bot_id
-                ))
-            })?;
-        }
-        Ok(())
-    }
-
-    /// 执行项目的 `migrations/*.sql`（启动时调一次）。
-    ///
-    /// 这是 SQL 能力**唯一**允许建表结构的路径：运行时 `CREATE` 会被语句闸拒（`HBOT_SQL_DENIED`）。
-    /// 没有 migrations 目录返回 0，不是错误 —— 不用 SQL 的项目本来就没有。
-    ///
-    /// # Errors
-    ///
-    /// 任一条迁移执行失败；失败时整条回滚（见 `BotSqlSchemas::apply_migrations`）。
-    pub fn apply_sql_migrations(&self) -> Result<u32, hbot_core::SqlError> {
-        let Some(backend) = &self.sql else {
-            return Ok(0);
-        };
-        backend.apply_migrations()
-    }
-    /// 跑一次生命周期钩子（`onStart` / `onStop`）。
-    ///
-    /// 缺钩子时**成功返回**：清单里没有「声明生命周期钩子」这一项，所以「没写」是最常见
-    /// 的情况，不该让每次启动都记一条错误。
-    ///
-    /// `onStart` 的失败要由调用方当成启动失败（回滚）；`onStop` 的失败只落一行 error 日志。
-    pub async fn run_lifecycle(
-        &self,
-        phase: hbot_core::LifecyclePhase,
-        reason: Option<hbot_core::StopReason>,
-    ) -> Result<(), HbotError> {
-        // 编译不出来就不跑：`onStart` 是「初始化一份能跑的代码」，现在没有代码可初始化。
-        //
-        // `compiled()` 已经分好了两种情况：有 last-good 就返回上一版（启动继续），
-        // 从没编译成功过才返回 `Err`。后者发生在 `Start` 时必须原样返回 —— 否则
-        // `bot_start` 会报成功、库里写 running，而第一条消息才暴露编译错误
-        // （`AGENTS.md` 坑 24 的「只有从没成功过才真报错」）。`Stop` 不阻断停机，
-        // 失败交给调用方落日志。
-        let (fingerprint, project) = match self.compiled().await {
-            Ok(pair) => pair,
-            Err(error) => {
-                tracing::warn!(
-                    bot = %self.bot_id,
-                    hook = phase.hook_name(),
-                    error = %error,
-                    "编译失败，跳过生命周期钩子"
-                );
-                if matches!(phase, hbot_core::LifecyclePhase::Start) {
-                    return Err(error);
-                }
-                return Ok(());
-            }
-        };
-        // 生命周期钩子不属于任何会话，用固定槽位 0：它每轮只跑一次，落在哪个 isolate
-        // 上都行，但**必须在同一个**上（否则 `onStart` 初始化的东西与 `onStop` 收尾的
-        // 东西会落在两个不同的 isolate 里，而它们不共享任何内存）。
-        let mut guard = self.worker(0, &fingerprint, &project).await?;
-        let Some(worker) = guard.as_mut() else {
-            return Err(HbotError::internal(format!(
-                "isolate 槽位 0 在生命周期钩子派发前被清空（bot {}）",
-                self.bot_id
-            )));
-        };
-        let sandbox = Arc::clone(&worker.sandbox);
-        drop(guard);
-        let dispatched = tokio::task::spawn_blocking(move || {
-            sandbox.dispatch_lifecycle_collecting(phase, reason)
-        })
-        .await
-        .map_err(|error| {
-            HbotError::internal(format!(
-                "生命周期钩子派发任务失败（bot {}）：{error}",
-                self.bot_id
-            ))
-        })?;
-        match dispatched {
-            Ok(outcome) => {
-                lock(&self.hot).record_success();
-                self.note_memory(0, outcome.memory);
-                self.record_logs(outcome.logs).await;
-                Ok(())
-            }
-            Err(failure) => {
-                let mapped = remap_error(&failure.error, &project);
-                self.record_logs(failure.logs).await;
-                self.record_error_line(format!(
-                    "生命周期钩子 `{}` 执行失败：{mapped}",
-                    phase.hook_name()
-                ))
-                .await;
-                Err(mapped)
-            }
-        }
-    }
-}
-
-/// 这条消息的回复应该挂在哪个平台消息 ID 上。
-///
-/// 有平台消息 ID 时才返回 `Some`，否则返回 `None`（降级为**不带引用**的普通回复）。
-/// 两条"`external_id` 不是平台消息 ID"的路：
-///
-/// 1. **调试注入**（`bot_inject`）：不是平台事件，`external_id` 是合成的去重键
-///    （`inject-…`），拿去当 `reply_to` 会被平台拒发。判定依据是注入方写进 payload 的
-///    `injected` 标记（见 `crate::app::handlers::bots::inject`），另有 `inject-` 前缀兜底。
-/// 2. **平台没给 `message_id`**：适配器会用兜底幂等键
-///    `"{user_id}-{time}-{fnv1a64:016x}"` 填 `external_id`
-///    （`hbot_adapters::platforms::onebot::normalize`）。那个键**只是本地的去重键**，
-///    不是 OneBot `message_id`；拿它组 `{"type":"reply","data":{"id":"111-…-…"}}`
-///    发给真网关，整条消息会被判参数非法而**发不出去**（"能回"变"回不出去"），
-///    比"少一个引用"糟得多。所以按形状识别出来就降级为主动回复。
-///
-/// 判别采用**兜底键形状**而不是"必须是纯数字"，因为 `external_id` 不只有 OneBot：
-/// QQ 官方适配器的 `external_id` 是 `ROBOT1.0_…`（非纯数字，见
-/// `hbot_adapters::platforms::qq::normalize`），要求纯数字会把 QQ 的被动回复全打死；
-/// 而本仓库既有断言（`replies_carry_the_platform_message_id`）用的也是 `msg-777`
-/// 这种非数字 id。形状识别同时保住三边：OneBot 真 message_id（i64，纯数字）、
-/// QQ 官方 id（`ROBOT1.0_…`）、兜底键（`数字-数字-16 位十六进制`）。
-fn passive_reply_id(ctx: &MessageCtx) -> Option<String> {
-    let injected = ctx
-        .payload()
-        .get("injected")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if injected {
-        return None;
-    }
-    let external_id = ctx.external_id();
-    if is_synthetic_external_id(external_id) {
-        return None;
-    }
-    Some(external_id.to_owned())
-}
-
-/// `external_id` 是不是"本地合成的去重键"（而不是平台侧的消息 id）。
-///
-/// **形状判据只有一份，在适配器里**：`hbot_adapters::platforms::onebot::
-/// is_synthetic_external_id` 与 `fallback_external_id` 的格式串相邻，改一处必须改另一处
-/// （那边有往返测试 `synthetic_id_judgement_round_trips_the_fallback_format` 钉住）。
-/// 这里只补两件**本层**才知道的合成键，不复制形状判断：
-///
-/// 1. `bot_inject` 的 `inject-…`（正常情况下 payload 里的 `injected` 标记已经拦住，
-///    这里按前缀再兜一次，避免"标记丢了但键明显是合成的"时把合成键发回平台）；
-/// 2. 空串——没有引用目标可言。
-fn is_synthetic_external_id(external_id: &str) -> bool {
-    external_id.trim().is_empty()
-        || external_id.starts_with("inject-")
-        || hbot_adapters::platforms::onebot::is_synthetic_external_id(external_id)
-}
-
-/// 把一个（崩溃的）worker 在阻塞线程里释放。
-///
-/// 必须整包 move 进 `spawn_blocking`：`Worker` 里那个 `Arc<Sandbox>` 的最后一次 drop
-/// 会 join 隔离线程，在 reactor 线程上做会卡住整个运行时。
-async fn release_isolate(worker: Worker) {
-    if let Err(error) = tokio::task::spawn_blocking(move || drop(worker)).await {
-        tracing::error!(error = %error, "崩溃 isolate 回收任务失败");
-    }
 }
 
 impl std::fmt::Debug for SandboxHandler {
@@ -669,131 +392,6 @@ impl std::fmt::Debug for SandboxHandler {
             .field("limits", &self.limits)
             .field("compiles", &self.compile_count())
             .finish_non_exhaustive()
-    }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// 清单里的设备应用白名单（`permissions.device.apps`），已归一化（trim + 小写 + 去重）。
-///
-/// 与 `crate::app::device::DeviceRegistry::declared_apps` **同一份口径**，但这里不能复用：
-/// 那个方法在闸（`AppState` 侧）上，而装沙箱发生在 `spawn_blocking` 里、手上只有项目根。
-///
-/// 读不到清单 / 没写 `device` 段 → 空表。空表在设备后端就是"任何 `input` 目标都不放"
-/// （fail-closed），与 `ctx.device.screen()` 无关（截屏不需要应用白名单）。
-fn device_apps(root: &std::path::Path) -> Vec<String> {
-    let Ok(manifest) = hbot_code::manifest::load(root) else {
-        return Vec::new();
-    };
-    let Some(device) = manifest.permissions.device else {
-        return Vec::new();
-    };
-    let mut out: Vec<String> = Vec::with_capacity(device.apps.len());
-    for app in device.apps {
-        let app = app.trim().to_ascii_lowercase();
-        if app.is_empty() || out.contains(&app) {
-            continue;
-        }
-        out.push(app);
-    }
-    out
-}
-
-/// 清单里声明的定时计划（`capabilities.timer`），读不到就是空表。
-///
-/// 与 [`device_apps`] 同一口径：清单是项目文件，改它除了指纹没有别的信号，所以每次
-/// 起 isolate 时现读一遍。空表 = 没有定时器，tick 循环据此**不编译、不建 isolate**。
-fn declared_schedules(root: &std::path::Path) -> Vec<hbot_core::ScheduleSpec> {
-    let Ok(manifest) = hbot_code::manifest::load(root) else {
-        return Vec::new();
-    };
-    manifest.capabilities.timer().to_vec()
-}
-
-/// 会话 → worker 的稳定映射（FNV-1a，非加密；只要求同会话恒定）。
-fn stable_index(key: &str, modulo: usize) -> usize {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in key.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    if modulo == 0 {
-        0
-    } else {
-        usize::try_from(hash % modulo as u64).unwrap_or(0)
-    }
-}
-
-/// isolate 起不来：没有隔离就不执行代码（§6.3），错误码按原因区分。
-fn sandbox_start_error(error: CodeError) -> HbotError {
-    match error {
-        CodeError::MemoryLimit { .. } | CodeError::Timeout { .. } => {
-            HbotError::invalid(error.to_string())
-        }
-        other => HbotError::internal(other.to_string()),
-    }
-}
-
-/// 这次失败算不算"isolate 崩了"（要计崩溃预算、要丢弃 isolate）。
-///
-/// 只有运行时级的死亡算：超时被中断、内存超限、进程级死亡。用户代码抛异常（`JsException`）
-/// 是**消息级**失败，同一个 isolate 还能继续服务，不该被计进崩溃预算。
-fn is_crash_class(error: &CodeError) -> bool {
-    matches!(
-        error,
-        CodeError::SandboxDead { .. } | CodeError::Timeout { .. } | CodeError::MemoryLimit { .. }
-    )
-}
-
-/// dispatch 期错误 → wire 错误码。
-///
-/// 只做三件事：**超时 → -32004**（可重试的运行时问题）、**进程级死亡 → -32006**、
-/// 其余（语法/JS 异常/内存超限）→ -32002。不要把它们都塞进 internal，否则 UI 分不出
-/// "用户代码写错了"和"平台坏了"。
-fn remap_error(error: &CodeError, project: &CompiledProject) -> HbotError {
-    // 按引用匹配：`JsException` 里的 `stack` 要借用去重映射栈，move 出来会让
-    // `error` 变成部分移动，后面 `error.to_string()` 就用不了了。
-    match error {
-        CodeError::Timeout { .. } => timeout_error(error),
-        CodeError::SandboxDead { .. } => HbotError::internal(error.to_string()),
-        CodeError::JsException {
-            stack: Some(stack), ..
-        } => {
-            let remapped = project.remap_stack(stack);
-            HbotError::invalid(format!("{error}\n{remapped}"))
-        }
-        _ => HbotError::invalid(error.to_string()),
-    }
-}
-
-/// 超时 → `-32004`，**保留 `hbot-code` 的 `HBOT_TIMEOUT` 机器标识**。
-///
-/// 为什么不能只用 `HbotError::timeout("sandbox.dispatch", ms)`：那句的 Display 是
-/// `timeout after 4000ms: sandbox.dispatch`，运维按 `HBOT_TIMEOUT` grep 超时会一条都
-/// 搜不到（真正的原因文案在 `crates/hbot-code/src/error.rs` 的
-/// `CodeError::Timeout`，是 `HBOT_TIMEOUT: handler exceeded the …`）。
-///
-/// 所以把原始的 `CodeError` 文案整段括在操作名后面：
-/// `timeout after 4000ms: sandbox.dispatch (HBOT_TIMEOUT: handler exceeded the 4000 ms
-/// budget and was interrupted)`。这样四处都还能定位：
-/// * `HBOT_TIMEOUT` —— 运维/告警的机器标识（本函数存在的唯一理由）；
-/// * `timeout after` + 毫秒数 —— 老的 grep 与 `crates/hbot-parity` 的用例；
-/// * `sandbox.dispatch` —— 还看得出是 dispatch 阶段的超时，不是编译期。
-///
-/// 文案不在这里重抄：`{error}` 走 `CodeError` 的 Display，那段文字的唯一真源在
-/// `hbot-code`；在这边手写第二份会在对方改措辞时悄悄漂移。
-fn timeout_error(error: &CodeError) -> HbotError {
-    match error {
-        CodeError::Timeout { budget_ms } => HbotError::Timeout {
-            operation: format!("sandbox.dispatch ({error})"),
-            timeout_ms: *budget_ms,
-        },
-        // 只有 `Timeout` 会进来（上面的匹配臂决定）。保守回退成 internal 而不是 panic：
-        // 这条路径在"处理消息失败"的日志链上，辅助函数不该因为将来多一个变体就把
-        // bot 打死。
-        other => HbotError::internal(other.to_string()),
     }
 }
 

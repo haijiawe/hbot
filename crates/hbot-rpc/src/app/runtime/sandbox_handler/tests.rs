@@ -5,15 +5,18 @@
 
 use std::path::{Path, PathBuf};
 
-use hbot_bot::{ConversationRef, HandlerExecutor};
+use hbot_bot::{ConversationRef, HandlerExecutor, MessageCtx};
+use hbot_code::CodeError;
 use hbot_core::{ConversationId, MessageId, Timestamp};
 use hbot_store::{Bot as StoreBot, Project, ProjectId};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use super::util::{is_synthetic_external_id, timeout_error};
 use super::*;
 use crate::app::test_support::TempDir;
+use crate::dto::{Event, LogLevel};
 
 /// 一版能跑的代码（回复 `v1`）。
 const GOOD_V1: &str = "import { defineBot } from 'hbot';\n\

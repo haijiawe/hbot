@@ -13,7 +13,8 @@ use crate::app::debug::sink::BotDebugSink;
 use crate::app::runtime::waits::declared_session;
 use crate::app::store_failed;
 
-use super::{SandboxHandler, is_crash_class, lock, release_isolate, remap_error, stable_index};
+use super::SandboxHandler;
+use super::util::{is_crash_class, lock, release_isolate, remap_error, stable_index};
 
 #[async_trait]
 impl HandlerExecutor for SandboxHandler {

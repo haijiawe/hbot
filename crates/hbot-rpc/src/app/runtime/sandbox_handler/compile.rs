@@ -18,9 +18,8 @@ use crate::app::runtime::send::declared_egress;
 use crate::app::runtime::sql::declared_sql;
 use crate::app::runtime::waits::declared_session;
 
-use super::{
-    CRASH_BUDGET_LIMIT, SandboxHandler, declared_schedules, device_apps, lock, sandbox_start_error,
-};
+use super::util::{declared_schedules, device_apps, lock, sandbox_start_error};
+use super::{CRASH_BUDGET_LIMIT, SandboxHandler};
 
 /// 一个 worker 槽位：指纹一致就复用，不一致说明代码变了，换新 isolate。
 pub(super) struct Worker {
