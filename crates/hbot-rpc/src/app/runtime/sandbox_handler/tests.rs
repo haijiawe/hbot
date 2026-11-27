@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use hbot_bot::ConversationRef;
+use hbot_bot::{ConversationRef, HandlerExecutor};
 use hbot_core::{ConversationId, MessageId, Timestamp};
 use hbot_store::{Bot as StoreBot, Project, ProjectId};
 use serde_json::json;
