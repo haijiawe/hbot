@@ -264,10 +264,11 @@ fn outcome_of(
 /// 用户/审计看到的不该只是一个光秃秃的"可用"（不同 ABI 能申请的权限位不一样）。
 #[cfg(target_os = "linux")]
 fn available_detail(platform: Platform, level: IsolationLevel) -> String {
-    if matches!(platform, Platform::Linux) && level == IsolationLevel::WriteConfinement {
-        if let Some(detail) = confinement::describe() {
-            return detail;
-        }
+    if matches!(platform, Platform::Linux)
+        && level == IsolationLevel::WriteConfinement
+        && let Some(detail) = confinement::describe()
+    {
+        return detail;
     }
     "可用".to_owned()
 }

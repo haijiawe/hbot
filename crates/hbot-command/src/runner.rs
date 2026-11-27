@@ -276,20 +276,19 @@ impl CommandRunner for PlatformRunner {
                 // 而是"这台机器没装上隔离"。必须翻译成 `IsolationUnavailable`（fail-closed）：
                 // 绝不能把它当成一次普通的非零退出交给上层，否则调用方会以为"命令跑过了"。
                 #[cfg(not(windows))]
-                if confinement.is_some() {
-                    if let Some(reason) =
+                if confinement.is_some()
+                    && let Some(reason) =
                         crate::landlock::isolation_failure_reason(status.code(), &stderr)
-                    {
-                        tracing::warn!(
-                            program = %program_path.display(),
-                            %reason,
-                            "子进程未能装载写隔离，按隔离不可用拒绝",
-                        );
-                        return Err(CommandDenied::IsolationUnavailable {
-                            platform: self.platform,
-                            reason,
-                        });
-                    }
+                {
+                    tracing::warn!(
+                        program = %program_path.display(),
+                        %reason,
+                        "子进程未能装载写隔离，按隔离不可用拒绝",
+                    );
+                    return Err(CommandDenied::IsolationUnavailable {
+                        platform: self.platform,
+                        reason,
+                    });
                 }
                 // Linux 的 CPU 上限由 `RLIMIT_CPU` 直接生效：内核到点发 SIGXCPU，进程就此
                 // 退出。**必须**把 `Exited { signal: 24 }` 翻译回 `CpuLimit`，否则调用方只看到
