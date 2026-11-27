@@ -1,10 +1,11 @@
 //! `settings_get` / `settings_set` 的命令层：只做参数分派与阻塞包装。
 //!
-//! 校验、文件保留与安全投影都在 [`crate::app::settings`]；这里不重复规则。
+//! 校验、文件保留与安全投影都在 [`crate::app::services::settings`]；这里不重复规则。
 
 use hbot_core::HbotError;
 
-use crate::app::{AppState, settings};
+use crate::app::AppState;
+use crate::app::services::settings;
 use crate::dto::{Command, HostSettingsPatch, HostSettingsView, Response};
 
 use super::failed;

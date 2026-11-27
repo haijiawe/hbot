@@ -151,10 +151,14 @@ impl Dispatcher {
             Command::InspectionSnapshot | Command::InspectionAlertSet { .. } => {
                 crate::app::handlers::inspection::handle(state, command).await
             }
-            Command::StudioProject => crate::app::releases::project(state).await,
+            Command::StudioProject => crate::app::services::releases::project(state).await,
             Command::StudioSurfaceSet { surface, base_hash } => {
-                crate::app::releases::set_surface(state, surface.to_owned(), base_hash.clone())
-                    .await
+                crate::app::services::releases::set_surface(
+                    state,
+                    surface.to_owned(),
+                    base_hash.clone(),
+                )
+                .await
             }
             Command::PlatformCatalog
             | Command::KnowledgeSearch { .. }
@@ -170,11 +174,13 @@ impl Dispatcher {
             | Command::PluginInvokeTool { .. } => {
                 crate::app::handlers::plugins::handle(state, command).await
             }
-            Command::ReleasePublish => crate::app::releases::publish(state).await,
-            Command::ReleaseList => crate::app::releases::list(state),
-            Command::ReleaseRollback { version } => crate::app::releases::rollback(state, version),
+            Command::ReleasePublish => crate::app::services::releases::publish(state).await,
+            Command::ReleaseList => crate::app::services::releases::list(state),
+            Command::ReleaseRollback { version } => {
+                crate::app::services::releases::rollback(state, version)
+            }
             Command::ReleaseDeploy { version, target } => {
-                crate::app::deploy::deploy(state, version, target).await
+                crate::app::services::deploy::deploy(state, version, target).await
             }
             Command::SettingsGet | Command::SettingsSet { .. } => {
                 crate::app::handlers::settings::handle(state, command).await

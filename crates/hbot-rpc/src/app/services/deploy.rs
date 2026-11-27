@@ -22,8 +22,8 @@ use hbot_core::HbotError;
 use reqwest::Url;
 use serde::Serialize;
 
+use super::releases::{self, ReleaseRecord};
 use crate::app::AppState;
-use crate::app::releases::{self, ReleaseRecord};
 use crate::dto::{DeployResult, Response};
 
 /// 部署协议版本。
