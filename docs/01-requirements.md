@@ -124,7 +124,7 @@
 
 **范围漂移说明（2026-11-27）**：`docs/07-bot-runtime-blueprint.md` 的能力面已扩到 `ctx.kv` / `ctx.history` / `ctx.ai` / `ctx.jobs` / `ctx.session` / `ctx.sql` / `ctx.device` 等，本节 MVP 清单没有逐项回填 —— 实现先于需求文档，属已知文档债；新增能力是否算 MVP 以 `docs/04-implementation-plan.md` 的出口标准为准。
 
-**MVP 验收**（口径：未勾 = 尚无自动化或实测证据；勾选前必须附证据链接）
+**MVP 验收**（口径：未勾 = 尚无自动化或实测证据；勾选前必须附证据链接。逐项证据与缺口见 `docs/17-mvp-acceptance-evidence.md`）
 
 - [ ] Agent 从空项目写出多文件“hello → world”，每个文件改动都有 Diff，可逐块接受/拒绝。
 - [ ] 编辑器可打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局。
