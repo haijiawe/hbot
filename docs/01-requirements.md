@@ -133,7 +133,7 @@
 - [x] 热重载失败时旧版本继续跑。
 - [x] 只读档拒绝写；命令无隔离时拒绝执行。
 - [x] 桌面空闲 RSS 与启动达标（实测数字写入 `docs/spikes/`）。（口径：Private 求和 ≤300 MB、IPC 首次可用 <1500 ms；见 `docs/spikes/S0-memory.md` §7）
-- [ ] Linux `hbot serve` 由 systemd 启停。
+- [x] Linux `hbot serve` 由 systemd 启停。（证据：`docs/17` 第 8 项；2026-11-28 Docker Desktop Ubuntu 24.04 + systemd 容器实跑 `packaging/install.sh`、`systemctl enable --now`、`stop/start/restart`、`healthz`、`systemd-analyze verify`、`logrotate -d` 全通过；裸机/云主机另测）
 
 ---
 

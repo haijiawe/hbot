@@ -6,7 +6,7 @@
 - **部分**：主链路有测试，但验收句里的某个限定词（多文件、断网 30s、跳转定义、自动修复）没有证据。
 - **缺失**：没有实现或没有实测，不拿"代码里有"充数。
 
-> 2026-11-27 晚已按证据把第 1/2/3/5/6/7 项勾入 `docs/01-requirements.md`；2026-11-28 第 4 项真实 NapCat 已登录并完成只读验证，但 100 条/断网/重投仍需测试群授权，故第 4/8 项保留未勾。勾选不改变"有测试 ≠ 已验收"的口径：未勾项必须写明缺什么。
+> 2026-11-27 晚已按证据把第 1/2/3/5/6/7 项勾入 `docs/01-requirements.md`；2026-11-28 第 4 项真实 NapCat 已登录、测试群 6 条真实入站冒烟通过，但 100 条/断网/重投仍需可控发送方，故第 4 项保留未勾；第 8 项已在 Docker Desktop 的 Ubuntu 24.04 + systemd 容器里实跑通过，已勾，裸机/云主机另测。勾选不改变"有测试 ≠ 已验收"的口径：未勾项必须写明缺什么。
 
 ## 总表
 
@@ -19,20 +19,20 @@
 | 5 | 热重载失败时旧版本继续跑 | 通过 | `crates/hbot-rpc/tests/hot_reload_e2e.rs`：`compile_error_keeps_serving_last_good_then_recovers` | 无 |
 | 6 | 只读档拒绝写；命令无隔离时拒绝执行 | 通过 | `crates/hbot-agent/src/gateway.rs`：`read_only_rejects_write_before_approval`、`read_only_denies_run_command_before_approval_and_never_reaches_the_runner` | 无 |
 | 7 | 桌面空闲 RSS 与启动达标（数字写入 `docs/spikes/`） | 通过（口径已定） | `docs/spikes/S0-memory.md` §7（2026-11-27）：release `hbot-desktop.exe`，30 s 采样整棵进程树 **Private 求和 249.0 MB**（243.4–260.4）、WorkingSet 422.5 MB（仅记录）；`startup-probe.ps1 -Runs 7`：窗口 353.3 / 核心 564.6 / **IPC 首次可用 632.8 ms 中位、862.6 ms p95**；headless `hbot serve` 24–38 ms；`docs/adr/0002-agent-in-rust.md` 已把桌面门槛改为 **Private ≤300 MB + IPC <1500 ms** | WorkingSet 不再作为门槛（8 个 WebView2 进程重复计同一份 DLL）；"总 RSS"旧口径正式作废 |
-| 8 | Linux `hbot serve` 由 systemd 启停 | 缺失 | `packaging/systemd/hbot.service`、`packaging/install.sh`、`packaging/logrotate.d/hbot` 存在 | `packaging/README.md` 首段明确：**从未在真实 Linux 主机上跑过**，`systemd-analyze verify` 也没跑过 |
+| 8 | Linux `hbot serve` 由 systemd 启停 | 通过（Docker Ubuntu 24.04 + systemd 容器，2026-11-28） | 用官方 `ubuntu:24.04` 加 `systemd systemd-sysv dbus` 构建 `hbot-systemd-ubuntu:24.04`，`--privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw` 启动，`systemctl is-system-running` = `running`；用 `rust:1.100-bookworm` 容器 `cargo build --release -p hbot-cli`（2m10s）产出 22,025,360 B Linux 二进制；`packaging/install.sh /tmp/hbot` 实跑：创建 `hbot` 用户、`/usr/local/bin/hbot`、`/etc/hbot/hbot.env` 0600、`/etc/systemd/system/hbot.service`、logrotate，`systemctl enable --now hbot` 成功；`systemctl is-active hbot` = `active`，主进程 `hbot serve --bind 127.0.0.1:8787 --data-dir /var/lib/hbot`，日志出现 `{"type":"ready"}`，`curl /healthz` = `{"status":"ok"}`；`systemctl stop` 后 `inactive` 且 8787 拒绝连接，`systemctl start` / `restart` 后均 `active`、healthz 恢复；`systemd-analyze verify` exit 0，`logrotate -d` 配置可读 | 这是 Docker Desktop 的 systemd 容器，不是裸机/云主机；裸机或独立 Linux 主机仍建议按 `packaging/README.md` 从宽松到加固再跑一次；容器内没有真实 QQ/NapCat，只验证 systemd 启停与 healthz |
 
 ## 结论
 
-- **可直接勾**：第 1、2、3、5、6 项。第 1 项按"取消勾选=拒绝该块"的口径已闭环（多文件 E2E + 逐块 UI）；第 2 项跳转定义已用浏览器 F12/右键实测（自研动作 + TS worker + extra lib），重开恢复有组件级测试；第 3 项自动回灌已实现并有定向/全量测试；第 5、6 是自动化测试。
+- **可直接勾**：第 1、2、3、5、6、8 项。第 1 项按"取消勾选=拒绝该块"的口径已闭环（多文件 E2E + 逐块 UI）；第 2 项跳转定义已用浏览器 F12/右键实测（自研动作 + TS worker + extra lib），重开恢复有组件级测试；第 3 项自动回灌已实现并有定向/全量测试；第 5、6 是自动化测试；第 8 项已在 Docker Ubuntu 24.04 + systemd 容器跑通 install.sh / systemctl stop/start/restart / healthz。
 - **真实账号与测试群已通、还差 100 条/断网/重投**：第 4 项。100 条有序、重复投递去重、断网 30s 后按序恢复都有本地可复跑测试；2026-11-28 真实 NapCat 已在云主机登录并通过 `3001` / `get_login_info` / 心跳 / 重连验证，测试群 `927941994` 已通 6 条真实入站（墨白 `6→1`，全部按序收到），但 100 条连续发送需要可控第二账号或自动化发送方，当前未做，避免在测试群刷屏，所以仍不勾。
 - **口径已定并实测达标**：第 7 项。Private 求和 ≤300 MB + 桌面 IPC <1500 ms；实测 249.0 MB / 632.8 ms 中位，headless 24–38 ms。
-- **不能勾**：第 8（部署物从未上真机；本机无 WSL，云主机 PID1 是 `dumb-init`，无法 `systemctl`）。
+- **已容器通过、裸机另测**：第 8 项。Docker Desktop 的 Ubuntu 24.04 + systemd 容器里 `install.sh`、`systemctl enable --now`、`stop/start/restart`、`healthz`、`systemd-analyze verify`、`logrotate -d` 全部实跑通过；这不是裸机/云主机，容器内也没有真实 QQ/NapCat。
 
 ## 建议的下一步（按成本排序）
 
 1. 第 4 项真实账号与测试群已通：测试群 `927941994` 已完成 6 条真实入站冒烟（墨白 `6→1`，全部按序收到）。下一步用第二账号或单独测试群跑 100 条、断网/杀网关 30s、重复投递；只读 lifecycle/心跳与重连已在 2026-11-28 完成。连续发消息前必须先拿到用户对发送方与目标的明确授权，避免在多人测试群刷屏。
 2. 第 2 项已闭环（2026-11-27）：后续若改 Monaco 版本或 `editor-surface.tsx` 的模型生命周期，复跑 `apps/web/src/features/editor/ts-project.test.ts`，并在浏览器 dev 页按一次 F12 / 右键「转到定义」确认没有退回同文件 alias。
-3. 第 8 项需要一台真 Linux（或 CI 的 ubuntu job 里起 systemd 容器），跑 `install.sh` → `systemctl start` → `healthz` → `systemctl stop`；当前只能做 `systemd-analyze verify` 静态检查。
+3. 第 8 项已在 Docker Ubuntu 24.04 + systemd 容器跑通（2026-11-28）：`install.sh` → `systemctl enable --now` → `healthz` → `stop/start/restart` → `systemd-analyze verify` / `logrotate -d`。若要在裸机或云主机上收口，再按 `packaging/README.md` 从宽松到加固跑一遍；容器证据不能替代裸机 systemd 的最终验收。
 4. 第 7 项已闭环，但若后续改动 WebView2 版本或子进程数，按 `docs/spikes/S0-memory.md` §7 的条件复测一次。
 
 ## 相关测试的复跑方式
