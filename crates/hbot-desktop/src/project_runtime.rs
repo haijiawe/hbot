@@ -1020,6 +1020,7 @@ mod tests {
         unsafe { std::env::set_var("HBOT_RUNTIME_BIN", "D:/tmp/hbot-test.exe") };
         assert_eq!(runtime_binary(), PathBuf::from("D:/tmp/hbot-test.exe"));
         match previous {
+            // SAFETY: 同上，把测试前的值写回；仍在同一个串行测试内。
             Some(value) => unsafe { std::env::set_var("HBOT_RUNTIME_BIN", value) },
             None => unsafe { std::env::remove_var("HBOT_RUNTIME_BIN") },
         }

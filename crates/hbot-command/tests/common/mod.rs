@@ -88,6 +88,7 @@ pub fn process_exists(pid: u32) -> bool {
     const SYNCHRONIZE: u32 = 0x0010_0000;
     const WAIT_TIMEOUT: u32 = 0x0000_0102;
 
+    // SAFETY: 声明与 kernel32 的进程查询 API 一致；测试里只做存活探测，句柄配对关闭。
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> *mut c_void;
