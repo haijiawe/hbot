@@ -12,6 +12,7 @@ import {
   type PrefsStorage,
   readPrefs,
   sanitizePrefs,
+  writePrefs,
 } from './layout-prefs'
 
 function storageWith(value: unknown): PrefsStorage {
@@ -68,5 +69,45 @@ describe('prefs version migration', () => {
     const prefs = readPrefs(storageWith('{not json'))
     expect(prefs).toEqual(DEFAULT_WORKSPACE_PREFS)
     expect(storageWith(null).getItem(LAYOUT_STORAGE_KEY)).toBe('null')
+  })
+
+  it('writePrefs → readPrefs 原样带回布局、侧栏面和底部页签（关掉再开）', () => {
+    let raw: string | null = null
+    const storage: PrefsStorage = {
+      getItem: () => raw,
+      setItem: (_key, value) => {
+        raw = value
+      },
+    }
+    writePrefs(
+      {
+        ...DEFAULT_WORKSPACE_PREFS,
+        theme: 'dark',
+        layout: {
+          ...DEFAULT_WORKSPACE_PREFS.layout,
+          sidebarWidth: 312,
+          agentWidth: 468,
+          bottomPanelHeight: 274,
+          sidebarCollapsed: true,
+          agentCollapsed: true,
+        },
+        sidebarView: 'explorer',
+        bottomPanelTab: 'problems',
+        autoReopenLastProject: false,
+      },
+      storage,
+    )
+
+    const restored = readPrefs(storage)
+    expect(restored.version).toBe(PREFS_VERSION)
+    expect(restored.theme).toBe('dark')
+    expect(restored.layout.sidebarWidth).toBe(312)
+    expect(restored.layout.agentWidth).toBe(468)
+    expect(restored.layout.bottomPanelHeight).toBe(274)
+    expect(restored.layout.sidebarCollapsed).toBe(true)
+    expect(restored.layout.agentCollapsed).toBe(true)
+    expect(restored.sidebarView).toBe('explorer')
+    expect(restored.bottomPanelTab).toBe('problems')
+    expect(restored.autoReopenLastProject).toBe(false)
   })
 })
