@@ -27,9 +27,8 @@ use crate::app::runtime::sql::StoreSqlBackend;
 use crate::app::runtime::waits::StoreWaitQueue;
 use crate::dto::{Event, LogLevel, Response};
 
-use super::{
-    RuntimeFacts, bootstrap_bot, load_bot, persist_status, runtime_view, stop_with_reason,
-};
+use super::runtime::{RuntimeFacts, runtime_view};
+use super::{bootstrap_bot, load_bot, persist_status, stop_with_reason};
 
 pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<(), HbotError> {
     let root = state.project_root().ok_or_else(|| {

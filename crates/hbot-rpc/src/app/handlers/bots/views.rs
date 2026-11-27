@@ -17,7 +17,8 @@ use crate::app::runtime::onebot::PLATFORM;
 use crate::app::store_failed;
 use crate::dto::{AdapterView, BotProfileView, BotSummary, Response};
 
-use super::{capabilities_of, live_status, lookup_project};
+use super::lookup_project;
+use super::runtime::{capabilities_of, live_status};
 
 /// 列出当前项目下的 bot 及其状态（UI 启动时用它播种运行态，之后只吃 `bot.status`）。
 ///
