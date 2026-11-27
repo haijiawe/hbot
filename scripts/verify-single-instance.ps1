@@ -47,6 +47,10 @@
     主窗口标题，默认 `hbot`（= `tauri.conf.json` 的 `app.windows[0].title`）。脚本靠它把主窗口
     和单实例插件的辅助窗口（标题 `com.hbot.desktop-siw`，也是可见窗口）区分开。
 
+.PARAMETER SkipWindowCheck
+    无头档：不要求可见主窗口，只验"第二个实例退出 0、没进 setup、第一个仍在、只剩一个进程、
+    回调日志出现"。CI runner 没有可靠前台窗口时用它。
+
 .EXAMPLE
     pwsh -File scripts/verify-single-instance.ps1
 #>
@@ -58,6 +62,7 @@ param(
     [int]$SecondInstanceTimeoutSec = 30,
     [switch]$SkipForegroundCheck,
     [switch]$StrictForeground,
+    [switch]$SkipWindowCheck,
     [switch]$KeepRunning
 )
 
@@ -321,19 +326,26 @@ try {
 
     # 等"主窗口"，不是 MainWindowHandle（那可能是插件的辅助窗口）。
     # 插件窗口（标题 com.hbot.desktop-siw）也是可见的，所以只认标题精确等于 $WindowTitle 的窗口。
+    # -SkipWindowCheck 用于无头 runner：只验单实例语义，不要求可见窗口。
     $windowHandle = [IntPtr]::Zero
     $mainTitle = ''
-    $deadline = (Get-Date).AddSeconds($FirstReadyTimeoutSec)
-    while ((Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 300
-        if ($first.HasExited) { break }
-        $candidate = Get-VisibleWindowHandle $first.Id $WindowTitle
-        if ($candidate -ne [IntPtr]::Zero) {
-            $candidateTitle = Get-WindowTitle $candidate
-            if ($null -ne $candidateTitle -and $candidateTitle -eq $WindowTitle) {
-                $windowHandle = $candidate
-                $mainTitle = $candidateTitle
-                break
+    if ($SkipWindowCheck) {
+        Write-Host '  [SKIP] 按参数要求跳过可见窗口检查（只验单实例锁与回调）' -ForegroundColor Yellow
+        Start-Sleep -Milliseconds 1000
+    }
+    else {
+        $deadline = (Get-Date).AddSeconds($FirstReadyTimeoutSec)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 300
+            if ($first.HasExited) { break }
+            $candidate = Get-VisibleWindowHandle $first.Id $WindowTitle
+            if ($candidate -ne [IntPtr]::Zero) {
+                $candidateTitle = Get-WindowTitle $candidate
+                if ($null -ne $candidateTitle -and $candidateTitle -eq $WindowTitle) {
+                    $windowHandle = $candidate
+                    $mainTitle = $candidateTitle
+                    break
+                }
             }
         }
     }
@@ -343,11 +355,13 @@ try {
         Get-Content -LiteralPath $firstErr -Tail 30 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
         exit 1
     }
-    if (-not (Write-Check '第一个实例建出可见主窗口' ($windowHandle -ne [IntPtr]::Zero) ("hwnd=0x{0:X} 标题='{1}'" -f [int64]$windowHandle, $mainTitle))) {
-        $problems += 'first-no-window'
-    }
-    if (-not (Write-Check '主窗口标题是 hbot' ($null -ne $mainTitle -and $mainTitle -eq $WindowTitle) ("标题='" + $mainTitle + "'（期望 '" + $WindowTitle + "'）"))) {
-        $problems += 'first-window-title'
+    if (-not $SkipWindowCheck) {
+        if (-not (Write-Check '第一个实例建出可见主窗口' ($windowHandle -ne [IntPtr]::Zero) ("hwnd=0x{0:X} 标题='{1}'" -f [int64]$windowHandle, $mainTitle))) {
+            $problems += 'first-no-window'
+        }
+        if (-not (Write-Check '主窗口标题是 hbot' ($null -ne $mainTitle -and $mainTitle -eq $WindowTitle) ("标题='" + $mainTitle + "'（期望 '" + $WindowTitle + "'）"))) {
+            $problems += 'first-window-title'
+        }
     }
 
     # 证据：第一个实例进入 setup 并打了数据目录日志（异步 flush，要等）。
@@ -359,7 +373,7 @@ try {
 
     # --- 3. 先把窗口最小化，作为"是否真的被带到前台"的判别依据 ---------------
     $minimizeChecked = $false
-    if (-not $SkipForegroundCheck) {
+    if (-not $SkipForegroundCheck -and -not $SkipWindowCheck) {
         Write-Step '2. 先把主窗口最小化（稍后看它是否被恢复）'
         $invoked = Invoke-WindowMinimize $windowHandle
         Start-Sleep -Milliseconds 800
@@ -431,7 +445,7 @@ try {
 
     # --- 6. 窗口是否真的被带到前台 ------------------------------------------
     Write-Step '5. 窗口是否被带到前台'
-    if ($SkipForegroundCheck) {
+    if ($SkipForegroundCheck -or $SkipWindowCheck) {
         Write-Host '  [SKIP] 按参数要求跳过了前台窗口检查' -ForegroundColor Yellow
     }
     else {
@@ -491,8 +505,13 @@ finally {
 
 Write-Step '结论'
 if ($problems.Count -eq 0) {
-    Write-Host '全部通过：第二个实例退出码 0 且没进 setup、第一个仍在、只剩一个进程、窗口从最小化被恢复。' -ForegroundColor Green
-    if (-not $SkipForegroundCheck -and -not $StrictForeground) {
+    if ($SkipWindowCheck) {
+        Write-Host '全部通过（无窗口档）：第二个实例退出码 0 且没进 setup、第一个仍在、只剩一个进程；窗口检查已跳过。' -ForegroundColor Green
+    }
+    else {
+        Write-Host '全部通过：第二个实例退出码 0 且没进 setup、第一个仍在、只剩一个进程、窗口从最小化被恢复。' -ForegroundColor Green
+    }
+    if (-not $SkipForegroundCheck -and -not $SkipWindowCheck -and -not $StrictForeground) {
         Write-Host '注意：上面若出现 [WARN]，表示"主窗口是否真的在最前"本次未证实（前台被别的应用占着）——' -ForegroundColor Yellow
         Write-Host '      已证实的是窗口被恢复显示、不是最小化；要硬断言用 -StrictForeground。' -ForegroundColor Yellow
     }

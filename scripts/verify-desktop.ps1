@@ -19,11 +19,18 @@
 .PARAMETER IncludeTray
     追加托盘动作与托盘关闭两条；需要真实可见的桌面会话。
 
+.PARAMETER Headless
+    无头档：autostart / crash-report / single-instance 三条，单实例加 `-SkipWindowCheck`；
+    不跑托盘。CI runner 与远程会话用这一档。
+
 .PARAMETER StrictForeground
     单实例脚本把“主窗口成为前台窗口”当硬断言；默认只报 WARN。
 
 .EXAMPLE
     pwsh -File scripts/verify-desktop.ps1
+
+.EXAMPLE
+    pwsh -File scripts/verify-desktop.ps1 -Headless
 
 .EXAMPLE
     pwsh -File scripts/verify-desktop.ps1 -IncludeTray
@@ -32,6 +39,7 @@
 param(
     [string]$ExePath = '',
     [switch]$IncludeTray,
+    [switch]$Headless,
     [switch]$StrictForeground
 )
 
@@ -52,10 +60,10 @@ $suites = @(
     @{
         Name = 'single-instance'
         Script = 'verify-single-instance.ps1'
-        Args = if ($StrictForeground) { @('-StrictForeground') } else { @('-SkipForegroundCheck') }
+        Args = if ($Headless) { @('-SkipWindowCheck') } elseif ($StrictForeground) { @('-StrictForeground') } else { @('-SkipForegroundCheck') }
     }
 )
-if ($IncludeTray) {
+if ($IncludeTray -and -not $Headless) {
     $suites += @{ Name = 'tray-actions'; Script = 'verify-tray-actions.ps1'; Args = @() }
     $suites += @{ Name = 'tray-close'; Script = 'verify-tray-close.ps1'; Args = @() }
 }
@@ -63,7 +71,13 @@ if ($IncludeTray) {
 Write-Host "桌面验证：$ExePath" -ForegroundColor Cyan
 Write-Host "日志目录：$logRoot"
 Write-Host "套件：$($suites.Name -join ' / ')"
-if (-not $IncludeTray) {
+if ($Headless) {
+    Write-Host '无头档：单实例跳过可见窗口检查，托盘两条不跑。' -ForegroundColor Yellow
+    if ($IncludeTray) {
+        Write-Host '-Headless 与 -IncludeTray 同时给出，按无头档执行。' -ForegroundColor Yellow
+    }
+}
+elseif (-not $IncludeTray) {
     Write-Host '托盘两条未跑（需要可见桌面会话）；要跑加 -IncludeTray。' -ForegroundColor Yellow
 }
 

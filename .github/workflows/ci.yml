@@ -134,6 +134,47 @@ jobs:
             exit 1
           fi
 
+  # ── 桌面验证：PR / 手动跑无头三件套 ───────────────────────────────
+  # 托盘两条必须有可见桌面会话，CI runner 不保证，所以只跑 autostart / crash-report /
+  # single-instance（单实例用 -SkipWindowCheck）。debug 构建是 crash-report 的硬前提：
+  # HBOT_TEST_PANIC_ON_START 只在 debug 下编译。push 到 master 不跑，避免每次提交都多
+  # 一份 debug 编译；PR 与手动 workflow_dispatch 覆盖。
+  desktop-verify:
+    name: desktop verify (windows, headless)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-verify
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: web dist
+        working-directory: apps/web
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+      - name: build desktop (debug)
+        shell: bash
+        run: cargo build -p hbot-desktop
+      - name: desktop verify (headless)
+        shell: pwsh
+        run: |
+          # 只跑无头三件套；托盘两条要可见桌面，留给真机或 PR 附件。
+          ./scripts/verify-desktop.ps1 -ExePath target/debug/hbot-desktop.exe -Headless
+
   # ── 打包：Windows 真出 NSIS 安装包并冒烟 ─────────────────────────────
   # 本仓库的实测口径（docs/spikes/S5-packaging.md）：
   #   安装包 9,582,147 B / 构建 259s（含 3m47s 编译）/ 装完 25.95 MiB /
