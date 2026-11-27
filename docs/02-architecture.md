@@ -1058,6 +1058,6 @@ A 路线（`docs/14-per-bot-process.md`）：**一个项目 = 一个文件夹 = 
 
 `scripts/verify-single-instance.ps1` / `verify-tray-close.ps1` / `verify-autostart.ps1` / `verify-tray-actions.ps1` / `verify-crash-report.ps1` 是真机脚本（起真进程、看真退出码与真日志、读真注册表；自启脚本会备份并还原真实注册表与 `desktop.json`）。**要求 `pwsh` 7**：Windows PowerShell 5.1 的 `Start-Process -RedirectStandardError` 会丢子进程 `.ExitCode`。
 
-统一入口是 `scripts/verify-desktop.ps1`：默认跑 autostart / crash-report / single-instance 三条（单实例加 `-SkipForegroundCheck`，避免无前台会话时假红），`-IncludeTray` 再跑两条托盘脚本，`-Headless` 给 CI 用（单实例加 `-SkipWindowCheck`，不要求可见窗口，也不跑托盘）。每条单独落日志并在最后汇总退出码；本地已用 `target/debug/hbot-desktop.exe` 跑通默认三条与 `-Headless` 三条。CI 的 `desktop-verify` job 只在 PR / `workflow_dispatch` 跑，因为 `crash-report` 的 panic 开关只在 debug 构建生效。
+统一入口是 `scripts/verify-desktop.ps1`：默认跑 autostart / crash-report / single-instance 三条（单实例加 `-SkipForegroundCheck`，避免无前台会话时假红），`-IncludeTray` 再跑两条托盘脚本，`-Headless` 给 CI 用（单实例加 `-SkipWindowCheck`，不要求可见窗口，也不跑托盘）。每条单独落日志并在最后汇总退出码；本地已用 `target/debug/hbot-desktop.exe` 跑通默认三条与 `-Headless` 三条。CI 的 `desktop-verify` job 只在 PR / `workflow_dispatch` 跑，因为 `crash-report` 的 panic 开关只在 debug 构建生效；2026-11-28 已在 GitHub runner 上真实跑通（run `46064362159`，job `140726062218`，三条全 PASS）。
 
 已经验过的：单实例退出码 0 且未进 `setup`、关窗隐藏进程不退、第二次启动恢复窗口、`closeToTray=false` 优雅退出 0、注册表写入/幂等/删除、`desktop.json` 字段、托盘三个菜单 id → 动作派发（show / autostart / quit）、崩溃文件落盘与脱敏、下次启动 stderr 提示、`logs_tail` 读到 `source=agent`/`error` 的崩溃行。**没验过的**（Linux systemd/logrotate、macOS 全部、鼠标真的点中托盘菜单项、崩溃提示在 UI 中的渲染、有真实 bot 时的退出、重启后自启）逐条列在 S6 §9 —— 不要把它们当成已验证。
