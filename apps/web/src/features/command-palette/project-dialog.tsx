@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import '../../styles/command-palette.css'
 import { useFocusTrap } from '../../lib/focus-trap'
 import { errorMessage } from '../../lib/format'
 import { createProject, openProject } from '../../lib/project-actions'

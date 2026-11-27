@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import '../../styles/settings.css'
 import type { DeviceSettings } from '../../generated'
 import { useDeviceStore } from '../../stores/device-store'
 import { DEVICE_SUB_CAPABILITIES } from './grant-dialog'

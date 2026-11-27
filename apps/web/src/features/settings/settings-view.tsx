@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import '../../styles/settings.css'
 
 import type { HostSettingsPatch, HostSettingsView } from '../../lib/ipc'
 import { getHostSettings, setHostSettings } from '../../lib/hub-api'

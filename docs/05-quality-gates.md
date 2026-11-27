@@ -94,7 +94,7 @@ pnpm -C apps/web build           # 产物能构建
 | UI 首屏 | < 1 s | 本地构建，中端机 |
 | 初始 JS（gzip） | < 1.5 MB | 构建报告 |
 | 首屏 JS（入口 + 首屏依赖） | ≤ 430 kB raw / ≤ 140 kB gzip / 入口单块 ≤ 350 kB | `node apps/web/scripts/check-budget.mjs`（2026-11-27 实测 427,803 B / 136,992 B / 343,847 B）。R-06 的 gzip ≤ 130 kB 目标尚未达成 |
-| 首屏 CSS | ≤ 85 kB | 同上（2026-11-27 实测 80,701 B）。页面样式拆到 `hub-pages.css` 随懒加载页面加载；R-06 的 60 kB 目标仍未达成 |
+| 首屏 CSS | ≤ 60 kB | 同上（2026-11-27 实测 58,374 B，达到 R-06 目标）。页面样式按功能段拆到 `hub-pages.css` / `settings.css` / `debug.css` / `tryrun.css` / `replay.css` / `command-palette.css`，随懒加载入口加载 |
 | 入站 → 入队 p95 | < 10 ms | 注入 10k 条 |
 | handler p95（本地无网络） | < 20 ms | 固定脚本 |
 | 本地回复 p95 | < 50 ms | 端到端（mock 平台） |

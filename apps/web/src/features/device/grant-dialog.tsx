@@ -14,6 +14,7 @@
  */
 
 import { useRef, useState } from 'react'
+import '../../styles/command-palette.css'
 import { useFocusTrap } from '../../lib/focus-trap'
 import { useDeviceStore } from '../../stores/device-store'
 
