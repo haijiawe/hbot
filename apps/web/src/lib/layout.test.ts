@@ -7,10 +7,12 @@
 
 import { describe, expect, it } from 'vitest'
 import {
+  ACTIVITY_BAR_WIDTH,
   AGENT_MIN_WIDTH,
   BOTDECK_HEADER_HEIGHT,
   BOTDECK_STATUS_BAR_HEIGHT,
   DEFAULT_LAYOUT,
+  DIVIDER_SIZE,
   EDITOR_MIN_WIDTH,
   freeWidthForPanels,
   resolveBotDeckLayout,
@@ -37,10 +39,14 @@ describe('EDITOR_MIN_WIDTH', () => {
   })
 
   it('freeWidthForPanels 扣掉活动栏、编辑区下限与两条分隔线', () => {
-    // 两侧都显示：48（活动栏）+ 320（编辑区）+ 5 + 5（两条分隔线）
-    expect(freeWidthForPanels(960, true)).toBe(960 - 48 - 320 - 5 - 5)
+    // 两侧都显示：活动栏 + 编辑区下限 + 两条分隔线。
+    expect(freeWidthForPanels(960, true)).toBe(
+      960 - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH - DIVIDER_SIZE - DIVIDER_SIZE,
+    )
     // 侧栏折叠时它那条分隔线不画，也就不能占宽度。
-    expect(freeWidthForPanels(960, false)).toBe(960 - 48 - 320 - 5)
+    expect(freeWidthForPanels(960, false)).toBe(
+      960 - ACTIVITY_BAR_WIDTH - EDITOR_MIN_WIDTH - DIVIDER_SIZE,
+    )
   })
 })
 
