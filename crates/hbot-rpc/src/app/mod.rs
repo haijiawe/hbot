@@ -72,6 +72,8 @@ pub struct AppState {
     data_dir: PathBuf,
     /// 宿主设置端口。生产是 `<data_dir>/agent.json` 的落盘实现；测试可注入假实现。
     settings: Arc<dyn services::settings::SettingsStore>,
+    /// 知识检索/评测端口。生产直接读项目内文本文件；测试可注入固定命中。
+    knowledge: Arc<dyn services::knowledge::KnowledgeService>,
     /// 启动时显式绑定的项目根（`hbot serve --project` 设置）。
     ///
     /// `None` 表示未绑定，`project_open` 可以自由切换（桌面壳就是这种形态：切项目
@@ -246,6 +248,7 @@ impl AppState {
         let state = Self {
             data_dir,
             settings,
+            knowledge: Arc::new(services::knowledge::FileKnowledgeService),
             bound_project: RwLock::new(None),
             store,
             workspace: RwLock::new(None),
@@ -310,6 +313,21 @@ impl AppState {
         settings: Arc<dyn services::settings::SettingsStore>,
     ) -> Self {
         self.settings = settings;
+        self
+    }
+
+    /// 知识检索/评测端口。
+    pub(crate) fn knowledge(&self) -> Arc<dyn services::knowledge::KnowledgeService> {
+        Arc::clone(&self.knowledge)
+    }
+
+    /// 换掉知识检索/评测端口（仅测试装配使用）。
+    #[cfg(test)]
+    pub(crate) fn with_knowledge(
+        mut self,
+        knowledge: Arc<dyn services::knowledge::KnowledgeService>,
+    ) -> Self {
+        self.knowledge = knowledge;
         self
     }
 
