@@ -313,8 +313,8 @@ impl ToolGateway {
     /// 装配能力声明端口：网关第一步（`Capability`）用它判断"项目清单有没有
     /// 声明这个工具要的设备能力"。
     ///
-    /// 不装配时的行为是**按需拒绝**，不是全拒：不需要能力的工具（今天除
-    /// `read_screen` 以外的全部）照常执行；需要能力的工具会以"没有装配能力
+    /// 不装配时的行为是**按需拒绝**，不是全拒：不需要能力的工具照常执行；
+    /// 设备工具（`read_screen` / `operate_screen`）会以"没有装配能力
     /// 声明端口"拒绝。这样旧调用方（网关自测、非 Agent 场景）不会因为多了
     /// 一步就全体失灵，而真正要能力的那条路仍然 fail-closed。
     #[must_use]
@@ -435,8 +435,7 @@ impl ToolGateway {
         //    让下一步 `ToolExists` 报那个更准确的错。
         //
         //    与 `PathRealpath` / `Approval` 同一约定：**只在适用时才进轨迹**。
-        //    不要求能力的工具（今天除 `read_screen` 以外的全部）不会凭空多出
-        //    一步，既有测试与审计读法都不用改。
+        //    不要求能力的工具不会凭空多出一步，既有测试与审计读法都不用改。
         if let Some(tool) = self.registry.get(&call.name) {
             let required = tool.required_capabilities();
             if !required.is_empty() {

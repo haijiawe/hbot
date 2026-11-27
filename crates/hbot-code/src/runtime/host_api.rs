@@ -10,7 +10,7 @@
 //! | `reply(text)` | `(unknown) => void` | [`HostOutput::replies`] |
 //! | `sleep(ms)` | `(number) => Promise<void>` | `tokio::time::sleep` |
 //! | `http.get(url, options?)` | `(string, object?) => Promise<{status, body, headers}>` | [`crate::http::HttpConfig`] |
-//! | `device.*` | eight methods, all `Promise`-returning | [`crate::device`] |
+//! | `device.*` | fourteen methods, all `Promise`-returning | [`crate::device`] |
 //! | `kv.*` | five methods, all `Promise`-returning | [`crate::state`] |
 //! | `history(n)` | `(number?) => Promise<HistoryEntry[]>` | [`crate::state`] |
 //! | `ai.complete(options)` | `(object) => Promise<{text, promptTokens, completionTokens, model}>` | [`crate::ai`] |
@@ -548,8 +548,26 @@ export const device = {
   click(x, y, button) {
     return host.device.click(x, y, button);
   },
+  move(x, y) {
+    return host.device.move(x, y);
+  },
+  mouseDown(button) {
+    return host.device.mouseDown(button);
+  },
+  mouseUp(button) {
+    return host.device.mouseUp(button);
+  },
+  scroll(notches) {
+    return host.device.scroll(notches);
+  },
   key(text) {
     return host.device.key(text);
+  },
+  keyDown(key) {
+    return host.device.keyDown(key);
+  },
+  keyUp(key) {
+    return host.device.keyUp(key);
   },
   keyCombo(keys) {
     return host.device.keyCombo(keys);

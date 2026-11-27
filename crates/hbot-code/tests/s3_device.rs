@@ -9,8 +9,10 @@
 //! reproducible by a caller.
 //!
 //! The seven numbered cases ①–⑦ are the acceptance list; ⑧ covers the remaining
-//! methods so "every method is tested" is not an untested claim, and ⑨–⑭ were
-//! added together with the eighth method (`ocr`).
+//! methods so "every method is tested" is not an untested claim, ⑨–⑭ were
+//! added together with the eighth method (`ocr`), and ⑧b covers the six
+//! low-level input methods added in 2026-11-28 (move / mouseDown / mouseUp /
+//! scroll / keyDown / keyUp).
 //!
 //! ⑨–⑫ also pin the one property that is *not* about plumbing: the OCR text is
 //! **untrusted external content** (it is whatever is on the screen). The tests
@@ -785,6 +787,55 @@ export default defineBot({
     );
     assert_eq!(recorder.clipboard(), vec![ClipboardOp::Read]);
     assert_eq!(recorder.backend_calls(), 3, "两次输入 + 一次读剪贴板");
+}
+
+// ---------------------------------------------------------------------------
+// ⑧b 低层动作：move / mouseDown / mouseUp / scroll / keyDown / keyUp
+// ---------------------------------------------------------------------------
+
+#[test]
+fn low_level_mouse_and_key_actions_forward_verbatim() {
+    let source = r#"
+import { defineBot } from 'hbot';
+
+export default defineBot({
+  async onMessage(ctx) {
+    await ctx.device.move(10.6, 20.4);
+    await ctx.device.mouseDown('right');
+    await ctx.device.mouseUp();
+    await ctx.device.scroll(-3);
+    await ctx.device.keyDown('w');
+    await ctx.device.keyUp('w');
+    ctx.log('held');
+  },
+});
+"#;
+    let (_project, sandbox) = sandbox("low-level", source, HttpConfig::deny_all());
+    let recorder = assemble(&sandbox, Verdict::Allow);
+
+    let outcome = dispatch(&sandbox).expect("应成功");
+    assert_eq!(outcome.logs, vec!["held".to_owned()]);
+    assert_eq!(
+        recorder.actions(),
+        vec![
+            InputAction::Move { x: 11, y: 20 },
+            InputAction::MouseDown {
+                button: hbot_core::MouseButton::Right,
+            },
+            InputAction::MouseUp {
+                button: hbot_core::MouseButton::Left,
+            },
+            InputAction::Scroll { notches: -3 },
+            InputAction::KeyDown {
+                key: "w".to_owned(),
+            },
+            InputAction::KeyUp {
+                key: "w".to_owned(),
+            },
+        ],
+        "六个低层动作必须逐个、原样传给后端"
+    );
+    assert_eq!(recorder.backend_calls(), 6);
 }
 
 // ---------------------------------------------------------------------------

@@ -31,7 +31,7 @@
 | 桌面 | Tauri 2（同进程链接核心） |
 | UI | React 19 + TypeScript 7 + Vite 8 + Monaco + Zustand 5；CSS 变量主题（无 Tailwind） |
 | 契约 | Rust DTO → `ts-rs` 生成 TS |
-| Agent | Rust：循环、工具、审批、上下文、预算 |
+| Agent | Rust：循环、工具、审批、上下文、预算；可选设备工具 `read_screen`（OCR）、`operate_screen`（带目标进程的点击/移动/按下抬起/滚轮/输入/组合键/单键按住释放）、`read_log_tail`（日志尾部）；bot 代码侧同一套低层动作在 `ctx.device` |
 | LLM | OpenAI 兼容 + Anthropic（`reqwest` + SSE） |
 | Bot | Rust supervisor，每会话串行队列，持久化 inbound/outbound |
 | 平台 | OneBot 11 + 通用 Webhook 优先，适配器 SDK 扩展到其他平台 |

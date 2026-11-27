@@ -558,6 +558,32 @@ impl DeviceRegistry {
     /// 的答案是"当前项目里**任意**一条"。这不构成放宽 —— 撤销、到期、改窄 `device.json`
     /// 都会立刻让这个答案变成拒绝，而每个工具调用都会重问一遍（不缓存、不快照）。
     pub(crate) fn authorize_tool(&self, capability: DeviceCapability) -> Result<(), DeviceError> {
+        self.authorize_tool_impl(capability, None)
+    }
+
+    /// 带目标进程的 Agent 工具授权。
+    ///
+    /// 只有 `input` 允许走这条路径；目标必须同时命中 live 会话的 `allowed_apps`
+    /// 与宿主设置的上限。这样 Agent 能操作某个已授权应用，但仍不能"往当前焦点里打"。
+    pub(crate) fn authorize_tool_target(
+        &self,
+        capability: DeviceCapability,
+        process: &str,
+    ) -> Result<(), DeviceError> {
+        let process = process.trim();
+        if process.is_empty() || process.contains('/') || process.contains('\\') {
+            return Err(DeviceError::AppNotAllowed {
+                process: "<invalid>".to_owned(),
+            });
+        }
+        self.authorize_tool_impl(capability, Some(process))
+    }
+
+    fn authorize_tool_impl(
+        &self,
+        capability: DeviceCapability,
+        target: Option<&str>,
+    ) -> Result<(), DeviceError> {
         let settings = self.settings();
         if !settings.enabled {
             return Err(DeviceError::NotEnabled {
@@ -572,16 +598,30 @@ impl DeviceRegistry {
                 toggle: "device.capabilities".to_owned(),
             });
         }
-        // 没有目标的能力才允许 Agent 直接要：`input`/`window` 必须先指定窗口，
-        // 那是"操作某个应用"，不是"看一眼屏幕"。与 `authorize` 里 `DeviceTarget::None`
-        // 那条判据同一个理由（BotCode 路径的分类，这里按工具路径再判一次）。
-        if !matches!(
-            capability,
-            DeviceCapability::Screen | DeviceCapability::Ocr | DeviceCapability::Clipboard
-        ) {
-            return Err(DeviceError::AppNotAllowed {
-                process: "<none>".to_owned(),
-            });
+        // 没有目标的能力才允许 Agent 直接要；`input` 必须带目标进程，
+        // 否则就是"往当前焦点里打"，不是"操作某个应用"。
+        match target {
+            None if matches!(
+                capability,
+                DeviceCapability::Screen | DeviceCapability::Ocr | DeviceCapability::Clipboard
+            ) => {}
+            None => {
+                return Err(DeviceError::AppNotAllowed {
+                    process: "<none>".to_owned(),
+                });
+            }
+            Some(process) if capability == DeviceCapability::Input => {
+                if !host_ceiling_allows(&settings.allowed_apps, process) {
+                    return Err(DeviceError::AppNotAllowed {
+                        process: process.to_owned(),
+                    });
+                }
+            }
+            Some(process) => {
+                return Err(DeviceError::AppNotAllowed {
+                    process: process.to_owned(),
+                });
+            }
         }
 
         let now = self.clock.now();
@@ -589,21 +629,33 @@ impl DeviceRegistry {
         // （`device_audit` 外键指 `bots.id`），而"这条 Agent 调用是按谁的授权放行的"
         // 恰好是有用的记录 —— 比编一个空值更诚实。按 `BotId` 排序取第一条，
         // 让同一次调用的审计在多次运行间稳定。
-        let granted_by = {
+        let (granted_by, saw_capability_session) = {
             let sessions = self.sessions_read();
-            let mut candidates: Vec<_> = sessions
-                .iter()
-                .filter(|(_, session)| {
-                    session.state.is_live()
-                        && session.sub.contains(&capability)
-                        && now < session.deadline
-                })
-                .map(|(bot_id, _)| *bot_id)
-                .collect();
+            let mut candidates = Vec::new();
+            let mut saw_capability_session = false;
+            for (bot_id, session) in sessions.iter() {
+                if !session.state.is_live()
+                    || !session.sub.contains(&capability)
+                    || now >= session.deadline
+                {
+                    continue;
+                }
+                saw_capability_session = true;
+                if target.is_some_and(|process| !session.allows_process(process)) {
+                    continue;
+                }
+                candidates.push(*bot_id);
+            }
             candidates.sort();
-            candidates.first().copied()
+            (candidates.first().copied(), saw_capability_session)
         };
         let Some(bot_id) = granted_by else {
+            // 有会话、但目标不在它的白名单里：报"应用不允许"，别让用户去重开授权。
+            if let Some(process) = target.filter(|_| saw_capability_session) {
+                return Err(DeviceError::AppNotAllowed {
+                    process: process.to_owned(),
+                });
+            }
             return Err(DeviceError::NotGranted { capability });
         };
 
@@ -622,13 +674,13 @@ impl DeviceRegistry {
             }
         }
 
-        // 审计记 actor=`agent_tool`、目标为空：这条路径没有应用白名单可比。
+        // 审计记 actor=`agent_tool`；有目标时记进程名，没有目标时为空。
         append_audit(
             &self.store,
             &bot_id,
             DeviceActor::AgentTool,
             capability.as_str(),
-            None,
+            target,
             "ok",
             now,
         );
@@ -1837,8 +1889,9 @@ mod tests {
     }
 
     #[test]
-    fn agent_tools_never_get_input_or_window_even_with_a_session() {
-        // `input`/`window` 必须有窗口目标；Agent 侧没有 target，所以一律拒。
+    fn agent_input_needs_one_whitelisted_target_and_windows_stay_closed() {
+        // `input` 放开的是"带目标进程"的路径：空目标、多个目标、白名单外的目标
+        // 都必须拒绝；窗口枚举仍然不对 Agent 开放。
         let fixture = Fixture::new(
             "agent-input",
             true,
@@ -1857,18 +1910,30 @@ mod tests {
             )
             .expect("grant");
 
-        let error = backend
-            .input(
-                &InputAction::Text {
-                    text: "hi".to_owned(),
-                },
-                &[],
-            )
-            .expect_err("Agent 侧不得注入输入");
+        let text = InputAction::Text {
+            text: "hi".to_owned(),
+        };
+        let error = backend.input(&text, &[]).expect_err("没有目标必须拒绝");
         assert_eq!(error.code(), "HBOT_DEVICE_APP_NOT_ALLOWED");
+
+        let error = backend
+            .input(&text, &["game.exe".to_owned(), "other.exe".to_owned()])
+            .expect_err("多个目标必须拒绝");
+        assert_eq!(error.code(), "HBOT_DEVICE_APP_NOT_ALLOWED");
+
+        let error = backend
+            .input(&text, &["other.exe".to_owned()])
+            .expect_err("白名单外的目标必须拒绝");
+        assert_eq!(error.code(), "HBOT_DEVICE_APP_NOT_ALLOWED");
+
+        backend
+            .input(&text, &["game.exe".to_owned()])
+            .expect("带白名单目标应放行");
+        assert_eq!(counting.calls(), 1);
+
         let error = backend.windows().expect_err("Agent 侧不得枚举窗口");
         assert_eq!(error.code(), "HBOT_DEVICE_APP_NOT_ALLOWED");
-        assert_eq!(counting.calls(), 0);
+        assert_eq!(counting.calls(), 1, "被拒的窗口枚举不许碰到真后端");
     }
 
     #[test]

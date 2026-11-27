@@ -28,12 +28,16 @@ use crate::provider::ToolSpec;
 pub mod device;
 pub mod fs;
 pub mod http;
+pub mod input;
+pub mod log;
 pub mod search;
 pub mod shell;
 
 pub use device::ReadScreenTool;
 pub use fs::{CreateDirTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool};
 pub use http::HttpFetchTool;
+pub use input::OperateScreenTool;
+pub use log::ReadLogTailTool;
 pub use search::SearchTool;
 pub use shell::RunCommandTool;
 
@@ -297,11 +301,13 @@ impl ToolRegistry {
         registry.register(Arc::new(SearchTool));
         registry.register(Arc::new(RunCommandTool::new()));
         registry.register(Arc::new(HttpFetchTool));
-        // 第 9 个工具，也是唯一一个需要设备能力的：它要项目清单声明 `ocr`
+        // 第 9 个工具，也是设备工具组的入口：`read_screen` 要项目清单声明 `ocr`
         // （网关的 `Capability` 步判），并且每次调用都要审批（`Risk::External`）。
-        // 前 8 个工具都不需要能力，登记时不必写 `required_capabilities`——
-        // 但新增工具时请先想一次"它要不要能力"，别默认按"不要"处理。
+        // `operate_screen` 要声明 `input`，而且必须带目标进程；`read_log_tail`
+        // 是外部日志，按 `Risk::External` 审批。前 8 个工具都不需要能力。
         registry.register(Arc::new(ReadScreenTool));
+        registry.register(Arc::new(OperateScreenTool));
+        registry.register(Arc::new(ReadLogTailTool));
         registry
     }
 

@@ -1,6 +1,6 @@
 //! `ctx.device.*` 的宿主实现（`docs/09-device-capability.md` §5）。
 //!
-//! 八个子能力一条流水线，顺序在 [`crate::device::gate`] 里（**唯一**一份）：
+//! 十四个方法一条流水线，顺序在 [`crate::device::gate`] 里（**唯一**一份）：
 //! 沙箱档 → 是否装配 → 机器人身份 → 清单/设置/会话 → 后端调用。这里只做三件事：
 //!
 //! 1. 把 JS 参数解析成 `hbot_core` 的请求类型（**先**过闸，再解析参数：见下）；
@@ -11,7 +11,7 @@
 //!
 //! 参数解析会读 `options.maxBytes`、`keys[i]` 这些调用方给的东西，也就有可能
 //! 用错误信息把"你这个能力到底有没有"漏出去；更实际的是 `read-only` 档必须
-//! **一个字节都不碰**（`docs/09` §4 的顺序表）。所以八条通路都是同一个形状：
+//! **一个字节都不碰**（`docs/09` §4 的顺序表）。所以十四个方法都是同一个形状：
 //!
 //! ```text
 //! 同步：authorize(...)  →  Err(message) 直接进 reject 分支
@@ -71,7 +71,13 @@ pub(crate) const DEVICE_BINDING_KEYS: &[&str] = &[
     "screen",
     "windows",
     "click",
+    "move",
+    "mouseDown",
+    "mouseUp",
+    "scroll",
     "key",
+    "keyDown",
+    "keyUp",
     "keyCombo",
     "clipboardRead",
     "clipboardWrite",
@@ -211,15 +217,7 @@ pub(crate) fn install<'js>(
                 // （`docs/09` §4 的顺序表）。
                 let granted = grant(&device, mode, DeviceCapability::Input, &deadline);
                 let action = click_action(x, y, button.0.as_ref());
-                async move {
-                    let (granted, action) = match (granted, action) {
-                        (Ok(granted), Ok(action)) => (granted, action),
-                        (Err(message), _) | (_, Err(message)) => {
-                            return DeviceReply::Done(Err(message));
-                        }
-                    };
-                    DeviceReply::Done(send_input(granted, action).await)
-                }
+                async move { input_reply(granted, action).await }
             }),
         )
         .and_then(|function| function.with_name("click"))
@@ -234,18 +232,104 @@ pub(crate) fn install<'js>(
             Async(move |text: Value<'js>| {
                 let granted = grant(&device, mode, DeviceCapability::Input, &deadline);
                 let action = text_action(&text);
-                async move {
-                    let (granted, action) = match (granted, action) {
-                        (Ok(granted), Ok(action)) => (granted, action),
-                        (Err(message), _) | (_, Err(message)) => {
-                            return DeviceReply::Done(Err(message));
-                        }
-                    };
-                    DeviceReply::Done(send_input(granted, action).await)
-                }
+                async move { input_reply(granted, action).await }
             }),
         )
         .and_then(|function| function.with_name("key"))
+        .map_err(super::js_error)?
+    };
+
+    let move_mouse = {
+        let device = Arc::clone(device);
+        let deadline = Arc::clone(deadline);
+        Function::new(
+            ctx.clone(),
+            Async(move |x: f64, y: f64| {
+                let granted = grant(&device, mode, DeviceCapability::Input, &deadline);
+                let action = move_action(x, y);
+                async move { input_reply(granted, action).await }
+            }),
+        )
+        .and_then(|function| function.with_name("move"))
+        .map_err(super::js_error)?
+    };
+
+    let mouse_down = {
+        let device = Arc::clone(device);
+        let deadline = Arc::clone(deadline);
+        Function::new(
+            ctx.clone(),
+            Async(move |button: Opt<Value<'js>>| {
+                let granted = grant(&device, mode, DeviceCapability::Input, &deadline);
+                let action = button_action(button.0.as_ref(), "mouseDown", |button| {
+                    InputAction::MouseDown { button }
+                });
+                async move { input_reply(granted, action).await }
+            }),
+        )
+        .and_then(|function| function.with_name("mouseDown"))
+        .map_err(super::js_error)?
+    };
+
+    let mouse_up = {
+        let device = Arc::clone(device);
+        let deadline = Arc::clone(deadline);
+        Function::new(
+            ctx.clone(),
+            Async(move |button: Opt<Value<'js>>| {
+                let granted = grant(&device, mode, DeviceCapability::Input, &deadline);
+                let action = button_action(button.0.as_ref(), "mouseUp", |button| {
+                    InputAction::MouseUp { button }
+                });
+                async move { input_reply(granted, action).await }
+            }),
+        )
+        .and_then(|function| function.with_name("mouseUp"))
+        .map_err(super::js_error)?
+    };
+
+    let scroll = {
+        let device = Arc::clone(device);
+        let deadline = Arc::clone(deadline);
+        Function::new(
+            ctx.clone(),
+            Async(move |notches: f64| {
+                let granted = grant(&device, mode, DeviceCapability::Input, &deadline);
+                let action = scroll_action(notches);
+                async move { input_reply(granted, action).await }
+            }),
+        )
+        .and_then(|function| function.with_name("scroll"))
+        .map_err(super::js_error)?
+    };
+
+    let key_down = {
+        let device = Arc::clone(device);
+        let deadline = Arc::clone(deadline);
+        Function::new(
+            ctx.clone(),
+            Async(move |key: Value<'js>| {
+                let granted = grant(&device, mode, DeviceCapability::Input, &deadline);
+                let action = key_action(&key, "keyDown", |key| InputAction::KeyDown { key });
+                async move { input_reply(granted, action).await }
+            }),
+        )
+        .and_then(|function| function.with_name("keyDown"))
+        .map_err(super::js_error)?
+    };
+
+    let key_up = {
+        let device = Arc::clone(device);
+        let deadline = Arc::clone(deadline);
+        Function::new(
+            ctx.clone(),
+            Async(move |key: Value<'js>| {
+                let granted = grant(&device, mode, DeviceCapability::Input, &deadline);
+                let action = key_action(&key, "keyUp", |key| InputAction::KeyUp { key });
+                async move { input_reply(granted, action).await }
+            }),
+        )
+        .and_then(|function| function.with_name("keyUp"))
         .map_err(super::js_error)?
     };
 
@@ -332,13 +416,19 @@ pub(crate) fn install<'js>(
 
     let ocr = install_ocr(ctx, device, mode, deadline)?;
 
-    // 名字与函数成对写在一处，`crate::dts` 的漂移测试直接扫这张表：八个键
+    // 名字与函数成对写在一处，`crate::dts` 的漂移测试直接扫这张表：十四个键
     // 少一个、多一个、或与 `DEVICE_BINDING_KEYS` 不一致都会红。
     let entries: [(&str, Function<'js>); DEVICE_BINDING_KEYS.len()] = [
         ("screen", screen),
         ("windows", windows),
         ("click", click),
+        ("move", move_mouse),
+        ("mouseDown", mouse_down),
+        ("mouseUp", mouse_up),
+        ("scroll", scroll),
         ("key", key),
+        ("keyDown", key_down),
+        ("keyUp", key_up),
         ("keyCombo", key_combo),
         ("clipboardRead", clipboard_read),
         ("clipboardWrite", clipboard_write),
@@ -455,7 +545,19 @@ struct Granted {
     budget: Duration,
 }
 
-/// `Input` 三条通路的公共尾巴：同一个 `spawn_blocking` + 超时 + 白名单传递。
+/// 一次输入动作的公共返回值：闸/参数失败或后端失败都进 `DeviceReply::Done`。
+async fn input_reply(
+    granted: Result<Granted, String>,
+    action: Result<InputAction, String>,
+) -> DeviceReply {
+    let (granted, action) = match (granted, action) {
+        (Ok(granted), Ok(action)) => (granted, action),
+        (Err(message), _) | (_, Err(message)) => return DeviceReply::Done(Err(message)),
+    };
+    DeviceReply::Done(send_input(granted, action).await)
+}
+
+/// `Input` 九条通路的公共尾巴：同一个 `spawn_blocking` + 超时 + 白名单传递。
 async fn send_input(granted: Granted, action: InputAction) -> Result<(), String> {
     // 白名单是**闸已经批过**的那份（`DeviceBackend::input` 的文档），后端只拿它
     // 做最后一道前台比对；空 = 一个都不允许，后端据此 fail-closed。
@@ -645,21 +747,76 @@ fn click_action(x: f64, y: f64, button: Option<&Value<'_>>) -> Result<InputActio
     })
 }
 
+/// 读 `move(x, y)`。
+fn move_action(x: f64, y: f64) -> Result<InputAction, String> {
+    Ok(InputAction::Move {
+        x: coordinate_for(x, "x", "move(x, y)")?,
+        y: coordinate_for(y, "y", "move(x, y)")?,
+    })
+}
+
+/// 读 `mouseDown(button?)` / `mouseUp(button?)`。
+fn button_action<F>(button: Option<&Value<'_>>, call: &str, make: F) -> Result<InputAction, String>
+where
+    F: FnOnce(MouseButton) -> InputAction,
+{
+    Ok(make(parse_button_for(button, call)?))
+}
+
+/// 读 `scroll(notches)`：格数，正数向上、负数向下，0 与越界拒绝。
+fn scroll_action(notches: f64) -> Result<InputAction, String> {
+    if !notches.is_finite() || notches.fract() != 0.0 {
+        return Err(failed("scroll(notches): notches 必须是整数"));
+    }
+    if notches == 0.0 || notches.abs() > 20.0 {
+        return Err(failed("scroll(notches): notches 必须是 -20..=-1 或 1..=20"));
+    }
+    Ok(InputAction::Scroll {
+        notches: notches as i32,
+    })
+}
+
+/// 读 `keyDown(key)` / `keyUp(key)`。
+fn key_action<F>(value: &Value<'_>, call: &str, make: F) -> Result<InputAction, String>
+where
+    F: FnOnce(String) -> InputAction,
+{
+    let Some(key) = value.as_string().and_then(|string| string.to_string().ok()) else {
+        return Err(failed(&format!("{call}(key): key 必须是字符串")));
+    };
+    if key.is_empty() || key.len() > MAX_KEY_BYTES {
+        return Err(failed(&format!(
+            "{call}(key): key 必须是 1..={MAX_KEY_BYTES} 字节的非空字符串"
+        )));
+    }
+    Ok(make(key))
+}
+
 /// 坐标：有限浮点 → 四舍五入的 `i32`。负数是合法的（多显示器在主屏左侧，
 /// `docs/09` §6.4），只拦 NaN / 无穷 / 溢出。
 fn coordinate(value: f64, axis: &str) -> Result<i32, String> {
+    coordinate_for(value, axis, "click(x, y)")
+}
+
+/// [`coordinate`] 的调用名参数化版本，错误文案里带上真正的方法名。
+fn coordinate_for(value: f64, axis: &str, call: &str) -> Result<i32, String> {
     if !value.is_finite() {
-        return Err(failed(&format!("click(x, y): {axis} 必须是有限数字")));
+        return Err(failed(&format!("{call}: {axis} 必须是有限数字")));
     }
     let rounded = value.round();
     if rounded < f64::from(i32::MIN) || rounded > f64::from(i32::MAX) {
-        return Err(failed(&format!("click(x, y): {axis} 超出坐标范围")));
+        return Err(failed(&format!("{call}: {axis} 超出坐标范围")));
     }
     Ok(rounded as i32)
 }
 
 /// 读 `click` 的第三个参数；缺省是左键。
 fn parse_button(value: Option<&Value<'_>>) -> Result<MouseButton, String> {
+    parse_button_for(value, "click(x, y, button)")
+}
+
+/// [`parse_button`] 的调用名参数化版本，错误文案里带上真正的方法名。
+fn parse_button_for(value: Option<&Value<'_>>, call: &str) -> Result<MouseButton, String> {
     let Some(value) = value else {
         return Ok(MouseButton::Left);
     };
@@ -667,16 +824,16 @@ fn parse_button(value: Option<&Value<'_>>) -> Result<MouseButton, String> {
         return Ok(MouseButton::Left);
     }
     let Some(text) = value.as_string().and_then(|string| string.to_string().ok()) else {
-        return Err(failed("click(x, y, button): button 必须是字符串"));
+        return Err(failed(&format!("{call}: button 必须是字符串")));
     };
     match text.as_str() {
         "left" => Ok(MouseButton::Left),
         "right" => Ok(MouseButton::Right),
         "middle" => Ok(MouseButton::Middle),
         // 不回显 `text`：它是调用方给的任意字符串，没有回显的价值。
-        _ => Err(failed(
-            "click(x, y, button): button 只能是 left / right / middle",
-        )),
+        _ => Err(failed(&format!(
+            "{call}: button 只能是 left / right / middle"
+        ))),
     }
 }
 
@@ -743,9 +900,9 @@ fn write_clipboard_op(value: &Value<'_>) -> Result<ClipboardOp, String> {
     Ok(ClipboardOp::Write { text })
 }
 
-/// 八条通路共用的返回值：`Ok` 转成 JS 值，`Err` 转成 reject。
+/// 十四个方法共用的返回值：`Ok` 转成 JS 值，`Err` 转成 reject。
 ///
-/// 一个枚举而不是八个 `IntoJs` 实现：错误路径只有一条，和 `http.get` 的
+/// 一个枚举而不是十四个 `IntoJs` 实现：错误路径只有一条，和 `http.get` 的
 /// [`super::host_api`] 里 `HttpOutcome` 同一个形状。
 enum DeviceReply {
     Screen(Result<ScreenFrame, String>),
@@ -878,6 +1035,53 @@ mod tests {
         assert!(coordinate(1e20, "y").is_err());
     }
 
+    #[test]
+    fn coordinate_errors_use_the_real_method_name() {
+        let message = move_action(f64::NAN, 10.0).expect_err("NaN 必须拒");
+        assert!(
+            message.starts_with("HBOT_DEVICE_FAILED: move(x, y): "),
+            "{message}"
+        );
+        assert!(
+            !message.contains("click(x, y)"),
+            "不许把 move 说成 click：{message}"
+        );
+    }
+
+    #[test]
+    fn scroll_rejects_zero_fractional_and_out_of_range_notches() {
+        assert_eq!(
+            scroll_action(3.0).expect("3 格合法"),
+            InputAction::Scroll { notches: 3 }
+        );
+        assert_eq!(
+            scroll_action(-2.0).expect("-2 格合法"),
+            InputAction::Scroll { notches: -2 }
+        );
+        for bad in [0.0, 1.5, 20.1, -20.1, f64::NAN, f64::INFINITY] {
+            assert!(scroll_action(bad).is_err(), "{bad} 必须拒");
+        }
+    }
+
+    #[test]
+    fn low_level_button_default_is_left_for_down_and_up() {
+        assert_eq!(
+            button_action(None, "mouseDown", |button| InputAction::MouseDown {
+                button
+            })
+            .expect("缺省左键"),
+            InputAction::MouseDown {
+                button: MouseButton::Left
+            }
+        );
+        assert_eq!(
+            button_action(None, "mouseUp", |button| InputAction::MouseUp { button })
+                .expect("缺省左键"),
+            InputAction::MouseUp {
+                button: MouseButton::Left
+            }
+        );
+    }
     #[test]
     fn parameter_errors_carry_the_device_prefix_not_the_http_one() {
         let message = failed("key(text): text 必须是字符串");

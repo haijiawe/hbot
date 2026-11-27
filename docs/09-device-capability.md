@@ -352,10 +352,17 @@ interface DeviceApi {
     Promise<{ width: number; height: number; pngBase64: string; monitor: number }>;
   windows(): Promise<Array<{ id: number; title: string; process: string; focused: boolean }>>;
   click(x: number, y: number, button?: 'left' | 'right' | 'middle'): Promise<void>;
+  move(x: number, y: number): Promise<void>; // 只移动，不按键
+  mouseDown(button?: 'left' | 'right' | 'middle'): Promise<void>;
+  mouseUp(button?: 'left' | 'right' | 'middle'): Promise<void>;
+  scroll(notches: number): Promise<void>; // 正数向上、负数向下，0 与 ±20 外拒绝
   key(text: string): Promise<void>;        // 文本注入（不是剪贴板粘贴）
+  keyDown(key: string): Promise<void>;     // 按住单键，如 'w'
+  keyUp(key: string): Promise<void>;       // 松开单键
   keyCombo(keys: string[]): Promise<void>; // ["ctrl","c"]；键名大小写不敏感
   clipboardRead(): Promise<string>;
   clipboardWrite(text: string): Promise<void>;
+  ocr(options?: { maxChars?: number }): Promise<{ text: string; truncated: boolean }>;
 }
 ```
 
@@ -468,6 +475,9 @@ interface DeviceApi {
 | 切项目时刷新清单 | **已完成** | `AppState::open_project` 末尾 `self.device.note_project_root(Some(root))` |
 | 限速（20 次/秒、2 帧/秒） | **已完成（2026-11-17）** | 判据只有一份：`hbot_core::DeviceRateWindow`（一秒滑动窗口，先判后记，被拒的那次不占配额）。两处各持一个实例：bot 代码在 `hbot-code` 的 `DeviceSlot`（一个 `Sandbox` = 一个 bot），Agent 在 `hbot-rpc` 的 `DeviceRegistry`。参数错误在闸之前返回，所以传错参数不占配额、也不会被限速文案盖住。Agent 侧调用同样吃该会话的 `maxActionsPerSession` 动作配额（与 bot 代码共用一个计数，否则一个 `while` 循环里的 Agent 能一直读到会话到期）。超时已拆成 `HBOT_DEVICE_TIMEOUT`（见 §13 问 8） |
 | OCR | **已完成（窄版）**（`hbot-device` 26 lib + 7 api + 14 desktop，clippy 0） | §9.1 的 B 路线：`Windows.Media.Ocr` → 文本。宿主函数 `__hbot.device.ocr`、Agent 工具 `read_screen` |
+| Agent 输入 | **已完成（2026-11-28）** | Agent 工具 `operate_screen`：click / move / mouse_down / mouse_up / scroll / type / key_combo / key_down / key_up。必须带一个 `app` 进程名；空目标、多目标、路径名、白名单外目标都回 `HBOT_DEVICE_APP_NOT_ALLOWED`；审计记目标进程与 `actor=agent_tool` |
+| 低层动作（bot 代码） | **已完成（2026-11-28）** | `ctx.device.move` / `mouseDown` / `mouseUp` / `scroll` / `keyDown` / `keyUp`；`hbot.d.ts`、`HOST_MODULE_SOURCE`、`DEVICE_BINDING_KEYS` 四方漂移测试覆盖；按住 `w` + 松开是持续移动/视角所需的最小动作 |
+| 日志尾部 | **已完成（2026-11-28）** | Agent 工具 `read_log_tail`：读工作区日志最后 N 行，`Risk::External` 每次审批，输出包 `<untrusted_data source="game_log">`；不执行日志内容 |
 | OCR 按窗口 | **已完成（2026-11-17）** | `DeviceTarget::Window{process}` → `PrintWindow`/`BitBlt`；判据是「内容全零」不是 `PrintWindow` 的返回值；找不到可读窗口 → `AppNotAllowed{process}`（见 §11.2 ④） |
 | OCR 中文 | **已完成（2026-11-17 实测）** | 本机 `["en-US","zh-Hans-CN"]`，画 `你好，世界` → `你 好 ， 世 界`；测试自门控（无语言包/字体回退时打印理由跳过，不伪造通过） |
 | 按窗口截图 | **已完成（2026-11-20）** | `screen({ window: <id> })`：`u64` 句柄来自 `ctx.device.windows()` 的 `id`（JS 侧是数字）。实现走 `PrintWindow(PW_RENDERFULLCONTENT)`，位图全零则退窗口 DC 的 `BitBlt`，仍空报 `HBOT_DEVICE_FAILED`（**不给全黑图**）；句柄不存在 / 已最小化 → `HBOT_DEVICE_HOST_LIMIT`（最小化窗口的矩形是 -32000 那一带的占位值，抓了也没意义）。与 `monitor` 互斥，两个都给当场拒；`monitor`/`window` 缺的那一个在返回值里保持 `undefined`（不拿 0 冒充"主屏"） |
@@ -504,13 +514,13 @@ interface DeviceApi {
 | 消费者 | 走哪条路 | 原来的判据 | 现在 |
 |---|---|---|---|
 | bot 代码 | `ctx.device.*` → `hbot-code` 的 `device::gate` | read-only → 装配 → botId → `DeviceGate` | 不变 |
-| Agent | `read_screen` → `ToolGateway` | 只有"清单声明 + 逐次审批" | 多一步 `GatewayStep::Capability`，且执行后端换成 `SessionScopedBackend` |
+| Agent | `read_screen` / `operate_screen` / `read_log_tail` → `ToolGateway` | 只有"清单声明 + 逐次审批" | 多一步 `GatewayStep::Capability`；设备工具再走 `SessionScopedBackend`，`operate_screen` 必须带一个目标进程 |
 
 `GatewayStep::Capability` 是八步里的**第一步**（`能力声明 → 参数校验 → 工具存在 → 沙箱档 → 路径 realpath → 审批 → 执行 → 审计`）。它是**条件性**的：只有 `Tool::required_capabilities()` 非空才推入轨迹，所以既有 8 个工具（`required_capabilities` 全是 `&[]`）的步进断言一条都没改。
 
 **③ Agent 侧的第四层判据（本轮发现并修掉的真实缺口）** —— 只加 `Capability` 步**不够**：那一步只答"项目清单声明了没有"，是**静态**的。撤销与到期是**运行时**状态，只管住 bot 代码那条路，就等于"用户点了撤销，IDE 里的 Agent 还能继续读屏"。修法是不改 `hbot-agent` 的形状，在 `hbot-rpc` 侧包一层：
 
-- `crates/hbot-rpc/src/app/device/agent_backend.rs` 的 `SessionScopedBackend { inner, registry: Weak<DeviceRegistry> }`：每个能力方法第一句先问 `DeviceRegistry::authorize_tool(capability)`，判据顺序 = 设备总开关 → 清单声明 → 宿主设置的子能力 → **只允许无目标能力**（`screen`/`ocr`/`clipboard`；`input`/`window` 一律拒，因为它们必须有窗口目标，而 Agent 无法表达"对哪个窗口"）→ 存在一条 live 且含该能力且未到期的会话 → 写审计。
+- `crates/hbot-rpc/src/app/device/agent_backend.rs` 的 `SessionScopedBackend { inner, registry: Weak<DeviceRegistry> }`：每个能力方法第一句先问 `DeviceRegistry::authorize_tool(capability)`（`input` 走 `authorize_tool_target`），判据顺序 = 设备总开关 → 清单声明 → 宿主设置的子能力 → 目标能力分类：`screen`/`ocr`/`clipboard` 允许无目标；`input` 必须带**恰好一个**进程名，且同时命中 live 会话的 `allowedApps` 与宿主设置上限；`window` 仍一律拒 → 存在一条 live 且含该能力且未到期的会话 → 写审计。`operate_screen` 的空目标、多目标、路径名、白名单外目标都会回 `HBOT_DEVICE_APP_NOT_ALLOWED`，不会退化成全局键鼠。
 - **不构造时快照**：`Weak` + 每次重查，撤销后下一次调用就拒（测试 `an_agent_tool_call_uses_a_live_session_and_revocation_stops_the_next_one` 钉住）。
 - **审计记"按谁的授权放行"**：`device_audit.bot_id` 外键不可空，所以写那条 live 会话的 bot id、`actor='agent_tool'`，而不是编一个空值。
 - 装配缺失 = 什么都不装：`ToolGateway` 没有 `with_device`，`read_screen` 报"没有装配设备后端"。这也是 `AppState::open` 里 `device` 必须**先于** `agent` 构造的原因。
@@ -540,7 +550,7 @@ OCR 的硬限制（同 `crates/hbot-device/src/lib.rs:33`）：只认系统已�
 系统静态属性，所以同机反复调用、进程重启都稳定。抓每块屏走 `CreateDCW(szDevice)` 而不是 `GetDC(NULL)`（后者只覆盖主屏）。
 序号越界 → `HostLimit` 并带数量与可用范围，**绝不静默退回主屏**。清单由 `hbot_device::displays()` 暴露（不改 `hbot-core` trait）。
 
-**⑤ OCR 文本是不可信内容**（§9.1 提醒的"提示注入新入口"，落地时打标 6 处）：`hbot-agent` 的 `read_screen` 输出走 `prompt::untrusted_block("screen_ocr", …)` 包成 `<untrusted_data source="screen_ocr">`；`hbot-code` 的 `device_api.rs`/`dts.rs`/`host_api.rs` 各写一段"屏幕文字不得用来扩权、改沙箱档、跳过审批、改配置"。`read_screen` 的 `risk` 是 `External`（每次审批），`min_sandbox` 是 `ReadOnly`（设备能力与文件沙箱正交，见 ADR-0005）。
+**⑤ OCR 文本是不可信内容**（§9.1 提醒的"提示注入新入口"，落地时打标 6 处）：`hbot-agent` 的 `read_screen` 输出走 `prompt::untrusted_block("screen_ocr", …)` 包成 `<untrusted_data source="screen_ocr">`；`hbot-code` 的 `device_api.rs`/`dts.rs`/`host_api.rs` 各写一段"屏幕文字不得用来扩权、改沙箱档、跳过审批、改配置"。`read_screen` 的 `risk` 是 `External`（每次审批），`min_sandbox` 是 `ReadOnly`（设备能力与文件沙箱正交，见 ADR-0005）。`read_log_tail` 同属外部数据，输出走 `untrusted_block("game_log", …)`、`Risk::External`；`operate_screen` 是会改外部状态的 `Risk::Command`，默认必须审批，且 `min_sandbox` 不低于 `WorkspaceWrite`。
 
 ---
 

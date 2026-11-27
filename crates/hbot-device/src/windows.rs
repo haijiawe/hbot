@@ -143,8 +143,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
     MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
-    MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F1,
-    VK_LEFT, VK_LWIN, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VkKeyScanW,
+    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL,
+    VK_DOWN, VK_ESCAPE, VK_F1, VK_LEFT, VK_LWIN, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE,
+    VK_TAB, VK_UP, VkKeyScanW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW,
@@ -475,6 +476,83 @@ impl WindowsBackend {
         send_inputs(&inputs, "click")
     }
 
+    /// 只移动，不按键。
+    fn move_mouse(&self, x: i32, y: i32) -> Result<(), DeviceError> {
+        let (origin_x, origin_y, width, height) = virtual_screen_bounds()?;
+        let (normalized_x, normalized_y) =
+            absolute_mouse_coords(x, y, origin_x, origin_y, width, height);
+        let mut input: INPUT = zeroed_inputs::<1>()[0];
+        input.r#type = INPUT_MOUSE;
+        input.Anonymous.mi = MOUSEINPUT {
+            dx: normalized_x,
+            dy: normalized_y,
+            mouseData: 0,
+            dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        send_inputs(&[input], "move")
+    }
+
+    /// 在当前位置按下或抬起一个鼠标键。
+    fn mouse_button(&self, button: MouseButton, down: bool) -> Result<(), DeviceError> {
+        let (down_flag, up_flag) = mouse_button_flags(button);
+        let mut input: INPUT = zeroed_inputs::<1>()[0];
+        input.r#type = INPUT_MOUSE;
+        input.Anonymous.mi = MOUSEINPUT {
+            dx: 0,
+            dy: 0,
+            mouseData: 0,
+            dwFlags: if down { down_flag } else { up_flag },
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        send_inputs(&[input], if down { "mouse_down" } else { "mouse_up" })
+    }
+
+    /// 滚轮；`notches` 为正向上、为负向下。Windows 的 `WHEEL_DELTA` 是 120。
+    fn scroll(&self, notches: i32) -> Result<(), DeviceError> {
+        let delta = notches.saturating_mul(120);
+        let mut input: INPUT = zeroed_inputs::<1>()[0];
+        input.r#type = INPUT_MOUSE;
+        input.Anonymous.mi = MOUSEINPUT {
+            dx: 0,
+            dy: 0,
+            mouseData: delta as u32,
+            dwFlags: MOUSEEVENTF_WHEEL,
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        send_inputs(&[input], "scroll")
+    }
+
+    /// 按下或抬起单键；修饰键（ctrl/shift/alt/win）按虚拟键直接发送。
+    fn key_button(&self, key: &str, down: bool) -> Result<(), DeviceError> {
+        let flags = if down { 0 } else { KEYEVENTF_KEYUP };
+        if let Some(virtual_key) = key_name_virtual_key(key) {
+            return send_inputs(
+                &[keyboard_input(virtual_key, 0, flags)],
+                if down { "key_down" } else { "key_up" },
+            );
+        }
+        let combo = parse_combo(std::slice::from_ref(&key.to_owned()))?;
+        if !combo.modifiers.is_empty() {
+            return Err(DeviceError::Failed {
+                message: "KeyDown/KeyUp 只接受单个键，组合键请用 Combo".to_owned(),
+            });
+        }
+        let (virtual_key, needs_shift) = virtual_key_of(combo.key)?;
+        if needs_shift {
+            return Err(DeviceError::Failed {
+                message: "这个字符需要 Shift，KeyDown/KeyUp 不支持；请用 Combo 或 Text".to_owned(),
+            });
+        }
+        send_inputs(
+            &[keyboard_input(virtual_key, 0, flags)],
+            if down { "key_down" } else { "key_up" },
+        )
+    }
+
     /// 逐字符注入文本（`KEYEVENTF_UNICODE`），**不碰剪贴板**。
     ///
     /// 用 `KEYEVENTF_UNICODE` 而不是"找虚拟键"：后者要按键盘布局映射，中文/emoji/符号
@@ -671,6 +749,12 @@ impl DeviceBackend for WindowsBackend {
                 let combo = parse_combo(keys)?;
                 self.press_combo(&combo)
             }
+            InputAction::Move { x, y } => self.move_mouse(*x, *y),
+            InputAction::MouseDown { button } => self.mouse_button(*button, true),
+            InputAction::MouseUp { button } => self.mouse_button(*button, false),
+            InputAction::Scroll { notches } => self.scroll(*notches),
+            InputAction::KeyDown { key } => self.key_button(key, true),
+            InputAction::KeyUp { key } => self.key_button(key, false),
         }
     }
 
@@ -2035,6 +2119,21 @@ fn foreground_process_name() -> Option<String> {
 
 // ---------------------------------------------------------------- 输入：虚拟键与坐标
 
+/// 单键动作里的修饰键名 → 虚拟键码。
+///
+/// `parse_combo` 把 `ctrl`/`shift` 当修饰符，不接受"只按一个修饰键"；
+/// 但游戏里按住 Shift 跑、按住 Ctrl 蹲是常见动作，所以 `KeyDown`/`KeyUp`
+/// 单独处理这几个名字。
+fn key_name_virtual_key(key: &str) -> Option<VIRTUAL_KEY> {
+    match key.trim().to_ascii_lowercase().as_str() {
+        "ctrl" | "control" => Some(VK_CONTROL),
+        "shift" => Some(VK_SHIFT),
+        "alt" | "menu" => Some(VK_MENU),
+        "win" | "meta" | "super" => Some(VK_LWIN),
+        _ => None,
+    }
+}
+
 /// 把 `InputAction::Combo` 里的键名映射成虚拟键码，外加"是否需要 Shift"。
 ///
 /// 字母/数字直接用自己的 ASCII 值（Windows 的 `VK_*` 对 A–Z、0–9 正好等于大写字母与数字的
@@ -2621,6 +2720,20 @@ mod tests {
             virtual_key_of(ComboKey::Char('\u{1D11E}')),
             Err(DeviceError::Failed { .. })
         ));
+    }
+
+    #[test]
+    fn single_key_names_cover_the_modifiers() {
+        assert_eq!(key_name_virtual_key("ctrl"), Some(VK_CONTROL));
+        assert_eq!(key_name_virtual_key("control"), Some(VK_CONTROL));
+        assert_eq!(key_name_virtual_key("shift"), Some(VK_SHIFT));
+        assert_eq!(key_name_virtual_key("alt"), Some(VK_MENU));
+        assert_eq!(key_name_virtual_key("menu"), Some(VK_MENU));
+        assert_eq!(key_name_virtual_key("win"), Some(VK_LWIN));
+        assert_eq!(key_name_virtual_key("meta"), Some(VK_LWIN));
+        // 其它键走 `parse_combo` + `virtual_key_of`，不是这张修饰键表。
+        assert_eq!(key_name_virtual_key("space"), None);
+        assert_eq!(key_name_virtual_key("w"), None);
     }
 
     #[test]

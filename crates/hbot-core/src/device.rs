@@ -402,6 +402,38 @@ pub enum InputAction {
         /// 依次按下的键名。
         keys: Vec<String>,
     },
+    /// 只移动鼠标，不按键。
+    Move {
+        /// 绝对 X（物理像素）。
+        x: i32,
+        /// 绝对 Y（物理像素）。
+        y: i32,
+    },
+    /// 在当前位置按下鼠标键（不移动）。
+    MouseDown {
+        /// 哪个键。
+        button: MouseButton,
+    },
+    /// 在当前位置抬起鼠标键（不移动）。
+    MouseUp {
+        /// 哪个键。
+        button: MouseButton,
+    },
+    /// 滚轮；正数向上、负数向下，单位是“格”（后端按系统刻度换算）。
+    Scroll {
+        /// 滚动格数。
+        notches: i32,
+    },
+    /// 按下单键（不抬起）。键名与 [`InputAction::Combo`] 的键名同一套。
+    KeyDown {
+        /// 键名，如 `w`、`space`、`shift`。
+        key: String,
+    },
+    /// 抬起单键。
+    KeyUp {
+        /// 键名，如 `w`、`space`、`shift`。
+        key: String,
+    },
 }
 
 /// 剪贴板操作。
