@@ -7,6 +7,7 @@ use hbot_core::ProjectId;
 use hbot_store::{BOT_STATUS_RUNNING, NewAgentLog};
 
 use crate::app::test_support::{async_temp_state_with_project, temp_state};
+use crate::dto::{BotPersona, BotProfileConfig};
 
 const AT: i64 = 1_700_000_000_000;
 

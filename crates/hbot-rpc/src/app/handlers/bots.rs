@@ -31,7 +31,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hbot_bot::{AdapterHealth, BotSnapshot, ConversationRef, InjectOutcome, PlatformEvent};
-use hbot_code::manifest::{self, MANIFEST_FILE, Persona};
+use hbot_code::manifest::{self, MANIFEST_FILE};
 use hbot_core::{BotId, BotStatus, ConversationId, EventSink, HbotError, Timestamp};
 use hbot_store::{BOT_STATUS_DEGRADED, BOT_STATUS_ERROR, BOT_STATUS_STOPPED, Bot, Project};
 use serde_json::json;
@@ -44,13 +44,18 @@ use crate::app::runtime::onebot::PLATFORM;
 use crate::app::runtime::{conversation_kind_from_str, conversation_kind_str};
 use crate::app::store_failed;
 
+mod config;
 mod start;
 
+use config::{
+    bot_create, bot_delete, bot_persona_set, bot_process_mode_set, bot_process_model,
+    bot_profile_set, bot_update,
+};
 use start::start_inner;
 
 use crate::dto::{
-    AdapterView, BotConnectionInput, BotPersona, BotProfileConfig, BotProfileView, BotRuntimeView,
-    BotSummary, Command, ConversationSummary, Event, JobView, LogLevel, Response, RunLog, WaitView,
+    AdapterView, BotProfileView, BotRuntimeView, BotSummary, Command, ConversationSummary, Event,
+    JobView, LogLevel, Response, RunLog, WaitView,
 };
 
 /// `bot_inject` 伪造的发送者 id。
@@ -592,263 +597,6 @@ pub async fn bot_profile(state: &AppState, bot_id: BotId) -> Response {
         Err(error) => failed(HbotError::internal(format!(
             "序列化 BotProfileView 失败：{error}"
         ))),
-    }
-}
-
-/// 对 `bots.json` 做一次“读 → 改 → 原子写”；`baseHash` 非空时拒绝覆盖外部改动。
-async fn write_bots<F>(
-    state: &AppState,
-    base_hash: Option<String>,
-    mutate: F,
-) -> Result<(), HbotError>
-where
-    F: FnOnce(&mut serde_json::Value) -> Result<(), HbotError> + Send + 'static,
-{
-    let Some(root) = state.project_root() else {
-        return Err(HbotError::invalid(
-            "没有打开的项目：Bot 配置要写进当前项目的 bots.json",
-        ));
-    };
-    let workspace = state.workspace()?;
-    state
-        .blocking(move || {
-            let mut doc = bots_doc::read_doc(&root)?;
-            mutate(&mut doc)?;
-            let text = bots_doc::serialize_doc(&doc)?;
-            workspace.write_file(Path::new(BOTS_FILE), &text, base_hash.as_deref())?;
-            Ok(())
-        })
-        .await
-}
-
-/// `bot_process_model`：读项目进程策略与当前承载范围。
-pub async fn bot_process_model(state: &AppState) -> Response {
-    let Some(root) = state.project_root() else {
-        return failed(HbotError::invalid(
-            "没有打开的项目：进程模式写在当前项目的 bots.json",
-        ));
-    };
-    let doc = match state.blocking(move || bots_doc::read_doc(&root)).await {
-        Ok(doc) => doc,
-        Err(error) => return failed(error),
-    };
-    process_view(state, &doc).map_or_else(failed, |view| super::ok_data(&view))
-}
-
-/// `bot_process_mode_set`：写 `processMode`，再回读同一份视图。
-pub async fn bot_process_mode_set(
-    state: &AppState,
-    mode: String,
-    base_hash: Option<String>,
-) -> Response {
-    if !state.bots().running().is_empty() {
-        return failed(HbotError::conflict(
-            "先停止所有 Bot 再切进程模式：模式决定 runtime 进程形状，不做在线迁移",
-        ));
-    }
-    let write_mode = mode.clone();
-    let result = write_bots(state, base_hash, move |doc| {
-        bots_doc::set_process_mode(doc, &write_mode)
-    })
-    .await;
-    match result {
-        Ok(()) => bot_process_model(state).await,
-        Err(error) => failed(error),
-    }
-}
-
-fn process_view(
-    state: &AppState,
-    doc: &serde_json::Value,
-) -> Result<crate::dto::BotProcessView, HbotError> {
-    let mode = bots_doc::process_mode(doc)?.to_owned();
-    let count = bots_doc::bot_count(doc);
-    let running = !state.bots().running().is_empty();
-    let runtime_scope = if mode == bots_doc::PROCESS_MODE_BOT {
-        "bot"
-    } else {
-        "project"
-    };
-    let note = if runtime_scope == "bot" {
-        "项目只允许一个 Bot：这个 runtime 进程就是该 Bot 的独占进程；多个 Bot 项目请切回 project。"
-            .to_owned()
-    } else {
-        "一个项目根一个 runtime 进程；同一进程内多个 Bot 各用独立 isolate。".to_owned()
-    };
-    Ok(crate::dto::BotProcessView {
-        mode,
-        runtime_scope: runtime_scope.to_owned(),
-        bot_count: u32::try_from(count).unwrap_or(u32::MAX),
-        host_pid: if running {
-            Some(std::process::id())
-        } else {
-            None
-        },
-        note,
-    })
-}
-
-/// `bot_create`：在 `bots.json` 新建条目，然后返回同一套资料读模型。
-pub async fn bot_create(
-    state: &AppState,
-    name: String,
-    platform: Option<String>,
-    profile: Option<BotProfileConfig>,
-    connection: Option<BotConnectionInput>,
-    base_hash: Option<String>,
-) -> Response {
-    let bot_id = state.ids().bot_id();
-    let result = write_bots(state, base_hash, move |doc| {
-        bots_doc::create(
-            doc,
-            bot_id,
-            &name,
-            platform.as_deref(),
-            profile.as_ref(),
-            connection.as_ref(),
-        )
-    })
-    .await;
-    match result {
-        Ok(()) => bot_profile(state, bot_id).await,
-        Err(error) => failed(error),
-    }
-}
-
-/// `bot_update`：改名称 / 平台 / 配置档 / 连接参数；返回新的资料读模型。
-pub async fn bot_update(
-    state: &AppState,
-    bot_id: BotId,
-    name: Option<String>,
-    platform: Option<String>,
-    profile: Option<BotProfileConfig>,
-    connection: Option<BotConnectionInput>,
-    base_hash: Option<String>,
-) -> Response {
-    let result = write_bots(state, base_hash, move |doc| {
-        bots_doc::update(
-            doc,
-            bot_id,
-            name.as_deref(),
-            platform.as_deref(),
-            profile.as_ref(),
-            connection.as_ref(),
-        )
-    })
-    .await;
-    match result {
-        Ok(()) => bot_profile(state, bot_id).await,
-        Err(error) => failed(error),
-    }
-}
-
-/// `bot_delete`：运行中拒绝；先删 `bots.json` 条目，再删库里的登记。
-pub async fn bot_delete(state: &AppState, bot_id: BotId, base_hash: Option<String>) -> Response {
-    if state.bots().is_running(&bot_id) || state.bots().is_reserved(&bot_id) {
-        return failed(HbotError::conflict(format!(
-            "bot {bot_id} 正在运行或正在启动：先 bot_stop 再删（-32003）"
-        )));
-    }
-    let result = write_bots(state, base_hash, move |doc| {
-        bots_doc::delete(doc, bot_id).map(|_| ())
-    })
-    .await;
-    if let Err(error) = result {
-        return failed(error);
-    }
-    let store = Arc::clone(state.store());
-    match state
-        .blocking(move || store.delete_bot(&bot_id).map_err(store_failed))
-        .await
-    {
-        Ok(_) => done(),
-        Err(error) => failed(error),
-    }
-}
-
-/// `bot_profile_set`：写整份 per-Bot 配置档（不进项目级 `hbot.json`）。
-pub async fn bot_profile_set(
-    state: &AppState,
-    bot_id: BotId,
-    profile: BotProfileConfig,
-    base_hash: Option<String>,
-) -> Response {
-    if let Err(error) = bots_doc::validate_profile(&profile) {
-        return failed(error);
-    }
-    let result = write_bots(state, base_hash, move |doc| {
-        if !bots_doc::contains(doc, bot_id) {
-            return Err(HbotError::not_found("bot", bot_id.to_string()));
-        }
-        bots_doc::update(doc, bot_id, None, None, Some(&profile), None)
-    })
-    .await;
-    match result {
-        Ok(()) => bot_profile(state, bot_id).await,
-        Err(error) => failed(error),
-    }
-}
-
-/// `bot_persona_set`：校验人设后写回 `hbot.json`，再返回新的资料视图。
-pub async fn bot_persona_set(
-    state: &AppState,
-    bot_id: BotId,
-    persona: BotPersona,
-    base_hash: Option<String>,
-) -> Response {
-    let persona = Persona {
-        name: persona.name.trim().to_owned(),
-        title: persona.title.trim().to_owned(),
-        summary: persona.summary.trim().to_owned(),
-        boundaries: persona
-            .boundaries
-            .into_iter()
-            .map(|value| value.trim().to_owned())
-            .collect(),
-        channels: persona
-            .channels
-            .into_iter()
-            .map(|value| value.trim().to_owned())
-            .collect(),
-        tags: persona
-            .tags
-            .into_iter()
-            .map(|value| value.trim().to_owned())
-            .collect(),
-        source: persona.source.map(|value| value.trim().to_owned()),
-    };
-    if let Err(message) = hbot_code::validate_persona(&persona) {
-        return failed(HbotError::invalid(message));
-    }
-
-    let Some(root) = state.project_root() else {
-        return failed(HbotError::invalid(
-            "没有打开的项目：人设要写回当前项目的 hbot.json",
-        ));
-    };
-    let workspace = match state.workspace() {
-        Ok(workspace) => workspace,
-        Err(error) => return failed(error),
-    };
-    let root_for_write = root.clone();
-    let result = state
-        .blocking(move || -> Result<(), HbotError> {
-            let mut manifest = manifest::load(&root_for_write)
-                .map_err(|error| HbotError::invalid(error.to_string()))?;
-            manifest.persona = Some(persona);
-            let text = serde_json::to_string_pretty(&manifest)
-                .map_err(|error| HbotError::internal(format!("序列化 hbot.json 失败：{error}")))?;
-            workspace.write_file(
-                Path::new(MANIFEST_FILE),
-                &(text + "\n"),
-                base_hash.as_deref(),
-            )?;
-            Ok(())
-        })
-        .await;
-    match result {
-        Ok(()) => bot_profile(state, bot_id).await,
-        Err(error) => failed(error),
     }
 }
 
