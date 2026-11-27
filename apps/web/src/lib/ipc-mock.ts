@@ -18,9 +18,11 @@
 
 import type {
   BotPersona,
+  BotProcessView,
   BotProfileConfig,
   BotProfileView,
   DebugBreakpoint,
+  DeployResult,
   DeviceSettings,
   DirEntry,
   DirListing,
@@ -31,6 +33,9 @@ import type {
   HostSettingsView,
   InspectionSnapshot,
   JobView,
+  PluginCatalogEntryView,
+  PluginInvokeResult,
+  PluginView,
   ReleaseView,
   ReplayEntry,
   ReplayReport,
@@ -576,6 +581,96 @@ const mockReleaseArtifacts = new Map<string, Map<string, string>>()
 
 /** mock 的工坊工作面；真机写 `.hbot/studio.json`，这里只留内存。 */
 let mockSurface = 'workbench'
+
+/** mock 的进程模式；演示后端始终一个 Bot。 */
+let mockProcessMode = 'project'
+
+function mockBotCount(): number {
+  return 1
+}
+
+function mockBotProcess(): BotProcessView {
+  const scope = mockProcessMode === 'bot' ? 'bot' : 'project'
+  return {
+    mode: mockProcessMode,
+    runtimeScope: scope,
+    botCount: mockBotCount(),
+    hostPid: null,
+    note:
+      scope === 'bot'
+        ? '演示后端只有一个 Bot；真机上该 runtime 进程就是它的独占进程。'
+        : '一个项目根一个 runtime 进程；同一进程内多个 Bot 各用独立 isolate。',
+  }
+}
+
+/** mock 的运行时插件；真机读 `.hbot/plugins/<id>/plugin.json`。 */
+const mockPlugins: PluginView[] = [
+  {
+    id: 'kb-answer',
+    name: '知识回答',
+    version: '1.0.0',
+    description: '用项目知识源回答一个问题（示例插件）。',
+    enabled: true,
+    valid: true,
+    error: null,
+    tools: [
+      {
+        id: 'ask',
+        label: '问答',
+        description: '输入 question，返回命中的知识片段。',
+        risk: 'read',
+        transport: 'command',
+        timeoutMs: 5000,
+        hasSchema: true,
+      },
+    ],
+    dir: '.hbot/plugins/kb-answer',
+  },
+]
+
+const mockPluginCatalog: PluginCatalogEntryView[] = [
+  {
+    id: 'kb-answer',
+    name: '知识回答',
+    version: '1.0.0',
+    description: '用项目知识源回答一个问题（示例插件）。',
+    installed: true,
+    error: null,
+  },
+  {
+    id: 'http-ping',
+    name: 'HTTP Ping',
+    version: '1.0.0',
+    description: 'POST 一次自定义 HTTPS 检查。',
+    installed: false,
+    error: null,
+  },
+]
+
+function mockFindPlugin(pluginId: string): PluginView {
+  const plugin = mockPlugins.find((item) => item.id === pluginId)
+  if (plugin === undefined) throw new Error(`plugin: 未知插件（${pluginId}）`)
+  return plugin
+}
+
+function mockInvokePluginTool(
+  pluginId: string,
+  toolId: string,
+  args: Record<string, unknown>,
+): PluginInvokeResult {
+  const plugin = mockFindPlugin(pluginId)
+  if (!plugin.enabled) throw new Error(`plugin_invoke_tool: 插件未启用（${pluginId}）`)
+  const tool = plugin.tools.find((item) => item.id === toolId)
+  if (tool === undefined) throw new Error(`plugin_invoke_tool: 未知工具（${toolId}）`)
+  return {
+    pluginId,
+    toolId,
+    ok: true,
+    durationMs: 3,
+    output: `mock ${pluginId}.${toolId} 收到参数 ${JSON.stringify(args)}`,
+    error: null,
+  }
+}
 
 function mockStudioProject(): StudioProjectView {
   const runtime = mockBotRuntime()
@@ -1455,14 +1550,99 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
     case 'agent_run_ledger':
       return { entries: [], scanned: 0 }
 
+    case 'plugin_list':
+      return mockPlugins.map((plugin) => ({ ...plugin, tools: plugin.tools.map((tool) => ({ ...tool })) }))
+
+    case 'plugin_catalog':
+      return mockPluginCatalog.map((entry) => ({
+        ...entry,
+        installed: mockPlugins.some((plugin) => plugin.id === entry.id),
+      }))
+
+    case 'plugin_install': {
+      if (mockPlugins.some((plugin) => plugin.id === command.pluginId)) {
+        throw new Error(`plugin_install: 已安装（${command.pluginId}）`)
+      }
+      const entry = mockPluginCatalog.find((item) => item.id === command.pluginId)
+      if (entry === undefined) throw new Error(`plugin_install: 目录里没有（${command.pluginId}）`)
+      const installed: PluginView = {
+        id: entry.id,
+        name: entry.name,
+        version: entry.version,
+        description: entry.description,
+        enabled: true,
+        valid: true,
+        error: null,
+        tools: [],
+        dir: `.hbot/plugins/${entry.id}`,
+      }
+      mockPlugins.push(installed)
+      return installed
+    }
+
+    case 'plugin_uninstall': {
+      const index = mockPlugins.findIndex((plugin) => plugin.id === command.pluginId)
+      if (index >= 0) mockPlugins.splice(index, 1)
+      return null
+    }
+
+    case 'plugin_set_enabled': {
+      const plugin = mockFindPlugin(command.pluginId)
+      plugin.enabled = command.enabled
+      return { ...plugin, tools: plugin.tools.map((tool) => ({ ...tool })) }
+    }
+
+    case 'plugin_invoke_tool':
+      return mockInvokePluginTool(command.pluginId, command.toolId, command.args ?? {})
+
     case 'release_list':
       return [...mockReleases]
+
+    case 'bot_process_model':
+      return mockBotProcess()
+
+    case 'bot_process_mode_set': {
+      if (command.mode !== 'project' && command.mode !== 'bot') {
+        throw new Error(`bot_process_mode_set: 未知模式（${command.mode}）`)
+      }
+      if (command.mode === 'bot' && mockBotCount() !== 1) {
+        throw new Error(`bot_process_mode_set: bot 模式要求恰好一个 Bot，当前 ${mockBotCount()} 个`)
+      }
+      mockProcessMode = command.mode
+      return mockBotProcess()
+    }
 
     case 'release_publish':
       return mockPublishRelease()
 
     case 'release_rollback':
       return mockRollbackRelease(command.version)
+
+    case 'release_deploy': {
+      if (mockStatus === 'running') throw new Error('release_deploy: 先停止 Bot 再部署')
+      const release = mockReleases.find((item) => item.version === command.version)
+      if (release === undefined) throw new Error(`release_deploy: 版本不存在（${command.version}）`)
+      let target: URL
+      try {
+        target = new URL(command.target)
+      } catch {
+        throw new Error(`release_deploy: 目标不是合法 URL（${command.target}）`)
+      }
+      const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)
+      if (target.protocol !== 'https:' && !(target.protocol === 'http:' && loopback)) {
+        throw new Error('release_deploy: 只有回环地址允许 http，其它目标必须 https')
+      }
+      const result: DeployResult = {
+        version: release.version,
+        target: target.toString(),
+        status: 200,
+        fileCount: release.fileCount,
+        sizeBytes: release.sizeBytes,
+        artifactHash: release.artifactHash,
+        durationMs: 1,
+      }
+      return result
+    }
 
     case 'inspection_alert_set': {
       if (command.botId !== BOT_ID) throw new Error(`inspection_alert_set: 未知 bot（${command.botId}）`)

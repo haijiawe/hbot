@@ -80,9 +80,16 @@
 //! | `KnowledgeSearch` | [`KnowledgeSearchResult`]（读 profile 登记的本地知识文件；无索引，按关键词打分） |
 //! | `EvaluationRun` | [`EvaluationReport`]（逐条查知识源、按 `expect` 片段判定；不按序号造结果） |
 //! | `AgentRunLedger` | [`AgentRunLedger`]（从 `source='agent'` 日志按会话短前缀聚合；不是完整会话 ID） |
+//! | `PluginList` | `Vec<`[`PluginView`]`>`（`.hbot/plugins` 的清单投影；坏清单 `valid=false`） |
+//! | `PluginCatalog` | `Vec<`[`PluginCatalogEntryView`]`>`（`.hbot/plugin-catalog`；`installed` 按当前安装状态） |
+//! | `PluginInstall` / `PluginSetEnabled` | [`PluginView`]（拷目录 / 改 `enabled`，不重新编译宿主） |
+//! | `PluginUninstall` | `null`（只删 `.hbot/plugins/<id>`） |
+//! | `PluginInvokeTool` | [`PluginInvokeResult`]（UI 显式试跑；命令插件按 danger、程序仍需白名单） |
+//! | `BotProcessModel` / `BotProcessModeSet` | [`BotProcessView`]（一项目一 runtime 进程；`bot` 模式要求项目只有一个 Bot） |
 //! | `ReleasePublish` | [`ReleaseView`]（本地版本库；不推送远端，运行中的 Bot 不能发布） |
 //! | `ReleaseList` | `Vec<`[`ReleaseView`]`>`（本地版本，从新到旧） |
 //! | `ReleaseRollback` | [`ReleaseView`]（校验哈希后写回项目，不删除制品外文件） |
+//! | `ReleaseDeploy` | [`DeployResult`]（`hbot.deploy/v1` JSON → HTTPS；token 只从环境变量读） |
 //! | `BotConversations` | `Vec<`[`ConversationSummary`]`>`（`bot_inject` 需要的 `conversationId` 由这里给；空数组表示还没有会话） |
 //! | `DebugSetBreakpoints` | `null`（断点是整份替换：`breakpoints: []` 取消该文件的全部断点） |
 //! | `DebugResume` | `null`（结果经 `debug.resumed` / `debug.paused`） |
@@ -109,15 +116,16 @@ pub use common::{
     AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
     AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionView,
     ApiError, ApiKeyStorage, AppInfo, BotConnectionInput, BotKnowledgeRef, BotModelConfig,
-    BotPersona, BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary, BotToolPolicy,
-    ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic,
-    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
-    EvaluationReport, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
-    HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
-    InspectionBotView, InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult,
-    KnowledgeSourceView, LogLevel, PlatformCatalogEntry, ProjectOpenResult, ProjectSummary,
-    ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog,
-    SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView, StudioProjectBotView,
-    StudioProjectView, StudioSurfaceView, WaitView,
+    BotPersona, BotProcessView, BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary,
+    BotToolPolicy, ConversationSummary, DebugBreakpoint, DebugScope, DeployResult, DeviceSettings,
+    DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile,
+    EvaluationCaseResult, EvaluationReport, FileChangeKind, FileContent, FixtureEntry,
+    FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
+    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, KnowledgeHit,
+    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, PlatformCatalogEntry,
+    PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult,
+    ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
+    RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,
+    StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
 };
 pub use event::{AgentTurnState, Event};

@@ -1426,6 +1426,128 @@ pub struct AgentRunLedger {
     pub scanned: u32,
 }
 
+/// 一个运行时插件工具（`plugin_list` 的 `data` 元素里的 `tools`）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginToolView {
+    /// 插件内工具 id。
+    pub id: String,
+    /// 展示名。
+    pub label: String,
+    /// 说明。
+    pub description: String,
+    /// 风险：`read` / `write` / `command` / `network` / `external`。
+    pub risk: String,
+    /// 传输：`command` / `http` / `node`。
+    pub transport: String,
+    /// 单次超时毫秒。
+    pub timeout_ms: u64,
+    /// 是否声明了参数 schema。
+    pub has_schema: bool,
+}
+
+/// 一个已安装的运行时插件（`plugin_list` / `plugin_install` / `plugin_set_enabled` 的 `data`）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginView {
+    /// 插件 id。
+    pub id: String,
+    /// 展示名。
+    pub name: String,
+    /// 版本。
+    pub version: String,
+    /// 说明。
+    pub description: String,
+    /// 是否启用。
+    pub enabled: bool,
+    /// 清单是否合法。
+    pub valid: bool,
+    /// 清单错误；合法为 `null`。
+    pub error: Option<String>,
+    /// 工具列表；清单坏时为空。
+    pub tools: Vec<PluginToolView>,
+    /// 插件目录（项目内相对路径）。
+    pub dir: String,
+}
+
+/// 可安装目录里的一项（`plugin_catalog` 的 `data` 元素）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginCatalogEntryView {
+    /// 插件 id。
+    pub id: String,
+    /// 展示名。
+    pub name: String,
+    /// 版本。
+    pub version: String,
+    /// 说明。
+    pub description: String,
+    /// 是否已安装。
+    pub installed: bool,
+    /// 目录里的清单错误；合法为 `null`。
+    pub error: Option<String>,
+}
+
+/// 一次插件工具试跑结果（`plugin_invoke_tool` 的 `data`）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInvokeResult {
+    /// 插件 id。
+    pub plugin_id: String,
+    /// 工具 id。
+    pub tool_id: String,
+    /// 是否成功。
+    pub ok: bool,
+    /// 墙钟耗时。
+    pub duration_ms: u64,
+    /// 工具输出（最多 64 KiB）。
+    pub output: String,
+    /// 失败原因；成功为 `null`。
+    pub error: Option<String>,
+}
+
+/// 一次远端部署的结果（`release_deploy` 的 `data`）。
+///
+/// 只表示**目标端回了 2xx**；它不代表远端已经启动或健康。远端返回体最多读 64 KiB 用于报错。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DeployResult {
+    /// 被部署的本地版本号。
+    pub version: String,
+    /// 规范化后的目标 URL。
+    pub target: String,
+    /// 目标端 HTTP 状态码。
+    pub status: u16,
+    /// 上传文件数。
+    pub file_count: u32,
+    /// 上传字节数（解码后）。
+    pub size_bytes: u64,
+    /// 上传前核对过的制品哈希。
+    pub artifact_hash: String,
+    /// 请求墙钟耗时。
+    pub duration_ms: u64,
+}
+
+/// 项目进程模式（`bot_process_model` / `bot_process_mode_set` 的 `data`）。
+///
+/// 本仓库的执行模型是“一个项目根 = 一个 runtime 进程 + 一个 `.hbot/hbot.db`”。
+/// `runtimeScope: "bot"` 只在 `processMode: "bot"` 且项目恰好一个 Bot 时成立：
+/// 该进程就是这一个 Bot 的独占进程。它不是“多 Bot 项目里每个 Bot 一个 PID”。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotProcessView {
+    /// `project` / `bot`。
+    pub mode: String,
+    /// `project` / `bot`：当前进程实际承载的范围。
+    pub runtime_scope: String,
+    /// 项目里登记的 Bot 数。
+    pub bot_count: u32,
+    /// runtime 进程 PID；没有任何 Bot 在运行时为 `null`（不伪造）。
+    pub host_pid: Option<u32>,
+    /// 给人看的边界说明（不替代 `mode` / `runtimeScope`）。
+    pub note: String,
+}
+
 /// 错误对象：`{ code, message, data }`。
 ///
 /// - `code` 来自 [`HbotError::code`]（`-32001..=-32006`），是 UI 判断错误类别的唯一依据；

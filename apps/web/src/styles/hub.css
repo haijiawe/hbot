@@ -3336,3 +3336,26 @@ html[data-theme='dark'] .bd-drawer-backdrop {
 .bd-knowledge-test__result ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
 .bd-knowledge-test__result li { border-left: 2px solid var(--bd-border, #2a2f3a); padding-left: 8px; font-size: 12px; }
 .bd-knowledge-test__result li span { display: block; color: var(--bd-muted, #8c93a3); }
+
+/* Bot 详情 → 插件：项目级安装目录、启停与显式试跑。 */
+.bd-plugin-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.bd-plugin { border: 1px solid var(--bd-border, #2a2f3a); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
+.bd-plugin__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.bd-plugin__head code { display: block; font-size: 11px; color: var(--bd-muted, #8c93a3); margin-top: 2px; }
+.bd-plugin__head p { margin: 4px 0 0; font-size: 12px; color: var(--bd-muted, #8c93a3); }
+.bd-plugin__actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.bd-plugin-tools { width: 100%; border-collapse: collapse; font-size: 12px; }
+.bd-plugin-tools th, .bd-plugin-tools td { text-align: left; padding: 5px 6px; border-top: 1px solid var(--bd-border, #2a2f3a); }
+.bd-plugin-tools td small { display: block; color: var(--bd-muted, #8c93a3); }
+.bd-field { display: grid; gap: 4px; margin-top: 10px; font-size: 12px; }
+.bd-field textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.bd-plugin-result { margin-top: 8px; border-left: 2px solid var(--bd-border, #2a2f3a); padding-left: 8px; }
+.bd-plugin-result p { margin: 0 0 4px; font-size: 12px; }
+.bd-plugin-result pre { margin: 0; max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+
+/* 发布面 → 远端部署目标。 */
+.bd-deploy-field { display: grid; gap: 6px; margin-top: 10px; font-size: 12px; }
+.bd-deploy-field input { width: 100%; max-width: 520px; }
+.bd-deploy-field small { color: var(--bd-muted, #8c93a3); }
+
+

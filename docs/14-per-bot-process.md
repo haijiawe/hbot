@@ -4,6 +4,12 @@
 - 关联：[ADR-0006](adr/0006-execution-backend.md)、`docs/02-architecture.md` §6.1 / §9.1 / §17.3、`docs/03-directory.md` §3
 - 一句话：**项目文件夹是运行边界，不是 Bot 登记行。一个项目一个库、一个 runtime 进程；一个项目只放一个 Bot 时，就是每 Bot 一个进程。**
 
+> 2026-11-27 补充：`bots.json` 根的 `processMode` 已把这个口径做成可校验的策略。
+> `project`（默认）允许一个项目承载多个 Bot（同进程多 isolate）；`bot` 要求项目**恰好一个 Bot**，
+> 此时该 runtime 进程就是这个 Bot 的独占 OS 进程。切 `bot` 前必须停止所有 Bot；`bot` 模式下
+> `bot_create` 拒绝添加第二个 Bot。多 Bot 项目每 Bot 一个 OS 进程仍未实现，核心会拒绝 `bot` 模式，
+> 不假装支持。见 [`docs/16`](16-runtime-plugins-process-and-deploy.md) §2。
+
 ---
 
 ## 1. 为什么不是 B

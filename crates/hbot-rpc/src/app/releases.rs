@@ -371,7 +371,7 @@ pub(crate) fn source_count(root: &Path) -> Result<u64, HbotError> {
 }
 
 /// 发布目录的根（按规范化项目根做稳定 key，不让项目路径直接变成目录名）。
-fn releases_root(state: &AppState, root: &Path) -> PathBuf {
+pub(crate) fn releases_root(state: &AppState, root: &Path) -> PathBuf {
     state.data_dir().join(RELEASE_DIR).join(project_key(root))
 }
 
@@ -393,7 +393,7 @@ fn project_name(root: &Path) -> String {
 /// 收集项目内的常规文件，跳过依赖、缓存、VCS 与密钥文件。
 ///
 /// `include_bots` 为 `false` 时连 `bots.json` 也跳过；发布制品不应复制 token。
-fn source_files(root: &Path, include_bots: bool) -> Result<Vec<PathBuf>, HbotError> {
+pub(crate) fn source_files(root: &Path, include_bots: bool) -> Result<Vec<PathBuf>, HbotError> {
     let mut out = Vec::new();
     collect_dir(root, root, include_bots, &mut out, 0)?;
     Ok(out)
@@ -494,7 +494,7 @@ fn skip_file(name: &str, include_bots: bool) -> bool {
     )
 }
 
-fn hash_files(root: &Path, files: &[PathBuf]) -> Result<(String, u32, u64), HbotError> {
+pub(crate) fn hash_files(root: &Path, files: &[PathBuf]) -> Result<(String, u32, u64), HbotError> {
     let mut hasher = blake3::Hasher::new();
     let mut size = 0_u64;
     for rel in files {
@@ -560,7 +560,7 @@ fn parse_version(raw: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
-fn normalize_version(raw: &str) -> Option<String> {
+pub(crate) fn normalize_version(raw: &str) -> Option<String> {
     parse_version(raw.trim()).map(|number| format!("v{number}"))
 }
 
@@ -570,7 +570,7 @@ fn write_record(path: &Path, record: &ReleaseRecord) -> std::io::Result<()> {
     std::fs::write(path, bytes)
 }
 
-fn read_record(path: &Path) -> Result<ReleaseRecord, HbotError> {
+pub(crate) fn read_record(path: &Path) -> Result<ReleaseRecord, HbotError> {
     let bytes = std::fs::read(path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             HbotError::not_found("release", path.display().to_string())
@@ -614,20 +614,20 @@ fn list_records(base: &Path) -> Result<Vec<ReleaseRecord>, HbotError> {
 
 /// 发布记录（落盘的 JSON；不进 wire DTO）。
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct ReleaseRecord {
-    version: String,
-    created_at: Timestamp,
-    artifact_hash: String,
-    manifest_hash: String,
-    file_count: u32,
-    size_bytes: u64,
+pub(crate) struct ReleaseRecord {
+    pub(crate) version: String,
+    pub(crate) created_at: Timestamp,
+    pub(crate) artifact_hash: String,
+    pub(crate) manifest_hash: String,
+    pub(crate) file_count: u32,
+    pub(crate) size_bytes: u64,
     /// Bot 登记身份（id / name / platform）的指纹，只用于核对，不复制文件，
     /// 也不覆盖 token / clientSecret 等凭据。
     #[serde(default)]
-    bots_hash: String,
+    pub(crate) bots_hash: String,
     /// 发布时声明的 Bot 数。
     #[serde(default)]
-    bots_count: u32,
+    pub(crate) bots_count: u32,
 }
 
 impl ReleaseRecord {

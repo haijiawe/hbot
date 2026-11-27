@@ -18,6 +18,7 @@ pub mod device;
 pub mod dirs;
 pub mod files;
 pub mod inspection;
+pub mod plugins;
 pub mod replay;
 pub mod settings;
 pub mod system;

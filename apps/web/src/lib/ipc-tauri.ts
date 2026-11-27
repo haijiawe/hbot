@@ -57,12 +57,14 @@ import type {
   Diagnostic,
   DirEntry,
   DirListing,
+  DeployResult,
   Event as CoreEvent,
   FileContent,
   FixtureRunReport,
   HostProcessView,
   HostSettingsView,
   InspectionSnapshot,
+  BotProcessView,
   JobView,
   ProjectSummary,
   ReleaseView,
@@ -75,6 +77,9 @@ import type {
   KnowledgeSearchResult,
   EvaluationReport,
   AgentRunLedger,
+  PluginView,
+  PluginCatalogEntryView,
+  PluginInvokeResult,
   SavedFixture,
   WaitView,
 } from '../generated'
@@ -650,6 +655,41 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         type: 'agent_run_ledger',
         limit: command.limit,
       })
+    case 'plugin_list':
+      return callWire<PluginView[]>('plugin_list', { type: 'plugin_list' })
+    case 'plugin_catalog':
+      return callWire<PluginCatalogEntryView[]>('plugin_catalog', { type: 'plugin_catalog' })
+    case 'plugin_install':
+      return callWire<PluginView>('plugin_install', {
+        type: 'plugin_install',
+        pluginId: command.pluginId,
+      })
+    case 'plugin_uninstall':
+      return callWire<null>('plugin_uninstall', {
+        type: 'plugin_uninstall',
+        pluginId: command.pluginId,
+      })
+    case 'plugin_set_enabled':
+      return callWire<PluginView>('plugin_set_enabled', {
+        type: 'plugin_set_enabled',
+        pluginId: command.pluginId,
+        enabled: command.enabled,
+      })
+    case 'plugin_invoke_tool':
+      return callWire<PluginInvokeResult>('plugin_invoke_tool', {
+        type: 'plugin_invoke_tool',
+        pluginId: command.pluginId,
+        toolId: command.toolId,
+        args: command.args ?? {},
+      })
+    case 'bot_process_model':
+      return callWire<BotProcessView>('bot_process_model', { type: 'bot_process_model' })
+    case 'bot_process_mode_set':
+      return callWire<BotProcessView>('bot_process_mode_set', {
+        type: 'bot_process_mode_set',
+        mode: command.mode,
+        baseHash: command.baseHash ?? null,
+      })
     case 'release_publish':
       return callWire<ReleaseView>('release_publish', { type: 'release_publish' })
     case 'release_list':
@@ -658,6 +698,12 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
       return callWire<ReleaseView>('release_rollback', {
         type: 'release_rollback',
         version: command.version,
+      })
+    case 'release_deploy':
+      return callWire<DeployResult>('release_deploy', {
+        type: 'release_deploy',
+        version: command.version,
+        target: command.target,
       })
     // 告警处置：确认/静默/清除，写入 SQLite；回 null，结果由下一次快照读回。
     case 'inspection_alert_set':

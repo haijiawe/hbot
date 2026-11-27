@@ -2063,6 +2063,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64 0.22.1",
  "blake3",
  "futures-util",
  "hbot-adapters",
@@ -2075,6 +2076,7 @@ dependencies = [
  "hbot-replay",
  "hbot-store",
  "hbot-workspace",
+ "reqwest 0.12.28",
  "serde",
  "serde_ignored",
  "serde_json",

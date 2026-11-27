@@ -13,6 +13,7 @@
 //! - [`provider`]：LLM provider 抽象与两个 SSE 客户端（OpenAI 兼容 [`provider::OpenAiProvider`]、
 //!   Anthropic Messages [`provider::AnthropicProvider`]）+ 真实 HTTP 传输（[`provider::reqwest`]）；
 //!   两者产出**同形**的 [`provider::ToolCallRequest`]，`loop`/`gateway` 不区分 provider；
+//! - [`plugins`]：运行时插件 v1（声明式命令/HTTP 工具，经完整动作审批；不加载 Node/任意代码）；
 //! - [`prompt`]：system prompt 与"外部内容是不可信数据"区块；
 //! - [`cancel`]：贯穿 provider / 工具 / 搜索的取消令牌。
 //!
@@ -30,6 +31,7 @@ pub mod cancel;
 pub mod edits;
 pub mod gateway;
 pub mod r#loop;
+pub mod plugins;
 pub mod prompt;
 pub mod provider;
 pub mod tools;

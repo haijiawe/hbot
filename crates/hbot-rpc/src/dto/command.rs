@@ -350,6 +350,26 @@ pub enum Command {
         base_hash: Option<String>,
     },
 
+    /// 读项目进程模式（`bot_process_model`）。
+    ///
+    /// `data` 是 [`BotProcessView`](super::BotProcessView)。执行模型仍是“一项目一
+    /// runtime 进程”；`runtimeScope: "bot"` 表示 `processMode: "bot"` 且项目只有一个 Bot，
+    /// 该进程就是这个 Bot 的独占进程。
+    BotProcessModel,
+
+    /// 写项目进程模式（`bot_process_mode_set`）。
+    ///
+    /// 只写 `bots.json` 根上的 `processMode`，保留未知字段。`bot` 模式要求项目恰好一个
+    /// Bot；不满足 `-32002`，`baseHash` 冲突 `-32003`。`data` 是
+    /// [`BotProcessView`](super::BotProcessView)。
+    BotProcessModeSet {
+        /// `project`（默认，一个项目进程可含多个 Bot）/ `bot`（唯一 Bot 独占进程）。
+        mode: String,
+        /// 期望的 `bots.json` 内容哈希；`None` 表示使用已记住的哈希。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
     /// 读宿主进程指标（`host_process`）。
     ///
     /// `data` 是 [`HostProcessView`](super::HostProcessView)。Bot 与桌面壳同进程，
@@ -429,6 +449,57 @@ pub enum Command {
         limit: u32,
     },
 
+    /// 列出已安装的运行时插件（`plugin_list`）。
+    ///
+    /// `data` 是 [`PluginView`](super::PluginView) 数组。项目无关的目录读取；坏清单也列出，
+    /// 但 `valid=false` 且不会进 Agent 工具表。没有项目 `-32002`。
+    PluginList,
+
+    /// 列出 `.hbot/plugin-catalog` 里可安装的插件（`plugin_catalog`）。
+    ///
+    /// `data` 是 [`PluginCatalogEntryView`](super::PluginCatalogEntryView) 数组。
+    PluginCatalog,
+
+    /// 从项目内 `.hbot/plugin-catalog/<id>` 安装插件（`plugin_install`）。
+    ///
+    /// 只拷贝常规文件、不跟随符号链接；目标已存在 `-32003`，目录/清单不合法 `-32002`。
+    /// `data` 是安装后的 [`PluginView`](super::PluginView)。
+    PluginInstall {
+        /// 插件 id（目录名，必须与清单 `id` 一致）。
+        plugin_id: String,
+    },
+
+    /// 卸载一个已安装插件（`plugin_uninstall`）：只删 `.hbot/plugins/<id>`。
+    PluginUninstall {
+        /// 插件 id。
+        plugin_id: String,
+    },
+
+    /// 启停一个已安装插件（`plugin_set_enabled`）：只改清单 `enabled`，保留未知字段。
+    PluginSetEnabled {
+        /// 插件 id。
+        plugin_id: String,
+        /// 目标状态。
+        enabled: bool,
+    },
+
+    /// 试跑一个已安装插件的工具（`plugin_invoke_tool`）。
+    ///
+    /// 这是**用户本地的显式动作**，不走 Agent 审批；命令插件因此按 `danger` 沙箱执行，
+    /// 且程序仍必须在 `hbot.json` 的命令白名单里。`data` 是
+    /// [`PluginInvokeResult`](super::PluginInvokeResult)。插件不存在 `-32001`，
+    /// 清单/参数非法或未启用 `-32002`，权限不足 `-32003`。
+    PluginInvokeTool {
+        /// 插件 id。
+        plugin_id: String,
+        /// 工具 id。
+        tool_id: String,
+        /// JSON 参数对象；缺省 `{}`。
+        #[serde(default)]
+        #[ts(type = "Record<string, unknown>")]
+        args: Option<serde_json::Value>,
+    },
+
     /// 发布一个本地版本（`release_publish`）。
     ///
     /// 校验清单、入口和 Bot 登记后，把源文件（不含 `bots.json` 等配置与密钥）复制到
@@ -446,6 +517,19 @@ pub enum Command {
     ReleaseRollback {
         /// 版本号（`v1`、`v2`……）。
         version: String,
+    },
+
+    /// 把一个本地版本推到用户配置的 HTTPS 目标（`release_deploy`）。
+    ///
+    /// 从 `<data_dir>/releases/<project>/<version>/files` 读取并**先重算 `artifactHash`**，
+    /// 不一致就拒绝上传。body 形状 `hbot.deploy/v1`（见 `app/deploy.rs`）；token 只从
+    /// 环境变量 `HBOT_DEPLOY_TOKEN` 读，不落项目文件、不回显。仅 HTTPS；只有回环地址
+    /// 允许 HTTP；不跟随重定向。`data` 是 [`DeployResult`](super::DeployResult)。
+    ReleaseDeploy {
+        /// 要部署的本地版本号。
+        version: String,
+        /// 目标 URL（HTTPS；`http://127.0.0.1` 这类回环地址也允许）。
+        target: String,
     },
 
     /// 处置一个 Bot 的巡检告警（`inspection_alert_set`）。
@@ -725,6 +809,8 @@ impl Command {
             Self::BotDelete { .. } => "bot_delete",
             Self::BotProfileSet { .. } => "bot_profile_set",
             Self::BotPersonaSet { .. } => "bot_persona_set",
+            Self::BotProcessModel => "bot_process_model",
+            Self::BotProcessModeSet { .. } => "bot_process_mode_set",
             Self::HostProcess => "host_process",
             Self::InspectionSnapshot => "inspection_snapshot",
             Self::StudioProject => "studio_project",
@@ -733,9 +819,16 @@ impl Command {
             Self::KnowledgeSearch { .. } => "knowledge_search",
             Self::EvaluationRun { .. } => "evaluation_run",
             Self::AgentRunLedger { .. } => "agent_run_ledger",
+            Self::PluginList => "plugin_list",
+            Self::PluginCatalog => "plugin_catalog",
+            Self::PluginInstall { .. } => "plugin_install",
+            Self::PluginUninstall { .. } => "plugin_uninstall",
+            Self::PluginSetEnabled { .. } => "plugin_set_enabled",
+            Self::PluginInvokeTool { .. } => "plugin_invoke_tool",
             Self::ReleasePublish => "release_publish",
             Self::ReleaseList => "release_list",
             Self::ReleaseRollback { .. } => "release_rollback",
+            Self::ReleaseDeploy { .. } => "release_deploy",
             Self::AdapterList => "adapter_list",
             Self::InspectionAlertSet { .. } => "inspection_alert_set",
             Self::BotConversations { .. } => "bot_conversations",

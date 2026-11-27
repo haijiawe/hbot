@@ -127,6 +127,10 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
             persona,
             base_hash,
         } => bot_persona_set(state, bot_id, persona, base_hash).await,
+        Command::BotProcessModel => bot_process_model(state).await,
+        Command::BotProcessModeSet { mode, base_hash } => {
+            bot_process_mode_set(state, mode, base_hash).await
+        }
         Command::AdapterList => adapter_list(state).await,
         Command::BotConversations { bot_id } => bot_conversations(state, bot_id).await,
         Command::BotJobs { bot_id, limit } => bot_jobs(state, bot_id, limit).await,
@@ -1014,6 +1018,73 @@ where
             Ok(())
         })
         .await
+}
+
+/// `bot_process_model`：读项目进程策略与当前承载范围。
+pub async fn bot_process_model(state: &AppState) -> Response {
+    let Some(root) = state.project_root() else {
+        return failed(HbotError::invalid(
+            "没有打开的项目：进程模式写在当前项目的 bots.json",
+        ));
+    };
+    let doc = match state.blocking(move || bots_doc::read_doc(&root)).await {
+        Ok(doc) => doc,
+        Err(error) => return failed(error),
+    };
+    process_view(state, &doc).map_or_else(failed, |view| super::ok_data(&view))
+}
+
+/// `bot_process_mode_set`：写 `processMode`，再回读同一份视图。
+pub async fn bot_process_mode_set(
+    state: &AppState,
+    mode: String,
+    base_hash: Option<String>,
+) -> Response {
+    if !state.bots().running().is_empty() {
+        return failed(HbotError::conflict(
+            "先停止所有 Bot 再切进程模式：模式决定 runtime 进程形状，不做在线迁移",
+        ));
+    }
+    let write_mode = mode.clone();
+    let result = write_bots(state, base_hash, move |doc| {
+        bots_doc::set_process_mode(doc, &write_mode)
+    })
+    .await;
+    match result {
+        Ok(()) => bot_process_model(state).await,
+        Err(error) => failed(error),
+    }
+}
+
+fn process_view(
+    state: &AppState,
+    doc: &serde_json::Value,
+) -> Result<crate::dto::BotProcessView, HbotError> {
+    let mode = bots_doc::process_mode(doc)?.to_owned();
+    let count = bots_doc::bot_count(doc);
+    let running = !state.bots().running().is_empty();
+    let runtime_scope = if mode == bots_doc::PROCESS_MODE_BOT {
+        "bot"
+    } else {
+        "project"
+    };
+    let note = if runtime_scope == "bot" {
+        "项目只允许一个 Bot：这个 runtime 进程就是该 Bot 的独占进程；多个 Bot 项目请切回 project。"
+            .to_owned()
+    } else {
+        "一个项目根一个 runtime 进程；同一进程内多个 Bot 各用独立 isolate。".to_owned()
+    };
+    Ok(crate::dto::BotProcessView {
+        mode,
+        runtime_scope: runtime_scope.to_owned(),
+        bot_count: u32::try_from(count).unwrap_or(u32::MAX),
+        host_pid: if running {
+            Some(std::process::id())
+        } else {
+            None
+        },
+        note,
+    })
 }
 
 /// `bot_create`：在 `bots.json` 新建条目，然后返回同一套资料读模型。

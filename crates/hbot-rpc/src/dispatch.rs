@@ -152,6 +152,8 @@ impl Dispatcher {
             | Command::BotDelete { .. }
             | Command::BotProfileSet { .. }
             | Command::BotPersonaSet { .. }
+            | Command::BotProcessModel
+            | Command::BotProcessModeSet { .. }
             | Command::AdapterList
             | Command::BotConversations { .. }
             | Command::BotJobs { .. }
@@ -171,9 +173,20 @@ impl Dispatcher {
             | Command::AgentRunLedger { .. } => {
                 crate::app::commands::catalog::handle(state, command).await
             }
+            Command::PluginList
+            | Command::PluginCatalog
+            | Command::PluginInstall { .. }
+            | Command::PluginUninstall { .. }
+            | Command::PluginSetEnabled { .. }
+            | Command::PluginInvokeTool { .. } => {
+                crate::app::commands::plugins::handle(state, command).await
+            }
             Command::ReleasePublish => crate::app::releases::publish(state).await,
             Command::ReleaseList => crate::app::releases::list(state),
             Command::ReleaseRollback { version } => crate::app::releases::rollback(state, version),
+            Command::ReleaseDeploy { version, target } => {
+                crate::app::deploy::deploy(state, version, target).await
+            }
             Command::SettingsGet | Command::SettingsSet { .. } => {
                 crate::app::commands::settings::handle(state, command).await
             }

@@ -25,11 +25,13 @@ import type {
   BotPersona as BotPersonaDto,
   BotProfileConfig as BotProfileConfigDto,
   BotProfileView as BotProfileViewDto,
+  BotProcessView as BotProcessViewDto,
   BotRuntimeView as BotRuntimeViewDto,
   BotStatus as BotStatusDto,
   BotSummary as BotSummaryDto,
   ConversationSummary as ConversationSummaryDto,
   DebugBreakpoint as DebugBreakpointDto,
+  DeployResult as DeployResultDto,
   DeviceSettings as DeviceSettingsDto,
   DeviceStatus as DeviceStatusDto,
   Diagnostic as DiagnosticDto,
@@ -53,6 +55,9 @@ import type {
   EvaluationReport as EvaluationReportDto,
   KnowledgeSearchResult as KnowledgeSearchResultDto,
   PlatformCatalogEntry as PlatformCatalogEntryDto,
+  PluginCatalogEntryView as PluginCatalogEntryViewDto,
+  PluginInvokeResult as PluginInvokeResultDto,
+  PluginView as PluginViewDto,
   AgentRunLedger as AgentRunLedgerDto,
   StudioProjectView as StudioProjectViewDto,
   StudioSurfaceView as StudioSurfaceViewDto,
@@ -131,6 +136,21 @@ export type BotPersona = BotPersonaDto
 
 /** 每 Bot 配置档（`bots.json` 的 `profile` 块）；不授予沙箱能力。 */
 export type BotProfileConfig = BotProfileConfigDto
+
+/** 已安装运行时插件（`plugin_list` / `plugin_install` / `plugin_set_enabled`）。 */
+export type PluginView = PluginViewDto
+
+/** 插件目录里的一项（`plugin_catalog`）。 */
+export type PluginCatalogEntryView = PluginCatalogEntryViewDto
+
+/** 一次插件工具试跑结果（`plugin_invoke_tool`）。 */
+export type PluginInvokeResult = PluginInvokeResultDto
+
+/** 一次远端部署结果（`release_deploy`）；2xx 不代表远端健康。 */
+export type DeployResult = DeployResultDto
+
+/** 项目进程模式（`bot_process_model` / `bot_process_mode_set`）。 */
+export type BotProcessView = BotProcessViewDto
 
 /** 新建 / 更新 Bot 时的连接参数；密钥只写不读。 */
 export type BotConnectionInput = BotConnectionInputDto
@@ -409,12 +429,30 @@ export interface CommandInputs {
   agent_run_ledger: {
     limit: number
   }
+  /** 读项目进程模式（wire `bot_process_model`）；一项目一 runtime 进程。 */
+  bot_process_model: Record<never, never>
+  /** 写进程模式（wire `bot_process_mode_set`）；`bot` 模式要求项目恰好一个 Bot。 */
+  bot_process_mode_set: { mode: string; baseHash?: string | null }
   /** 发布本地版本（wire `release_publish`）；运行中的 Bot 会拒绝。 */
   release_publish: Record<never, never>
+  /** 列已安装运行时插件（wire `plugin_list`）；坏清单也会列出（`valid: false`）。 */
+  plugin_list: Record<never, never>
+  /** 列 `.hbot/plugin-catalog` 里可安装的插件（wire `plugin_catalog`）。 */
+  plugin_catalog: Record<never, never>
+  /** 从项目内目录安装插件（wire `plugin_install`）；目标已存在 -32003。 */
+  plugin_install: { pluginId: string }
+  /** 卸载插件（wire `plugin_uninstall`）；只删 `.hbot/plugins/<id>`。 */
+  plugin_uninstall: { pluginId: string }
+  /** 启停插件（wire `plugin_set_enabled`）；只改清单 `enabled`。 */
+  plugin_set_enabled: { pluginId: string; enabled: boolean }
+  /** 试跑插件工具（wire `plugin_invoke_tool`）；命令插件按 danger 执行且仍需程序白名单。 */
+  plugin_invoke_tool: { pluginId: string; toolId: string; args?: Record<string, unknown> | null }
   /** 列本地版本（wire `release_list`），从新到旧；空数组合法。 */
   release_list: Record<never, never>
   /** 回滚到某个本地版本（wire `release_rollback`）；版本不存在 -32001。 */
   release_rollback: { version: string }
+  /** 推到远端 HTTPS 目标（wire `release_deploy`）；token 只从环境变量读。 */
+  release_deploy: { version: string; target: string }
   /**
    * 读宿主模型/沙箱设置（`agent.json` 的安全投影）。
    *
@@ -612,9 +650,19 @@ export interface CommandOutputs {
   agent_run_ledger: AgentRunLedgerDto
   /** 发布返回新版本记录；制品在应用数据区，不在项目里。 */
   release_publish: ReleaseViewDto
+  bot_process_model: BotProcessViewDto
+  bot_process_mode_set: BotProcessViewDto
+  plugin_list: PluginViewDto[]
+  plugin_catalog: PluginCatalogEntryViewDto[]
+  plugin_install: PluginViewDto
+  plugin_uninstall: null
+  plugin_set_enabled: PluginViewDto
+  plugin_invoke_tool: PluginInvokeResultDto
   release_list: ReleaseViewDto[]
   /** 回滚返回被写回的版本记录；写入后项目源码变更经 `project.changed` 通知。 */
   release_rollback: ReleaseViewDto
+  /** 部署只表示目标端回了 2xx；不代表远端已启动或健康。 */
+  release_deploy: DeployResultDto
   /** 日志行（核心按从旧到新返回，最新一行在末尾；面板按原顺序渲染）。 */
   'logs.tail': RunLogDto[]
   'agent.send': AgentSendResult

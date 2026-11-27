@@ -75,8 +75,18 @@ describe('BotDetail', () => {
   it('页签齐全，作业与等待共用一个真实快照面', () => {
     render(<BotDetail bot={bot} onBack={() => undefined} />)
 
-    for (const label of ['概览', '能力', '作业 / 等待', '会话', '日志']) {
+    for (const label of ['概览', '能力', '作业 / 等待', '会话', '日志', '插件']) {
       expect(screen.getByRole('tab', { name: label })).toBeTruthy()
     }
+  })
+
+  it('插件页签读项目级安装目录与启停入口', async () => {
+    render(<BotDetail bot={bot} onBack={() => undefined} />)
+
+    screen.getByRole('tab', { name: '插件' }).click()
+    expect(await screen.findByRole('heading', { name: '已安装插件' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '可安装目录' })).toBeTruthy()
+    expect(screen.getAllByText('知识回答').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: '停用' })).toBeTruthy()
   })
 })

@@ -38,6 +38,7 @@ pub mod ai;
 pub mod bots;
 pub mod commands;
 pub mod debug;
+pub mod deploy;
 pub mod device;
 pub mod events;
 pub mod files;

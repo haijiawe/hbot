@@ -10,12 +10,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
-import { getHostProcess, listAdapters, createBot } from '../../lib/hub-api'
+import { getHostProcess, getBotProcessModel, listAdapters, createBot, setBotProcessMode } from '../../lib/hub-api'
 import {
   listProjectRuntimes,
   stopProjectRuntime,
   type AdapterView,
   type BotStatus,
+  type BotProcessView,
   type BotSummary,
   type HostProcessView,
   type ProjectRuntimeView,
@@ -639,6 +640,22 @@ export function HubBots({ onNavigate }: HubPageProps) {
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [processModel, setProcessModel] = useState<BotProcessView | null>(null)
+  const [processBusy, setProcessBusy] = useState(false)
+  useEffect(() => {
+    let active = true
+    void getBotProcessModel()
+      .then((next) => {
+        if (active) setProcessModel(next)
+      })
+      .catch(() => {
+        // 进程模式读不到不影响 Bot 列表；卡片显示“未知”，不编造。
+        if (active) setProcessModel(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [bots.length])
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return bots.filter((bot) => {
@@ -686,6 +703,22 @@ export function HubBots({ onNavigate }: HubPageProps) {
     }
   }
 
+  const running = bots.some((bot) => isRunning(bot.status))
+
+  const toggleProcessMode = async () => {
+    if (processModel === null) return
+    setProcessBusy(true)
+    setError(null)
+    try {
+      const next = await setBotProcessMode(processModel.mode === 'bot' ? 'project' : 'bot')
+      setProcessModel(next)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setProcessBusy(false)
+    }
+  }
+
   return (
     <div className="bd-page">
       <div className="bd-page__head">
@@ -708,6 +741,46 @@ export function HubBots({ onNavigate }: HubPageProps) {
           </button>
         </div>
       </div>
+
+      <section className="bd-card bd-process-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>进程模式</h2>
+            <p>{processModel?.note ?? '正在读取 bots.json 的 processMode…'}</p>
+          </div>
+          <span className={'bd-chip ' + (processModel?.runtimeScope === 'bot' ? 'bd-chip--ok' : '')}>
+            {processModel === null
+              ? '未知'
+              : processModel.runtimeScope === 'bot'
+                ? 'Bot 独占进程'
+                : '项目共享进程'}
+          </span>
+        </header>
+        <dl className="bd-detail-metrics">
+          <div><dt>mode</dt><dd>{processModel?.mode ?? '—'}</dd></div>
+          <div><dt>承载范围</dt><dd>{processModel?.runtimeScope ?? '—'}</dd></div>
+          <div><dt>Bot 数</dt><dd>{processModel?.botCount ?? '—'}</dd></div>
+          <div><dt>runtime PID</dt><dd>{processModel?.hostPid ?? '—'}</dd></div>
+        </dl>
+        <div className="bd-hero__actions">
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            disabled={processBusy || running || processModel === null}
+            title={running ? '先停止所有 Bot：模式决定进程形状，不做在线迁移' : undefined}
+            onClick={() => void toggleProcessMode()}
+          >
+            {processBusy
+              ? '切换中…'
+              : processModel?.mode === 'bot'
+                ? '切回 project（可多 Bot）'
+                : '切到 bot（唯一 Bot 独占）'}
+          </button>
+          {processModel !== null && processModel.mode === 'bot' && processModel.botCount !== 1 ? (
+            <small className="inline-error">bot 模式要求恰好一个 Bot；核心会拒绝这种不一致。</small>
+          ) : null}
+        </div>
+      </section>
 
       {creating ? (
         <section className="bd-card bd-bot-create" aria-label="新建 Bot">

@@ -17,16 +17,17 @@ use crate::dto::{
     AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
     AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionView,
     AgentTurnState, ApiError, ApiKeyStorage, AppInfo, BotConnectionInput, BotKnowledgeRef,
-    BotModelConfig, BotPersona, BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary,
-    BotToolPolicy, Command, ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings,
-    DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile,
-    EvaluationCaseResult, EvaluationReport, Event, FileChangeKind, FileContent, FixtureEntry,
-    FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
-    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, KnowledgeHit,
-    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, PlatformCatalogEntry, ProjectOpenResult,
-    ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
-    RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,
-    StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
+    BotModelConfig, BotPersona, BotProcessView, BotProfileConfig, BotProfileView, BotRuntimeView,
+    BotSummary, BotToolPolicy, Command, ConversationSummary, DebugBreakpoint, DebugScope,
+    DeployResult, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry,
+    DirListing, EditFile, EvaluationCaseResult, EvaluationReport, Event, FileChangeKind,
+    FileContent, FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch,
+    HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionBotView,
+    InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult, KnowledgeSourceView,
+    LogLevel, PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult, PluginToolView,
+    PluginView, ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange,
+    ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
+    StudioManifestView, StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -123,8 +124,16 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         // Agent 运行账本（按会话短前缀聚合日志）。
         AgentRunLedgerEntry,
         AgentRunLedger,
+        // 每 Bot 进程策略（一项目一 runtime 进程；`bot` 模式仅在单 Bot 项目成立）。
+        BotProcessView,
+        PluginToolView,
+        PluginView,
+        PluginCatalogEntryView,
+        PluginInvokeResult,
         // 本地发布版本（`release_publish` / `release_list` / `release_rollback`）。
         ReleaseView,
+        // 远端部署结果（`release_deploy`）：2xx 只代表“目标端收了”，不代表健康。
+        DeployResult,
         // `project_create` 的结果：新项目的根 / 名字 / 入口文件。
         ProjectSummary,
         // `project_open` 的结果：只有规范化后的项目根（打开不要求已有 hbot.json）。

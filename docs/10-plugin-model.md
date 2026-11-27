@@ -79,6 +79,11 @@
 
 ## 5. 为什么不做运行时动态插件
 
+> 2026-11-27 补充：项目已有**声明式运行时插件 v1**（`.hbot/plugins/<id>/plugin.json`，
+> 只声明工具与 `command`/`http` 传输，宿主不执行插件代码），见
+> [`docs/16`](16-runtime-plugins-process-and-deploy.md)。下表约束的是 **dlopen / 任意 JS /
+> 自定义 Agent 循环** 这类动态插件，仍然明确不做； `.mjs`（Node worker）插件同样拒绝。
+
 | 相冲突的不变量 | 说明 |
 |---|---|
 | 无 Node / 无外部运行时（`AGENTS.md` §0.1） | 动态插件要宿主执行任意用户代码；除了 QuickJS 沙箱，本项目不执行任何外部代码 |

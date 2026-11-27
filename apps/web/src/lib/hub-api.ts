@@ -15,6 +15,7 @@ import type {
   BotPersona,
   BotProfileConfig,
   BotProfileView,
+  BotProcessView,
   BotRuntimeView,
   BotSummary,
   HostProcessView,
@@ -29,6 +30,10 @@ import type {
   KnowledgeSearchResult,
   EvaluationReport,
   AgentRunLedger,
+  DeployResult,
+  PluginCatalogEntryView,
+  PluginInvokeResult,
+  PluginView,
 } from './ipc'
 import { dispatch } from './ipc'
 
@@ -180,4 +185,53 @@ export function publishRelease(): Promise<ReleaseView> {
 /** 校验制品哈希后写回项目；运行中的 Bot 会拒绝。 */
 export function rollbackRelease(version: string): Promise<ReleaseView> {
   return dispatch({ type: 'release_rollback', version })
+}
+
+/** 把本地版本推到一个 HTTPS 目标（`hbot.deploy/v1`）；token 只从环境变量读。 */
+export function deployRelease(version: string, target: string): Promise<DeployResult> {
+  return dispatch({ type: 'release_deploy', version, target })
+}
+
+/** 项目进程模式：`project`（多 Bot 共享一个 runtime 进程）/ `bot`（唯一 Bot 独占）。 */
+export function getBotProcessModel(): Promise<BotProcessView> {
+  return dispatch({ type: 'bot_process_model' })
+}
+
+/** 切进程模式；`bot` 模式要求项目恰好一个 Bot，否则核心拒绝。 */
+export function setBotProcessMode(mode: string, baseHash?: string | null): Promise<BotProcessView> {
+  return dispatch({ type: 'bot_process_mode_set', mode, baseHash: baseHash ?? null })
+}
+
+/** 已安装的运行时插件（坏清单也会列出，`valid: false`）。 */
+export function listPlugins(): Promise<PluginView[]> {
+  return dispatch({ type: 'plugin_list' })
+}
+
+/** 项目内 `.hbot/plugin-catalog` 的可安装插件。 */
+export function listPluginCatalog(): Promise<PluginCatalogEntryView[]> {
+  return dispatch({ type: 'plugin_catalog' })
+}
+
+/** 从项目内目录安装插件；目标已存在会失败。 */
+export function installPlugin(pluginId: string): Promise<PluginView> {
+  return dispatch({ type: 'plugin_install', pluginId })
+}
+
+/** 卸载插件：只删 `.hbot/plugins/<id>`。 */
+export function uninstallPlugin(pluginId: string): Promise<null> {
+  return dispatch({ type: 'plugin_uninstall', pluginId })
+}
+
+/** 启停插件：只改清单 `enabled`，保留未知字段。 */
+export function setPluginEnabled(pluginId: string, enabled: boolean): Promise<PluginView> {
+  return dispatch({ type: 'plugin_set_enabled', pluginId, enabled })
+}
+
+/** 试跑插件工具；命令插件按 danger 执行，且程序仍必须在 `hbot.json` 白名单里。 */
+export function invokePluginTool(
+  pluginId: string,
+  toolId: string,
+  args: Record<string, unknown> = {},
+): Promise<PluginInvokeResult> {
+  return dispatch({ type: 'plugin_invoke_tool', pluginId, toolId, args })
 }

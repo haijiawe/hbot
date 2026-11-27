@@ -3,6 +3,10 @@
 - 状态：**Accepted**（2026-11-26）
 - 相关：[ADR-0009](0009-release-domain-deferred.md)（被本 ADR 取代的“MVP 不做发布”部分）、[ADR-0008](0008-botdeck-single-shell.md)（单壳与工坊）
 - 取代：ADR-0009 的“不提供发布或回滚按钮”部分；ADR-0009 对远端发布服务的否决仍然成立。
+- **2026-11-27 补记**：用户随后明确要求“远端部署”，本 ADR 的**本地版本库**部分不变；
+  新增的 `release_deploy` 只是把已核对过的本地版本按 `hbot.deploy/v1` 推给一个目标 URL，
+  不改变制品生成与回滚口径，也不代表目标端已运行。边界见
+  [`docs/16-runtime-plugins-process-and-deploy.md`](../16-runtime-plugins-process-and-deploy.md) §3。
 
 ---
 

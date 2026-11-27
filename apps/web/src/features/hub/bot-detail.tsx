@@ -9,12 +9,12 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import type { BotProfileConfig, BotProfileView, ConversationSummary, KnowledgeSearchResult } from '../../lib/ipc'
+import type { BotProfileConfig, BotProfileView, ConversationSummary, KnowledgeSearchResult, PluginCatalogEntryView, PluginInvokeResult, PluginView } from '../../lib/ipc'
 import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { deleteBot, getBotProfile, searchKnowledge, updateBot } from '../../lib/hub-api'
+import { deleteBot, getBotProfile, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setPluginEnabled, uninstallPlugin, updateBot } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
@@ -22,11 +22,12 @@ import { CapabilitiesView } from '../workbench/capabilities-view'
 import { JobsBoardView } from '../workbench/jobs-board-view'
 import { RunLog } from '../run/run-log'
 
-type DetailTab = 'overview' | 'config' | 'capabilities' | 'board' | 'conversations' | 'logs'
+type DetailTab = 'overview' | 'config' | 'plugins' | 'capabilities' | 'board' | 'conversations' | 'logs'
 
 const TABS: readonly { id: DetailTab; label: string }[] = [
   { id: 'overview', label: '概览' },
   { id: 'config', label: '配置' },
+  { id: 'plugins', label: '插件' },
   { id: 'capabilities', label: '能力' },
   { id: 'board', label: '作业 / 等待' },
   { id: 'conversations', label: '会话' },
@@ -114,6 +115,224 @@ function BotConversations({ botId }: { botId: string }) {
         ))}
       </ul>
     </section>
+  )
+}
+
+/** 项目级运行时插件：安装目录、启停与显式试跑；不是每 Bot 独立安装。 */
+function PluginsPanel() {
+  const [plugins, setPlugins] = useState<PluginView[] | null>(null)
+  const [catalog, setCatalog] = useState<PluginCatalogEntryView[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [argsText, setArgsText] = useState('{\n  "question": "怎么退货？"\n}')
+  const [result, setResult] = useState<PluginInvokeResult | null>(null)
+  const [runningKey, setRunningKey] = useState<string | null>(null)
+
+  const reload = useCallback(async () => {
+    try {
+      const [nextPlugins, nextCatalog] = await Promise.all([listPlugins(), listPluginCatalog()])
+      setPlugins(nextPlugins)
+      setCatalog(nextCatalog)
+      setError(null)
+    } catch (cause) {
+      setError('读取插件失败：' + errorMessage(cause))
+    }
+  }, [])
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  const mutate = useCallback(
+    async (action: () => Promise<unknown>) => {
+      setBusy(true)
+      try {
+        await action()
+        await reload()
+        setError(null)
+      } catch (cause) {
+        setError(errorMessage(cause))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [reload],
+  )
+
+  const invoke = useCallback(async (pluginId: string, toolId: string) => {
+    let args: Record<string, unknown>
+    try {
+      const parsed: unknown = JSON.parse(argsText)
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('参数必须是 JSON 对象')
+      }
+      args = parsed as Record<string, unknown>
+    } catch (cause) {
+      setError('参数不是合法 JSON 对象：' + errorMessage(cause))
+      return
+    }
+    setRunningKey(`${pluginId}.${toolId}`)
+    try {
+      setResult(await invokePluginTool(pluginId, toolId, args))
+      setError(null)
+    } catch (cause) {
+      setResult(null)
+      setError('试跑失败：' + errorMessage(cause))
+    } finally {
+      setRunningKey(null)
+    }
+  }, [argsText])
+
+  if (error !== null && plugins === null) {
+    return (
+      <div className="bd-card bd-card--center">
+        <p>{error}</p>
+        <button type="button" className="bd-btn bd-btn--sm" onClick={() => void reload()}>
+          重试
+        </button>
+      </div>
+    )
+  }
+  if (plugins === null) {
+    return <div className="bd-card bd-card--center">正在读取插件…</div>
+  }
+
+  return (
+    <div className="bd-detail-overview">
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>已安装插件</h2>
+            <p>项目级 `.hbot/plugins`；启用后工具会以 `plugin__&lt;插件&gt;__&lt;工具&gt;` 进 Agent 工具表，仍走审批与审计。</p>
+          </div>
+          <button type="button" className="bd-btn bd-btn--sm" disabled={busy} onClick={() => void reload()}>
+            刷新
+          </button>
+        </header>
+        {error !== null ? <p className="inline-error" role="alert">{error}</p> : null}
+        {plugins.length === 0 ? (
+          <p className="bd-inline-empty">项目里还没有安装插件。下面的目录可以安装声明式插件。</p>
+        ) : (
+          <ul className="bd-plugin-list">
+            {plugins.map((plugin) => (
+              <li key={plugin.id} className="bd-plugin">
+                <div className="bd-plugin__head">
+                  <div>
+                    <b>{plugin.name || plugin.id}</b>
+                    <code>{plugin.id} · v{plugin.version || '—'}</code>
+                    <p>{plugin.description || '没有填写说明。'}</p>
+                  </div>
+                  <div className="bd-plugin__actions">
+                    <span className={'bd-chip ' + (plugin.valid ? 'bd-chip--ok' : 'bd-chip--bad')}>
+                      {plugin.valid ? (plugin.enabled ? '已启用' : '已停用') : '清单无效'}
+                    </span>
+                    {plugin.valid ? (
+                      <button
+                        type="button"
+                        className="bd-btn bd-btn--sm"
+                        disabled={busy}
+                        onClick={() => void mutate(() => setPluginEnabled(plugin.id, !plugin.enabled))}
+                      >
+                        {plugin.enabled ? '停用' : '启用'}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="bd-btn bd-btn--sm bd-btn--danger"
+                      disabled={busy}
+                      onClick={() => void mutate(() => uninstallPlugin(plugin.id))}
+                    >
+                      卸载
+                    </button>
+                  </div>
+                </div>
+                {plugin.error !== null ? <p className="inline-error">{plugin.error}</p> : null}
+                {plugin.valid && plugin.tools.length > 0 ? (
+                  <table className="bd-plugin-tools">
+                    <thead>
+                      <tr><th>工具</th><th>风险</th><th>传输</th><th>超时</th><th /></tr>
+                    </thead>
+                    <tbody>
+                      {plugin.tools.map((tool) => (
+                        <tr key={tool.id}>
+                          <td><b>{tool.label || tool.id}</b><small>{tool.id}</small></td>
+                          <td>{tool.risk}</td>
+                          <td>{tool.transport}</td>
+                          <td>{tool.timeoutMs} ms</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="bd-btn bd-btn--sm"
+                              disabled={runningKey !== null}
+                              onClick={() => void invoke(plugin.id, tool.id)}
+                            >
+                              {runningKey === `${plugin.id}.${tool.id}` ? '试跑中…' : '试跑'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : plugin.valid ? (
+                  <p className="bd-note">清单没有工具；只声明权限不会做任何事。</p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        <label className="bd-field">
+          <span>试跑参数（JSON 对象）</span>
+          <textarea value={argsText} rows={4} onChange={(event) => setArgsText(event.target.value)} />
+        </label>
+        {result !== null ? (
+          <div className="bd-plugin-result">
+            <p>
+              <b>{result.pluginId}.{result.toolId}</b> · {result.ok ? '成功' : '失败'} · {result.durationMs} ms
+            </p>
+            <pre>{result.output}</pre>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>可安装目录</h2>
+            <p>来自项目内 `.hbot/plugin-catalog`；安装只拷常规文件，不跟随符号链接，不加载任意 JS。</p>
+          </div>
+        </header>
+        {catalog.length === 0 ? (
+          <p className="bd-inline-empty">目录里没有插件。把插件目录放进 `.hbot/plugin-catalog/&lt;id&gt;/` 后刷新。</p>
+        ) : (
+          <ul className="bd-plugin-list">
+            {catalog.map((entry) => (
+              <li key={entry.id} className="bd-plugin">
+                <div className="bd-plugin__head">
+                  <div>
+                    <b>{entry.name || entry.id}</b>
+                    <code>{entry.id} · v{entry.version || '—'}</code>
+                    <p>{entry.description || '没有填写说明。'}</p>
+                  </div>
+                  {entry.installed ? (
+                    <span className="bd-chip bd-chip--ok">已安装</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="bd-btn bd-btn--sm bd-btn--primary"
+                      disabled={busy || entry.error !== null}
+                      onClick={() => void mutate(() => installPlugin(entry.id))}
+                    >
+                      安装
+                    </button>
+                  )}
+                </div>
+                {entry.error !== null ? <p className="inline-error">{entry.error}</p> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   )
 }
 
@@ -566,6 +785,8 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
           />
         )
       ) : null}
+
+      {tab === 'plugins' ? <PluginsPanel /> : null}
 
       {tab === 'capabilities' ? (
         <section className="bd-card bd-card--embed">

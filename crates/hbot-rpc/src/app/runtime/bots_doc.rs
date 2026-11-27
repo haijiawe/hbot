@@ -83,6 +83,55 @@ pub fn profile_of(doc: &Value, bot_id: BotId) -> Result<Option<BotProfileConfig>
         })
 }
 
+/// `bots.json` 的进程模式：`project`（默认，一个项目 runtime 进程可含多个 Bot）或
+/// `bot`（项目只允许一个 Bot，该进程即这个 Bot 独占）。
+pub const PROCESS_MODE_PROJECT: &str = "project";
+/// 每 Bot 独占进程模式；要求项目里恰好一个 Bot。
+pub const PROCESS_MODE_BOT: &str = "bot";
+
+/// 读文档里的 `processMode`；缺省是 `project`，未知值报 -32002（不静默降档）。
+pub fn process_mode(doc: &Value) -> Result<&'static str, HbotError> {
+    match doc.get("processMode").and_then(Value::as_str) {
+        None => Ok(PROCESS_MODE_PROJECT),
+        Some(PROCESS_MODE_PROJECT) => Ok(PROCESS_MODE_PROJECT),
+        Some(PROCESS_MODE_BOT) => Ok(PROCESS_MODE_BOT),
+        Some(other) => Err(HbotError::invalid(format!(
+            "bots.json 的 processMode 只能是 project / bot，收到 `{other}`"
+        ))),
+    }
+}
+
+/// 写 `processMode`，保留文档里的其它字段；`bot` 模式要求项目恰好一个 Bot。
+pub fn set_process_mode(doc: &mut Value, mode: &str) -> Result<(), HbotError> {
+    let mode = match mode.trim() {
+        PROCESS_MODE_PROJECT => PROCESS_MODE_PROJECT,
+        PROCESS_MODE_BOT => PROCESS_MODE_BOT,
+        other => {
+            return Err(HbotError::invalid(format!(
+                "processMode 只能是 project / bot，收到 `{other}`"
+            )));
+        }
+    };
+    let count = bot_count(doc);
+    if mode == PROCESS_MODE_BOT && count != 1 {
+        return Err(HbotError::invalid(format!(
+            "processMode=bot 要求项目里恰好一个 Bot，当前 {count} 个；先删到只剩一个再切"
+        )));
+    }
+    let object = doc
+        .as_object_mut()
+        .ok_or_else(|| HbotError::invalid("bots.json 最外层必须是对象"))?;
+    object.insert("processMode".to_owned(), json!(mode));
+    Ok(())
+}
+
+/// 文档里的 Bot 条数。
+pub fn bot_count(doc: &Value) -> usize {
+    doc.get("bots")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len)
+}
+
 /// 新建一条 Bot；id 已存在返回 -32003。
 pub fn create(
     doc: &mut Value,
@@ -101,6 +150,11 @@ pub fn create(
         return Err(HbotError::conflict(format!(
             "bots.json 里已经有 id = {bot_id} 的条目"
         )));
+    }
+    if process_mode(doc)? == PROCESS_MODE_BOT {
+        return Err(HbotError::invalid(
+            "当前是 processMode=bot：项目只允许一个 Bot，先切回 project 再添加",
+        ));
     }
     let connection = connection_map(
         &platform,
@@ -610,5 +664,51 @@ mod tests {
         assert!(profile_of(&doc, bot()).expect("read").is_none());
         let other = BotId::from_uuid(uuid::Uuid::from_u128(0x2222));
         assert!(profile_of(&doc, other).expect("read").is_none());
+    }
+
+    #[test]
+    fn process_mode_bot_requires_exactly_one_bot_and_blocks_add() {
+        let mut doc = empty_doc();
+        assert_eq!(process_mode(&doc).expect("default"), PROCESS_MODE_PROJECT);
+        assert!(set_process_mode(&mut doc, PROCESS_MODE_BOT).is_err());
+        assert!(set_process_mode(&mut doc, "replicas").is_err());
+
+        create(
+            &mut doc,
+            bot(),
+            "bot",
+            Some("local"),
+            None,
+            Some(&BotConnectionInput::default()),
+        )
+        .expect("create");
+        set_process_mode(&mut doc, PROCESS_MODE_BOT).expect("switch to bot mode");
+        assert_eq!(process_mode(&doc).expect("mode"), PROCESS_MODE_BOT);
+
+        let second = BotId::from_uuid(uuid::Uuid::from_u128(0x2222));
+        assert!(
+            create(
+                &mut doc,
+                second,
+                "second",
+                Some("local"),
+                None,
+                Some(&BotConnectionInput::default()),
+            )
+            .is_err(),
+            "bot 模式不允许第二个 Bot"
+        );
+
+        set_process_mode(&mut doc, PROCESS_MODE_PROJECT).expect("switch back");
+        create(
+            &mut doc,
+            second,
+            "second",
+            Some("local"),
+            None,
+            Some(&BotConnectionInput::default()),
+        )
+        .expect("project 模式可以再加一个");
+        assert!(set_process_mode(&mut doc, PROCESS_MODE_BOT).is_err());
     }
 }

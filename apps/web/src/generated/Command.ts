@@ -278,6 +278,14 @@ persona: BotPersona,
 /**
  * 期望的 `hbot.json` 内容哈希；`None` 表示使用已记住的哈希。
  */
+baseHash: string | null, } | { "type": "bot_process_model" } | { "type": "bot_process_mode_set", 
+/**
+ * `project`（默认，一个项目进程可含多个 Bot）/ `bot`（唯一 Bot 独占进程）。
+ */
+mode: string, 
+/**
+ * 期望的 `bots.json` 内容哈希；`None` 表示使用已记住的哈希。
+ */
 baseHash: string | null, } | { "type": "host_process" } | { "type": "adapter_list" } | { "type": "inspection_snapshot" } | { "type": "studio_project" } | { "type": "studio_surface_set", 
 /**
  * 工作面 id：`blueprint` / `workbench` / `capability` / `orchestration` /
@@ -311,11 +319,47 @@ path: string | null, } | { "type": "agent_run_ledger",
 /**
  * 最多返回多少个会话。
  */
-limit: number, } | { "type": "release_publish" } | { "type": "release_list" } | { "type": "release_rollback", 
+limit: number, } | { "type": "plugin_list" } | { "type": "plugin_catalog" } | { "type": "plugin_install", 
+/**
+ * 插件 id（目录名，必须与清单 `id` 一致）。
+ */
+pluginId: string, } | { "type": "plugin_uninstall", 
+/**
+ * 插件 id。
+ */
+pluginId: string, } | { "type": "plugin_set_enabled", 
+/**
+ * 插件 id。
+ */
+pluginId: string, 
+/**
+ * 目标状态。
+ */
+enabled: boolean, } | { "type": "plugin_invoke_tool", 
+/**
+ * 插件 id。
+ */
+pluginId: string, 
+/**
+ * 工具 id。
+ */
+toolId: string, 
+/**
+ * JSON 参数对象；缺省 `{}`。
+ */
+args: Record<string, unknown>, } | { "type": "release_publish" } | { "type": "release_list" } | { "type": "release_rollback", 
 /**
  * 版本号（`v1`、`v2`……）。
  */
-version: string, } | { "type": "inspection_alert_set", 
+version: string, } | { "type": "release_deploy", 
+/**
+ * 要部署的本地版本号。
+ */
+version: string, 
+/**
+ * 目标 URL（HTTPS；`http://127.0.0.1` 这类回环地址也允许）。
+ */
+target: string, } | { "type": "inspection_alert_set", 
 /**
  * Bot ID。
  */

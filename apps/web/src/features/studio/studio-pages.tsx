@@ -17,6 +17,7 @@ import {
   getPlatformCatalog,
   getStudioProject,
   getAgentRunLedger,
+  deployRelease,
   listReleases,
   publishRelease,
   rollbackRelease,
@@ -27,6 +28,7 @@ import {
 import type { BotProfileConfig, StudioProjectBotView } from '../../generated'
 import type {
   AgentRunLedger,
+  DeployResult,
   EvaluationReport,
   HostSettingsView,
   PlatformCatalogEntry,
@@ -1068,7 +1070,10 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
   const [releases, setReleases] = useState<ReleaseView[]>([])
   const [releaseError, setReleaseError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [releaseBusy, setReleaseBusy] = useState<'publish' | 'rollback' | null>(null)
+  const [releaseBusy, setReleaseBusy] = useState<'publish' | 'rollback' | 'deploy' | null>(null)
+  const [deployTarget, setDeployTarget] = useState('')
+  const [deployVersion, setDeployVersion] = useState<string | null>(null)
+  const [deployResult, setDeployResult] = useState<DeployResult | null>(null)
 
   useEffect(() => {
     let active = true
@@ -1193,6 +1198,38 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
     }
   }
 
+  async function onDeploy(version: string): Promise<void> {
+    const target = deployTarget.trim()
+    if (target === '') {
+      setReleaseError('先填部署目标（HTTPS；本机自测可用 http://127.0.0.1:端口）')
+      return
+    }
+    if (
+      !window.confirm(
+        `把 ${version} 上传到 ${target}？目标是用户自己配置的服务；本产品只负责送达与哈希核对，不保证远端已启动。`,
+      )
+    ) {
+      return
+    }
+    setReleaseBusy('deploy')
+    setDeployVersion(version)
+    setReleaseError(null)
+    setNotice(null)
+    setDeployResult(null)
+    try {
+      const result = await deployRelease(version, target)
+      setDeployResult(result)
+      setNotice(
+        `已送达 ${result.version} → ${result.target}（HTTP ${result.status}，${result.fileCount} 个文件，${formatBytes(result.sizeBytes)}）`,
+      )
+    } catch (reason) {
+      setReleaseError('部署失败：' + errorMessage(reason))
+    } finally {
+      setReleaseBusy(null)
+      setDeployVersion(null)
+    }
+  }
+
   return (
     <div className="bd-workbench">
       <section className="bd-card">
@@ -1248,8 +1285,28 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
             打开代码
           </button>
         </div>
+        <label className="bd-deploy-field">
+          <span>部署目标（HTTPS；本机自测可用 http://127.0.0.1:端口）</span>
+          <input
+            type="url"
+            value={deployTarget}
+            placeholder="https://deploy.example.com/hbot"
+            onChange={(event) => setDeployTarget(event.target.value)}
+          />
+          <small>
+            协议 <code>hbot.deploy/v1</code>；token 只从环境变量 <code>HBOT_DEPLOY_TOKEN</code> 读，
+            不落项目文件。目标端回 2xx 只代表收下，不代表已启动。
+          </small>
+        </label>
         {releaseError !== null ? <p className="bd-inline-error">{releaseError}</p> : null}
         {notice !== null ? <p className="bd-inline-note">{notice}</p> : null}
+        {deployResult !== null ? (
+          <p className="bd-inline-note">
+            部署结果：HTTP {deployResult.status} · {deployResult.fileCount} 个文件 ·{' '}
+            {formatBytes(deployResult.sizeBytes)} · {deployResult.durationMs} ms · hash{' '}
+            {deployResult.artifactHash.slice(0, 12)}
+          </p>
+        ) : null}
       </section>
 
       <section className="bd-card">
@@ -1282,6 +1339,21 @@ export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => 
                   onClick={() => void onRollback(release.version)}
                 >
                   {releaseBusy === 'rollback' ? '回滚中…' : '回滚'}
+                </button>
+                <button
+                  type="button"
+                  className="bd-btn bd-btn--sm"
+                  disabled={releaseBusy !== null || running || deployTarget.trim() === ''}
+                  title={
+                    running
+                      ? '先停止 Bot 再部署'
+                      : deployTarget.trim() === ''
+                        ? '先在上方填部署目标'
+                        : undefined
+                  }
+                  onClick={() => void onDeploy(release.version)}
+                >
+                  {releaseBusy === 'deploy' && deployVersion === release.version ? '部署中…' : '部署'}
                 </button>
               </li>
             ))}
