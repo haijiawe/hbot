@@ -86,14 +86,14 @@ async function revealDefinition(editor: monaco.editor.ICodeEditor): Promise<void
     const targetText = targetModel?.getValue() ?? await readProjectFile(targetPath)
     const target = offsetToLineColumn(targetText, definition.textSpan.start)
 
-    // 同文件定义直接移动光标；跨文件交给 store 开标签并消费 reveal。
+    // 同文件定义直接移动光标；跨文件交给 store 开标签并按行/列消费 reveal。
     if (targetPath === currentPath) {
       editor.setPosition({ lineNumber: target.line, column: target.column })
       editor.revealLineInCenter(target.line)
       editor.focus()
       return
     }
-    await useWorkspaceStore.getState().openAt(targetPath, target.line)
+    await useWorkspaceStore.getState().openAt(targetPath, target.line, target.column)
   } catch (error) {
     log.error('转到定义失败', error)
     useWorkspaceStore.getState().reportError(`转到定义失败：${error instanceof Error ? error.message : String(error)}`)

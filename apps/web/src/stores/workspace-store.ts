@@ -58,6 +58,11 @@ export interface RevealRequest {
   path: string
   /** 1-based 行号（核心的 `SearchMatch.line` 就是 1-based）。 */
   line: number
+  /**
+   * 1-based 列号。可选：搜索结果 / 栈帧只知道行号时省略，编辑器回落到第 1 列；
+   * 「转到定义」能拿到 TS worker 的精确 `textSpan`，带上列号避免落在行首。
+   */
+  column?: number
   seq: number
 }
 
@@ -185,7 +190,7 @@ export interface WorkspaceState {
   resetSession: () => void
   openFile: (path: string) => Promise<void>
   /** 打开文件并把光标跳到 `line`（搜索结果点击用）。 */
-  openAt: (path: string, line: number) => Promise<void>
+  openAt: (path: string, line: number, column?: number) => Promise<void>
   /** 拉一次诊断（问题面板挂载 / 切到该页签时调用）。 */
   refreshDiagnostics: () => Promise<void>
   /** 读一次项目清单（概览 / 能力面板挂载时调用；失败只记错，不清空上一次成功的值）。 */
@@ -459,11 +464,19 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     if (isFullPageView(get().sidebarView)) get().setSidebarView('explorer')
   },
 
-  async openAt(path, line) {
+  async openAt(path, line, column) {
     await get().openFile(path)
     // 打开失败时 `openFile` 只设 error、不动 activePath —— 别再往编辑器发跳行意图。
     if (get().activePath !== path) return
-    set((state) => ({ reveal: { path, line, seq: (state.reveal?.seq ?? 0) + 1 } }))
+    set((state) => ({
+      // 只在调用方真的知道列时写入；用 undefined 占位会让旧调用方多一个无意义字段。
+      reveal: {
+        path,
+        line,
+        ...(column === undefined ? {} : { column }),
+        seq: (state.reveal?.seq ?? 0) + 1,
+      },
+    }))
   },
 
   async refreshDiagnostics() {

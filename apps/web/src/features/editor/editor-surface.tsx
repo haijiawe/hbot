@@ -297,7 +297,10 @@ export default function EditorSurface() {
     if (lineCount === 0) return
     // 结果可能来自搜索之后的旧行号（文件已改短）：夹到有效范围，别越界。
     const line = Math.min(Math.max(reveal.line, 1), lineCount)
-    editor.setPosition({ lineNumber: line, column: 1 })
+    // 列号同理：只给了行号就落在行首；给了列号也要夹到该行最大列，防止越界。
+    const maxColumn = editor.getModel()?.getLineMaxColumn(line) ?? 1
+    const column = Math.min(Math.max(reveal.column ?? 1, 1), maxColumn)
+    editor.setPosition({ lineNumber: line, column })
     editor.revealLineInCenter(line)
     editor.focus()
   }, [reveal, activePath])

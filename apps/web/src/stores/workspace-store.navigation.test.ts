@@ -73,6 +73,22 @@ describe('跳转必须让目标可见', () => {
     expect(state.reveal).toMatchObject({ path: 'src/a.ts', line: 7 })
   })
 
+  it('openAt 带列：reveal 记录精确列，不传列时保持旧行为', async () => {
+    installDispatch()
+
+    await useWorkspaceStore.getState().openAt('src/a.ts', 7, 12)
+    expect(useWorkspaceStore.getState().reveal).toMatchObject({
+      path: 'src/a.ts',
+      line: 7,
+      column: 12,
+    })
+
+    await useWorkspaceStore.getState().openAt('src/a.ts', 8)
+    const reveal = useWorkspaceStore.getState().reveal
+    expect(reveal).toMatchObject({ path: 'src/a.ts', line: 8 })
+    expect(reveal).not.toHaveProperty('column')
+  })
+
   it('看板 / 文档同样是整页面：openFile 后切回 explorer', async () => {
     for (const view of ['board', 'docs'] as const) {
       dispatchMock.mockReset()
