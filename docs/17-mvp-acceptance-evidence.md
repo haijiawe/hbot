@@ -13,7 +13,7 @@
 | # | 验收项 | 状态 | 主要证据 | 缺口 |
 |---|---|---|---|---|
 | 1 | Agent 从空项目写出多文件 hello→world，逐文件 Diff、逐块接受/拒绝 | 通过（口径：取消勾选=拒绝该块） | `crates/hbot-rpc/tests/agent_stream_e2e.rs:481`：清空 `src` 后一次模型响应给两个 `write_file`，两个文件各出 Diff、接受后内容各自落盘（2026-11-27 实跑 passed）；`apps/web/src/features/agent/diff-card.test.tsx:165` 两个文件各一块时逐块取消；`accept-edit.ts` 支持多文件快照与一次撤销 | 逐块"拒绝"目前表现为取消勾选后接受其余，没有单独的 per-hunk 拒绝按钮；若产品要求显式拒绝按钮，需另补 UI |
-| 2 | 编辑器打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局 | 部分（组件级已覆盖） | `apps/web/src/lib/session-journal.test.ts:296` 项目一致时把 journal 的标签/正文/光标/活动标签写回 store；`apps/web/src/lib/layout-prefs.test.ts:74` `writePrefs → readPrefs` 原样带回布局、侧栏面、底部页签；`apps/web/src/app/botdeck-shell.test.tsx:128` 切换模式不丢未保存缓冲区；`apps/web/src/app/use-global-keybindings.test.tsx:97` 覆盖保存快捷键 | 没有整壳"关闭再打开"的 UI 端到端；"跳转定义"没有自研断言，依赖 Monaco 内置 TS 服务（需手工确认 F12/右键菜单） |
+| 2 | 编辑器打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局 | 部分（仅差跳转定义手工确认） | `apps/web/src/app/botdeck-shell.session.test.tsx` 挂载单壳后把 journal 的标签/正文/光标/活动标签写回编辑器，并断言标签 `aria-selected`；`apps/web/src/lib/layout-prefs.test.ts:74` `writePrefs → readPrefs` 原样带回布局/侧栏面/底部页签；`apps/web/src/app/botdeck-shell.test.tsx:128` 切换模式不丢未保存缓冲区；`apps/web/src/app/use-global-keybindings.test.tsx:97` 覆盖保存快捷键 | 跳转定义依赖 Monaco 内置 TS 服务，没有自研断言；验收时手工确认一次 F12/右键菜单能从引用跳到定义 |
 | 3 | 编译错误进问题面板；Agent 根据诊断自动修复一轮 | 部分 | `apps/web/src/features/problems/problems-panel.test.tsx`、`problems-actions.test.tsx` 覆盖面板取数与跳转 | **没找到"自动修复"实现**：全仓搜 `自动修复/auto-fix` 只命中需求与文档（`docs/01-requirements.md:37,131`、`docs/06-ide.md:213`），没有代码 |
 | 4 | OneBot 连发 100 条有序、断网 30s 不丢、重复投递不重复执行 | 部分（仅差真实账号） | `crates/hbot-bot/tests/runtime.rs:60` 100 条严格按入队顺序；`:188` 重复投递跨重启只执行一次；`:242/:421` 未处理入站重放且不与实时事件重复；`crates/hbot-adapters/tests/onebot_client.rs:221` 本地 WS 服务端断网 30s 后恢复，两条事件按序到达（2026-11-27 实跑 **30.03s passed**） | 协议层三项已齐；`docs/spikes/S11-napcat-local-fixture.md` 的真实 NapCat 测试账号仍未跑（往外发消息需用户授权），所以还不能勾"OneBot 测试账号"这一句 |
 | 5 | 热重载失败时旧版本继续跑 | 通过 | `crates/hbot-rpc/tests/hot_reload_e2e.rs`：`compile_error_keeps_serving_last_good_then_recovers` | 无 |
@@ -25,14 +25,14 @@
 
 - **可直接勾**：第 1、5、6 项。第 1 项按"取消勾选=拒绝该块"的口径已闭环（多文件 E2E + 逐块 UI）；第 5、6 是自动化测试。
 - **协议层已齐、只差真实账号**：第 4 项。100 条有序、重复投递去重、断网 30s 后按序恢复都有本地可复跑测试；但验收句写的是"OneBot 测试账号"，`docs/spikes/S11-napcat-local-fixture.md` 的真实 NapCat 账号验证还没做，所以仍不勾。
-- **接近可勾、需要补一个限定测试**：第 2（重开恢复 + 跳转定义）。标签恢复与布局往返已有组件级测试，缺的是整壳"关闭再打开"的 UI 端到端；跳转定义需明确写成"依赖 Monaco 内置 TS 服务"并手工确认一次。
+- **接近可勾、需要补一次手工确认**：第 2（重开恢复 + 跳转定义）。整壳"关闭再打开"的标签恢复已有组件级测试，布局也有 `writePrefs → readPrefs` 往返；只剩跳转定义依赖 Monaco 内置 TS 服务，验收时手工确认一次 F12/右键菜单。
 - **不能勾**：第 3（自动修复未实现）、第 7（预算口径未定且 WorkingSet 未达）、第 8（部署物从未上真机）。
 
 ## 建议的下一步（按成本排序）
 
 1. 第 7 项先由产品/架构拍板口径：写"整机 Private 求和 ≤ 300 MB"还是把 WorkingSet 线抬到 450 MB；否则这条永远无法判定。启动预算同样要区分 headless（已 24–38 ms）与桌面（966–1049 ms）。
 2. 第 4 项协议层已闭环，下一步是真实 NapCat 测试账号跑一遍：100 条、断网/杀网关 30s、重复投递。`docs/spikes/S11-napcat-local-fixture.md` 说明本机有真实 QQ 账号与 NapCat 目录，但**往外发消息需用户授权**；只读验证可先做 lifecycle/心跳与入站重连。
-3. 第 2 项补一个整壳"关掉再打开"测试：渲染 `BotDeckShell` + 注入内存 journal，卸载/重挂后断言标签与布局都回来；跳转定义在文档里显式写成"依赖 Monaco 内置 TS 服务"，附一次手工确认（打开两个 TS 文件，F12 能从引用跳到定义）。
+3. 第 2 项只剩跳转定义手工确认：打开两个有引用关系的 TS 文件，按 F12 / 右键「转到定义」，能从 `world.ts` 的 re-export 跳到 `hello.ts`；确认后在验收记录里写明"由 Monaco 内置 TS 服务提供，未自研"。
 4. 第 3 项不是补测试，是先决定要不要做"自动修复"；不做就从 MVP 验收里删掉或降级为"手动把诊断发给 Agent"。
 5. 第 8 项需要一台真 Linux（或 CI 的 ubuntu job 里起 systemd 容器），跑 `install.sh` → `systemctl start` → `healthz` → `systemctl stop`。
 
@@ -41,6 +41,8 @@
 ```powershell
 cargo test -p hbot-rpc --test hot_reload_e2e compile_error_keeps_serving_last_good_then_recovers
 cargo test -p hbot-rpc --test agent_stream_e2e an_agent_turn_streams_text_then_applies_multi_file_diffs
+npx vitest run src/app/botdeck-shell.session.test.tsx
+npx vitest run src/lib/layout-prefs.test.ts
 cargo test -p hbot-agent read_only_
 cargo test -p hbot-bot --test runtime same_conversation_executes_in_arrival_order
 cargo test -p hbot-bot --test runtime duplicate_delivery_executes_once_even_across_restart

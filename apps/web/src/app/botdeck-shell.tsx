@@ -20,6 +20,7 @@ import { botDeckStyleVars, resolveBotDeckLayout } from '../lib/layout'
 import { openProject } from '../lib/project-actions'
 import { readRecentProjects } from '../lib/recent-projects'
 import { restoreSessionIfSameProject, startSessionPersistence } from '../lib/session-persistence'
+import type { JournalStore } from '../lib/session-journal'
 import { useDebugStore } from '../stores/debug-store'
 import { useDeviceStore } from '../stores/device-store'
 import { useRunStore } from '../stores/run-store'
@@ -75,7 +76,18 @@ function initialStudioPage(): StudioPage {
   return value === 'templates' || value === 'roles' ? value : 'overview'
 }
 
-export function BotDeckShell() {
+/**
+ * 单壳的可注入依赖。
+ *
+ * `journalStore` 只给测试用：生产走 IndexedDB，jsdom 没有它；组件测试用内存后端
+ * 验证“挂载即恢复”这条接线，避免为了测试去 mock 整个 session-persistence 模块
+ * （那会把要验的接线一起 mock 掉）。
+ */
+export interface BotDeckShellProps {
+  journalStore?: JournalStore
+}
+
+export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   const layout = useWorkspaceStore((state) => state.layout)
   const theme = useWorkspaceStore((state) => state.theme)
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
@@ -177,10 +189,10 @@ export function BotDeckShell() {
   }, [projectRoot, loadTree, refreshBots, resetBots])
 
   useEffect(() => {
-    const stop = startSessionPersistence()
+    const stop = startSessionPersistence(journalStore ? { store: journalStore } : {})
     void restoreSessionIfSameProject()
     return stop
-  }, [])
+  }, [journalStore])
 
   // 启动自动重开最近项目：只在用户显式打开偏好时做，且整次启动最多尝试一次。
   // 失败不重试、不弹假成功：`openProject` 自己把原因写进状态栏，项目仍停在启动台。
