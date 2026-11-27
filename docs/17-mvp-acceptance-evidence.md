@@ -15,7 +15,7 @@
 | 1 | Agent 从空项目写出多文件 hello→world，逐文件 Diff、逐块接受/拒绝 | 部分 | `crates/hbot-rpc/tests/agent_stream_e2e.rs:287` 单文件流式→审批→Diff→落盘；`apps/web/src/features/agent/accept-edit.ts` 支持多文件快照与逐块接受 | 没有"多文件 hello→world"的 Agent E2E；现有 E2E 只写 `hello.txt` 一个文件 |
 | 2 | 编辑器打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局 | 部分 | `apps/web/src/lib/session-journal.test.ts:295` 项目身份一致才恢复；`apps/web/src/app/botdeck-shell.test.tsx:128` 切换模式不丢未保存缓冲区；`use-global-keybindings.test.tsx` 覆盖保存快捷键与问题跳转 | 没有"关闭应用再打开后标签/布局恢复"的 UI 端到端；"跳转定义"没有测试，依赖 Monaco 内置能力 |
 | 3 | 编译错误进问题面板；Agent 根据诊断自动修复一轮 | 部分 | `apps/web/src/features/problems/problems-panel.test.tsx`、`problems-actions.test.tsx` 覆盖面板取数与跳转 | **没找到"自动修复"实现**：全仓搜 `自动修复/auto-fix` 只命中需求与文档（`docs/01-requirements.md:37,131`、`docs/06-ide.md:213`），没有代码 |
-| 4 | OneBot 连发 100 条有序、断网 30s 不丢、重复投递不重复执行 | 部分 | `crates/hbot-bot/tests/runtime.rs:60` 100 条严格按入队顺序；`:188` 重复投递跨重启只执行一次；`:242/:421` 未处理入站重放且不与实时事件重复 | 没有"断网 30s 不丢"的测试；重连退避只测了时间计算（`crates/hbot-adapters/src/platforms/onebot/backoff.rs`） |
+| 4 | OneBot 连发 100 条有序、断网 30s 不丢、重复投递不重复执行 | 部分（仅差真实账号） | `crates/hbot-bot/tests/runtime.rs:60` 100 条严格按入队顺序；`:188` 重复投递跨重启只执行一次；`:242/:421` 未处理入站重放且不与实时事件重复；`crates/hbot-adapters/tests/onebot_client.rs:221` 本地 WS 服务端断网 30s 后恢复，两条事件按序到达（2026-11-27 实跑 **30.03s passed**） | 协议层三项已齐；`docs/spikes/S11-napcat-local-fixture.md` 的真实 NapCat 测试账号仍未跑（往外发消息需用户授权），所以还不能勾"OneBot 测试账号"这一句 |
 | 5 | 热重载失败时旧版本继续跑 | 通过 | `crates/hbot-rpc/tests/hot_reload_e2e.rs`：`compile_error_keeps_serving_last_good_then_recovers` | 无 |
 | 6 | 只读档拒绝写；命令无隔离时拒绝执行 | 通过 | `crates/hbot-agent/src/gateway.rs`：`read_only_rejects_write_before_approval`、`read_only_denies_run_command_before_approval_and_never_reaches_the_runner` | 无 |
 | 7 | 桌面空闲 RSS 与启动达标（数字写入 `docs/spikes/`） | 缺失（目标未达） | `docs/spikes/S0-memory.md:86,161`：桌面 10s 工作集 382.5 MB、Private 中位 ≈206 MB（有一次 222.7）；`docs/adr/0002-agent-in-rust.md:127-133`：启动→IPC 首次可用 1049 ms 中位 / 1425 ms p95 | ADR 写的"桌面空闲总 RSS < 220 MB"在 WorkingSet 口径不成立；按 Private 口径也只是勉强，且"总 RSS"口径未定。启动 966–1049 ms 是否达标取决于 ADR 那条 800 ms 预算算不算桌面 |
@@ -24,13 +24,14 @@
 ## 结论
 
 - **可直接勾**：第 5、6 项。两条都是自动化测试，且测试名就是断言本身。
-- **接近可勾、需要补一个限定测试**：第 1（多文件）、第 2（重开恢复 + 跳转定义）、第 4（断网 30s）。第 4 的有序/去重已经很硬，缺的只是网络中断这一段；第 1 的多文件接受逻辑已有，缺的是 Agent 一次写两个文件的 E2E。
+- **协议层已齐、只差真实账号**：第 4 项。100 条有序、重复投递去重、断网 30s 后按序恢复都有本地可复跑测试；但验收句写的是"OneBot 测试账号"，`docs/spikes/S11-napcat-local-fixture.md` 的真实 NapCat 账号验证还没做，所以仍不勾。
+- **接近可勾、需要补一个限定测试**：第 1（多文件）、第 2（重开恢复 + 跳转定义）。第 1 的多文件接受逻辑已有，缺的是 Agent 一次写两个文件的 E2E；第 2 缺"关闭再开"的 UI 端到端与跳转定义的显式口径。
 - **不能勾**：第 3（自动修复未实现）、第 7（预算口径未定且 WorkingSet 未达）、第 8（部署物从未上真机）。
 
 ## 建议的下一步（按成本排序）
 
 1. 第 7 项先由产品/架构拍板口径：写"整机 Private 求和 ≤ 300 MB"还是把 WorkingSet 线抬到 450 MB；否则这条永远无法判定。启动预算同样要区分 headless（已 24–38 ms）与桌面（966–1049 ms）。
-2. 第 4 项补一个 30s 断网的集成测试：OneBot 客户端断开→事件在重连窗口排队→重连后按序执行且不重复。现有 `client.rs` 的 supervisor 已有重连循环，可在测试里用本地 WS 服务端主动断连。
+2. 第 4 项协议层已闭环，下一步是真实 NapCat 测试账号跑一遍：100 条、断网/杀网关 30s、重复投递。`docs/spikes/S11-napcat-local-fixture.md` 说明本机有真实 QQ 账号与 NapCat 目录，但**往外发消息需用户授权**；只读验证可先做 lifecycle/心跳与入站重连。
 3. 第 2 项补一个"关闭再开"的组件测试：把 `restoreSessionIfSameProject` 的返回值接到真实 store，断言 tabs/layout 被恢复；跳转定义若确实由 Monaco 提供，就在文档里显式写成"依赖 Monaco，不做自研断言"。
 4. 第 1 项把现有 `agent_stream_e2e` 的脚本改成一次写两个文件，Diff 里出现两个 file，再逐块接受。
 5. 第 3 项不是补测试，是先决定要不要做"自动修复"；不做就从 MVP 验收里删掉或降级为"手动把诊断发给 Agent"。
@@ -43,6 +44,7 @@ cargo test -p hbot-rpc --test hot_reload_e2e compile_error_keeps_serving_last_go
 cargo test -p hbot-agent read_only_
 cargo test -p hbot-bot --test runtime same_conversation_executes_in_arrival_order
 cargo test -p hbot-bot --test runtime duplicate_delivery_executes_once_even_across_restart
+cargo test -p hbot-adapters --test onebot_client offline_30s -- --ignored --nocapture
 cargo test -p hbot-code --test s1_quickjs multi_file_project_calls_host_async_api
 cd apps/web; npx vitest run src/lib/session-journal.test.ts src/features/problems
 ```
