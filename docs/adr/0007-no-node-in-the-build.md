@@ -1,6 +1,6 @@
 # ADR-0007 · 不在构建期引入 Node 工具链（`E1` 的结论）
 
-- 状态：**Accepted**（2026-11-20）
+- 状态：**Accepted**（2026-11-20）；**插件执行面部分由 [ADR-0011](0011-optional-external-node-plugins.md) 修订**（宿主仍不依赖 Node，允许显式外部 `node` 插件）
 - 相关：[ADR-0002](0002-agent-in-rust.md)（Agent 在 Rust，无 Node）、`docs/07-bot-runtime-blueprint.md` §6（`E1` 打包）、`AGENTS.md` §0 硬规则 1 与 9
 
 ---

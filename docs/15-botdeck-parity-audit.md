@@ -103,14 +103,15 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 
 ### M4（任务 #109）运行时插件、每 Bot 进程、远端部署
 
-- 插件技术栈未定：Rust crate / WASM / JS worker。**不能用 Node worker** 与“产品运行时不允许 Node”冲突；
-  若确要例外，先写 ADR，不得默默破坏硬规则。
+- 插件技术栈未定：Rust crate / WASM / JS worker。宿主不依赖 Node；插件可显式使用外部 Node，见 ADR-0011。
 - 每 Bot 独立进程：与现有“一项目一 runtime + 多 isolate”迁移路径未定；队列/outbox/adapter 池是否拆到 Bot 级要先定。
 - 远端部署：协议、认证、制品格式、签名、systemd/单端口 host；与 ADR-0010 本地发布并存或取代，先写 ADR。
 - 运行时插件：catalog、签名（参考用 Ed25519）、worker、配置、升级；撤销与审计按 `docs/09` 的闸。
-- **进度（2026-11-27）**：v1 已落地，但按“声明式插件”实现，不是 Node worker——
-  清单/工具/权限/上限与 `plugin_*` 六条命令、Bot 详情“插件”页签、命令/HTTP 传输与
-  Agent 工具表动态注册均已有；`.mjs` 插件明确拒绝。每 Bot 进程落成 `bots.json` 的
+- **进度（2026-11-27）**：v1 已落地，按“声明式插件 + 可选外部 Node”实现——
+  清单/工具/权限/上限与 `plugin_*` 六条命令、Bot 详情“插件”页签、`command` / `http` /
+  `node` 传输与 Agent 工具表动态注册均已有；`.mjs` 插件在显式 `node` 传输且项目
+  `.hbot/agent.json` 的 `pluginNode` 已设置时可执行，宿主不链接 Node；`pluginNode`
+  与命令白名单分开，`run_command` 仍不能直接跑 `node -e`。每 Bot 进程落成 `bots.json` 的
   `processMode`（`project` / `bot`，`bot` 模式要求项目恰好一个 Bot，切模式先停机），
   仍是“一项目一 runtime 进程”，多 Bot 项目没有每 Bot 一个 PID。远端部署落成
   `release_deploy` + `hbot.deploy/v1`（HTTPS/回环、Bearer `HBOT_DEPLOY_TOKEN`、禁重定向、

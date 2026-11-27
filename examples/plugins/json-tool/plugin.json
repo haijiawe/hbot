@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "hbot.plugin/v1",
+  "id": "json-tool",
+  "name": "JSON 格式化",
+  "version": "1.0.0",
+  "description": "只读的 JSON 解析与格式化；用于验证可选 Node 插件传输。",
+  "permissions": ["command"],
+  "tools": [
+    {
+      "id": "json.pretty",
+      "label": "JSON 格式化",
+      "description": "解析并格式化 JSON 文本",
+      "risk": "read",
+      "transport": { "type": "node", "entry": "./index.mjs" },
+      "timeoutMs": 5000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "description": "JSON 文本" }
+        },
+        "required": ["text"]
+      }
+    }
+  ]
+}

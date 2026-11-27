@@ -402,11 +402,17 @@ impl AgentManager {
         // 注册表带命令白名单：空清单 = 任何程序都拒（fail-closed）。清单只放具体程序，
         // 不放 `cmd`/`sh` 之类的解释器（`docs/adr/0003-command-isolation.md` §5）。
         // 运行时插件：项目 `.hbot/plugins` 里启用的声明式工具，与内置工具进同一张表，
-        // 因而同样走参数 → 沙箱 → 审批 → 审计；插件命令还必须在同一份程序白名单里。
+        // 因而同样走参数 → 沙箱 → 审批 → 审计。command 插件共用命令白名单；node 插件
+        // 用独立的 `pluginNode`（见 `SandboxConfig::node_program`），不会把 node 放回
+        // `run_command` 的白名单。
         let mut registry = ToolRegistry::default_tools_with_allowed_programs(
             sandbox.allowed_programs().iter().cloned(),
         );
-        for tool in hbot_agent::plugins::agent_tools(workspace.root(), sandbox.allowed_programs()) {
+        for tool in hbot_agent::plugins::agent_tools(
+            workspace.root(),
+            sandbox.allowed_programs(),
+            sandbox.node_program(),
+        ) {
             registry.register(tool);
         }
         let registry = Arc::new(registry);

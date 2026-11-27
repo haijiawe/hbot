@@ -1,19 +1,22 @@
 //! 运行时插件 v1：**声明式工具包**，不是可下载的任意代码。
 //!
 //! 一个插件是项目里的 `.hbot/plugins/<id>/plugin.json`，声明若干工具；每个工具
-//! 只有两种传输：
+//! 有三种传输：
 //!
 //! * `command`：在项目根执行一个**白名单内**的程序，参数由清单固定，Agent 的
 //!   JSON 参数作为最后一个 `argv` 追加（不经 shell）；
-//! * `http`：POST 一次 HTTPS（或回环 HTTP）请求，响应体作为工具结果。
+//! * `http`：POST 一次 HTTPS（或回环 HTTP）请求，响应体作为工具结果；
+//! * `node`：显式声明后，经 `CommandRunner` 启动**用户环境里的 `node`** 执行
+//!   `.mjs` 插件入口。宿主自身不链接、不捆绑 Node，也不把 Node 放进产品运行时；
+//!   `agent.json` 的 `pluginNode`（或 `HBOT_PLUGIN_NODE`）未设置时直接拒绝。
 //!
-//! 为什么不做 Node/JS 插件：产品运行时不带 Node（`AGENTS.md` §0.1），而把任意
-//! JS 或原生库加载进宿主会让 `capabilities` 三层判据失去意义（`docs/10` §5）。
-//! v1 只允许"用户装清单 + 宿主已有的执行/网络端口"，装和卸都不需要重新编译。
+//! Node 传输是**可选兼容层**，不是默认执行面：它有完整 Node 文件/网络能力，
+//! 不是 QuickJS 那种安全沙箱，所以最低沙箱档是 `danger`，审批提示按完整动作走。
+//! `command` / `http` 插件仍不需要 Node，宿主也不因它们多一个运行时依赖。
 //!
 //! 插件的风险仍按**完整动作**审批：工具名带插件 id，参数原样进审批键；命令插件
-//! 的程序必须在 `hbot.json` 的 `permissions.command.allowedPrograms` 里，HTTP
-//! 插件必须声明 `network` 权限。
+//! 的程序必须在项目 `.hbot/agent.json` 的 `allowedPrograms` 里，HTTP 插件必须
+//! 声明 `network` 权限，Node 插件必须同时声明 `command` 权限。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -44,6 +47,78 @@ pub const MAX_PLUGIN_FILES: usize = 200;
 pub const MAX_TOOLS: usize = 32;
 /// 工具输出上限（UI 与 Agent 共用；网关另有 64 KiB 截断）。
 pub const MAX_CALL_OUTPUT_BYTES: usize = 64 * 1024;
+
+/// 外部 Node 插件的**一次性调用适配器**。它只负责把 BotDeck 风格的
+/// `export function activate(ctx)` 插件加载起来、调用指定工具并打印结果；
+/// 宿主不把这段脚本解释成宿主能力，也不在进程内保留 JS 引擎。
+const NODE_PLUGIN_ADAPTER: &str = r#"
+const { pathToFileURL } = await import('node:url');
+const { readFileSync, existsSync } = await import('node:fs');
+const { resolve, relative, isAbsolute } = await import('node:path');
+const dir = process.env.HBOT_PLUGIN_DIR || '';
+const entry = process.env.HBOT_PLUGIN_ENTRY || '';
+const toolId = process.env.HBOT_PLUGIN_TOOL || '';
+const raw = process.env.HBOT_PLUGIN_ARGS || '{}';
+const network = process.env.HBOT_PLUGIN_NETWORK === '1';
+const tools = new Map();
+const pluginLog = (level, message, meta = {}) => {
+  process.stderr.write(`[plugin:${level}] ${String(message)} ${JSON.stringify(meta)}\n`);
+};
+const ctx = {
+  registerTool(def, handler) {
+    const id = String(def && def.id || '').trim();
+    if (!id) throw new Error('registerTool 缺少工具 id');
+    if (typeof handler !== 'function') throw new Error(`工具 ${id} 缺少 handler`);
+    tools.set(id, { def, handler });
+  },
+  onMessage() {},
+  log: pluginLog,
+  getConfig() { return {}; },
+  readPluginFile(relativePath) {
+    const rel = String(relativePath || '');
+    const target = resolve(dir, rel);
+    if (isAbsolute(rel) || relative(dir, target).startsWith('..')) {
+      throw new Error('只能读取插件目录内的文件');
+    }
+    if (!existsSync(target)) throw new Error(`文件不存在：${rel}`);
+    return readFileSync(target, 'utf8').slice(0, 64 * 1024);
+  },
+  writePluginFile() {
+    throw new Error('Node 插件写文件未开放：请改用项目工具或 command 传输');
+  },
+  fetch: network ? globalThis.fetch : undefined,
+};
+const printResult = (result) => {
+  if (result === undefined) return;
+  let text;
+  try {
+    text = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+  } catch {
+    text = String(result);
+  }
+  process.stdout.write(String(text));
+};
+try {
+  const mod = await import(pathToFileURL(entry).href);
+  const activate = mod.activate || (typeof mod.default === 'function' ? mod.default : undefined);
+  if (typeof activate === 'function') {
+    await activate(ctx);
+  } else if (typeof mod.run === 'function') {
+    const result = await mod.run(JSON.parse(raw), ctx);
+    printResult(result);
+    process.exit(0);
+  } else {
+    throw new Error('Node 插件必须导出 activate(ctx) 或 run(args, ctx)');
+  }
+  const tool = tools.get(toolId);
+  if (!tool) throw new Error(`插件没有注册工具：${toolId}`);
+  const result = await tool.handler(JSON.parse(raw), { config: ctx.getConfig(), log: pluginLog });
+  printResult(result);
+} catch (error) {
+  process.stderr.write(`${error && (error.stack || error.message) || String(error)}\n`);
+  process.exit(1);
+}
+"#;
 
 const PLUGIN_ID_PREFIX: &str = "plugin__";
 
@@ -181,9 +256,9 @@ pub enum PluginTransport {
         #[serde(default)]
         headers: BTreeMap<String, String>,
     },
-    /// 显式拒绝旧 BotDeck 的 Node/JS 插件，避免"看着装上了、其实不执行"。
+    /// 显式启用外部 `node` 进程执行 `.mjs` 入口；宿主不链接 Node。
     Node {
-        /// 旧清单里的入口文件（只用于错误说明）。
+        /// 插件目录内的入口文件，例如 `./index.mjs`。
         #[serde(default)]
         entry: String,
     },
@@ -379,7 +454,11 @@ pub fn set_enabled(root: &Path, plugin_id: &str, enabled: bool) -> Result<Plugin
 
 /// 生成可注册到 Agent 工具表的插件工具；坏清单 / 停用插件不进表。
 #[must_use]
-pub fn agent_tools(root: &Path, allowed_programs: &[String]) -> Vec<Arc<dyn Tool>> {
+pub fn agent_tools(
+    root: &Path,
+    allowed_programs: &[String],
+    node_program: Option<&str>,
+) -> Vec<Arc<dyn Tool>> {
     let mut out: Vec<Arc<dyn Tool>> = Vec::new();
     for entry in discover(root) {
         let Some(manifest) = entry.manifest else {
@@ -399,6 +478,7 @@ pub fn agent_tools(root: &Path, allowed_programs: &[String]) -> Vec<Arc<dyn Tool
                 name,
                 tool: def,
                 allowed_programs: allowed_programs.to_vec().into(),
+                node_program: node_program.map(ToOwned::to_owned),
             }));
         }
     }
@@ -409,14 +489,28 @@ pub fn agent_tools(root: &Path, allowed_programs: &[String]) -> Vec<Arc<dyn Tool
 ///
 /// `sandbox` 决定命令插件能不能起进程：runner 在 `read-only` / `workspace-write`
 /// 一律拒（`docs/adr/0003`）。UI 试跑传 `danger`，因为它没有 Agent 的网关审批。
+/// `call_tool` 的执行选项。把白名单 / Node 程序 / 沙箱 / runner 收成一个结构，
+/// 避免 `call_tool` 自身超过 clippy 的 7 参数上限；两条授权面在这里仍然分开：
+/// `allowed_programs` 只给 `command`，`node_program` 只给 `node`。
+pub struct PluginCallOptions<'a> {
+    /// `command` 插件的程序白名单；**不**用于 `node` 传输。
+    pub allowed_programs: &'a [String],
+    /// `node` 传输的 Node 程序；来自项目 `.hbot/agent.json` 的 `pluginNode`。
+    pub node_program: Option<&'a str>,
+    /// 调用方要求的沙箱档；插件自己的 `min_sandbox` 仍会在工具层再取一次最大值。
+    pub sandbox: SandboxMode,
+    /// 命令执行器；`command` / `node` 传输必需，纯 `http` 可为 `None`。
+    pub runner: Option<Arc<dyn CommandRunner>>,
+}
+
+/// 调用一个已安装插件工具。`options` 把两条授权面分开：`allowed_programs` 只给
+/// `command`，`node_program` 只给 `node`。
 pub async fn call_tool(
     root: &Path,
     plugin_id: &str,
     tool_id: &str,
     args: &Value,
-    allowed_programs: &[String],
-    sandbox: SandboxMode,
-    runner: Option<Arc<dyn CommandRunner>>,
+    options: PluginCallOptions<'_>,
 ) -> Result<PluginCall, HbotError> {
     let entry = load(root, plugin_id)?;
     let Some(manifest) = entry.manifest else {
@@ -439,16 +533,38 @@ pub async fn call_tool(
             format!("{plugin_id}/{tool_id}"),
         ));
     };
-    invoke_def(root, &def, args, allowed_programs, sandbox, runner).await
+    let network = manifest
+        .permissions
+        .iter()
+        .any(|permission| permission == "network");
+    let ctx = InvokeContext {
+        root,
+        plugin_id,
+        allowed_programs: options.allowed_programs,
+        node_program: options.node_program,
+        sandbox: options.sandbox,
+        runner: options.runner,
+        network,
+    };
+    invoke_def(&ctx, &def, args).await
+}
+
+struct InvokeContext<'a> {
+    root: &'a Path,
+    plugin_id: &'a str,
+    allowed_programs: &'a [String],
+    /// `agent.json` 的 `pluginNode`（或 `HBOT_PLUGIN_NODE`）。与上面的命令白名单分开：
+    /// 放行 Node 插件不等于放行 `run_command node -e`。
+    node_program: Option<&'a str>,
+    sandbox: SandboxMode,
+    runner: Option<Arc<dyn CommandRunner>>,
+    network: bool,
 }
 
 async fn invoke_def(
-    root: &Path,
+    ctx: &InvokeContext<'_>,
     def: &PluginToolDef,
     args: &Value,
-    allowed_programs: &[String],
-    sandbox: SandboxMode,
-    runner: Option<Arc<dyn CommandRunner>>,
 ) -> Result<PluginCall, HbotError> {
     if !args.is_object() {
         return Err(HbotError::invalid("插件工具的参数必须是 JSON 对象"));
@@ -456,12 +572,18 @@ async fn invoke_def(
     let started = Instant::now();
     let result = match &def.transport {
         PluginTransport::Command { .. } => {
-            invoke_command(root, def, args, allowed_programs, sandbox, runner).await
+            invoke_command(
+                ctx.root,
+                def,
+                args,
+                ctx.allowed_programs,
+                ctx.sandbox,
+                ctx.runner.clone(),
+            )
+            .await
         }
         PluginTransport::Http { url, headers } => invoke_http(def, url, headers, args).await,
-        PluginTransport::Node { .. } => Err(HbotError::denied(
-            "这个插件是 Node/JS 插件：当前产品运行时不带 Node，拒绝加载（docs/10 §5）",
-        )),
+        PluginTransport::Node { entry } => invoke_node(ctx, def, entry, args).await,
     };
     result.map(|mut call| {
         call.duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -486,7 +608,7 @@ async fn invoke_command(
     };
     if !program_allowed(program, allowed_programs) {
         return Err(HbotError::denied(format!(
-            "插件工具 {} 的程序 `{program}` 不在 hbot.json 的 permissions.command.allowedPrograms 里",
+            "插件工具 {} 的程序 `{program}` 不在项目 .hbot/agent.json 的 allowedPrograms 里",
             def.id
         )));
     }
@@ -517,6 +639,116 @@ async fn invoke_command(
     .await
     .map_err(|error| HbotError::internal(format!("插件命令任务失败：{error}")))?;
     let output = call.map_err(|denied| HbotError::denied(denied.to_string()))?;
+    Ok(finish_command_result(def, output))
+}
+
+async fn invoke_node(
+    ctx: &InvokeContext<'_>,
+    def: &PluginToolDef,
+    entry: &str,
+    args: &Value,
+) -> Result<PluginCall, HbotError> {
+    let Some(node) = ctx.node_program.map(ToOwned::to_owned) else {
+        return Err(HbotError::denied(
+            "这个插件需要外部 Node：请在 agent.json 里设置 pluginNode（例如 \"node\"），\
+             或设置环境变量 HBOT_PLUGIN_NODE",
+        ));
+    };
+    let Some(runner) = ctx.runner.clone() else {
+        return Err(HbotError::denied("没有装配命令执行器（CommandRunner）"));
+    };
+    let plugin_dir = ctx.root.join(PLUGIN_DIR).join(ctx.plugin_id);
+    let entry_path = node_entry_path(&plugin_dir, entry)?;
+    let payload = serde_json::to_string(args)
+        .map_err(|error| HbotError::invalid(format!("插件参数无法序列化：{error}")))?;
+    if payload.len() > 64 * 1024 {
+        return Err(HbotError::invalid("插件参数超过 64 KiB"));
+    }
+    let timeout = Duration::from_millis(def.timeout_ms.clamp(1_000, 30_000));
+    let root = ctx.root.to_path_buf();
+    let allowed = vec![node.clone()];
+    let tool_id = def.id.clone();
+    let network = ctx.network;
+    let call = tokio::task::spawn_blocking(move || {
+        let mut spec = CommandSpec::new(node, &root);
+        spec.args = vec![
+            "--input-type=module".to_owned(),
+            "-e".to_owned(),
+            NODE_PLUGIN_ADAPTER.to_owned(),
+        ];
+        spec.env = vec![
+            (
+                "HBOT_PLUGIN_DIR".to_owned(),
+                plugin_dir.to_string_lossy().into_owned(),
+            ),
+            (
+                "HBOT_PLUGIN_ENTRY".to_owned(),
+                entry_path.to_string_lossy().into_owned(),
+            ),
+            ("HBOT_PLUGIN_TOOL".to_owned(), tool_id),
+            ("HBOT_PLUGIN_ARGS".to_owned(), payload),
+            (
+                "HBOT_PLUGIN_NETWORK".to_owned(),
+                if network { "1" } else { "0" }.to_owned(),
+            ),
+        ];
+        spec.timeout = timeout;
+        spec.max_output_bytes = MAX_CALL_OUTPUT_BYTES;
+        // Node 能读文件、起子进程、访问网络，和 QuickJS 不是一回事；最低档必须是 danger。
+        spec.sandbox = SandboxMode::Danger;
+        spec.allowed_programs = allowed;
+        spec.inherit_system_env();
+        runner.run(spec)
+    })
+    .await
+    .map_err(|error| HbotError::internal(format!("插件 Node 任务失败：{error}")))?;
+    let output = call.map_err(|denied| HbotError::denied(denied.to_string()))?;
+    Ok(finish_command_result(def, output))
+}
+
+fn node_entry_path(plugin_dir: &Path, entry: &str) -> Result<PathBuf, HbotError> {
+    let entry = entry.trim();
+    if entry.is_empty() {
+        return Err(HbotError::invalid("Node 插件缺少 entry"));
+    }
+    let relative = Path::new(entry);
+    if relative.is_absolute()
+        || relative
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        return Err(HbotError::invalid(
+            "Node 插件 entry 必须是插件目录内的相对路径",
+        ));
+    }
+    let path = plugin_dir.join(relative);
+    let metadata = std::fs::symlink_metadata(&path)
+        .map_err(|error| HbotError::invalid(format!("Node 插件入口不存在：{error}")))?;
+    if metadata.file_type().is_symlink() {
+        return Err(HbotError::denied("Node 插件入口不允许是符号链接"));
+    }
+    if !metadata.is_file() {
+        return Err(HbotError::invalid("Node 插件入口不是文件"));
+    }
+    if metadata.len() > 2 * 1024 * 1024 {
+        return Err(HbotError::invalid("Node 插件入口超过 2 MiB"));
+    }
+    let canonical = path
+        .canonicalize()
+        .map_err(|error| HbotError::invalid(format!("Node 插件入口无法解析：{error}")))?;
+    let root = plugin_dir
+        .canonicalize()
+        .map_err(|error| HbotError::invalid(format!("插件目录无法解析：{error}")))?;
+    if !canonical.starts_with(&root) {
+        return Err(HbotError::denied("Node 插件入口逃出了插件目录"));
+    }
+    Ok(canonical)
+}
+
+fn finish_command_result(
+    def: &PluginToolDef,
+    output: hbot_core::command::CommandOutput,
+) -> PluginCall {
     let mut text = output.stdout;
     if !output.stderr.trim().is_empty() {
         if !text.ends_with('\n') && !text.is_empty() {
@@ -526,7 +758,7 @@ async fn invoke_command(
     }
     let text = truncate_output(text);
     match output.status {
-        CommandStatus::Exited { code: Some(0), .. } => Ok(PluginCall {
+        CommandStatus::Exited { code: Some(0), .. } => PluginCall {
             output: if text.trim().is_empty() {
                 "（插件没有输出）".to_owned()
             } else {
@@ -534,20 +766,20 @@ async fn invoke_command(
             },
             is_error: false,
             duration_ms: 0,
-        }),
-        CommandStatus::Exited { code, signal } => Ok(PluginCall {
+        },
+        CommandStatus::Exited { code, signal } => PluginCall {
             output: format_exit(&text, code, signal),
             is_error: true,
             duration_ms: 0,
-        }),
-        CommandStatus::TimedOut => Ok(PluginCall {
+        },
+        CommandStatus::TimedOut => PluginCall {
             output: format!(
                 "插件命令超时（{} ms）。已收集输出：\n{text}",
                 def.timeout_ms
             ),
             is_error: true,
             duration_ms: 0,
-        }),
+        },
     }
 }
 
@@ -669,6 +901,7 @@ pub struct PluginTool {
     name: String,
     tool: PluginToolDef,
     allowed_programs: Arc<[String]>,
+    node_program: Option<String>,
 }
 
 impl PluginTool {
@@ -713,10 +946,8 @@ impl Tool for PluginTool {
 
     fn min_sandbox(&self) -> SandboxMode {
         match self.tool.transport {
-            PluginTransport::Command { .. } => SandboxMode::Danger,
-            PluginTransport::Http { .. } | PluginTransport::Node { .. } => {
-                SandboxMode::WorkspaceWrite
-            }
+            PluginTransport::Command { .. } | PluginTransport::Node { .. } => SandboxMode::Danger,
+            PluginTransport::Http { .. } => SandboxMode::WorkspaceWrite,
         }
     }
 
@@ -726,9 +957,12 @@ impl Tool for PluginTool {
             &self.plugin_id,
             &self.tool.id,
             &args,
-            &self.allowed_programs,
-            ctx.sandbox,
-            ctx.command.clone(),
+            PluginCallOptions {
+                allowed_programs: &self.allowed_programs,
+                node_program: self.node_program.as_deref(),
+                sandbox: ctx.sandbox,
+                runner: ctx.command.clone(),
+            },
         )
         .await?;
         Ok(ToolOutput {
@@ -838,6 +1072,11 @@ fn read_manifest(dir: &Path) -> Result<PluginManifest, String> {
     let manifest: PluginManifest =
         serde_json::from_str(&raw).map_err(|error| format!("plugin.json 解析失败：{error}"))?;
     validate_manifest(&manifest)?;
+    for tool in &manifest.tools {
+        if let PluginTransport::Node { entry } = &tool.transport {
+            node_entry_path(dir, entry).map_err(|error| error.to_string())?;
+        }
+    }
     if let Some(name) = dir.file_name().and_then(|name| name.to_str()) {
         if name != manifest.id {
             return Err(format!(
@@ -921,11 +1160,40 @@ fn validate_manifest(manifest: &PluginManifest) -> Result<(), String> {
                     }
                 }
             }
-            PluginTransport::Node { .. } => {
-                return Err(format!(
-                    "工具 {} 声明了 Node 插件：当前产品运行时不带 Node（docs/10 §5）",
-                    tool.id
-                ));
+            PluginTransport::Node { entry } => {
+                if !manifest.permissions.iter().any(|p| p == "command") {
+                    return Err(format!(
+                        "Node 工具 {} 必须声明 command 权限（宿主要启动 node 进程）",
+                        tool.id
+                    ));
+                }
+                let entry = entry.trim();
+                if entry.is_empty() || entry.len() > 240 {
+                    return Err(format!(
+                        "Node 工具 {} 的 entry 必填且不超过 240 字节",
+                        tool.id
+                    ));
+                }
+                let path = Path::new(entry);
+                if path.is_absolute()
+                    || path
+                        .components()
+                        .any(|part| matches!(part, std::path::Component::ParentDir))
+                {
+                    return Err(format!(
+                        "Node 工具 {} 的 entry 必须是插件目录内的相对路径",
+                        tool.id
+                    ));
+                }
+                if !matches!(
+                    path.extension().and_then(|ext| ext.to_str()),
+                    Some("mjs" | "js" | "cjs")
+                ) {
+                    return Err(format!(
+                        "Node 工具 {} 的 entry 必须是 .mjs/.js/.cjs",
+                        tool.id
+                    ));
+                }
             }
         }
     }
@@ -1063,6 +1331,38 @@ mod tests {
       }]
     }"#;
 
+    const NODE_PLUGIN: &str = r#"{
+      "schemaVersion": "hbot.plugin/v1",
+      "id": "node-tools",
+      "name": "Node 工具",
+      "version": "1.0.0",
+      "description": "可选的外部 Node 插件",
+      "permissions": ["command"],
+      "tools": [{
+        "id": "echo",
+        "label": "回显",
+        "description": "回显文本",
+        "risk": "read",
+        "transport": { "type": "node", "entry": "./index.mjs" },
+        "timeoutMs": 5000,
+        "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } } }
+      }]
+    }"#;
+
+    fn write_node_plugin(root: &Path) {
+        let dir = root.join(PLUGIN_DIR).join("node-tools");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("plugin.json"), NODE_PLUGIN).expect("write manifest");
+        std::fs::write(
+            dir.join("index.mjs"),
+            r#"export function activate(ctx) {
+  ctx.registerTool({ id: 'echo' }, (args) => ({ ok: true, text: String(args.text || '') }));
+}
+"#,
+        )
+        .expect("write entry");
+    }
+
     #[test]
     fn discovers_a_valid_plugin_and_exposes_its_tool() {
         let root = root();
@@ -1084,16 +1384,88 @@ mod tests {
     }
 
     #[test]
-    fn rejects_node_plugins_instead_of_pretending_they_load() {
+    fn node_plugin_requires_an_entry_file_inside_the_plugin_directory() {
         let root = root();
-        let body = HTTP_PLUGIN.replace(
+        let body = HTTP_PLUGIN.replace("\"network\"", "\"command\"");
+        let body = body.replace(
             "{ \"type\": \"http\", \"url\": \"https://example.com/weather\" }",
             "{ \"type\": \"node\", \"entry\": \"./index.mjs\" }",
         );
         write_plugin(root.path(), "weather", &body);
         let entries = discover(root.path());
         assert!(!entries[0].valid());
-        assert!(entries[0].error.as_deref().unwrap_or("").contains("Node"));
+        assert!(
+            entries[0]
+                .error
+                .as_deref()
+                .unwrap_or("")
+                .contains("入口不存在"),
+            "缺入口时必须 fail-closed，而不是装着能跑"
+        );
+    }
+
+    #[test]
+    fn node_plugin_is_valid_and_registered_only_with_command_permission() {
+        let root = root();
+        write_node_plugin(root.path());
+        let entry = load(root.path(), "node-tools").expect("load");
+        assert!(entry.valid());
+        let tools = agent_tools(root.path(), &[], Some("node"));
+        assert_eq!(tools.len(), 1);
+        assert!(tools[0].name().starts_with("plugin__node_tools__"));
+    }
+
+    #[tokio::test]
+    async fn node_transport_runs_the_entry_through_the_command_runner() {
+        if std::process::Command::new("node")
+            .arg("-v")
+            .output()
+            .is_err()
+        {
+            eprintln!("跳过：本机没有 node");
+            return;
+        }
+        let root = root();
+        write_node_plugin(root.path());
+        let runner: Arc<dyn CommandRunner> = Arc::new(hbot_command::PlatformRunner::system());
+        let result = call_tool(
+            root.path(),
+            "node-tools",
+            "echo",
+            &json!({ "text": "hi" }),
+            PluginCallOptions {
+                allowed_programs: &[],
+                node_program: Some("node"),
+                sandbox: SandboxMode::Danger,
+                runner: Some(runner),
+            },
+        )
+        .await
+        .expect("Node 插件应能执行");
+        assert!(!result.is_error, "{}", result.output);
+        assert!(result.output.contains("hi"), "{}", result.output);
+    }
+
+    #[tokio::test]
+    async fn node_transport_is_denied_without_plugin_node_config() {
+        let root = root();
+        write_node_plugin(root.path());
+        let runner: Arc<dyn CommandRunner> = Arc::new(hbot_command::PlatformRunner::system());
+        let error = call_tool(
+            root.path(),
+            "node-tools",
+            "echo",
+            &json!({ "text": "hi" }),
+            PluginCallOptions {
+                allowed_programs: &[],
+                node_program: None,
+                sandbox: SandboxMode::Danger,
+                runner: Some(runner),
+            },
+        )
+        .await
+        .expect_err("未授权时不能启动 node");
+        assert!(error.to_string().contains("pluginNode"));
     }
 
     #[test]
@@ -1141,7 +1513,7 @@ mod tests {
     fn plugin_tool_names_are_prefixed_and_filesystem_safe() {
         let root = root();
         write_plugin(root.path(), "weather", HTTP_PLUGIN);
-        let tools = agent_tools(root.path(), &[]);
+        let tools = agent_tools(root.path(), &[], None);
         assert_eq!(tools.len(), 1);
         assert!(tools[0].name().contains("lookup"));
     }

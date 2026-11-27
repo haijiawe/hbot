@@ -80,13 +80,15 @@
 ## 5. 为什么不做运行时动态插件
 
 > 2026-11-27 补充：项目已有**声明式运行时插件 v1**（`.hbot/plugins/<id>/plugin.json`，
-> 只声明工具与 `command`/`http` 传输，宿主不执行插件代码），见
-> [`docs/16`](16-runtime-plugins-process-and-deploy.md)。下表约束的是 **dlopen / 任意 JS /
-> 自定义 Agent 循环** 这类动态插件，仍然明确不做； `.mjs`（Node worker）插件同样拒绝。
+> 工具可用 `command` / `http` / 显式 `node` 传输），见
+> [`docs/16`](16-runtime-plugins-process-and-deploy.md)。`node` 传输由宿主通过
+> `CommandRunner` 启动**用户环境里的外部 node**，宿主本身不链接 Node、不捆绑
+> `node_modules`；没有声明 `node` 的插件不需要 Node。下表约束的是 **dlopen / 把任意 JS
+> 加载进宿主 / 自定义 Agent 循环** 这类动态插件，仍然明确不做。
 
 | 相冲突的不变量 | 说明 |
 |---|---|
-| 无 Node / 无外部运行时（`AGENTS.md` §0.1） | 动态插件要宿主执行任意用户代码；除了 QuickJS 沙箱，本项目不执行任何外部代码 |
+| 宿主不依赖 Node（`AGENTS.md` §0.1） | 动态插件不能把 Node/V8 塞进宿主；`node` 插件只能经显式清单 + `.hbot/agent.json` 的 `pluginNode` 启动外部进程，且不是沙箱；`pluginNode` 不等于放开 `run_command` |
 | 只有一个 Agent 循环（§0.3） | 允许插件注册"另一个 Agent 循环"等于把这条规则废掉 |
 | 只有一份契约（§0.4） | 插件会带来第二套 Command/Event，TS 生成物与 UI 立刻分裂 |
 | 安全边界 fail-closed（§4.4） | dlopen 的代码不受 `hbot-command` 的隔离约束，也没法审计 |

@@ -130,9 +130,12 @@ async fn invoke(
         &plugin_id,
         &tool_id,
         &args,
-        &allowed,
-        SandboxMode::Danger,
-        Some(runner),
+        plugins::PluginCallOptions {
+            allowed_programs: &allowed,
+            node_program: sandbox.node_program(),
+            sandbox: SandboxMode::Danger,
+            runner: Some(runner),
+        },
     )
     .await;
     match call {

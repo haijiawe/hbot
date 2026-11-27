@@ -3,13 +3,14 @@
 > 本文是 #109 的实现说明与边界记录。三件事都落地了，但都不是参考项目 BotDeck
 > 的原样移植；每节先写“做了什么”，再写“没做什么、为什么”，避免把边界读成承诺。
 
-## 1. 运行时插件：声明式工具包，不加载任意 JS
+## 1. 运行时插件：声明式工具包，Node 是可选兼容层
 
 参考项目 `BotDeck/runtime/plugins` 用 Node `worker_threads` 加载 `.mjs` bundle，
-提供 `registerTool` / `onMessage` / `fetch` / 知识检索。它与本仓库
-`AGENTS.md` §0.1 “产品运行时不允许 Node” 直接冲突，不能照搬。
+提供 `registerTool` / `onMessage` / `fetch` / 知识检索。本仓库不把 Node 放进宿主，
+但允许插件在**显式声明**后使用用户环境里的外部 Node。
 
-v1 选择**声明式插件**：插件只声明清单与工具传输，宿主不执行插件自带的任意代码。
+v1 的选择是：插件只声明清单与工具传输；`command` / `http` 不需要 Node；只有
+`node` 传输才由 `CommandRunner` 启动外部 `node`。因此默认路径仍是“宿主零 Node 依赖”。
 
 - 目录：`.hbot/plugins/<id>/plugin.json`（已安装）、`.hbot/plugin-catalog/<id>/plugin.json`（可安装）。
 - 清单：`schemaVersion: "hbot.plugin/v1"`、`id`（小写字母开头 2–40 位）、`name`、`version=x.y.z`、
@@ -18,20 +19,30 @@ v1 选择**声明式插件**：插件只声明清单与工具传输，宿主不�
   `timeoutMs`（1000–30000）/ `inputSchema` / `transport`。
 - 传输：
   - `command`：`program` + 固定 `args`，Agent 的 JSON 参数作为最后一个 argv；必须声明
-    `command` 权限，`program` 还必须在 `hbot.json` 的 `permissions.command.allowedPrograms` 里。
+    `command` 权限，`program` 还必须在项目 `.hbot/agent.json` 的 `allowedPrograms` 里。
   - `http`：`url` + 固定 `headers`，POST JSON；必须声明 `network` 权限；URL 必须 HTTPS，
     只有回环地址允许 HTTP；不跟随重定向。
-  - `node`：显式拒绝并报“当前产品运行时不带 Node（docs/10 §5）”，不假装加载。
+  - `node`：`entry` 指向插件目录内的 `.mjs` / `.js` / `.cjs`，必须声明 `command` 权限，
+    且项目 `.hbot/agent.json` 的 `pluginNode`（例如 `"node"`）或 `HBOT_PLUGIN_NODE` 已设置。
+    宿主用一次性适配器启动 `node`，把 JSON 参数放进环境变量，收集 stdout/stderr；入口缺失、
+    符号链接、路径逃逸、超过 2 MiB 都拒绝。`pluginNode` 与 `allowedPrograms` 是两条独立授权：
+    放行 Node 插件不会让 `run_command` 能直接跑 `node -e`。入口必须导出 `activate(ctx)`
+    （BotDeck 风格）或 `run(args, ctx)`。
 - 上限：清单 64 KiB；插件目录 8 MiB / 200 文件 / 深度 8；单次输出 64 KiB；参数 64 KiB。
 - 工具名 `plugin__<plugin>__<tool>`，非法字符换 `_`；与内置工具进同一张 `ToolRegistry`，
-  因而同样走参数 → 沙箱 → 审批 → 审计。命令插件最低沙箱 `Danger`，HTTP 插件 `WorkspaceWrite`。
+  因而同样走参数 → 沙箱 → 审批 → 审计。命令 / Node 插件最低沙箱 `Danger`，HTTP 插件
+  `WorkspaceWrite`。
 - 安装只拷贝常规文件、不跟随符号链接；目标已存在拒绝，失败清理半成品；`set_enabled` 只改
   `enabled` 并保留未知字段；`plugin.json` 是符号链接时拒绝读取。
-- UI：Bot 详情新增“插件”页签，读项目级安装目录、启停、卸载、显式试跑。试跑是用户本地动作，
-  不走 Agent 审批；命令插件按 danger 执行，程序白名单仍然生效。
+- UI：Bot 详情“插件”页签读项目级安装目录、启停、卸载、显式试跑。试跑是用户本地动作，
+  不走 Agent 审批；命令 / Node 插件按 danger 执行，命令插件仍受 `allowedPrograms`
+  约束，Node 插件受独立的 `pluginNode` 约束。
 
 **边界**：插件是项目级的，不是每 Bot 独立安装；没有 `onMessage` 钩子、没有插件自带 UI、
-没有签名/完整性校验、没有插件市场下载。参考项目的 `.mjs` 插件不会被执行。
+没有签名/完整性校验、没有插件市场下载。Node 传输是**可选兼容层**，不是性能路径：每次调用
+启动一个 Node 进程，适合需要 Node 生态的少量工具；高频工具应使用 `command`（Rust/原生）
+或后续的 WASM 传输。Node 子进程不是 QuickJS 沙箱，能读写文件、访问网络、起子进程。
+
 
 ## 2. 进程模式：一项目一 runtime 进程，`bot` 模式要求单 Bot
 

@@ -1337,3 +1337,15 @@ Windows Update 替换 `ntdll` / `kernel32` / `cmd.exe` 后挂起重启；但
 锁顺序固定为：`write_gate` → `inner`（同步写）；`inner` 更新完先放锁，再取
 `write_gate` 通知后台（工具卡）；后台写线程只取 `inner` 生成快照，不碰
 `write_gate`。`delete` 先 `flush_async` 再取 `write_gate`，不可反过来。
+
+## 177. `pluginNode` 不能并进 `allowedPrograms`：那会把 `node -e` 放回 `run_command`
+
+可选 Node 插件需要外部 `node`，但 `allowedPrograms` 是 `run_command` 的白名单。
+把 `node` 塞进去会同时让 Agent 能直接跑 `node -e`，等于绕开“命令不经 shell”；
+`crates/hbot-rpc/src/app/agent/config.rs` 的 RT-05 判据也会直接拒绝含 `node` 的
+`allowedPrograms`（除非显式打开 `HBOT_ALLOW_SHELL`，那是另一个更大的口子）。
+
+正确做法是独立字段 `pluginNode`（或 `HBOT_PLUGIN_NODE`）：`SandboxConfig` 单独
+暴露 `node_program()`，只有插件 `node` 传输能拿到；`PluginTool` / `call_tool` 走
+这条独立授权，`run_command` 仍只看 `allowed_programs()`。回归测试
+`plugin_node_is_a_separate_grant_from_the_shell_allowlist` 钉住“两列表不相交”。

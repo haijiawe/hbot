@@ -48,7 +48,7 @@ pnpm -C apps/web build           # 产物能构建
 | G9 | UI 测试 | vitest 全绿；关键组件有测试 | 补测试，不删断言 |
 | G10 | 结构 | 文件软 400/硬 800；函数软 60/硬 120；`todo!`/`unimplemented!` 不进库代码 | 拆；或写分类与理由 |
 | G11 | 安全边界 | 每个 `unsafe` 有 `// SAFETY:`；命令/路径/网络/密钥各有拒绝路径测试 | 补测试；不能只靠 review |
-| G12 | 无 Node 运行时 | `crates/` 不调用 `node`/`npm`/`pnpm`；`rg -n "Command::new\\(\"node\"|node_modules" crates/` = 0；核心测试在无 Node 镜像通过 | 移除；不要“先临时用一下” |
+| G12 | 宿主不依赖 Node | `crates/` 不链接 Node、不捆绑 `node_modules`；唯一允许的 Node 调用是插件显式 `node` 传输经 `CommandRunner` 启动用户环境里的 `node`。`rg -n "Command::new\\(\"node\"|node_modules" crates/` = 0；核心测试在无 Node 镜像通过 | 不在宿主里加 Node；可选 Node 插件必须在未授权时 fail-closed |
 | G13 | 文档 | 命令可复制执行；内部链接存在；数字引用单一出处；文档有状态与日期 | 修文档；过期就改或删 |
 | G14 | 打包 smoke | 三平台产物能装、能启动、`AppInfo` 正常 | 阻断发布，不阻断日常 PR |
 | G15 | 性能 | 预算内；回归 >10% 阻断 | 定位；不许改基准 fixture 来“变绿” |

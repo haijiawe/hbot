@@ -205,6 +205,7 @@ function PluginsPanel() {
           <div>
             <h2>已安装插件</h2>
             <p>项目级 `.hbot/plugins`；启用后工具会以 `plugin__&lt;插件&gt;__&lt;工具&gt;` 进 Agent 工具表，仍走审批与审计。</p>
+            <p>`command` / `http` 插件不需要 Node；`node` 传输是可选兼容层，要求在项目 `.hbot/agent.json` 里设置 `pluginNode`（例如 `"node"`）或设置环境变量 `HBOT_PLUGIN_NODE`，且它不是 QuickJS 沙箱。`pluginNode` 只给插件用，不会让 `run_command` 直接跑 `node -e`。</p>
           </div>
           <button type="button" className="bd-btn bd-btn--sm" disabled={busy} onClick={() => void reload()}>
             刷新

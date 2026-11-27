@@ -2,13 +2,13 @@
 
 给进入这个仓库的 Agent / 新人。**只写“在哪改、什么不能做、踩过什么坑”**，不重复 README 的产品介绍。
 
-当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地；执行面已改 A 路线：一个项目文件夹 = 一个 `<project>/.hbot/hbot.db` + 一个 `hbot serve` runtime 进程，桌面壳只做 `ProjectSupervisor`/UI/汇总，不持有业务库；BotDeck 单壳迁移 32 个任务闭环、0 按口径不适用（390×844 桌面小窗与浏览器预览均实测，桌面 `minWidth=390`）。当前基线：Rust **2173 条测试 / 118 个测试二进制**（全量 `cargo test --workspace --tests` 2173 passed / 15 ignored / 0 failed；豆包 Agent 的受限父令牌里，写隔离用例显式跳过或断言 fail-closed，不再产生假红）、web **79 文件 944 用例** / 其余闸门（fmt / clippy / deps / gen / build）全绿。Agent 前端回合生命周期、停止、工具卡历史、项目级只写 API key、会话落盘/恢复/删除与真实 Tauri UI 验收已收口；Windows 上 API key 会迁到 DPAPI 的 `agent.key`，会话 JSON 整体 DPAPI 密封（同日段见 HANDOFF）。** 最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
+当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地；执行面已改 A 路线：一个项目文件夹 = 一个 `<project>/.hbot/hbot.db` + 一个 `hbot serve` runtime 进程，桌面壳只做 `ProjectSupervisor`/UI/汇总，不持有业务库；BotDeck 单壳迁移 32 个任务闭环、0 按口径不适用（390×844 桌面小窗与浏览器预览均实测，桌面 `minWidth=390`）。当前基线：Rust **2179 条测试 / 118 个测试二进制**（全量 `cargo test --workspace --tests` 2179 passed / 15 ignored / 0 failed；豆包 Agent 的受限父令牌里，写隔离用例显式跳过或断言 fail-closed，不再产生假红）、web **79 文件 944 用例** / 其余闸门（fmt / clippy / deps / gen / build）全绿。Agent 前端回合生命周期、停止、工具卡历史、项目级只写 API key、会话落盘/恢复/删除与真实 Tauri UI 验收已收口；Windows 上 API key 会迁到 DPAPI 的 `agent.key`，会话 JSON 整体 DPAPI 密封（同日段见 HANDOFF）。** 最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
 
 ---
 
 ## 0. 三十秒硬规则
 
-1. **产品运行时不允许 Node**：不 `spawn node`、不加 `node_modules` 运行时依赖、不把 Agent 放回 V8。
+1. **宿主不依赖 Node**：不把 Node 放进宿主、不加 `node_modules` 运行时依赖、不把 Agent 放回 V8。可选的外部 `node` 插件传输经 `CommandRunner` 启动用户环境里的 Node，必须是项目 `.hbot/agent.json` 的 `pluginNode`（或 `HBOT_PLUGIN_NODE`）显式授权；它不是 QuickJS 沙箱。Bot 代码默认仍是 QuickJS。
 2. **不做节点/流程引擎**：没有画布、没有触发器解释器、没有 `flows` 表。
 3. **只有一个 Agent 循环**：`crates/hbot-agent/src/loop.rs`；不要为子代理/工作流再写第二套骨架。
 4. **只有一份契约**：`crates/hbot-rpc/src/dto/`（`command.rs`/`event.rs`/`common.rs`）→ `ts-rs` 生成；不手写 TS DTO、不复制常量。

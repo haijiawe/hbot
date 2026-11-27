@@ -205,6 +205,8 @@ impl ProviderConfig {
 pub const ENV_SANDBOX: &str = "HBOT_SANDBOX";
 /// 命令白名单的环境变量名（逗号分隔的程序名）。
 pub const ENV_ALLOWED_PROGRAMS: &str = "HBOT_COMMAND_ALLOW";
+/// 可选外部 Node 插件程序的环境变量名（单个路径/裸名；空 = 禁用 Node 插件）。
+pub const ENV_PLUGIN_NODE: &str = "HBOT_PLUGIN_NODE";
 
 /// 解释器/外壳类程序的**逃生阀**环境变量名（RT-05）。
 ///
@@ -301,6 +303,9 @@ const INTERPRETER_PROGRAMS: &[&str] = &[
 pub struct SandboxConfig {
     mode: SandboxMode,
     allowed_programs: Vec<String>,
+    /// 可选外部 Node 插件程序。只供插件 `node` 传输使用，**不**进 `run_command` 的
+    /// `allowedPrograms`；因此允许 `node` 不会把 shell 解释器能力放回 Agent。
+    node_program: Option<String>,
 }
 
 impl SandboxConfig {
@@ -331,6 +336,10 @@ impl SandboxConfig {
             None => Vec::new(),
         };
 
+        let node_program = pick(get_env, ENV_PLUGIN_NODE, file.plugin_node)
+            .map(|raw| raw.trim().to_owned())
+            .filter(|raw| !raw.is_empty());
+
         // RT-05：白名单里出现解释器/外壳 ⇒ 默认直接拒绝；只有显式打开逃生阀才放行（并 warn）。
         // 判据在配置层、不在 `hbot-command`：那一层只认"清单里有没有这个名字"。
         let rejected: Vec<String> = allowed_programs
@@ -350,6 +359,7 @@ impl SandboxConfig {
         Ok(Self {
             mode,
             allowed_programs,
+            node_program,
         })
     }
 
@@ -361,6 +371,14 @@ impl SandboxConfig {
     /// 允许执行的程序（空 = 一个都不许，fail-closed）。
     pub fn allowed_programs(&self) -> &[String] {
         &self.allowed_programs
+    }
+
+    /// 可选外部 Node 插件程序；`None` = 项目里的 `node` 传输一律拒绝。
+    ///
+    /// 它**不**参与 `run_command` 的白名单，所以放行 Node 插件不会让 Agent 直接
+    /// 跑 `node -e`；两条授权面刻意分开。
+    pub fn node_program(&self) -> Option<&str> {
+        self.node_program.as_deref()
     }
 }
 
@@ -538,6 +556,7 @@ const AGENT_FILE_FIELDS: &[&str] = &[
     "maxSessionAgeDays",
     "sandbox",
     "allowedPrograms",
+    "pluginNode",
     "provider",
 ];
 
@@ -560,6 +579,8 @@ struct FileConfig {
     max_session_age_days: Option<u32>,
     sandbox: Option<String>,
     allowed_programs: Option<Vec<String>>,
+    /// 可选外部 Node 插件程序；只给插件 `node` 传输用，不进 `run_command` 白名单。
+    plugin_node: Option<String>,
     /// 上游协议：`openai` / `anthropic`；缺省 `openai`。
     provider: Option<String>,
 }
@@ -960,6 +981,49 @@ mod tests {
         ]);
         let config = SandboxConfig::resolve_with(dir.path(), &env).expect("白名单");
         assert_eq!(config.allowed_programs(), ["git", "cargo", "rustc"]);
+    }
+
+    #[test]
+    fn plugin_node_is_a_separate_grant_from_the_shell_allowlist() {
+        let dir = TempDir::new("sandbox-plugin-node");
+        std::fs::write(
+            dir.path().join(CONFIG_FILE),
+            r#"{"sandbox":"danger","allowedPrograms":["git"],"pluginNode":"node"}"#,
+        )
+        .expect("写配置");
+        let config = SandboxConfig::resolve_with(dir.path(), &empty_env())
+            .expect("pluginNode 不该被 RT-05 拒");
+        assert_eq!(
+            config.allowed_programs(),
+            ["git"],
+            "node 不能混进命令白名单"
+        );
+        assert_eq!(config.node_program(), Some("node"));
+    }
+
+    #[test]
+    fn node_in_allowed_programs_is_still_rejected_even_with_plugin_node() {
+        let dir = TempDir::new("sandbox-plugin-node-nope");
+        std::fs::write(
+            dir.path().join(CONFIG_FILE),
+            r#"{"sandbox":"danger","allowedPrograms":["node"],"pluginNode":"node"}"#,
+        )
+        .expect("写配置");
+        let error = SandboxConfig::resolve_with(dir.path(), &empty_env())
+            .expect_err("node 不能借 pluginNode 混进命令白名单");
+        assert_eq!(error.code(), -32002);
+        assert!(error.to_string().contains("`node`"), "{error}");
+    }
+
+    #[test]
+    fn plugin_node_defaults_to_off() {
+        let dir = TempDir::new("sandbox-plugin-node-off");
+        let config = SandboxConfig::resolve_with(dir.path(), &empty_env()).expect("空配置");
+        assert_eq!(
+            config.node_program(),
+            None,
+            "不写 pluginNode 就禁用 Node 插件"
+        );
     }
 
     // ---- RT-05：白名单里不许出现解释器/外壳类程序 -------------------------------

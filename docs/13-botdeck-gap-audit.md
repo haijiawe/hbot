@@ -15,7 +15,7 @@
 - 用户可见面：启动模式 10 页里 **巡检已接真实快照 + 告警确认/静默、角色库可填 Agent / 可写回人设、设置已接模型/沙箱、平台页已接适配器连接状态、启动台有宿主进程指标**；
   平台已有适配器端点 / 端口 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT；开发 8 个 surface **都有真实来源，但多数是只读/派生**，不是参考项目那种可编辑 surface；模板 11 **可创建**、角色 6 **可写回**。
 - 后端：`InspectionSnapshot` / `HostSettingsView` / `AdapterView` / `BotProfileView` / `HostProcessView` / `StudioProjectView` / `ReleaseView` / 插件与进程模式读模型 / Bot 试聊已落地（命令数 **75**、生成物 **101**）；发布走本地版本化（ADR-0010）+ `hbot.deploy/v1` 远端推送（token 只从 `HBOT_DEPLOY_TOKEN` 读）。
-- 验收：DoD 16 项**全部勾选**；生产无 Node 由依赖检查 + Tauri 运行时子进程树证明（只有 `msedgewebview2.exe` / `conhost.exe`，无 `node.exe`）。
+- 验收：DoD 16 项**全部勾选**；未启用 `node` 插件时，生产运行时子进程树只有 `msedgewebview2.exe` / `conhost.exe`，无 `node.exe`；显式 `node` 插件 + 项目 `.hbot/agent.json` 的 `pluginNode` 授权时，由 `CommandRunner` 拉起外部 `node`，宿主自身仍不链接 Node。
   web 全量 **79 文件 / 944 用例**、`vite build`、`fmt` / workspace `clippy` / `cargo test --workspace --tests` / `deps` 与 `gen --check` 已绿；
   完整 `cargo test --workspace --doc` 已在本机全绿（adapters 5、code 1、command 1、core 4、rpc 1、store 1，desktop 0）；此前 `os error 206` 未再复现。
 - 本批实机验收：`examples/chat` 与临时 `botdeck-acceptance` 两个项目在 Tauri 2 真壳里走通启动台 → 工坊 → 项目 → 代码 → 编辑/保存 → 启动 Bot → 返回启动台；全局搜索命中的 `file.search` 事件终于能到 UI（此前被事件外层形状吞掉）。
