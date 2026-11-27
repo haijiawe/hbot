@@ -177,7 +177,7 @@ impl Dispatcher {
             Command::ReleasePublish => crate::app::services::releases::publish(state).await,
             Command::ReleaseList => crate::app::services::releases::list(state),
             Command::ReleaseRollback { version } => {
-                crate::app::services::releases::rollback(state, version)
+                crate::app::services::releases::rollback(state, version).await
             }
             Command::ReleaseDeploy { version, target } => {
                 crate::app::services::deploy::deploy(state, version, target).await

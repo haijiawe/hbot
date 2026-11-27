@@ -73,6 +73,8 @@ pub struct AppState {
     knowledge: Arc<dyn services::knowledge::KnowledgeService>,
     /// 远端部署端口。生产走 HTTPS；测试可注入假投递。
     deploy: Arc<dyn services::deploy::DeployService>,
+    /// 本地发布版本库端口。生产读写 `<data_dir>/releases/`；测试可注入假实现。
+    releases: Arc<dyn services::releases::ReleaseService>,
     /// 启动时显式绑定的项目根（`hbot serve --project` 设置）。
     ///
     /// `None` 表示未绑定，`project_open` 可以自由切换（桌面壳就是这种形态：切项目
@@ -249,6 +251,7 @@ impl AppState {
             settings,
             knowledge: Arc::new(services::knowledge::FileKnowledgeService),
             deploy: Arc::new(services::deploy::HttpDeployService),
+            releases: Arc::new(services::releases::FileReleaseService),
             bound_project: RwLock::new(None),
             store,
             workspace: RwLock::new(None),
@@ -334,6 +337,21 @@ impl AppState {
     /// 远端部署端口。
     pub(crate) fn deploy(&self) -> Arc<dyn services::deploy::DeployService> {
         Arc::clone(&self.deploy)
+    }
+
+    /// 本地发布版本库端口（`release_publish` / `release_list` / `release_rollback`）。
+    pub(crate) fn releases(&self) -> Arc<dyn services::releases::ReleaseService> {
+        Arc::clone(&self.releases)
+    }
+
+    /// 换掉本地发布版本库端口（仅测试装配使用）。
+    #[cfg(test)]
+    pub(crate) fn with_releases(
+        mut self,
+        releases: Arc<dyn services::releases::ReleaseService>,
+    ) -> Self {
+        self.releases = releases;
+        self
     }
 
     /// 换掉远端部署端口（仅测试装配使用）。
