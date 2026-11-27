@@ -67,6 +67,7 @@ export default defineBot({
 "#;
 
 /// 一个能在 Windows 的线程时间粒度（约 15.6ms）之上留下正 CPU 增量的 handler。
+#[cfg(target_os = "windows")]
 const CPU_HEAVY_TS: &str = r#"import { defineBot } from 'hbot';
 
 export default defineBot({
@@ -79,6 +80,7 @@ export default defineBot({
 
 /// 模块求值阶段就消耗 CPU 的项目：用来验证启动阶段的 CPU 会计入计数器，
 /// 而不是只从第一条命令才开始算。
+#[cfg(target_os = "windows")]
 const CPU_STARTUP_TS: &str = r#"import { defineBot } from 'hbot';
 
 let spin = 0;
