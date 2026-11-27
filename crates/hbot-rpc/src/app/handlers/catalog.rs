@@ -3,7 +3,8 @@
 use hbot_core::{BotId, HbotError};
 
 use super::failed;
-use crate::app::{AppState, platforms};
+use crate::app::AppState;
+use crate::app::services::platforms;
 use crate::dto::{Command, Response};
 
 /// 知识检索的返回上限。

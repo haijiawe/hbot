@@ -41,7 +41,7 @@ pub fn app_info(state: &AppState) -> Response {
 /// 这是**宿主**进程（Bot 与桌面壳同进程），不是每 Bot 一个 PID；端口/延迟没有
 /// 通用来源，不在这里伪造。
 pub fn host_process() -> Response {
-    match crate::app::metrics::host_process() {
+    match crate::app::services::metrics::host_process() {
         Ok(view) => match serde_json::to_value(view) {
             Ok(value) => Response::with_data(value),
             Err(error) => failed(HbotError::internal(format!(

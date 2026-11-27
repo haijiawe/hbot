@@ -25,7 +25,7 @@ use std::sync::{Mutex, OnceLock};
 use hbot_agent::provider::LlmProvider;
 use hbot_core::{HbotError, SandboxMode};
 
-use crate::app::secret;
+use crate::app::services::secret;
 
 /// 基础 URL 的环境变量名。
 pub const ENV_BASE_URL: &str = "HBOT_LLM_BASE_URL";

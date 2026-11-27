@@ -20,11 +20,11 @@ use hbot_agent::provider::LlmProvider;
 use hbot_core::{HbotError, SandboxMode};
 use serde::Deserialize;
 
+use super::secret::{self, SealKind};
 use crate::app::agent::config::{
     CONFIG_FILE, ENV_ALLOW_SHELL, ENV_ALLOWED_PROGRAMS, ENV_API_KEY, ENV_BASE_URL, ENV_MAX_STEPS,
     ENV_MODEL, ENV_PROVIDER, ENV_SANDBOX, allow_shell, is_interpreter_program, parse_sandbox_mode,
 };
-use crate::app::secret::{self, SealKind};
 use crate::dto::{ApiKeyStorage, HostSettingsPatch, HostSettingsView};
 
 /// 宿主设置的读写端口。

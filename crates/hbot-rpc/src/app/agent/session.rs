@@ -26,7 +26,7 @@ use hbot_agent::{CancellationToken, ChatMessage};
 use hbot_core::{Clock, HbotError, SessionId, SystemClock, Timestamp, ToolCall};
 use serde::{Deserialize, Serialize};
 
-use crate::app::secret;
+use crate::app::services::secret;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
