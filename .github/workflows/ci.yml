@@ -166,6 +166,11 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm run build
+      # binaries/ 被 .gitignore 忽略，干净检出里没有 sidecar；Tauri 的
+      # externalBin 会要求它存在，先按当前 runner 平台构建一份。
+      - name: build runtime sidecar
+        shell: bash
+        run: node scripts/build-sidecar.mjs
       - name: build desktop (debug)
         shell: bash
         run: cargo build -p hbot-desktop
@@ -204,6 +209,10 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm run build
+      # 干净检出没有 binaries/（.gitignore），config gate 与 tauri build 都需要 sidecar。
+      - name: build runtime sidecar
+        shell: bash
+        run: node scripts/build-sidecar.mjs
       - name: tauri config gate
         shell: bash
         run: node scripts/check-tauri-conf.mjs
@@ -254,9 +263,10 @@ jobs:
     # 这台账号没有 macOS runner 容量：macos-14 被判
     # 「The configuration 'macos-14-arm64-us-default' is not supported」，macos-13 则
     # 一直 queued（实测 35 分钟等不到 runner）。所以 macOS 打包默认不跑，避免每次 push
-    # 都拖住整轮 CI；要验 dmg 时在 Actions 页面手动 Run workflow，或在仓库
-    # Settings → Secrets and variables → Actions → Variables 里设 ENABLE_MACOS_BUNDLE=true。
-    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_MACOS_BUNDLE == 'true'
+    # 或 workflow_dispatch 都拖住整轮 CI；要验 dmg 时在仓库
+    # Settings → Secrets and variables → Actions → Variables 里设 ENABLE_MACOS_BUNDLE=true，
+    # 再手动 Run workflow。仅靠 workflow_dispatch 不会再排队等 mac runner。
+    if: vars.ENABLE_MACOS_BUNDLE == 'true'
     runs-on: macos-13
     timeout-minutes: 40
     steps:
@@ -279,6 +289,10 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm run build
+      # 干净检出没有 binaries/（.gitignore），config gate 与 dmg 打包都需要 sidecar。
+      - name: build runtime sidecar
+        shell: bash
+        run: node scripts/build-sidecar.mjs
       - name: tauri config gate
         shell: bash
         run: node scripts/check-tauri-conf.mjs
@@ -322,12 +336,18 @@ jobs:
   #   deb/appimage 需要 libwebkit2gtk-4.1-dev / libgtk-3-dev / libayatana-appindicator3-dev
   #   等系统依赖（apt 装 2–3 分钟），而这两条产物在 Linux 宿主上从未实测过 ——
   #   与其在 CI 里塞一条没验证过的打包路径，不如先把它留在 S5 §9「未验证」清单里。
+  # 但 sidecar 仍要构建：config gate 会按当前平台检查 `binaries/hbot-*`，
+  # 干净检出里没有它；这一步只编译 hbot-cli，不触发 Tauri bundler。
   bundle-linux:
     name: bundle (ubuntu, frontend + config only)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bundle-linux-sidecar
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -340,6 +360,9 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm run build
+      - name: build runtime sidecar
+        shell: bash
+        run: node scripts/build-sidecar.mjs
       - name: tauri config gate
         shell: bash
         run: node scripts/check-tauri-conf.mjs
