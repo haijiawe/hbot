@@ -11,6 +11,8 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    // 功能样式跟随各自的 lazy chunk 产出，别全塞进首屏 index CSS（R-06）。
+    cssCodeSplit: true,
     // 不产出 .map：`tauri build` 会把整个 `dist/` 内嵌进安装包，实测 58.16 MiB
     // 里有 44.20 MiB 是 sourcemap（见 docs/spikes/S5-packaging.md）。dev server
     // 自己的 sourcemap 是内存里的，不受这里影响，调试体验不降级。

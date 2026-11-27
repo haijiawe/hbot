@@ -93,6 +93,8 @@ pnpm -C apps/web build           # 产物能构建
 | 桌面到 IPC 首次可用 | < 1500 ms | `scripts/startup-probe.ps1`：进程启动 → web 第一次 `dispatch`（实测 1049 ms 中位 / 1425 p95）。**不要用桌面「核心可用」套 800 ms**：其中 915 ms 在 Tauri/WebView2 进入 `setup` 之前，核心只占 33 ms |
 | UI 首屏 | < 1 s | 本地构建，中端机 |
 | 初始 JS（gzip） | < 1.5 MB | 构建报告 |
+| 首屏 JS（入口 + 首屏依赖） | ≤ 430 kB raw / ≤ 140 kB gzip / 入口单块 ≤ 350 kB | `node apps/web/scripts/check-budget.mjs`（2026-11-27 实测 427,803 B / 136,992 B / 343,847 B）。R-06 的 gzip ≤ 130 kB 目标尚未达成 |
+| 首屏 CSS | ≤ 110 kB | 同上（2026-11-27 实测 107,975 B）。R-06 的 60 kB 目标尚未达成 |
 | 入站 → 入队 p95 | < 10 ms | 注入 10k 条 |
 | handler p95（本地无网络） | < 20 ms | 固定脚本 |
 | 本地回复 p95 | < 50 ms | 端到端（mock 平台） |
