@@ -129,7 +129,7 @@
 - [x] Agent 从空项目写出多文件“hello → world”，每个文件改动都有 Diff，可逐块接受/拒绝。（证据：`docs/17-mvp-acceptance-evidence.md` 第 1 项，口径=取消勾选拒绝该块）
 - [x] 编辑器可打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局。（证据：`docs/17` 第 2 项；F12/右键跳转由自研 `hbot.revealDefinition` + TS worker + 相对 import extra lib 提供，2026-11-27 浏览器实测 `src/main.ts:11:22` → `src/lib/reply.ts:2:17`；跨文件按 TS `textSpan` 精确到行/列）
 - [x] 编译错误显示在问题面板；Agent 能根据诊断自动修复一轮。（证据：`docs/17` 第 3 项，自动回灌最多 2 轮）
-- [ ] OneBot 测试账号：连发 100 条有序、断网 30s 不丢、重复投递不重复执行（入库层 exactly-once；执行层 at-least-once，外部副作用按 `ctx.messageId` 判重）。（协议层已测；2026-11-28 真实 NapCat 已登录并通 `3001` / `get_login_info` / 心跳 / 重连，100 条、断网 30s、重复投递仍待测试群与发消息授权）
+- [ ] OneBot 测试账号：连发 100 条有序、断网 30s 不丢、重复投递不重复执行（入库层 exactly-once；执行层 at-least-once，外部副作用按 `ctx.messageId` 判重）。（协议层已测；2026-11-28 真实 NapCat 已登录并通 `3001` / `get_login_info` / 心跳 / 重连；测试群 `927941994` 已通 6 条真实入站冒烟（墨白 `6→1` 全部按序收到），100 条/断网 30s/重复投递仍需可控发送方，未在测试群刷屏）
 - [x] 热重载失败时旧版本继续跑。
 - [x] 只读档拒绝写；命令无隔离时拒绝执行。
 - [x] 桌面空闲 RSS 与启动达标（实测数字写入 `docs/spikes/`）。（口径：Private 求和 ≤300 MB、IPC 首次可用 <1500 ms；见 `docs/spikes/S0-memory.md` §7）
