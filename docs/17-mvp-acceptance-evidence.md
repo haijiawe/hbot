@@ -12,7 +12,7 @@
 
 | # | 验收项 | 状态 | 主要证据 | 缺口 |
 |---|---|---|---|---|
-| 1 | Agent 从空项目写出多文件 hello→world，逐文件 Diff、逐块接受/拒绝 | 部分 | `crates/hbot-rpc/tests/agent_stream_e2e.rs:287` 单文件流式→审批→Diff→落盘；`apps/web/src/features/agent/accept-edit.ts` 支持多文件快照与逐块接受 | 没有"多文件 hello→world"的 Agent E2E；现有 E2E 只写 `hello.txt` 一个文件 |
+| 1 | Agent 从空项目写出多文件 hello→world，逐文件 Diff、逐块接受/拒绝 | 通过（口径：取消勾选=拒绝该块） | `crates/hbot-rpc/tests/agent_stream_e2e.rs:481`：清空 `src` 后一次模型响应给两个 `write_file`，两个文件各出 Diff、接受后内容各自落盘（2026-11-27 实跑 passed）；`apps/web/src/features/agent/diff-card.test.tsx:165` 两个文件各一块时逐块取消；`accept-edit.ts` 支持多文件快照与一次撤销 | 逐块"拒绝"目前表现为取消勾选后接受其余，没有单独的 per-hunk 拒绝按钮；若产品要求显式拒绝按钮，需另补 UI |
 | 2 | 编辑器打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局 | 部分 | `apps/web/src/lib/session-journal.test.ts:295` 项目身份一致才恢复；`apps/web/src/app/botdeck-shell.test.tsx:128` 切换模式不丢未保存缓冲区；`use-global-keybindings.test.tsx` 覆盖保存快捷键与问题跳转 | 没有"关闭应用再打开后标签/布局恢复"的 UI 端到端；"跳转定义"没有测试，依赖 Monaco 内置能力 |
 | 3 | 编译错误进问题面板；Agent 根据诊断自动修复一轮 | 部分 | `apps/web/src/features/problems/problems-panel.test.tsx`、`problems-actions.test.tsx` 覆盖面板取数与跳转 | **没找到"自动修复"实现**：全仓搜 `自动修复/auto-fix` 只命中需求与文档（`docs/01-requirements.md:37,131`、`docs/06-ide.md:213`），没有代码 |
 | 4 | OneBot 连发 100 条有序、断网 30s 不丢、重复投递不重复执行 | 部分（仅差真实账号） | `crates/hbot-bot/tests/runtime.rs:60` 100 条严格按入队顺序；`:188` 重复投递跨重启只执行一次；`:242/:421` 未处理入站重放且不与实时事件重复；`crates/hbot-adapters/tests/onebot_client.rs:221` 本地 WS 服务端断网 30s 后恢复，两条事件按序到达（2026-11-27 实跑 **30.03s passed**） | 协议层三项已齐；`docs/spikes/S11-napcat-local-fixture.md` 的真实 NapCat 测试账号仍未跑（往外发消息需用户授权），所以还不能勾"OneBot 测试账号"这一句 |
@@ -23,9 +23,9 @@
 
 ## 结论
 
-- **可直接勾**：第 5、6 项。两条都是自动化测试，且测试名就是断言本身。
+- **可直接勾**：第 1、5、6 项。第 1 项按"取消勾选=拒绝该块"的口径已闭环（多文件 E2E + 逐块 UI）；第 5、6 是自动化测试。
 - **协议层已齐、只差真实账号**：第 4 项。100 条有序、重复投递去重、断网 30s 后按序恢复都有本地可复跑测试；但验收句写的是"OneBot 测试账号"，`docs/spikes/S11-napcat-local-fixture.md` 的真实 NapCat 账号验证还没做，所以仍不勾。
-- **接近可勾、需要补一个限定测试**：第 1（多文件）、第 2（重开恢复 + 跳转定义）。第 1 的多文件接受逻辑已有，缺的是 Agent 一次写两个文件的 E2E；第 2 缺"关闭再开"的 UI 端到端与跳转定义的显式口径。
+- **接近可勾、需要补一个限定测试**：第 2（重开恢复 + 跳转定义）。第 2 缺"关闭再开"的 UI 端到端与跳转定义的显式口径。
 - **不能勾**：第 3（自动修复未实现）、第 7（预算口径未定且 WorkingSet 未达）、第 8（部署物从未上真机）。
 
 ## 建议的下一步（按成本排序）
@@ -33,14 +33,14 @@
 1. 第 7 项先由产品/架构拍板口径：写"整机 Private 求和 ≤ 300 MB"还是把 WorkingSet 线抬到 450 MB；否则这条永远无法判定。启动预算同样要区分 headless（已 24–38 ms）与桌面（966–1049 ms）。
 2. 第 4 项协议层已闭环，下一步是真实 NapCat 测试账号跑一遍：100 条、断网/杀网关 30s、重复投递。`docs/spikes/S11-napcat-local-fixture.md` 说明本机有真实 QQ 账号与 NapCat 目录，但**往外发消息需用户授权**；只读验证可先做 lifecycle/心跳与入站重连。
 3. 第 2 项补一个"关闭再开"的组件测试：把 `restoreSessionIfSameProject` 的返回值接到真实 store，断言 tabs/layout 被恢复；跳转定义若确实由 Monaco 提供，就在文档里显式写成"依赖 Monaco，不做自研断言"。
-4. 第 1 项把现有 `agent_stream_e2e` 的脚本改成一次写两个文件，Diff 里出现两个 file，再逐块接受。
-5. 第 3 项不是补测试，是先决定要不要做"自动修复"；不做就从 MVP 验收里删掉或降级为"手动把诊断发给 Agent"。
-6. 第 8 项需要一台真 Linux（或 CI 的 ubuntu job 里起 systemd 容器），跑 `install.sh` → `systemctl start` → `healthz` → `systemctl stop`。
+4. 第 3 项不是补测试，是先决定要不要做"自动修复"；不做就从 MVP 验收里删掉或降级为"手动把诊断发给 Agent"。
+5. 第 8 项需要一台真 Linux（或 CI 的 ubuntu job 里起 systemd 容器），跑 `install.sh` → `systemctl start` → `healthz` → `systemctl stop`。
 
 ## 相关测试的复跑方式
 
 ```powershell
 cargo test -p hbot-rpc --test hot_reload_e2e compile_error_keeps_serving_last_good_then_recovers
+cargo test -p hbot-rpc --test agent_stream_e2e an_agent_turn_streams_text_then_applies_multi_file_diffs
 cargo test -p hbot-agent read_only_
 cargo test -p hbot-bot --test runtime same_conversation_executes_in_arrival_order
 cargo test -p hbot-bot --test runtime duplicate_delivery_executes_once_even_across_restart

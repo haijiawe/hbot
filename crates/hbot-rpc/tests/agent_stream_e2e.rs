@@ -226,6 +226,63 @@ fn second_model_turn() -> Script {
     vec![sse(&text_1), sse(&text_2), sse(&finish), done()]
 }
 
+/// 多文件回合：一次模型响应里给两个 `write_file` 工具调用，分别写 hello 与 world。
+fn multi_file_model_turn() -> Script {
+    let text = json!({
+        "id": "m1",
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": "我来写 hello 和 world 两个文件。"}}]
+    });
+    let hello = "export const hello = \"hello\";\n";
+    let world = "export { hello as world } from \"./hello\";\n";
+    let args_hello = json!({"path": "src/hello.ts", "content": hello}).to_string();
+    let args_world = json!({"path": "src/world.ts", "content": world}).to_string();
+    let tools = json!({
+        "id": "m1",
+        "choices": [{
+            "index": 0,
+            "delta": {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "call_hello",
+                        "type": "function",
+                        "function": {"name": "write_file", "arguments": args_hello}
+                    },
+                    {
+                        "index": 1,
+                        "id": "call_world",
+                        "type": "function",
+                        "function": {"name": "write_file", "arguments": args_world}
+                    }
+                ]
+            }
+        }]
+    });
+    let finish = json!({
+        "id": "m1",
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+        "usage": {"prompt_tokens": 15, "completion_tokens": 9, "total_tokens": 24}
+    });
+    vec![sse(&text), sse(&tools), sse(&finish), done()]
+}
+
+fn multi_file_final_turn() -> Script {
+    let text_1 = json!({
+        "id": "m2",
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": "两个文件"}}]
+    });
+    let text_2 = json!({
+        "id": "m2",
+        "choices": [{"index": 0, "delta": {"content": "已写好。"}}]
+    });
+    let finish = json!({
+        "id": "m2",
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 25, "completion_tokens": 4, "total_tokens": 29}
+    });
+    vec![sse(&text_1), sse(&text_2), sse(&finish), done()]
+}
+
 fn write_project(project: &Path, base_url: &str) {
     std::fs::create_dir_all(project.join("src")).expect("创建 src");
     std::fs::create_dir_all(project.join(".hbot")).expect("创建 .hbot");
@@ -406,6 +463,165 @@ async fn an_agent_turn_streams_text_then_applies_a_write_diff() {
     );
 
     // 事件可能比回合收尾早一拍；给状态机一点时间落到 idle，再断言。
+    for _ in 0..20 {
+        if !state.agent().is_busy(session_id) {
+            break;
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        !state.agent().is_busy(session_id),
+        "回合结束后会话不能还在 busy"
+    );
+}
+
+/// 多文件验收：一条用户消息里模型一次给两个 `write_file`，两个文件各自出 Diff、
+/// 各自落盘；这正是 `docs/17-mvp-acceptance-evidence.md` 第 1 项缺的那段。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_turn_streams_text_then_applies_multi_file_diffs() {
+    let dir = TempDir::new("multi");
+    let project = dir.path().join("project");
+    let model = ScriptedModel::start(vec![multi_file_model_turn(), multi_file_final_turn()]);
+    write_project(&project, &model.base_url());
+    // 把脚手架里的 main.ts 删掉，让 src 只剩 agent 要写的两个文件 —— 更接近
+    // “新项目从空开始写 hello→world”，而不是“往已有文件旁边加两个文件”。
+    std::fs::remove_file(project.join("src").join("main.ts")).expect("清空 src 脚手架");
+
+    let state = Arc::new(
+        AppState::open(
+            project.join(".hbot"),
+            Arc::new(SystemClock),
+            Arc::new(UuidIds),
+        )
+        .expect("打开 AppState"),
+    );
+    state.open_project(&project).await.expect("打开项目");
+    let dispatcher = Dispatcher::new().with_state(Arc::clone(&state));
+    let mut events = state.events().subscribe();
+
+    let session_id = session_from(
+        dispatcher
+            .dispatch(Command::AgentSend {
+                session_id: None,
+                text: "请写 hello 和 world 两个文件".to_string(),
+            })
+            .await,
+    );
+
+    let mut deltas = String::new();
+    let mut delta_events = 0usize;
+    let mut approvals = 0usize;
+    let mut diff_paths: Vec<String> = Vec::new();
+    let mut diff_events = 0usize;
+    let mut applied = 0usize;
+    let mut saw_running = false;
+    let mut saw_finished = false;
+    let deadline = Instant::now() + Duration::from_secs(30);
+
+    loop {
+        let event = timeout_at(deadline, events.recv())
+            .await
+            .expect("30 秒内应收到下一条 Agent 事件")
+            .expect("事件通道未关闭");
+        match event {
+            Event::AgentTurn {
+                session_id: event_session,
+                state,
+                ..
+            } => {
+                assert_eq!(event_session, session_id);
+                match state {
+                    AgentTurnState::Running => saw_running = true,
+                    AgentTurnState::Finished => saw_finished = true,
+                    other => panic!("本轮不应以 {other:?} 收口"),
+                }
+            }
+            Event::AgentDelta {
+                session_id: event_session,
+                text,
+            } => {
+                assert_eq!(event_session, session_id);
+                delta_events += 1;
+                deltas.push_str(&text);
+            }
+            Event::ApprovalRequest {
+                approval_id, tool, ..
+            } => {
+                assert_eq!(tool, "write_file", "应只请求写文件审批");
+                approvals += 1;
+                let response = dispatcher
+                    .dispatch(Command::AgentApprove {
+                        approval_id,
+                        decision: ApprovalDecision::Approve,
+                        always: true,
+                    })
+                    .await;
+                ok_void(response, "agent_approve");
+            }
+            Event::AgentDiff { edit_id, files } => {
+                diff_events += 1;
+                for file in &files {
+                    diff_paths.push(file.path.clone());
+                }
+                let accepted: Vec<u32> = files
+                    .iter()
+                    .flat_map(|file| file.hunks.iter().map(|hunk| hunk.index))
+                    .collect();
+                assert!(!accepted.is_empty(), "每个 Diff 至少要有一个块");
+                let response = dispatcher
+                    .dispatch(Command::EditApply {
+                        edit_id,
+                        accept_hunks: accepted,
+                    })
+                    .await;
+                ok_void(response, "edit_apply");
+                applied += 1;
+            }
+            _ => {}
+        }
+
+        if saw_finished && deltas.contains("两个文件已写好。") {
+            break;
+        }
+    }
+
+    assert!(saw_running, "agent_send 必须先发 agent.turn running");
+    assert!(saw_finished, "回合结束必须发 agent.turn finished");
+    assert!(approvals >= 1, "写文件必须先经过审批");
+    assert!(diff_events >= 1, "必须至少收到一个 Diff");
+    assert!(applied >= 1, "必须成功应用 Diff");
+    assert!(
+        delta_events >= 2,
+        "SSE 的多个 chunk 应变成多条 agent.delta：{delta_events}"
+    );
+    assert!(
+        deltas.contains("hello 和 world") && deltas.contains("两个文件已写好。"),
+        "流式文本丢了：{deltas}"
+    );
+    assert_eq!(
+        model.requests(),
+        2,
+        "多工具回合也应恰好两次模型请求（工具调用 + 回填后的最终回答）"
+    );
+
+    // 两个文件都必须出现在 Diff 里，且接受后内容各自落盘。
+    assert!(
+        diff_paths.iter().any(|path| path.ends_with("src/hello.ts")),
+        "Diff 缺 hello.ts：{diff_paths:?}"
+    );
+    assert!(
+        diff_paths.iter().any(|path| path.ends_with("src/world.ts")),
+        "Diff 缺 world.ts：{diff_paths:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("src/hello.ts")).expect("读 hello.ts"),
+        "export const hello = \"hello\";\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("src/world.ts")).expect("读 world.ts"),
+        "export { hello as world } from \"./hello\";\n"
+    );
+
     for _ in 0..20 {
         if !state.agent().is_busy(session_id) {
             break;
