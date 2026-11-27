@@ -71,6 +71,8 @@ pub struct AppState {
     settings: Arc<dyn services::settings::SettingsStore>,
     /// 知识检索/评测端口。生产直接读项目内文本文件；测试可注入固定命中。
     knowledge: Arc<dyn services::knowledge::KnowledgeService>,
+    /// 远端部署端口。生产走 HTTPS；测试可注入假投递。
+    deploy: Arc<dyn services::deploy::DeployService>,
     /// 启动时显式绑定的项目根（`hbot serve --project` 设置）。
     ///
     /// `None` 表示未绑定，`project_open` 可以自由切换（桌面壳就是这种形态：切项目
@@ -246,6 +248,7 @@ impl AppState {
             data_dir,
             settings,
             knowledge: Arc::new(services::knowledge::FileKnowledgeService),
+            deploy: Arc::new(services::deploy::HttpDeployService),
             bound_project: RwLock::new(None),
             store,
             workspace: RwLock::new(None),
@@ -325,6 +328,18 @@ impl AppState {
         knowledge: Arc<dyn services::knowledge::KnowledgeService>,
     ) -> Self {
         self.knowledge = knowledge;
+        self
+    }
+
+    /// 远端部署端口。
+    pub(crate) fn deploy(&self) -> Arc<dyn services::deploy::DeployService> {
+        Arc::clone(&self.deploy)
+    }
+
+    /// 换掉远端部署端口（仅测试装配使用）。
+    #[cfg(test)]
+    pub(crate) fn with_deploy(mut self, deploy: Arc<dyn services::deploy::DeployService>) -> Self {
+        self.deploy = deploy;
         self
     }
 
