@@ -66,6 +66,7 @@ import type {
   WaitView as WaitViewDto,
 } from '../generated'
 import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tauri'
+import { log } from './log'
 import { subscribeMockEvents } from './mock-events'
 
 export { IpcError, isUnimplementedError } from './ipc-tauri'
@@ -782,7 +783,7 @@ export type CoreEventHandler = (event: CoreEvent) => void
  * 会推 `file.search`），所以 mock 分支订阅的是它而不是空订阅 —— 否则搜索面板在唯一
  * 能跑的模式下永远是空的。旧桥（`window.__HBOT__`）本来就不产出事件，仍由 Tauri 分支
  * 之外的路径落到空订阅。
- * 订阅失败会 `console.error` 留痕，而不是让整个 IDE 静默失去实时性。
+ * 订阅失败会 `log.error` 留痕，而不是让整个 IDE 静默失去实时性。
  */
 export function onEvent(handler: CoreEventHandler): () => void {
   if (!isTauriRuntime()) return subscribeMockEvents(handler)
@@ -801,7 +802,7 @@ export function onEvent(handler: CoreEventHandler): () => void {
     .catch((error: unknown) => {
       // 桌面端最常见的原因是 `crates/hbot-desktop/capabilities/default.json` 缺 `core:default`：
       // 那时 `plugin:event|listen` 被 ACL 拒，事件一条都到不了，而 UI 上一切看起来正常（坑 162）。
-      console.error('[ipc] 订阅核心事件失败（桌面端通常是 capabilities 缺 core:default）', error)
+      log.error('[ipc] 订阅核心事件失败（桌面端通常是 capabilities 缺 core:default）', error)
     })
 
   return () => {

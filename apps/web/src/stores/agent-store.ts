@@ -23,6 +23,7 @@ import type { EditApplyHooks } from '../lib/edit-apply'
 import { errorMessage } from '../lib/format'
 import type { CoreEvent } from '../lib/ipc'
 import { dispatch } from '../lib/ipc'
+import { log } from '../lib/log'
 
 export type AgentRole = 'user' | 'agent' | 'system'
 
@@ -244,7 +245,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
       }
     } catch (error) {
       // 列表读不到不该把正在跑的回合弄出红条；但也不能假装“没有会话”。
-      console.error('[agent] 读取会话列表失败', error)
+      log.error('[agent] 读取会话列表失败', error)
     }
   },
 
@@ -276,7 +277,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
       })
     } catch (error) {
       set({ sessionsLoadingMore: false })
-      console.error('[agent] 加载更多会话失败', error)
+      log.error('[agent] 加载更多会话失败', error)
     }
   },
 

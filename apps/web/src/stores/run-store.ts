@@ -16,6 +16,7 @@ import type { LogLevel as LogLevelDto } from '../generated'
 import { errorMessage } from '../lib/format'
 import type { BotRuntimeView, BotStatus, BotSummary, CoreEvent, LogLine, LogLevel } from '../lib/ipc'
 import { dispatch } from '../lib/ipc'
+import { log } from '../lib/log'
 
 /** 日志环形缓冲上限：10k 行 —— 够复现一次故障，又不至于把内存吃光。 */
 export const MAX_LOG_LINES = 10_000
@@ -168,7 +169,7 @@ export const useRunStore = create<RunState>()((set, get) => ({
         } catch (error) {
           // 单台查不到不该让整块启动台变红；下一轮轮询会重试，卡片先保持 `—`。
           failures += 1
-          console.warn(`[run-store] 读取 ${bot.botId} 运行指标失败：${errorMessage(error)}`)
+          log.warn(`[run-store] 读取 ${bot.botId} 运行指标失败：${errorMessage(error)}`)
           return null
         }
       }),
@@ -179,7 +180,7 @@ export const useRunStore = create<RunState>()((set, get) => ({
       if (row && current.has(row.botId)) runtimes[row.botId] = row
     }
     if (failures > 0) {
-      console.warn(`[run-store] ${failures}/${bots.length} 个 bot 运行指标读取失败`)
+      log.warn(`[run-store] ${failures}/${bots.length} 个 bot 运行指标读取失败`)
     }
     set({ runtimes })
   },
