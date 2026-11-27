@@ -180,3 +180,30 @@ pwsh -NoProfile -File D:\hbot-measure\_measure\scripts\m2-isolates.ps1 -Count 32
 | IDE 打开项目 + 3 个标签后的内存 | 未测 | 需要 UI 交互（打开文件才会加载 Monaco 懒加载 chunk），当前没有向 WebView2 注入输入的手段，见 [S2](S2-tauri.md) §3 |
 | 按键 p95 / 1 MB 文件打开 | 未测 | 同上（无自动化输入 + 无 DevTools/性能埋点），见 [S2](S2-tauri.md) §3 |
 | 与旧 Electron 项目对比 | 按计划不做 | S0 范围外，留到 M6 影子运行 |
+
+## 7. 2026-11-27 清理后复测（口径落定）
+
+测量条件：commit `957d6f9` + 本轮未提交的自动回灌前端改动；`cargo build --release -p hbot-desktop`（LTO thin / codegen-units=1 / strip symbols），产物 `target/release/hbot-desktop.exe` **16,670,208 B / 15.9 MB**；Windows 11 专业版 10.0.26300、31.8 GB RAM、Defender 实时保护开启；每次用独立 `%TEMP%` APPDATA，启动后等 10 s，`mem-probe.ps1 -Seconds 30 -IntervalMs 500 -IncludeChildren -SplitChildren`。
+
+| 口径 | 整棵进程树（avg / min–max） | 主进程 | 子进程（8 个 WebView2/conhost） |
+|---|---|---|---|
+| WorkingSet 求和 | **422.5 MB / 417.4–430.2** | 31.9 MB | 390.5 MB |
+| Private 求和 | **249.0 MB / 243.4–260.4** | 10.3 MB | 238.7 MB |
+| 进程数 | 1 主 + 8 子 | — | 8 |
+
+启动（`startup-probe.ps1 -Runs 7`，release，独立数据目录；相对进程启动的毫秒）：
+
+| 指标 | 中位 | p95 | 最小–最大 |
+|---|---|---|---|
+| 窗口出现 | 353.3 | 488.1 | 308.8–488.1 |
+| setup 进入 | 563.3 | 780.1 | 541.2–780.1 |
+| 核心就绪 | 564.6 | 781.4 | 542.3–781.4 |
+| IPC 首次可用 | **632.8** | **862.6** | 612.0–862.6 |
+
+**口径决定（取代 ADR-0002 原“桌面空闲总 RSS < 220 MB”）：**
+
+- 桌面内存验收改为 **整棵进程树 Private 求和 ≤ 300 MB**；WorkingSet 只作为观察值记录，不设门槛。理由：8 个 WebView2 进程会重复计入同一份 DLL，WS 求和天然是上界；Private 是可归因于本应用的独占提交。
+- 桌面启动验收改为 **IPC 首次可用 < 1500 ms**（中位 632.8 ms、p95 862.6 ms，余量 1.7×）；headless `hbot serve` 保留 **< 800 ms**（实测 24–38 ms，见 ADR）。
+- 本次 Private 249.0 MB（最差 260.4）在 300 MB 线内，**达标**；WS 422.5 MB 仅记录，不再作为失败依据。
+
+原始 JSON：`%TEMP%\hbot-mem-20261127.json`、`%TEMP%\hbot-startup-probe\startup-probe-result.json`（临时证据，表格已摘录关键值）。

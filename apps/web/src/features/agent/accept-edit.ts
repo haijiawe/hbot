@@ -42,10 +42,12 @@ function mismatchProblem(path: string, message: string): Diagnostic {
  */
 export function createEditApplyHooks(): EditApplyHooks {
   let plan: EditApplyPlan | null = null
+  let beforeDiagnostics: Diagnostic[] = []
 
   return {
     precheck({ files, acceptHunks }) {
       const workspace = useWorkspaceStore.getState()
+      beforeDiagnostics = workspace.diagnostics
       plan = planEditApply(
         files,
         {
@@ -140,6 +142,11 @@ export function createEditApplyHooks(): EditApplyHooks {
           ])
         }
       }
+
+      await maybeAutoRepair(
+        applied.map((decision) => decision.path),
+        beforeDiagnostics,
+      )
     },
 
     async undo({ editId }) {
@@ -167,6 +174,48 @@ export function createEditApplyHooks(): EditApplyHooks {
 
 function normalizeEol(text: string): string {
   return text.replace(/\r\n/g, '\n')
+}
+
+/** 诊断的身份：同一文件同一位置同一 code 同一消息，才算应用前就存在的那条。 */
+function diagnosticKey(item: Diagnostic): string {
+  return `${item.path}\u0000${item.line}\u0000${item.column}\u0000${item.code ?? ''}\u0000${item.message}`
+}
+
+/**
+ * 应用 Diff 后把这次新冒出来的编译错误回灌 Agent（docs/06-ide.md §5.2）。
+ *
+ * 三条限制：
+ * 1. 只看这次应用碰过的文件；其它文件的旧错误交给问题面板，不扩大自动修改范围。
+ * 2. 只发应用前不存在的错误；同一批旧错误不会因为再次编译被反复回灌。
+ * 3. 每轮用户请求最多 2 次；计数在 `agent-store` 里，用户手动发新消息才归零。
+ */
+async function maybeAutoRepair(
+  paths: readonly string[],
+  before: readonly Diagnostic[],
+): Promise<void> {
+  if (paths.length === 0) return
+  const workspace = useWorkspaceStore.getState()
+  // 没有打开项目就没有可编译的工程；测试里也据此不触发。
+  if (workspace.projectRoot === null) return
+
+  const agent = useAgentStore.getState()
+  if (agent.sending || agent.cancelling || agent.autoFixAttempts >= 2) return
+
+  await workspace.refreshDiagnostics()
+  const current = useWorkspaceStore.getState().diagnostics
+  const touched = new Set(paths)
+  const beforeKeys = new Set(before.map(diagnosticKey))
+  const fresh = current.filter(
+    (item) =>
+      item.severity === 'error' &&
+      touched.has(item.path) &&
+      !beforeKeys.has(diagnosticKey(item)),
+  )
+  if (fresh.length === 0) return
+
+  const next = useAgentStore.getState().autoFixAttempts + 1
+  const { autoRepairPrompt } = await import('../../lib/auto-repair')
+  await useAgentStore.getState().sendAutoFix(autoRepairPrompt(fresh, next))
 }
 
 /**

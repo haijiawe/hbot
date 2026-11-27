@@ -9,6 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditFile } from '../../generated'
+import type { Diagnostic } from '../../lib/ipc'
 import type { ModelEditOperation, UndoableModel } from '../../lib/edit-apply'
 import { registerEditorModelProvider } from '../../lib/editor-model-bridge'
 import { useAgentStore } from '../../stores/agent-store'
@@ -21,7 +22,9 @@ const core = vi.hoisted(() => {
   /** 核心落盘之后磁盘应该是什么（测试按预期登记；假核心照抄）。 */
   const applied = new Map<string, string>()
   const commands: { type: string; path?: string; acceptHunks?: number[] }[] = []
-  return { disk, applied, commands }
+  /** 下一次 `diagnostics` 查询返回什么（自动回灌用）。 */
+  const diagnostics: Diagnostic[] = []
+  return { disk, applied, commands, diagnostics }
 })
 
 vi.mock('../../lib/ipc', async (importOriginal) => {
@@ -38,6 +41,8 @@ vi.mock('../../lib/ipc', async (importOriginal) => {
       if (command.type === 'edit.apply') {
         for (const [path, content] of core.applied) core.disk.set(path, content)
       }
+      if (command.type === 'diagnostics') return core.diagnostics
+      if (command.type === 'agent.send') return { sessionId: 'auto-fix-session' }
       return null
     },
   }
@@ -183,12 +188,14 @@ beforeEach(() => {
   core.disk.clear()
   core.applied.clear()
   core.commands.length = 0
+  core.diagnostics.length = 0
   useWorkspaceStore.setState({
     tabs: [],
     contents: {},
     saved: {},
     cursors: {},
     activePath: null,
+    projectRoot: null,
     lastApply: null,
     diagnostics: [],
   })
@@ -203,6 +210,7 @@ beforeEach(() => {
     approval: null,
     error: null,
     streamId: null,
+    autoFixAttempts: 0,
   })
   installProvider()
 })
@@ -439,5 +447,58 @@ describe('影响范围', () => {
     expect(other.getValue()).toBe('o1\nEDITED')
     // 没被这次应用碰过的 model 不该多出 undo 组（撤销不会给它造历史）。
     expect(other.groups).toHaveLength(groupsBeforeUndo)
+  })
+})
+
+describe('应用后的自动回灌', () => {
+  it('⑧ 编译在改动文件里报新错误时，自动发一条 1/2 轮请求', async () => {
+    useWorkspaceStore.setState({ projectRoot: 'C:/work/project' })
+    openInEditor('src/a.ts', 'a\nb')
+    core.disk.set('src/a.ts', 'a\nb')
+    core.applied.set('src/a.ts', 'a\nB')
+    core.diagnostics.push({
+      path: 'src/a.ts',
+      line: 2,
+      column: 1,
+      severity: 'error',
+      message: '新错误',
+      code: 'HBOT_COMPILE',
+    })
+    ingestDiff('edit-8', [{ path: 'src/a.ts', hunks: [hunk(0, 2, 'b', 'B')] }])
+
+    await acceptEditInEditor()
+
+    expect(core.commands.map((command) => command.type)).toContain('diagnostics')
+    expect(core.commands.map((command) => command.type)).toContain('agent.send')
+    expect(useAgentStore.getState().autoFixAttempts).toBe(1)
+    expect(useAgentStore.getState().sending).toBe(true)
+    expect(useAgentStore.getState().messages.at(-1)?.text).toContain('自动回灌第 1/2 轮')
+    expect(useAgentStore.getState().messages.at(-1)?.text).toContain('src/a.ts:2:1')
+  })
+
+  it('⑨ 应用前就存在的同类错误不会触发自动回灌', async () => {
+    useWorkspaceStore.setState({
+      projectRoot: 'C:/work/project',
+      diagnostics: [
+        {
+          path: 'src/a.ts',
+          line: 2,
+          column: 1,
+          severity: 'error',
+          message: '旧错误',
+          code: 'HBOT_COMPILE',
+        },
+      ],
+    })
+    openInEditor('src/a.ts', 'a\nb')
+    core.disk.set('src/a.ts', 'a\nb')
+    core.applied.set('src/a.ts', 'a\nB')
+    core.diagnostics.push(useWorkspaceStore.getState().diagnostics[0]!)
+    ingestDiff('edit-9', [{ path: 'src/a.ts', hunks: [hunk(0, 2, 'b', 'B')] }])
+
+    await acceptEditInEditor()
+
+    expect(core.commands.map((command) => command.type)).not.toContain('agent.send')
+    expect(useAgentStore.getState().autoFixAttempts).toBe(0)
   })
 })

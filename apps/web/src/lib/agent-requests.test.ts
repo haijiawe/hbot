@@ -15,6 +15,7 @@ import {
   problemFixPrompt,
   unsavedBufferNote,
 } from './agent-requests'
+import { autoRepairPrompt } from './auto-repair'
 import type { Diagnostic } from './ipc'
 
 function diagnostic(patch: Partial<Diagnostic> = {}): Diagnostic {
@@ -127,5 +128,16 @@ describe('problemFixBatchPrompt（批量修复）', () => {
 
   it('脏文件列表非空时附上未保存提示', () => {
     expect(problemFixBatchPrompt(items, ['src/b.ts'])).toContain('src/b.ts')
+  })
+})
+
+describe('autoRepairPrompt（应用后的自动回灌）', () => {
+  it('标明轮次、只修新错误，并要求 Diff 交付', () => {
+    const prompt = autoRepairPrompt([diagnostic({ path: 'src/main.ts', line: 3 })], 2)
+    expect(prompt).toContain('自动回灌第 2/2 轮')
+    expect(prompt).toContain('src/main.ts:3:7')
+    expect(prompt).toContain('新错误')
+    expect(prompt).toContain(AGENT_DIFF_RULE)
+    expect(prompt).toContain('不要改无关文件')
   })
 })
