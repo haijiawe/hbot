@@ -101,6 +101,8 @@ Linux：hbot serve（同一核心，本机 WS RPC，systemd）
 | [`docs/07-bot-runtime-blueprint.md`](docs/07-bot-runtime-blueprint.md) | **起 bot 的架构蓝图**：三层分离、6 组能力、四类 bot 缺什么、状态/定时/作业、设备能力（C6）三道闸、网关顺序 |
 | [`docs/08-multi-host.md`](docs/08-multi-host.md) | **多宿主与运行位置**：桌面/无头/手机能力矩阵、iOS/Android 后台真相、本机/局域网/云端四档、npm 打包、移动端风险 |
 | [`docs/09-device-capability.md`](docs/09-device-capability.md) | **设备能力实现设计**（Draft）：两个消费者一份闸、库表、三层闸落点、`DeviceBackend`、Windows 抓屏/注入选型、会话状态机、契约增量、窄版 vs 完整版 |
+| [`docs/18-game-runtime-shared-layer.md`](docs/18-game-runtime-shared-layer.md) | **游戏运行时共享层设计**（未实现）：帧流、相对鼠标、动作调度、本地 IPC、`GameProfile`、adapter 边界；行为树不做主循环；只狼 P0 |
+| [`docs/plans/2026-11-28-game-runtime-execution.md`](docs/plans/2026-11-28-game-runtime-execution.md) | **共享层执行计划**（未开工）：M0–M8、验收指标、停工条件、只狼/蔚蓝/鬼泣 5/街霸 6 训练模式测试矩阵 |
 | [`docs/pitfalls.md`](docs/pitfalls.md) | **踩过的坑全表（176 条，编号稳定）**：旧项目的证据 + 新仓库自己实测的坑，AGENTS.md §7 只留摘要 |
 | [`docs/adr/0004-one-core-three-hosts.md`](docs/adr/0004-one-core-three-hosts.md) | 决策：一个核心三宿主、手机不做完整 IDE、为什么 QuickJS 对 iOS 也成立 |
 | [`docs/adr/0005-capability-ceiling-and-device-grant.md`](docs/adr/0005-capability-ceiling-and-device-grant.md) | 决策：能力上限不砍、默认全关、逐项授权（含键鼠注入的三层闸） |

@@ -21,6 +21,7 @@
 | 改能力面（6 组能力 / 4 类 bot） | [07-bot-runtime-blueprint.md](07-bot-runtime-blueprint.md) |
 | 加插件式扩展 | [10-plugin-model.md](10-plugin-model.md) |
 | 把 BotDeck 启动台/工坊和 hbot 代码编辑器合成一个壳 | [12-hub-ui-migration.md](12-hub-ui-migration.md) |
+| 做实时动作游戏 / 游戏运行时共享层 | [18-game-runtime-shared-layer.md](18-game-runtime-shared-layer.md) + [plans/2026-11-28-game-runtime-execution.md](plans/2026-11-28-game-runtime-execution.md)（未实现，留给未来） |
 
 规则冲突时以 `AGENTS.md` 与 [04-implementation-plan.md](04-implementation-plan.md) 为准，`HANDOFF.md` 只是快照。
 
@@ -43,6 +44,8 @@
 | [12-hub-ui-migration.md](12-hub-ui-migration.md) | BotDeck 单壳迁移执行计划与 P0 落地状态：启动台 + Bot 工坊 + 代码编辑面，保留「启动/开发」切换，代码编辑是工坊子工作区 |
 | [14-per-bot-process.md](14-per-bot-process.md) | A 路线：一个项目一个文件夹/一个 `.hbot/hbot.db`/一个 runtime 进程；P0 已落地 `hbot serve --project`，B 路线（host API 代理）不再作为主线 |
 | [15-botdeck-parity-audit.md](15-botdeck-parity-audit.md) | BotDeck 功能面对照审计：迁移任务闭环 ≠ 功能 1:1；前端/后端缺口、参考演示桩、用户拍板的对齐里程碑 |
+| [18-game-runtime-shared-layer.md](18-game-runtime-shared-layer.md) | 游戏运行时共享层设计（**未实现**）：帧流、相对鼠标、动作调度、本地 IPC、GameProfile、adapter 边界；行为树不做主循环；只狼 P0 |
+| [plans/2026-11-28-game-runtime-execution.md](plans/2026-11-28-game-runtime-execution.md) | 共享层执行计划（**未开工**）：M0–M8、验收指标、停工条件、只狼/蔚蓝/鬼泣 5/街霸 6 训练模式测试矩阵 |
 | [previews/botdeck-single-shell.html](previews/botdeck-single-shell.html) | 单壳静态预览：`?view=studio` 看工坊，`?view=project` 看工坊项目，`?view=code` 看代码编辑面，`?view=hub` 看启动台；`?studio=templates\|roles` 看只读目录；不接后端 |
 | [HANDOFF.md](HANDOFF.md) | 交接快照：当前 HEAD、闸门数字、剩余清单、卡住的外部条件 |
 | [pitfalls.md](pitfalls.md) | 踩过的坑全表（176 条）。每条都是实测过的，不是推测 |
