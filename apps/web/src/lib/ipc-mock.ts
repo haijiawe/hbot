@@ -28,7 +28,6 @@ import type {
   DirEntry,
   DirListing,
   DeviceStatus,
-  Event as CoreEvent,
   FixtureRunReport,
   HostProcessView,
   HostSettingsView,
@@ -55,6 +54,9 @@ import type {
   FileNode,
 } from './ipc'
 import { searchMatches } from './mock-search'
+import { emitMockEvent } from './mock-events'
+
+export { subscribeMockEvents } from './mock-events'
 
 const BOT_ID = 'demo-bot'
 const BOT_NAME = '演示 bot'
@@ -992,22 +994,7 @@ function injectedReplyLines(text: string): string[] {
 // 事件总线（mock 没有 `hbot://event`，用内存订阅模拟）
 // ---------------------------------------------------------------------------
 
-type MockEventListener = (event: CoreEvent) => void
-
-const eventListeners = new Set<MockEventListener>()
-
-/** 订阅 mock 事件，返回取消订阅函数（`ipc.ts` 的 `onEvent` 用它兜住 mock 模式）。 */
-export function subscribeMockEvents(listener: MockEventListener): () => void {
-  eventListeners.add(listener)
-  return () => {
-    eventListeners.delete(listener)
-  }
-}
-
-function emitMockEvent(event: CoreEvent): void {
-  // 先复制再遍历：监听者在回调里退订不该影响本次派发。
-  for (const listener of [...eventListeners]) listener(event)
-}
+/** 订阅 mock 事件由 `mock-events.ts` 提供，这里重新导出以兼容现有调用方。 */
 
 /** mock 记下的某个文件的断点（测试用；顺序与写入时一致）。 */
 export function mockBreakpointsOf(file: string): DebugBreakpoint[] {

@@ -66,7 +66,7 @@ import type {
   WaitView as WaitViewDto,
 } from '../generated'
 import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tauri'
-import { mockDispatch, subscribeMockEvents } from './ipc-mock'
+import { subscribeMockEvents } from './mock-events'
 
 export { IpcError, isUnimplementedError } from './ipc-tauri'
 export {
@@ -826,6 +826,9 @@ export async function dispatch<T extends Command>(command: T): Promise<CommandOu
   if (isTauriRuntime()) {
     return (await dispatchViaTauri(command)) as CommandOutputs[T['type']]
   }
+  // 浏览器 mock 是几十 KB 的开发后端，只在真正走到这一步时才加载：
+  // 桌面端有 bridge / Tauri 分支，首屏不必为它付体积。
+  const { mockDispatch } = await import('./ipc-mock')
   // mock 返回的是命令结果联合类型；按 T 收窄由调用方的判别字段保证。
   return (await mockDispatch(command)) as CommandOutputs[T['type']]
 }
