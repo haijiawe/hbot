@@ -1277,6 +1277,155 @@ impl Response {
     }
 }
 
+/// 平台目录里的一行（`platform_catalog` 的 `data` 元素）。
+///
+/// `status` 只有两种：`native` 表示本项目里真有适配器实现，`catalog` 表示只做目录
+/// 登记、当前运行时不可用。**目录可见不等于能连**：`catalog` 的条目在 `bots.json`
+/// 里仍会被配置校验拒绝，UI 必须原样显示 `note`，不能把它画成可用平台。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformCatalogEntry {
+    /// 平台 id（与 `bots.json` 的 `platform` 同一套拼写）。
+    pub id: String,
+    /// 展示名。
+    pub name: String,
+    /// `native` / `catalog`。
+    pub status: String,
+    /// 原生适配器名；`catalog` 时为 `null`。
+    pub adapter: Option<String>,
+    /// 建 Bot 时要填的连接字段名；没有连接概念时为空。
+    pub connection_fields: Vec<String>,
+    /// 适配器支持的能力标签（发送、接收、健康探测等）。
+    pub capabilities: Vec<String>,
+    /// 一行说明；`catalog` 必须写明“目录可见、运行时不可用”。
+    pub note: String,
+}
+
+/// 一条知识源（`knowledge_search` 返回的 `sources` 元素）。
+///
+/// `path` 是项目内相对路径；`exists=false` 时 `error` 说明原因，检索会跳过它。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeSourceView {
+    /// 稳定 id（`bots.json` 的 `knowledge[].id`）。
+    pub id: String,
+    /// 项目内相对路径。
+    pub path: String,
+    /// 人写的说明。
+    pub description: Option<String>,
+    /// 文件当前是否存在且可读。
+    pub exists: bool,
+    /// 文件字节数；不存在时为 `null`。
+    pub bytes: Option<u64>,
+    /// 读取失败原因；正常为 `null`。
+    pub error: Option<String>,
+}
+
+/// 一条知识命中。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeHit {
+    /// 命中的知识源 id。
+    pub source_id: String,
+    /// 项目内相对路径。
+    pub path: String,
+    /// 命中段落原文（已按字符截断）。
+    pub snippet: String,
+    /// 关键词命中次数；越大越相关。
+    pub score: u32,
+}
+
+/// `knowledge_search` 的结果。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeSearchResult {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 原样回显的查询。
+    pub query: String,
+    /// 这个 Bot 登记的全部知识源（含不可读的）。
+    pub sources: Vec<KnowledgeSourceView>,
+    /// 按相关度从高到低；最多 `limit` 条。
+    pub hits: Vec<KnowledgeHit>,
+    /// 实际扫描的段落数。
+    pub scanned_chunks: u32,
+}
+
+/// 一条评测用例的执行结果。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluationCaseResult {
+    /// 用例名（缺省时用查询原文）。
+    pub name: String,
+    /// 查询。
+    pub query: String,
+    /// 是否通过：至少一条命中包含任一 `expect` 片段。
+    pub passed: bool,
+    /// 失败原因 / 跳过原因。
+    pub reason: Option<String>,
+    /// 实际命中（最多 3 条，便于界面核对）。
+    pub hits: Vec<KnowledgeHit>,
+}
+
+/// `evaluation_run` 的结果。
+///
+/// 评测是**真跑**：逐条查询当前 Bot 的知识源，按 `expect` 片段判定，不按序号造结果。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluationReport {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 用例总数。
+    pub total: u32,
+    /// 通过数。
+    pub passed: u32,
+    /// 失败数。
+    pub failed: u32,
+    /// 逐条结果。
+    pub cases: Vec<EvaluationCaseResult>,
+}
+
+/// Agent 运行账本的一行：按会话前缀聚合日志。
+///
+/// 日志表没有完整的 `session_id` 列，只有 `[session 3f2a1b9c…]` 前缀，所以这里
+/// `session` 是**短前缀**，不是可直接传给 `agent_send` 的会话 ID。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRunLedgerEntry {
+    /// 日志里的会话短前缀（8 字符）。
+    pub session: String,
+    /// 最近一条日志时间（Unix 毫秒）。
+    pub last_at: Timestamp,
+    /// 参与聚合的日志行数。
+    pub lines: u32,
+    /// 工具成功次数。
+    pub tool_ok: u32,
+    /// 工具失败次数。
+    pub tool_failed: u32,
+    /// 整轮失败次数。
+    pub turn_failures: u32,
+    /// 整轮取消次数。
+    pub cancellations: u32,
+    /// 累计 prompt token。
+    pub prompt_tokens: u64,
+    /// 累计 completion token。
+    pub completion_tokens: u64,
+    /// 累计 token。
+    pub total_tokens: u64,
+    /// 最近一条失败原因；没有为 `null`。
+    pub last_error: Option<String>,
+}
+
+/// `agent_run_ledger` 的结果。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRunLedger {
+    /// 按最近活动从新到旧。
+    pub entries: Vec<AgentRunLedgerEntry>,
+    /// 实际扫描的 Agent 日志行数（`limit` 只限制条目数，不限制扫描量）。
+    pub scanned: u32,
+}
+
 /// 错误对象：`{ code, message, data }`。
 ///
 /// - `code` 来自 [`HbotError::code`]（`-32001..=-32006`），是 UI 判断错误类别的唯一依据；

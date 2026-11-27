@@ -30,7 +30,7 @@
 //! # 命令 → `data` 形状
 //!
 //! [`Command`] 的返回值统一是 `Response::Ok { data }`；`data` 为空时是 `null`。
-//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。61 条命令都已落地
+//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。65 条命令都已落地
 //! （`crates/hbot-rpc/src/app/commands/`）；**加字段/改形状必须同时改这一行**，
 //! 否则 UI 侧看到的就只是生成物，而这份"唯一真源"会悄悄说谎。
 //!
@@ -76,6 +76,10 @@
 //! | `InspectionAlertSet` | `null`（确认/静默写入 `inspection_alert_states`；`clear` 清掉两者） |
 //! | `StudioProject` | [`StudioProjectView`]（项目根 / 文件数 / 清单摘要 / Bot 摘要 + 运行态 + 上次工作面） |
 //! | `StudioSurfaceSet` | [`StudioSurfaceView`]（只写 `.hbot/studio.json` 的 `surface`；未知值 `-32002`，`baseHash` 冲突 `-32003`） |
+//! | `PlatformCatalog` | `Vec<`[`PlatformCatalogEntry`]`>`（`native` 真有适配器，`catalog` 只登记、运行时不可用） |
+//! | `KnowledgeSearch` | [`KnowledgeSearchResult`]（读 profile 登记的本地知识文件；无索引，按关键词打分） |
+//! | `EvaluationRun` | [`EvaluationReport`]（逐条查知识源、按 `expect` 片段判定；不按序号造结果） |
+//! | `AgentRunLedger` | [`AgentRunLedger`]（从 `source='agent'` 日志按会话短前缀聚合；不是完整会话 ID） |
 //! | `ReleasePublish` | [`ReleaseView`]（本地版本库；不推送远端，运行中的 Bot 不能发布） |
 //! | `ReleaseList` | `Vec<`[`ReleaseView`]`>`（本地版本，从新到旧） |
 //! | `ReleaseRollback` | [`ReleaseView`]（校验哈希后写回项目，不删除制品外文件） |
@@ -102,16 +106,18 @@ pub mod event;
 
 pub use command::Command;
 pub use common::{
-    AdapterView, AgentSessionCursor, AgentSessionMessage, AgentSessionMessageRole,
-    AgentSessionPruneResult, AgentSessionSummary, AgentSessionView, ApiError, ApiKeyStorage,
-    AppInfo, BotConnectionInput, BotKnowledgeRef, BotModelConfig, BotPersona, BotProfileConfig,
-    BotProfileView, BotRuntimeView, BotSummary, BotToolPolicy, ConversationSummary,
-    DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity,
-    DiffHunk, DirEntry, DirListing, EditFile, FileChangeKind, FileContent, FixtureEntry,
-    FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
-    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, LogLevel,
-    ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport,
-    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
-    StudioManifestView, StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
+    AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
+    AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionView,
+    ApiError, ApiKeyStorage, AppInfo, BotConnectionInput, BotKnowledgeRef, BotModelConfig,
+    BotPersona, BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary, BotToolPolicy,
+    ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic,
+    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
+    EvaluationReport, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
+    HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
+    InspectionBotView, InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult,
+    KnowledgeSourceView, LogLevel, PlatformCatalogEntry, ProjectOpenResult, ProjectSummary,
+    ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog,
+    SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView, StudioProjectBotView,
+    StudioProjectView, StudioSurfaceView, WaitView,
 };
 pub use event::{AgentTurnState, Event};

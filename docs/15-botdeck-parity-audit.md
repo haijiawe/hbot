@@ -50,7 +50,7 @@
 - `ipc.ts` / `ipc-tauri.ts` / `ipc-mock.ts` 接上 `agent_sessions_page` 与 `agent_sessions_prune`；
   `agentStore` 增加 `sessionsHasMore` / `sessionsLoadingMore` / `loadMoreSessions()`；
   历史下拉出现“更多”，按 `updatedAt + sessionId` 游标追加并去重。
-- 文档口径：`docs/13` 的 79/941 与 `docs/12` 的“完整迁移已收口”不再混用任务口径和功能口径。
+- 文档口径：`docs/13` 的 79/942 与 `docs/12` 的“完整迁移已收口”不再混用任务口径和功能口径。
 
 ---
 
@@ -99,6 +99,7 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 - 评测：真实用例、执行、判据、报告；禁止按 index 造 pass/fail。
 - Agent 账本：run ledger、usage/cost、restore；审批/审计仍按完整动作。
 - 巡检：阈值、实例覆盖、通知、投递记录、自动恢复状态机。
+- **进度（2026-11-27）**：平台 9 条目录（3 `native` / 6 `catalog`，目录可见但建 Bot 仍被配置校验拒绝）、知识检索（只读 profile 登记的项目内文本，关键词打分 + CJK bigram，路径越界/不可读进 `sources.error`）、知识评测（`.hbot/eval/cases.json` 逐条真查、按 `expect` 片段判定）、Agent 运行账本（`source='agent'` 日志按会话短前缀聚合工具成功/失败、轮失败/取消与 token）已落地；巡检自动恢复与 usage/cost 仍按下面的边界未做（成本没有价目表，账本只给 token）。
 
 ### M4（任务 #109）运行时插件、每 Bot 进程、远端部署
 

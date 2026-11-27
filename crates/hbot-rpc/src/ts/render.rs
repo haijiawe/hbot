@@ -14,18 +14,19 @@ use ts_rs::{Config, TS};
 
 use super::{GeneratedFile, HEADER, INDEX_FILE, TsGenError};
 use crate::dto::{
-    AdapterView, AgentSessionCursor, AgentSessionMessage, AgentSessionMessageRole,
-    AgentSessionPruneResult, AgentSessionSummary, AgentSessionView, AgentTurnState, ApiError,
-    ApiKeyStorage, AppInfo, BotConnectionInput, BotKnowledgeRef, BotModelConfig, BotPersona,
-    BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary, BotToolPolicy, Command,
-    ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings, DeviceStatus, Diagnostic,
-    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, Event, FileChangeKind,
-    FileContent, FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch,
-    HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionBotView,
-    InspectionSnapshot, JobView, LogLevel, ProjectOpenResult, ProjectSummary, ReleaseView,
-    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
-    SearchMatch, StackFrame, StepKind, StudioManifestView, StudioProjectBotView, StudioProjectView,
-    StudioSurfaceView, WaitView,
+    AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
+    AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionView,
+    AgentTurnState, ApiError, ApiKeyStorage, AppInfo, BotConnectionInput, BotKnowledgeRef,
+    BotModelConfig, BotPersona, BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary,
+    BotToolPolicy, Command, ConversationSummary, DebugBreakpoint, DebugScope, DeviceSettings,
+    DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile,
+    EvaluationCaseResult, EvaluationReport, Event, FileChangeKind, FileContent, FixtureEntry,
+    FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
+    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, KnowledgeHit,
+    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, PlatformCatalogEntry, ProjectOpenResult,
+    ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
+    RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,
+    StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -111,6 +112,17 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         StudioProjectBotView,
         // `studio_surface_set` 的返回。
         StudioSurfaceView,
+        // 平台能力目录：native 与 catalog 必须一眼分开。
+        PlatformCatalogEntry,
+        // 知识检索与评测。
+        KnowledgeSourceView,
+        KnowledgeHit,
+        KnowledgeSearchResult,
+        EvaluationCaseResult,
+        EvaluationReport,
+        // Agent 运行账本（按会话短前缀聚合日志）。
+        AgentRunLedgerEntry,
+        AgentRunLedger,
         // 本地发布版本（`release_publish` / `release_list` / `release_rollback`）。
         ReleaseView,
         // `project_create` 的结果：新项目的根 / 名字 / 入口文件。

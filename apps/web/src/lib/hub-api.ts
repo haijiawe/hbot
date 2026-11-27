@@ -25,6 +25,10 @@ import type {
   ReleaseView,
   StudioProjectView,
   StudioSurfaceView,
+  PlatformCatalogEntry,
+  KnowledgeSearchResult,
+  EvaluationReport,
+  AgentRunLedger,
 } from './ipc'
 import { dispatch } from './ipc'
 
@@ -134,6 +138,33 @@ export function setStudioSurface(
   baseHash: string | null = null,
 ): Promise<StudioSurfaceView> {
   return dispatch({ type: 'studio_surface_set', surface, baseHash })
+}
+
+/** 平台能力目录：`native` 真有适配器，`catalog` 只登记、运行时不可用。 */
+export function getPlatformCatalog(): Promise<PlatformCatalogEntry[]> {
+  return dispatch({ type: 'platform_catalog' })
+}
+
+/** 在当前 Bot 登记的知识源里检索；不建索引，返回段落原文与路径。 */
+export function searchKnowledge(
+  botId: string,
+  query: string,
+  limit = 5,
+): Promise<KnowledgeSearchResult> {
+  return dispatch({ type: 'knowledge_search', botId, query, limit })
+}
+
+/** 跑 `<path>` 里的知识评测用例（默认 `.hbot/eval/cases.json`）。 */
+export function runEvaluation(
+  botId: string,
+  path: string | null = null,
+): Promise<EvaluationReport> {
+  return dispatch({ type: 'evaluation_run', botId, path })
+}
+
+/** Agent 运行账本：从 `source = 'agent'` 的日志按会话短前缀聚合。 */
+export function getAgentRunLedger(limit = 20): Promise<AgentRunLedger> {
+  return dispatch({ type: 'agent_run_ledger', limit })
 }
 
 /** 本地发布版本列表（从新到旧）；不是远端发布。 */

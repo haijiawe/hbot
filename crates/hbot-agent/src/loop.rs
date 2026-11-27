@@ -130,6 +130,8 @@ pub trait TurnSink: Send {
     fn on_step(&mut self, _step: u32) {}
     /// 文本增量。
     fn on_text_delta(&mut self, _delta: &str) {}
+    /// 一次模型请求的 token 用量（每次 `provider.complete` 返回后一次）。
+    fn on_usage(&mut self, _usage: Usage) {}
     /// provider 声明了一个工具调用，循环**即将**执行它。
     ///
     /// 对每个调用**恰好一次**：流式 provider 在 SSE 里逐块报的调用会被
@@ -227,6 +229,7 @@ pub async fn run_turn(
 
         // provider 刚返回就检查：取消后不执行任何工具、不再发下一次请求。
         cancel.check()?;
+        sink.on_usage(completion.usage);
         usage.add(completion.usage);
         if let Some(max_total_tokens) = config.max_total_tokens
             && usage.total_tokens > max_total_tokens

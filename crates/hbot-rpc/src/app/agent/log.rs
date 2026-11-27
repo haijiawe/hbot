@@ -171,6 +171,14 @@ pub fn turn_cancel_line() -> String {
     "agent 本轮已取消".to_owned()
 }
 
+/// 一次模型请求的 token 用量：账本按会话相加；不含成本（宿主还没有价目表）。
+pub fn usage_line(usage: &hbot_agent::Usage) -> String {
+    format!(
+        "agent usage prompt={} completion={} total={}",
+        usage.prompt_tokens, usage.completion_tokens, usage.total_tokens
+    )
+}
+
 /// 会话前缀里保留的字符数。UUID 前 8 位足够在一个面板里辨认会话。
 pub const SESSION_PREFIX_CHARS: usize = 8;
 

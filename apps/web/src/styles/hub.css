@@ -3294,3 +3294,45 @@ html[data-theme='dark'] .bd-drawer-backdrop {
 .bd-shell[data-compact='on'] .bd-table__row--risky {
   border-color: var(--bd-danger);
 }
+
+/* 平台目录：native 与 catalog 必须视觉可分。 */
+.bd-platform-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.bd-platform-list li {
+  border: 1px solid var(--bd-border, #2a2f3a);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.bd-platform-list li[data-status='catalog'] { opacity: 0.72; }
+.bd-platform-list li > div { display: flex; align-items: center; gap: 8px; }
+.bd-platform-list li p { margin: 6px 0 0; font-size: 12px; color: var(--bd-muted, #8c93a3); }
+.bd-platform-list li small { display: block; margin-top: 4px; color: var(--bd-muted, #8c93a3); }
+
+/* Agent 运行账本。 */
+.bd-ledger-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bd-ledger-list li { display: grid; gap: 3px; border-bottom: 1px solid var(--bd-border, #2a2f3a); padding-bottom: 8px; }
+.bd-ledger-list li > span { font-size: 12px; color: var(--bd-muted, #8c93a3); }
+.bd-ledger-list li code { font-size: 11px; color: #ff9f9f; }
+
+/* 知识评测。 */
+.bd-eval-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.bd-eval-list > li { border-left: 3px solid #ff9f9f; padding-left: 10px; }
+.bd-eval-list > li[data-passed='true'] { border-left-color: #5ad18a; }
+.bd-eval-list small { display: block; color: var(--bd-muted, #8c93a3); }
+.bd-eval-list code { display: block; font-size: 11px; color: #ff9f9f; margin-top: 3px; }
+.bd-eval-list ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.bd-eval-list ul li { font-size: 12px; }
+.bd-eval-list ul li span { display: block; color: var(--bd-muted, #8c93a3); }
+
+/* Bot 配置里的知识试检索。 */
+.bd-knowledge-test { display: grid; gap: 6px; }
+.bd-knowledge-test__row { display: flex; gap: 8px; }
+.bd-knowledge-test__row input { flex: 1; }
+.bd-knowledge-test__result ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.bd-knowledge-test__result li { border-left: 2px solid var(--bd-border, #2a2f3a); padding-left: 8px; font-size: 12px; }
+.bd-knowledge-test__result li span { display: block; color: var(--bd-muted, #8c93a3); }

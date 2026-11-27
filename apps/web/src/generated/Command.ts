@@ -287,7 +287,31 @@ surface: string,
 /**
  * 期望的 `.hbot/studio.json` 内容哈希；`None` 表示不检查。
  */
-baseHash: string | null, } | { "type": "release_publish" } | { "type": "release_list" } | { "type": "release_rollback", 
+baseHash: string | null, } | { "type": "platform_catalog" } | { "type": "knowledge_search", 
+/**
+ * 要检索的 Bot。
+ */
+botId: BotId, 
+/**
+ * 查询原文（不能为空）。
+ */
+query: string, 
+/**
+ * 最多返回多少条命中（1..=20）。
+ */
+limit: number, } | { "type": "evaluation_run", 
+/**
+ * 要评测的 Bot。
+ */
+botId: BotId, 
+/**
+ * 用例文件（项目内相对路径）；`None` 用 `.hbot/eval/cases.json`。
+ */
+path: string | null, } | { "type": "agent_run_ledger", 
+/**
+ * 最多返回多少个会话。
+ */
+limit: number, } | { "type": "release_publish" } | { "type": "release_list" } | { "type": "release_rollback", 
 /**
  * 版本号（`v1`、`v2`……）。
  */

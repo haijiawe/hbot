@@ -12,6 +12,7 @@
 
 pub mod agent;
 pub mod bots;
+pub mod catalog;
 pub mod debug;
 pub mod device;
 pub mod dirs;

@@ -165,6 +165,12 @@ impl Dispatcher {
                 crate::app::releases::set_surface(state, surface.to_owned(), base_hash.clone())
                     .await
             }
+            Command::PlatformCatalog
+            | Command::KnowledgeSearch { .. }
+            | Command::EvaluationRun { .. }
+            | Command::AgentRunLedger { .. } => {
+                crate::app::commands::catalog::handle(state, command).await
+            }
             Command::ReleasePublish => crate::app::releases::publish(state).await,
             Command::ReleaseList => crate::app::releases::list(state),
             Command::ReleaseRollback { version } => crate::app::releases::rollback(state, version),
@@ -467,6 +473,17 @@ mod tests {
                 surface: "workbench".to_owned(),
                 base_hash: None,
             },
+            Command::PlatformCatalog,
+            Command::KnowledgeSearch {
+                bot_id: parse(BOT),
+                query: "退款".to_owned(),
+                limit: 5,
+            },
+            Command::EvaluationRun {
+                bot_id: parse(BOT),
+                path: None,
+            },
+            Command::AgentRunLedger { limit: 10 },
         ]
     }
 
@@ -475,7 +492,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            48,
+            52,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

@@ -507,6 +507,69 @@ function mockBotRuntime(): BotRuntimeView {
   }
 }
 
+/** mock 的平台目录：只列本项目真有的 3 个适配器，不假装其余 6 个可用。 */
+function mockPlatformCatalog() {
+  return [
+    {
+      id: 'onebot11',
+      name: 'OneBot 11',
+      status: 'native',
+      adapter: 'OneBot 11 正向 WebSocket',
+      connectionFields: ['url'],
+      capabilities: ['receive', 'send', 'health', 'ws-ping'],
+      note: '演示适配器：正向 WS 收发，被动回复绑定 reply_to。',
+    },
+    {
+      id: 'qq_official',
+      name: 'QQ 官方机器人',
+      status: 'native',
+      adapter: 'QQ 开放平台机器人',
+      connectionFields: ['appId', 'clientSecret'],
+      capabilities: ['receive', 'send', 'health', 'op-ack'],
+      note: '演示适配器：openid 与 OneBot 的群号是两套命名空间。',
+    },
+    {
+      id: 'local',
+      name: '本地试跑',
+      status: 'native',
+      adapter: '进程内 local 适配器',
+      connectionFields: [],
+      capabilities: ['receive', 'send', 'inject'],
+      note: '演示适配器：只由 bot_inject 注入消息，不连平台。',
+    },
+  ]
+}
+
+/** mock 的知识检索：从演示文件里按子串找段落，命中必须真的来自 FILES。 */
+function mockKnowledgeSearch(botId: string, query: string, limit: number) {
+  const hits: {
+    sourceId: string
+    path: string
+    snippet: string
+    score: number
+  }[] = []
+  for (const [path, content] of FILES) {
+    if (!path.startsWith('docs/')) continue
+    const lower = content.toLowerCase()
+    if (!lower.includes(query.toLowerCase())) continue
+    const start = Math.max(0, lower.indexOf(query.toLowerCase()) - 40)
+    hits.push({
+      sourceId: path.replace(/^docs\//, '').replace(/\.md$/, ''),
+      path,
+      snippet: content.slice(start, start + 240),
+      score: lower.split(query.toLowerCase()).length - 1,
+    })
+  }
+  hits.sort((left, right) => right.score - left.score)
+  return {
+    botId,
+    query,
+    sources: [],
+    hits: hits.slice(0, limit),
+    scannedChunks: hits.length,
+  }
+}
+
 /** mock 的本地发布版本；只在浏览器内存里，重载即清空（真机落盘见 `app/releases.rs`）。 */
 const mockReleases: ReleaseView[] = []
 const mockReleaseArtifacts = new Map<string, Map<string, string>>()
@@ -1372,6 +1435,25 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
     case 'studio_surface_set':
       mockSurface = command.surface
       return { surface: mockSurface, studioHash: `mock-studio-${mockSurface}` }
+
+    case 'platform_catalog':
+      return mockPlatformCatalog()
+
+    case 'knowledge_search':
+      return mockKnowledgeSearch(command.botId, command.query, command.limit)
+
+    case 'evaluation_run':
+      // 浏览器 mock 没有真实的评试用例文件；返回空报告而不是按序号造通过率。
+      return {
+        botId: command.botId,
+        total: 0,
+        passed: 0,
+        failed: 0,
+        cases: [],
+      }
+
+    case 'agent_run_ledger':
+      return { entries: [], scanned: 0 }
 
     case 'release_list':
       return [...mockReleases]

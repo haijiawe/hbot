@@ -25,6 +25,7 @@
 pub mod approvals;
 pub mod config;
 pub mod edits;
+pub mod ledger;
 pub mod log;
 pub mod session;
 
@@ -37,7 +38,7 @@ use hbot_agent::provider::{AnthropicProvider, LlmProvider};
 use hbot_agent::{
     ApprovalStore, AuditEvent, AuditSink, ChatMessage, EditProposer, MAX_TOOL_OUTPUT_BYTES,
     OpenAiProvider, PromptContext, ProposedEdit, Provider, ReqwestTransport, SandboxMode,
-    ToolCallRequest, ToolGateway, ToolOutput, ToolRegistry, TurnConfig, TurnInput, TurnSink,
+    ToolCallRequest, ToolGateway, ToolOutput, ToolRegistry, TurnConfig, TurnInput, TurnSink, Usage,
     run_turn, system_prompt,
 };
 use hbot_core::{Clock, EditId, HbotError, IdGenerator, SessionId, ToolCall, ToolCallStatus};
@@ -759,6 +760,12 @@ impl EventTurnSink {
 impl TurnSink for EventTurnSink {
     fn on_step(&mut self, step: u32) {
         self.emit_step(step);
+    }
+
+    fn on_usage(&mut self, usage: Usage) {
+        // 一次请求一行：账本按会话把 token 加起来；不含密钥，只有计数。
+        self.run_log
+            .append("info", self.run_log_line(log::usage_line(&usage)));
     }
 
     fn on_text_delta(&mut self, delta: &str) {

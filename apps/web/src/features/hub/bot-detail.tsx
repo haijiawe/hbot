@@ -9,12 +9,12 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import type { BotProfileConfig, BotProfileView, ConversationSummary } from '../../lib/ipc'
+import type { BotProfileConfig, BotProfileView, ConversationSummary, KnowledgeSearchResult } from '../../lib/ipc'
 import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { deleteBot, getBotProfile, updateBot } from '../../lib/hub-api'
+import { deleteBot, getBotProfile, searchKnowledge, updateBot } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
@@ -161,6 +161,23 @@ function BotConfig({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [knowledgeQuery, setKnowledgeQuery] = useState('')
+  const [knowledgeResult, setKnowledgeResult] = useState<KnowledgeSearchResult | null>(null)
+  const [knowledgeError, setKnowledgeError] = useState<string | null>(null)
+  const [knowledgeBusy, setKnowledgeBusy] = useState(false)
+
+  const probeKnowledge = (): void => {
+    if (knowledgeQuery.trim().length === 0) {
+      setKnowledgeError('先写一个问题：检索只按关键词匹配，不生成答案')
+      return
+    }
+    setKnowledgeBusy(true)
+    setKnowledgeError(null)
+    void searchKnowledge(profile.botId, knowledgeQuery, 5)
+      .then(setKnowledgeResult)
+      .catch((reason: unknown) => setKnowledgeError(errorMessage(reason)))
+      .finally(() => setKnowledgeBusy(false))
+  }
 
   const save = async () => {
     if (name.trim().length === 0) {
@@ -293,6 +310,45 @@ function BotConfig({
           <span>知识源（每行 id|项目内相对路径|说明）</span>
           <textarea rows={3} value={knowledge} onChange={(event) => setKnowledge(event.target.value)} placeholder="faq|docs/faq.md|常见问题" />
         </label>
+        <div className="bd-knowledge-test">
+          <div className="bd-knowledge-test__row">
+            <input
+              value={knowledgeQuery}
+              onChange={(event) => setKnowledgeQuery(event.target.value)}
+              placeholder="用已保存的知识源检索，例如：退款多久到账"
+              aria-label="知识检索查询"
+            />
+            <button type="button" className="bd-btn bd-btn--sm" onClick={probeKnowledge} disabled={knowledgeBusy}>
+              {knowledgeBusy ? '检索中…' : '试检索'}
+            </button>
+          </div>
+          {knowledgeError !== null ? <p className="bd-form-error">{knowledgeError}</p> : null}
+          {knowledgeResult === null ? null : (
+            <div className="bd-knowledge-test__result">
+              <small>
+                读取 {knowledgeResult.sources.filter((item) => item.exists).length}/{knowledgeResult.sources.length} 个源 ·
+                扫描 {knowledgeResult.scannedChunks} 段 · 命中 {knowledgeResult.hits.length}
+              </small>
+              {knowledgeResult.sources
+                .filter((item) => item.error !== null)
+                .map((item) => (
+                  <code key={item.id}>{item.path}：{item.error}</code>
+                ))}
+              {knowledgeResult.hits.length === 0 ? (
+                <p className="bd-inline-empty">没有命中。知识源要先保存配置再检索。</p>
+              ) : (
+                <ul>
+                  {knowledgeResult.hits.map((hit) => (
+                    <li key={`${hit.path}-${hit.score}-${hit.snippet.slice(0, 10)}`}>
+                      <code>{hit.path}</code>
+                      <span>{hit.snippet}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
         <label>
           <span>工具（每行一个）</span>
           <textarea rows={2} value={tools} onChange={(event) => setTools(event.target.value)} />

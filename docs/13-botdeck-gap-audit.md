@@ -14,9 +14,9 @@
   （2026-11-26 第六批：适配器端点/连接数/最近活动/连接耗时/协议心跳 RTT、宿主 PID、启动自动重开、删除旧 IDE 壳、390 抽屉 + Agent 底浮层 + 表格转卡片、Agent Diff 逐块接受；此前第五批补 P1-06 真机矩阵、P5-02 截图、P5-04 Tauri E2E、P5-05 无 Node 子进程记录并修掉 Tauri 事件 payload 解包）。
 - 用户可见面：启动模式 10 页里 **巡检已接真实快照 + 告警确认/静默、角色库可填 Agent / 可写回人设、设置已接模型/沙箱、平台页已接适配器连接状态、启动台有宿主进程指标**；
   平台已有适配器端点 / 端口 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT；开发 8 个 surface **都有真实来源，但多数是只读/派生**，不是参考项目那种可编辑 surface；模板 11 **可创建**、角色 6 **可写回**。
-- 后端：`InspectionSnapshot` / `HostSettingsView` / `AdapterView` / `BotProfileView` / `HostProcessView` / `StudioProjectView` / `ReleaseView` 已落地（命令数 **61**、生成物 **85**）；发布走本地版本化（ADR-0010），不推送远端。
+- 后端：`InspectionSnapshot` / `HostSettingsView` / `AdapterView` / `BotProfileView` / `HostProcessView` / `StudioProjectView` / `ReleaseView` 已落地（命令数 **65**、生成物 **93**）；发布走本地版本化（ADR-0010），不推送远端。
 - 验收：DoD 16 项**全部勾选**；生产无 Node 由依赖检查 + Tauri 运行时子进程树证明（只有 `msedgewebview2.exe` / `conhost.exe`，无 `node.exe`）。
-  web 全量 **79 文件 / 941 用例**、`vite build`、`fmt` / workspace `clippy` / `cargo test --workspace --tests` / `deps` 与 `gen --check` 已绿；
+  web 全量 **79 文件 / 942 用例**、`vite build`、`fmt` / workspace `clippy` / `cargo test --workspace --tests` / `deps` 与 `gen --check` 已绿；
   完整 `cargo test --workspace --doc` 已在本机全绿（adapters 5、code 1、command 1、core 4、rpc 1、store 1，desktop 0）；此前 `os error 206` 未再复现。
 - 本批实机验收：`examples/chat` 与临时 `botdeck-acceptance` 两个项目在 Tauri 2 真壳里走通启动台 → 工坊 → 项目 → 代码 → 编辑/保存 → 启动 Bot → 返回启动台；全局搜索命中的 `file.search` 事件终于能到 UI（此前被事件外层形状吞掉）。
 - **2026-11-27 Agent 前端六缺口收口 + 真实桌面 UI 验收**：回合生命周期（`agent.turn`）/ 停止、工具卡历史、只写 API key、会话落盘与下拉恢复/删除、真实 Tauri 窗口全流程都已跑通。真机用 WebView2 CDP（Node 内置 WebSocket，脚本 `cdp.mjs`）驱动：慢速流式中点“停止”得到 `（本轮已取消）`；`创建文件` 走审批 → Diff → 接受，`agent-ui.txt` 落盘 `hello desktop ui`；设置页轮换 / 清除 / 恢复 `fake-ui-key` 后文件与状态一致，DOM 不回显 key；重启后自动打开项目并列出历史会话，恢复出消息与工具卡，删除后 JSON 文件消失。**验收中抓到一个真 bug**：`dispatchViaTauri` 没接 `agent_sessions` / `agent_session_load` / `agent_session_delete`，也没接 `studio_project` / `release_publish` / `release_list` / `release_rollback`，桌面端这 7 条命令返回 `undefined`，会话下拉一直显示“未落盘”；已补齐并加 `never` 兜底（漏一条命令编译期就红），`AgentPanel` 改为项目根变化时重读会话列表。
@@ -109,7 +109,7 @@ P5-02 的 390 截图也来自这条路径。
 `BotRuntimeView` 已有 `bot_runtime` 命令与 `bot.runtime` 事件，核心只填
 `BotSnapshot` / `started_at` / `OutboxStats` 真有的字段，并加 `host_pid = std::process::id()`（未运行 None，UI 明确写“与宿主同进程”）与 `isolateMemoryBytes` / `isolateCount`（QuickJS 堆与活 isolate 数；未运行 None，运行中未起 isolate 为 0）；单 Bot `cpuPercent` 由各 isolate 线程从启动到当前（含模块求值 / onStart / 命令）累计 CPU / uptime 计算（Windows 有采样，其它平台 null；UI 标“平均 CPU”），不再写“没有来源”。网络延迟仍没有来源；宿主 CPU/内存见 `host_process`，不是单 Bot 归属。`BotSummary` 仍只有 `botId / name / platform / status / updatedAt`。
 `crates/hbot-rpc/src/dto/command.rs` 已有 `inspection_snapshot` / `inspection_alert_set` /
-`adapter_list` / `settings_get` / `settings_set` / `bot_profile` / `bot_create` / `bot_update` / `bot_delete` / `bot_profile_set` / `bot_persona_set` / `host_process` / `studio_project` / `studio_surface_set` / `release_publish` / `release_list` / `release_rollback` / `agent_sessions_page` / `agent_sessions_prune`（命令数 **61**）；模板建项走 `project_create.template`，角色写每 Bot `bots.json` profile（`bot_profile_set`；旧项目仍可用 `bot_persona_set` 写项目级 `hbot.json`），发布走本地版本库。
+`adapter_list` / `settings_get` / `settings_set` / `bot_profile` / `bot_create` / `bot_update` / `bot_delete` / `bot_profile_set` / `bot_persona_set` / `host_process` / `studio_project` / `studio_surface_set` / `platform_catalog` / `knowledge_search` / `evaluation_run` / `agent_run_ledger` / `release_publish` / `release_list` / `release_rollback` / `agent_sessions_page` / `agent_sessions_prune`（命令数 **65**）；模板建项走 `project_create.template`，角色写每 Bot `bots.json` profile（`bot_profile_set`；旧项目仍可用 `bot_persona_set` 写项目级 `hbot.json`），发布走本地版本库。
 
 ## 4. 文档、验收与工程前置
 
@@ -117,7 +117,7 @@ P5-02 的 390 截图也来自这条路径。
 - `docs/12` DoD 16 项**全部勾选**。
 - 本轮实测（2026-11-26 第七批）：`cargo fmt --all`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p hbot-rpc --test releases`（8 条）、`cargo test -p hbot-rpc --test bot_runtime --test commands --test events --test debug_commands`、
   `cargo run -p xtask -- gen --check`（**当时 76 个生成文件 + 3 个示例 `hbot.d.ts`** 一致）、`cargo test --workspace --doc` 全绿；
-  web `tsc --noEmit`、IPC no-any、`vitest run` **79 文件 / 941 用例**、`vite build` 通过。
+  web `tsc --noEmit`、IPC no-any、`vitest run` **79 文件 / 942 用例**、`vite build` 通过。
 - 全量 `cargo test --workspace --tests` 为 **2101 条 / 116 个测试二进制 / 2087 passed / 14 ignored / 0 failed**。此前误判为 Windows Update 挂起重启；实际是豆包 Agent shell 的 `TokenHasRestrictions=1`，从受限父令牌派生 `WRITE_RESTRICTED` 子令牌失败。`probe()` 已在受限父令牌下明确 fail-closed。
 - 全量 `cargo test --workspace` 的 doctest 步骤已在本机全绿（adapters 5、code 1、command 1、core 4、rpc 1、store 1，desktop 0）；
   此前 `hbot-desktop` 的 `os error 206` 未再复现。

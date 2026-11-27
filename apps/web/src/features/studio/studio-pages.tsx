@@ -14,15 +14,25 @@ import { errorMessage } from '../../lib/format'
 import {
   getBotProfile,
   getHostSettings,
+  getPlatformCatalog,
   getStudioProject,
+  getAgentRunLedger,
   listReleases,
   publishRelease,
   rollbackRelease,
+  runEvaluation,
   setBotProfile,
   setStudioSurface,
 } from '../../lib/hub-api'
 import type { BotProfileConfig, StudioProjectBotView } from '../../generated'
-import type { HostSettingsView, ReleaseView, StudioProjectView } from '../../lib/ipc'
+import type {
+  AgentRunLedger,
+  EvaluationReport,
+  HostSettingsView,
+  PlatformCatalogEntry,
+  ReleaseView,
+  StudioProjectView,
+} from '../../lib/ipc'
 import {
   countFiles,
   flattenFiles,
@@ -562,6 +572,21 @@ function WorkbenchSurface({
   const bots = useRunStore((state) => state.bots)
   const runtimes = useRunStore((state) => state.runtimes)
   const health = useBotHealth()
+  const [ledger, setLedger] = useState<AgentRunLedger | null>(null)
+  const [ledgerError, setLedgerError] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    void getAgentRunLedger(20)
+      .then((next) => {
+        if (active) setLedger(next)
+      })
+      .catch((reason: unknown) => {
+        if (active) setLedgerError(errorMessage(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [])
   const fileCount = countFiles(files)
   const roster = useMemo(() => {
     if (snapshotBots.length === 0) {
@@ -646,6 +671,44 @@ function WorkbenchSurface({
               )}
             </div>
           ))
+        )}
+      </section>
+
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>Agent 运行账本</h2>
+            <p>从 `source = agent` 的日志按会话短前缀聚合；短前缀不是可恢复的完整会话 ID。</p>
+          </div>
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            onClick={() => {
+              setLedgerError(null)
+              void getAgentRunLedger(20)
+                .then(setLedger)
+                .catch((reason: unknown) => setLedgerError(errorMessage(reason)))
+            }}
+          >
+            刷新
+          </button>
+        </header>
+        {ledgerError !== null ? <p className="bd-form-error">{ledgerError}</p> : null}
+        {ledger === null || ledger.entries.length === 0 ? (
+          <p className="bd-inline-empty">还没有 Agent 日志；跑一轮对话后这里会出现工具成功/失败与 token 计数。</p>
+        ) : (
+          <ul className="bd-ledger-list">
+            {ledger.entries.map((entry) => (
+              <li key={entry.session}>
+                <b>session {entry.session}</b>
+                <small>{entry.lines} 行 · {new Date(entry.lastAt).toLocaleString()}</small>
+                <span>
+                  工具 {entry.toolOk}/{entry.toolOk + entry.toolFailed} 成功 · 轮失败 {entry.turnFailures} · 取消 {entry.cancellations} · token {entry.totalTokens}
+                </span>
+                {entry.lastError === null ? null : <code>{entry.lastError}</code>}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
@@ -852,17 +915,138 @@ export function OrchestrationSurface() {
   )
 }
 
-export function EvaluationSurface() {
+/** 平台目录：native 与 catalog 必须一眼分开，后者不许画成可用。 */
+function PlatformCatalogSection() {
+  const [entries, setEntries] = useState<PlatformCatalogEntry[]>([])
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    void getPlatformCatalog()
+      .then((next) => {
+        if (active) setEntries(next)
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(errorMessage(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [])
   return (
-    <section className="bd-card bd-card--embed">
+    <section className="bd-card">
       <header className="bd-card__head">
         <div>
-          <h2>回放与夹具</h2>
-          <p>用当前代码重跑历史入站，逐条比对回复；存成夹具后可以脱离数据库回归。</p>
+          <h2>平台目录</h2>
+          <p>`native` 是本项目真有适配器的平台；`catalog` 只登记目标协议，当前运行时不可用。</p>
         </div>
+        <span className="bd-chip">{entries.filter((entry) => entry.status === 'native').length} 个可用</span>
       </header>
-      <ReplayPanel />
+      {error !== null ? <p className="bd-form-error">{error}</p> : null}
+      {entries.length === 0 ? (
+        <p className="bd-inline-empty">还没有读到平台目录。</p>
+      ) : (
+        <ul className="bd-platform-list">
+          {entries.map((entry) => (
+            <li key={entry.id} data-status={entry.status}>
+              <div>
+                <b>{entry.name}</b>
+                <code>{entry.id}</code>
+                <span className={'bd-chip bd-chip--' + (entry.status === 'native' ? 'ok' : 'warn')}>
+                  {entry.status === 'native' ? '可用' : '不可用'}
+                </span>
+              </div>
+              <p>{entry.note}</p>
+              {entry.connectionFields.length === 0 ? null : (
+                <small>连接字段：{entry.connectionFields.join(' / ')}</small>
+              )}
+              {entry.capabilities.length === 0 ? null : (
+                <small>能力：{entry.capabilities.join(' · ')}</small>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
+  )
+}
+
+/** 评测面：知识评测（真跑用例）+ 历史回放/夹具。 */
+export function EvaluationSurface() {
+  const botId = useRunStore((state) => state.botId)
+  const [report, setReport] = useState<EvaluationReport | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const run = (): void => {
+    if (botId === null) {
+      setError('先选一个 Bot：评测要按它的知识源跑')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    void runEvaluation(botId)
+      .then(setReport)
+      .catch((reason: unknown) => setError(errorMessage(reason)))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <>
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>知识评测</h2>
+            <p>
+              读 `.hbot/eval/cases.json`，逐条查询当前 Bot 的知识源，命中段落包含 `expect`
+              片段才算通过；没有判据的用例记失败，不按序号造结果。
+            </p>
+          </div>
+          <button type="button" className="bd-btn bd-btn--primary bd-btn--sm" onClick={run} disabled={busy}>
+            {busy ? '评测中…' : '跑评测'}
+          </button>
+        </header>
+        {error !== null ? <p className="bd-form-error">{error}</p> : null}
+        {report === null ? (
+          <p className="bd-inline-empty">还没有结果。用例文件默认 `.hbot/eval/cases.json`。</p>
+        ) : (
+          <>
+            <div className="bd-summary-row">
+              <span><b>{report.total}</b> 条</span>
+              <span><b>{report.passed}</b> 通过</span>
+              <span><b>{report.failed}</b> 失败</span>
+            </div>
+            <ul className="bd-eval-list">
+              {report.cases.map((item, index) => (
+                <li key={`${index}-${item.name}`} data-passed={item.passed}>
+                  <b>{item.passed ? '通过' : '失败'} · {item.name}</b>
+                  <small>{item.query}</small>
+                  {item.reason === null ? null : <code>{item.reason}</code>}
+                  {item.hits.length === 0 ? null : (
+                    <ul>
+                      {item.hits.map((hit) => (
+                        <li key={`${hit.path}-${hit.score}-${hit.snippet.slice(0, 8)}`}>
+                          <code>{hit.path}</code>
+                          <span>{hit.snippet}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+      <section className="bd-card bd-card--embed">
+        <header className="bd-card__head">
+          <div>
+            <h2>回放与夹具</h2>
+            <p>用当前代码重跑历史入站，逐条比对回复；存成夹具后可以脱离数据库回归。</p>
+          </div>
+        </header>
+        <ReplayPanel />
+      </section>
+    </>
   )
 }
 
@@ -1245,9 +1429,12 @@ export function StudioProjectPage({
           <WorkbenchSurface onOpenCode={onOpenCode} snapshotBots={snapshot?.bots ?? []} />
         ) : null}
         {activeSurface === 'capability' ? (
-          <section className="bd-card bd-card--embed">
-            <CapabilitiesView />
-          </section>
+          <>
+            <section className="bd-card bd-card--embed">
+              <CapabilitiesView />
+            </section>
+            <PlatformCatalogSection />
+          </>
         ) : null}
         {activeSurface === 'observe' ? (
           <section className="bd-card bd-card--logs">

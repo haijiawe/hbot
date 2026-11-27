@@ -50,6 +50,10 @@ import type {
   RunLog as RunLogDto,
   SavedFixture as SavedFixtureDto,
   StepKind as StepKindDto,
+  EvaluationReport as EvaluationReportDto,
+  KnowledgeSearchResult as KnowledgeSearchResultDto,
+  PlatformCatalogEntry as PlatformCatalogEntryDto,
+  AgentRunLedger as AgentRunLedgerDto,
   StudioProjectView as StudioProjectViewDto,
   StudioSurfaceView as StudioSurfaceViewDto,
   WaitView as WaitViewDto,
@@ -161,6 +165,18 @@ export type StudioProjectView = StudioProjectViewDto
 
 /** 写入后的工坊工作面与文件哈希（`studio_surface_set` 的 `data`）。 */
 export type StudioSurfaceView = StudioSurfaceViewDto
+
+/** 平台目录的一行：`native` 真有适配器，`catalog` 只登记、运行时不可用。 */
+export type PlatformCatalogEntry = PlatformCatalogEntryDto
+
+/** 当前 Bot 的知识检索结果（含不可读的知识源）。 */
+export type KnowledgeSearchResult = KnowledgeSearchResultDto
+
+/** 知识评测报告（逐条真查知识源）。 */
+export type EvaluationReport = EvaluationReportDto
+
+/** Agent 运行账本（按日志里的会话短前缀聚合）。 */
+export type AgentRunLedger = AgentRunLedgerDto
 
 /** 本地发布版本（`release_*` 的 `data`；不是远端发布记录）。 */
 export type ReleaseView = ReleaseViewDto
@@ -376,6 +392,23 @@ export interface CommandInputs {
     surface: string
     baseHash?: string | null
   }
+  /** 平台能力目录（wire `platform_catalog`）；项目无关、不联网。 */
+  platform_catalog: Record<never, never>
+  /** 在当前 Bot 的知识源里检索（wire `knowledge_search`）；路径越界/不可读会进 sources.error。 */
+  knowledge_search: {
+    botId: string
+    query: string
+    limit: number
+  }
+  /** 跑知识评测用例（wire `evaluation_run`）；`path` 缺省为 `.hbot/eval/cases.json`。 */
+  evaluation_run: {
+    botId: string
+    path?: string | null
+  }
+  /** 读 Agent 运行账本（wire `agent_run_ledger`）；`limit` 是会话条数。 */
+  agent_run_ledger: {
+    limit: number
+  }
   /** 发布本地版本（wire `release_publish`）；运行中的 Bot 会拒绝。 */
   release_publish: Record<never, never>
   /** 列本地版本（wire `release_list`），从新到旧；空数组合法。 */
@@ -573,6 +606,10 @@ export interface CommandOutputs {
   /** 工坊项目聚合快照；没有项目时命令失败（不是返回空对象）。 */
   studio_project: StudioProjectViewDto
   studio_surface_set: StudioSurfaceViewDto
+  platform_catalog: PlatformCatalogEntryDto[]
+  knowledge_search: KnowledgeSearchResultDto
+  evaluation_run: EvaluationReportDto
+  agent_run_ledger: AgentRunLedgerDto
   /** 发布返回新版本记录；制品在应用数据区，不在项目里。 */
   release_publish: ReleaseViewDto
   release_list: ReleaseViewDto[]

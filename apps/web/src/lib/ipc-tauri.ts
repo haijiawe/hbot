@@ -71,6 +71,10 @@ import type {
   RunLog,
   StudioProjectView,
   StudioSurfaceView,
+  PlatformCatalogEntry,
+  KnowledgeSearchResult,
+  EvaluationReport,
+  AgentRunLedger,
   SavedFixture,
   WaitView,
 } from '../generated'
@@ -623,6 +627,28 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         type: 'studio_surface_set',
         surface: command.surface,
         baseHash: command.baseHash ?? null,
+      })
+    case 'platform_catalog':
+      return callWire<PlatformCatalogEntry[]>('platform_catalog', {
+        type: 'platform_catalog',
+      })
+    case 'knowledge_search':
+      return callWire<KnowledgeSearchResult>('knowledge_search', {
+        type: 'knowledge_search',
+        botId: command.botId,
+        query: command.query,
+        limit: command.limit,
+      })
+    case 'evaluation_run':
+      return callWire<EvaluationReport>('evaluation_run', {
+        type: 'evaluation_run',
+        botId: command.botId,
+        path: command.path ?? null,
+      })
+    case 'agent_run_ledger':
+      return callWire<AgentRunLedger>('agent_run_ledger', {
+        type: 'agent_run_ledger',
+        limit: command.limit,
       })
     case 'release_publish':
       return callWire<ReleaseView>('release_publish', { type: 'release_publish' })

@@ -388,6 +388,47 @@ pub enum Command {
         base_hash: Option<String>,
     },
 
+    /// 读平台能力目录（`platform_catalog`）。
+    ///
+    /// `data` 是 [`PlatformCatalogEntry`](super::PlatformCatalogEntry) 数组。项目无关，
+    /// 不联网；`native` 是本项目真有适配器的平台，`catalog` 只是目录条目。
+    PlatformCatalog,
+
+    /// 在当前 Bot 的知识源里检索（`knowledge_search`）。
+    ///
+    /// 只读 `bots.json` profile 里 `knowledge` 登记的项目内文件；路径越界/文件不存在
+    /// 记进 `sources[].error` 并跳过。空查询 `-32002`，未知 Bot `-32001`。
+    KnowledgeSearch {
+        /// 要检索的 Bot。
+        bot_id: BotId,
+        /// 查询原文（不能为空）。
+        query: String,
+        /// 最多返回多少条命中（1..=20）。
+        limit: u32,
+    },
+
+    /// 跑一组知识评测用例（`evaluation_run`）。
+    ///
+    /// 用例文件是 `.hbot/eval/cases.json`（或命令给的 `path`），形状：
+    /// `[{ "name": "...", "query": "...", "expect": ["片段"] }]`。每条用例都真查知识源，
+    /// 命中段落包含任一 `expect` 片段才算通过；没有 `expect` 的用例记为失败而不是跳过。
+    EvaluationRun {
+        /// 要评测的 Bot。
+        bot_id: BotId,
+        /// 用例文件（项目内相对路径）；`None` 用 `.hbot/eval/cases.json`。
+        #[serde(default)]
+        path: Option<String>,
+    },
+
+    /// 读 Agent 运行账本（`agent_run_ledger`）。
+    ///
+    /// 从 `logs` 表的 `source = 'agent'` 行聚合，按 `[session 短前缀]` 分会话；不是新的
+    /// 运行记录表，也不含完整会话 ID。`limit` 是会话条数（1..=100）。
+    AgentRunLedger {
+        /// 最多返回多少个会话。
+        limit: u32,
+    },
+
     /// 发布一个本地版本（`release_publish`）。
     ///
     /// 校验清单、入口和 Bot 登记后，把源文件（不含 `bots.json` 等配置与密钥）复制到
@@ -688,6 +729,10 @@ impl Command {
             Self::InspectionSnapshot => "inspection_snapshot",
             Self::StudioProject => "studio_project",
             Self::StudioSurfaceSet { .. } => "studio_surface_set",
+            Self::PlatformCatalog => "platform_catalog",
+            Self::KnowledgeSearch { .. } => "knowledge_search",
+            Self::EvaluationRun { .. } => "evaluation_run",
+            Self::AgentRunLedger { .. } => "agent_run_ledger",
             Self::ReleasePublish => "release_publish",
             Self::ReleaseList => "release_list",
             Self::ReleaseRollback { .. } => "release_rollback",

@@ -951,7 +951,7 @@ pub async fn bot_profile(state: &AppState, bot_id: BotId) -> Response {
             manifest
                 .persona
                 .as_ref()
-                .map(|persona| bots_doc::persona_from_manifest(persona)),
+                .map(bots_doc::persona_from_manifest),
             capabilities_of(&manifest),
             None,
         ),
