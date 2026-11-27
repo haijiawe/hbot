@@ -31,14 +31,18 @@ mod windows_job {
     // 这里显式写出来只是提醒：不要把它换成裸 HANDLE。
     impl RuntimeJob {
         pub(crate) fn create() -> io::Result<Self> {
+            // SAFETY: 两个空指针都是 API 允许的（无安全属性、匿名 Job 对象）。
             let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
             if raw.is_null() {
                 return Err(io::Error::last_os_error());
             }
+            // SAFETY: raw 刚由 CreateJobObjectW 返回且非空，所有权移交给 OwnedHandle，此前未关闭。
             let handle = unsafe { OwnedHandle::from_raw_handle(raw as RawHandle) };
 
+            // SAFETY: JOBOBJECT_EXTENDED_LIMIT_INFORMATION 全 POD，零值合法，随后写 LimitFlags。
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // SAFETY: raw 是上面创建成功的句柄；info 是 POD，长度用 size_of 精确给出。
             let ok = unsafe {
                 SetInformationJobObject(
                     raw as HANDLE,
@@ -62,6 +66,7 @@ mod windows_job {
                     "项目 runtime 已退出，拿不到进程句柄",
                 )
             })?;
+            // SAFETY: self.handle 由 create 持有且未关闭；raw_child 在 child 存活期间有效。
             let ok = unsafe {
                 windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(
                     self.handle.as_raw_handle() as HANDLE,

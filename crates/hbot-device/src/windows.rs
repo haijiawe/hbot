@@ -526,6 +526,7 @@ impl WindowsBackend {
 impl DeviceBackend for WindowsBackend {
     fn capabilities(&self) -> DeviceCapabilityReport {
         // 屏幕：能拿到屏幕 DC 就认为能截图（真正的失败会以 `Failed` 出现）。
+        // SAFETY: GetDC(NULL) 只查询整个屏幕的 DC，不接管所有权；下面配对 ReleaseDC。
         let screen_dc = unsafe { GetDC(ptr::null_mut()) };
         let screen = !screen_dc.is_null();
         if screen {
@@ -676,7 +677,9 @@ impl DeviceBackend for WindowsBackend {
     fn windows(&self) -> Result<Vec<WindowInfo>, DeviceError> {
         let mut context = EnumContext {
             windows: Vec::new(),
+            // SAFETY: GetCurrentProcessId 无参数、无副作用。
             own_pid: unsafe { GetCurrentProcessId() },
+            // SAFETY: GetForegroundWindow 无参数，返回可能为空的前台窗口句柄。
             foreground: unsafe { GetForegroundWindow() },
             truncated: false,
         };

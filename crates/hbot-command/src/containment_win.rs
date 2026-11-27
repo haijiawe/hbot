@@ -210,6 +210,7 @@ impl Containment {
         if job.is_null() {
             return Err(format!("建立作业对象失败：{}", io::Error::last_os_error()));
         }
+        // SAFETY: ExtendedLimitInformation 全 POD，零值初始化合法；随后立即由 SetInformationJobObject 填充。
         let mut info: ExtendedLimitInformation = unsafe { std::mem::zeroed() };
         info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
@@ -306,6 +307,7 @@ impl Containment {
     /// （例如作业刚被 `TerminateJobObject` 清空的瞬间），不把用量清零——清零会让
     /// `violation` 误判"没超限"。
     fn sample(&self) {
+        // SAFETY: BasicAndIoAccountingInformation 全 POD，零值初始化合法。
         let mut accounting: BasicAndIoAccountingInformation = unsafe { std::mem::zeroed() };
         // SAFETY: `accounting` 的大小与 class 8 期望的 96 字节一致，且是 POD。
         let ok = unsafe {
@@ -330,6 +332,7 @@ impl Containment {
                 .fetch_max(accounting.basic.active_processes, Ordering::Relaxed);
         }
 
+        // SAFETY: ExtendedLimitInformation 全 POD，零值初始化合法。
         let mut info: ExtendedLimitInformation = unsafe { std::mem::zeroed() };
         // SAFETY: `info` 的大小与 class 9 期望的 144 字节一致，且是 POD。
         let ok = unsafe {
@@ -395,6 +398,7 @@ mod tests {
 
     /// 把作业对象当前的上限读回来（验证 `create(limits)` 真的写进去了）。
     fn read_limits(job: Handle) -> ExtendedLimitInformation {
+        // SAFETY: ExtendedLimitInformation 全 POD，零值初始化合法（测试读回上限）。
         let mut info: ExtendedLimitInformation = unsafe { std::mem::zeroed() };
         let ok = unsafe {
             QueryInformationJobObject(

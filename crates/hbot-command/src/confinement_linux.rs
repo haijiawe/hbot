@@ -143,6 +143,7 @@ impl WriteConfinement {
         // `handled` 是"内核要检查哪些写位"（与放行无关），`granted` 是"放行哪些"。
         // 两者在 workspace-write 档恰好相等，但对只读档就不等了 —— 别合并成一个变量。
         let ruleset = create_ruleset(plan.handled())?;
+        // SAFETY: getuid 无参数、无副作用，永远安全。
         let own_uid = unsafe { getuid() };
         for rule in plan.rules() {
             // 缓存目录是我们自己建的、又在 tmp 这种世界可写的地方，必须核对属主：
