@@ -823,7 +823,7 @@ unsafe extern "system" fn monitor_enum_proc(
     // SAFETY: `MONITORINFOEXW` 是 POD，全零合法；`cbSize` 必须写对，否则系统拒绝。
     let mut info: MONITORINFOEXW = unsafe { std::mem::zeroed() };
     info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
-    // `MONITORINFOEXW` 的第一个字段就是 `MONITORINFO`，`GetMonitorInfoW` 只写那一部分，
+    // SAFETY: `MONITORINFOEXW` 的第一个字段就是 `MONITORINFO`，`GetMonitorInfoW` 只写那一部分，
     // 所以把整个结构体的地址按 `*mut MONITORINFO` 传进去是合法的（`repr(C)` 保证布局）。
     let ok = unsafe {
         GetMonitorInfoW(

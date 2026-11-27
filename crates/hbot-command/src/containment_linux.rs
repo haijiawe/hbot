@@ -38,6 +38,8 @@ use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
+// SAFETY: 声明与 libc 的 `setsid` / `setpgid` / `setrlimit` 原型一致；
+// 这些调用只在 `pre_exec`（fork 后、exec 前）里使用，且都是 async-signal-safe 的系统调用。
 unsafe extern "C" {
     fn setsid() -> i32;
     fn setpgid(pid: i32, pgid: i32) -> i32;

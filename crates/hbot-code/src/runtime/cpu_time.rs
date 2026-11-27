@@ -25,6 +25,8 @@ pub(crate) fn thread_cpu_nanos() -> Option<u64> {
         }
     }
 
+    // SAFETY: 这里的符号声明与 kernel32 的线程时间 API 一致（名称、参数、返回类型
+    // 均取自 Windows SDK）；调用方只在 Windows 上、且遵守各函数的前置条件时使用。
     #[link(name = "kernel32")]
     unsafe extern "system" {
         /// `GetCurrentThread` 返回当前线程的伪句柄（值为 -2），不需要关闭。

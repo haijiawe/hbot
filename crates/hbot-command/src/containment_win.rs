@@ -38,6 +38,8 @@ use std::os::windows::process::CommandExt;
 
 type Handle = *mut c_void;
 
+// SAFETY: 这里的符号声明与 kernel32 的 Job Object API 一致（名称、参数、返回类型
+// 均取自 Windows SDK）；调用方负责句柄所有权与关闭顺序。
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> Handle;

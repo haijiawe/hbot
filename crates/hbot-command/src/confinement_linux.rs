@@ -50,6 +50,8 @@ use crate::landlock::{self, LandlockAbi};
 // 手写的 libc 符号（只声明本文件用到的，够用就好）
 // ---------------------------------------------------------------------------
 
+// SAFETY: 以下声明与 Linux libc / 内核系统调用 ABI 一致（参数与返回类型取自 libc）；
+// Landlock 没有 C 包装函数，只能按 `syscall` 的原型声明，调用点负责传入合法常量与指针。
 unsafe extern "C" {
     /// 通用系统调用入口。Landlock 没有 C 包装函数，只能走这个。
     fn syscall(number: c_long, ...) -> c_long;

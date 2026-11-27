@@ -516,6 +516,8 @@ fn report_fatal(message: &str) {
 pub(crate) fn show_error_dialog(title: &str, message: &str) {
     use std::os::windows::ffi::OsStrExt;
 
+    // SAFETY: `MessageBoxW` 的声明与 user32 ABI 一致；调用时两个缓冲区都以 NUL 结尾、
+    // 且在本函数内保持存活，`window` 传 NULL 表示无父窗口。
     #[link(name = "user32")]
     unsafe extern "system" {
         fn MessageBoxW(
