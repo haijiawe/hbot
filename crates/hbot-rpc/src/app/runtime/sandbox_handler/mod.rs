@@ -37,6 +37,15 @@
 //!   改代码（新指纹）自动重置（[`CRASH_BUDGET_LIMIT`]，风格对齐 `queue.rs` 的
 //!   `FailureTracker`）。
 
+mod assembly;
+mod hot;
+
+pub use assembly::{DeviceAssembly, SandboxCapabilities, SandboxHandlerConfig};
+
+#[cfg(test)]
+use hot::CrashBudget;
+use hot::HotReload;
+
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -101,30 +110,6 @@ pub const JOB_CLAIM_LIMIT: u32 = MAX_ISOLATES as u32;
 /// 写一行日志，不占 isolate。取 32 是为了让「一秒内能记完的日志行」有个上界。
 pub const WAIT_EXPIRE_LIMIT: u32 = 32;
 
-/// 沙箱执行器的装配参数（字段全公开：`bot_start` 处一眼能看到都接了什么）。
-pub struct SandboxHandlerConfig {
-    /// 这个执行器属于哪个 bot（写日志行时要用）。
-    pub bot_id: BotId,
-    /// 生成代码的项目根（`src/main.ts` 所在目录）。
-    pub project_root: std::path::PathBuf,
-    /// 每 isolate 的堆/栈/超时限额（来自 `bots.json`，缺省 32 MiB / 2 s）。
-    pub limits: Limits,
-    /// 日志落库用（`logs_tail` 从这张表读）。
-    pub store: Arc<Store>,
-    /// `Event::RunLog` 推给 UI。
-    pub events: Arc<EventBus>,
-    /// 日志时间戳来源。
-    pub clock: Arc<dyn Clock>,
-    /// `ctx.reply()` 产出的回复发到这里；由 supervisor 的 drain 任务转成 outbox 行。
-    pub replies: mpsc::Sender<OutboundRequest>,
-    /// 一次装配进来的全部能力端口。
-    ///
-    /// 生产路径必须逐个字段写出（[`SandboxCapabilities`] 没有 `Default`）：
-    /// 少写一个就是编译错误，而不是“某个 `ctx.*` 运行时静默不可用”。
-    /// 测试 / `hbot-bench` 用 [`SandboxCapabilities::none`] 显式表示什么都没装。
-    pub capabilities: SandboxCapabilities,
-}
-
 /// 一个 worker 槽位：指纹一致就复用，不一致说明代码变了，换新 isolate。
 struct Worker {
     fingerprint: String,
@@ -142,141 +127,6 @@ struct Worker {
     /// `Mutex<Option<..>>` 之后 `Sandbox: Send + Sync`（该 crate 内有断言测试），
     /// 这把锁就成了纯粹的额外开销（还多一次跨线程取锁），已撤掉。
     sandbox: Arc<Sandbox>,
-}
-
-/// 上一次编译成功的项目。
-struct CachedProject {
-    fingerprint: String,
-    project: Arc<CompiledProject>,
-}
-
-/// isolate 崩溃预算（风格对齐 `crates/hbot-bot/src/queue.rs` 的 `FailureTracker`）。
-///
-/// 只记"同一指纹的连续崩溃"：改代码产生新指纹就清零，因为新代码是新的诊断对象——
-/// 把旧指纹的崩溃次数算到新版本头上会让用户改一次代码就永远起不来。
-#[derive(Debug, Default)]
-struct CrashBudget {
-    fingerprint: Option<String>,
-    consecutive: u32,
-    blocked: bool,
-}
-
-impl CrashBudget {
-    /// 记一次崩溃；本次让预算转为"已封顶"时返回 `true`（只转换一次）。
-    fn record_crash(&mut self, fingerprint: &str) -> bool {
-        if self.fingerprint.as_deref() != Some(fingerprint) {
-            // 新指纹：新的诊断对象，计数与封顶状态全部重置（§6.4）。
-            self.fingerprint = Some(fingerprint.to_owned());
-            self.consecutive = 0;
-            self.blocked = false;
-        }
-        self.consecutive = self.consecutive.saturating_add(1);
-        if self.consecutive >= CRASH_BUDGET_LIMIT && !self.blocked {
-            self.blocked = true;
-            return true;
-        }
-        false
-    }
-
-    /// 记一次成功（isolate 正常跑完一条消息）：清连续计数，但**不**解除封顶。
-    ///
-    /// 与 `FailureTracker::record_success` 一致：封顶之后只有新指纹能解锁，否则
-    /// "崩三次 → 成功一次 → 再崩三次"会变成无限重启。
-    fn record_success(&mut self) {
-        self.consecutive = 0;
-    }
-
-    /// 该指纹是否已经封顶（停止自动重启）。
-    fn is_blocked(&self, fingerprint: &str) -> bool {
-        self.blocked && self.fingerprint.as_deref() == Some(fingerprint)
-    }
-
-    /// 当前连续崩溃次数（日志用）。
-    fn consecutive(&self) -> u32 {
-        self.consecutive
-    }
-}
-
-/// 热重载状态机：上次成功版本 + 失败指纹 + 去抖窗口 + 崩溃预算。
-#[derive(Default)]
-struct HotReload {
-    /// 上一次编译成功的项目（编译失败时继续用它服务）。
-    compiled: Option<CachedProject>,
-    /// 最近一次编译失败的指纹（同指纹不再反复重试编译）。
-    failed_fingerprint: Option<String>,
-    /// 去抖：某个待编译指纹第一次被观测到的时刻。
-    pending: Option<(String, Instant)>,
-    /// isolate 崩溃预算。
-    crashes: CrashBudget,
-}
-
-impl HotReload {
-    /// 指纹与当前编译产物一致 → 直接命中。
-    fn hit(&self, fingerprint: &str) -> Option<(String, Arc<CompiledProject>)> {
-        let cached = self.compiled.as_ref()?;
-        if cached.fingerprint != fingerprint {
-            return None;
-        }
-        Some((cached.fingerprint.clone(), Arc::clone(&cached.project)))
-    }
-
-    /// 这个指纹已经确认编译失败：有上一版就复用它（**不再重编译**）。
-    fn fallback_on_failure(&self, fingerprint: &str) -> Option<(String, Arc<CompiledProject>)> {
-        if self.failed_fingerprint.as_deref() != Some(fingerprint) {
-            return None;
-        }
-        self.last_good()
-    }
-
-    /// 上一次编译成功的版本。
-    fn last_good(&self) -> Option<(String, Arc<CompiledProject>)> {
-        self.compiled
-            .as_ref()
-            .map(|cached| (cached.fingerprint.clone(), Arc::clone(&cached.project)))
-    }
-
-    /// 记录一次编译失败（同指纹后续请求直接走上一版）。
-    fn mark_failed(&mut self, fingerprint: &str) {
-        self.failed_fingerprint = Some(fingerprint.to_owned());
-        self.pending = None;
-    }
-
-    /// 记录一次编译成功：缓存换新，失败指纹清空，去抖窗口关闭。
-    fn mark_compiled(&mut self, fingerprint: &str, project: Arc<CompiledProject>) {
-        self.compiled = Some(CachedProject {
-            fingerprint: fingerprint.to_owned(),
-            project,
-        });
-        self.failed_fingerprint = None;
-        self.pending = None;
-    }
-
-    /// 去抖：返回"等到这个时刻再编译"的 deadline；`None` 表示不必等。
-    ///
-    /// 同一指纹只记第一次观测的时刻（连番保存时不断有更新的指纹覆盖它，所以窗口从
-    /// **最后一次**变化起算）。已经等够窗口就返回 `None`。
-    fn debounce(&mut self, fingerprint: &str, now: Instant, window: Duration) -> Option<Instant> {
-        if window.is_zero() {
-            return None;
-        }
-        let started = match &self.pending {
-            Some((pending, at)) if pending == fingerprint => *at,
-            Some((pending, at)) if pending != fingerprint => {
-                self.pending = Some((fingerprint.to_owned(), now));
-                return Some(now + window);
-            }
-            _ => {
-                self.pending = Some((fingerprint.to_owned(), now));
-                return Some(now + window);
-            }
-        };
-        let deadline = started + window;
-        if now >= deadline {
-            None
-        } else {
-            Some(deadline)
-        }
-    }
 }
 
 /// QuickJS 沙箱执行器（每 bot 一个实例）。
@@ -364,68 +214,6 @@ pub struct SandboxHandler {
     /// 与其它能力同一条纪律：**每次新建 isolate 时**才 `set_files`，所以清单里
     /// `capabilities.state.files` 的改动会在热重载后生效。
     files: Option<Arc<crate::app::runtime::files::ProjectFiles>>,
-}
-
-/// 设备能力的两个端口 + 装配时刻。
-///
-/// 为什么白名单不在这里存：应用的清单是**项目文件**，改它不会产生新的 isolate 指纹以外的
-/// 信号；每次起 isolate 时现读一遍最省事，也避免"清单改了但沙箱还拿着旧名单"。
-pub struct DeviceAssembly {
-    gate: Arc<dyn hbot_core::DeviceGate>,
-    backend: Arc<dyn hbot_core::DeviceBackend>,
-}
-
-impl DeviceAssembly {
-    /// 组装闸与后端。生产装配只允许在 `bot_start` 里调一次。
-    pub fn new(
-        gate: Arc<dyn hbot_core::DeviceGate>,
-        backend: Arc<dyn hbot_core::DeviceBackend>,
-    ) -> Self {
-        Self { gate, backend }
-    }
-}
-
-/// 沙箱一次装配的全部能力端口。
-///
-/// 这是一个**不可省略的清单**：没有 `Default`，生产装配必须逐字段写出；
-/// 哪个能力没接上，编译器会先发现，而不是等运行时某条 `ctx.*` 调用回
-/// `HBOT_*_UNAVAILABLE`。
-pub struct SandboxCapabilities {
-    /// 状态能力（`ctx.kv` / `ctx.history`）的工厂（每次起 isolate 现读清单）。
-    pub state: Option<Arc<dyn crate::app::state::StateSource>>,
-    /// 智能能力（`ctx.ai.complete`）的工厂（每次起 isolate 现读清单与 `agent.json`）。
-    pub ai: Option<Arc<dyn crate::app::ai::AiSource>>,
-    /// 作业入队端口（`ctx.jobs.enqueue` 落 `bot_jobs` 表）。
-    pub jobs: Option<Arc<crate::app::runtime::jobs::StoreJobQueue>>,
-    /// 会话等待端口（`ctx.session.prompt` 落 `bot_waits` 表）。
-    pub waits: Option<Arc<crate::app::runtime::waits::StoreWaitQueue>>,
-    /// 出站端口（`ctx.send` / `ctx.notify`）。
-    pub send: Option<Arc<dyn hbot_code::send::SendQueue>>,
-    /// SQL 后端（每 bot 一个库文件）。
-    pub sql: Option<Arc<crate::app::runtime::sql::StoreSqlBackend>>,
-    /// 文件后端（路径钉在项目根里，符号链接也必须落在根内）。
-    pub files: Option<Arc<crate::app::runtime::files::ProjectFiles>>,
-    /// 设备能力的闸与后端。
-    pub device: Option<DeviceAssembly>,
-}
-
-impl SandboxCapabilities {
-    /// 什么都不装。
-    ///
-    /// 只给测试、`hbot-bench` 和没走 `AppState::start_bot` 的路径用：
-    /// 每个 `ctx.*` 调用会回明确的 `HBOT_*_UNAVAILABLE`，不是静默成功。
-    pub fn none() -> Self {
-        Self {
-            state: None,
-            ai: None,
-            jobs: None,
-            waits: None,
-            send: None,
-            sql: None,
-            files: None,
-            device: None,
-        }
-    }
 }
 
 impl SandboxHandler {
@@ -719,7 +507,7 @@ impl SandboxHandler {
         project: &Arc<CompiledProject>,
     ) -> Result<tokio::sync::MutexGuard<'_, Option<Worker>>, HbotError> {
         // 崩溃预算封顶：不再自动重启（§6.4），明确报错而不是静默重试。
-        if lock(&self.hot).crashes.is_blocked(fingerprint) {
+        if lock(&self.hot).is_blocked(fingerprint) {
             return Err(HbotError::internal(format!(
                 "isolate 连续崩溃 {CRASH_BUDGET_LIMIT} 次（指纹 {fingerprint}），已停止自动重启；\
                  改代码会产生新指纹并自动重置预算，或查看日志定位代码问题"
@@ -954,11 +742,7 @@ impl SandboxHandler {
 
     /// 记一次 isolate 崩溃；连续崩溃达到预算时写 error 日志与事件（停止自动重启）。
     async fn record_crash(&self, fingerprint: &str) {
-        let (exhausted, consecutive) = {
-            let mut hot = lock(&self.hot);
-            let exhausted = hot.crashes.record_crash(fingerprint);
-            (exhausted, hot.crashes.consecutive())
-        };
+        let (exhausted, consecutive) = { lock(&self.hot).record_crash(fingerprint) };
         if exhausted {
             tracing::error!(
                 bot = %self.bot_id,
@@ -1714,7 +1498,7 @@ impl SandboxHandler {
 
         match dispatched {
             Ok((outcome, response)) => {
-                lock(&self.hot).crashes.record_success();
+                lock(&self.hot).record_success();
                 self.note_memory(index, outcome.memory);
                 self.record_logs(outcome.logs).await;
                 // 返回值缺失 = handler 没回答（undefined/null）→ 204。契约里这是合法形状。
@@ -1824,7 +1608,7 @@ impl SandboxHandler {
         })?;
         match dispatched {
             Ok(outcome) => {
-                lock(&self.hot).crashes.record_success();
+                lock(&self.hot).record_success();
                 self.note_memory(0, outcome.memory);
                 self.record_logs(outcome.logs).await;
                 Ok(())
@@ -1990,7 +1774,7 @@ impl SandboxHandler {
 
         match dispatched {
             Ok(outcome) => {
-                lock(&self.hot).crashes.record_success();
+                lock(&self.hot).record_success();
                 self.note_memory(index, outcome.memory);
                 self.record_logs(outcome.logs).await;
                 // 恢复事件的 `reply_to` 恒为 `None`：这条回复回答的是**之前**那次提问，
@@ -2113,7 +1897,7 @@ impl SandboxHandler {
             Ok(outcome) => {
                 self.note_memory(worker_index, outcome.memory);
                 drop(guard);
-                lock(&self.hot).crashes.record_success();
+                lock(&self.hot).record_success();
                 outcome
             }
             Err(failure) => {
