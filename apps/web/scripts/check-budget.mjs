@@ -9,7 +9,8 @@
 // 由 React 在首帧后自己发请求，HTML 里看不到它 —— 只看 HTML 会漏掉它。
 //
 // 阈值来源：`audit/C-量化性能与容量.md` C-01（2026-11-27 实测 510 → 427.8 kB）。
-// 2026-11-27 增加分块口径：入口单块 ≤ 350 kB、gzip ≤ 140 kB、首屏 CSS ≤ 110 kB。
+// 2026-11-27 增加分块口径：入口单块 ≤ 350 kB、gzip ≤ 140 kB；首屏 CSS 拆分页面
+// 样式后从 110 kB 收紧到 85 kB（实测 80.7 kB）。
 // 报告 R-06 的 gzip ≤ 130 kB 目标尚未达成（当前 ~137 kB），先按 140 kB 守住不退化。
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -19,7 +20,7 @@ import { gzipSync } from 'node:zlib'
 const TOTAL_BUDGET_BYTES = 430_000
 const ENTRY_BUDGET_BYTES = 350_000
 const GZIP_BUDGET_BYTES = 140_000
-const CSS_BUDGET_BYTES = 110_000
+const CSS_BUDGET_BYTES = 85_000
 const ASSETS = join(import.meta.dirname, '..', 'dist', 'assets')
 
 const groups = {
