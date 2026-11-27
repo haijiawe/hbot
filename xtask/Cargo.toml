@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+# 内部工具，永不发布；也让 cargo-deny 把 path-only 依赖当私有 crate 放行。
+publish = false
 
 [dependencies]
 anyhow.workspace = true

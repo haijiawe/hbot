@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 # 只依赖 hbot-core（workspace 内），见 docs/03-directory.md §2.1 第 4 条。

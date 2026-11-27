@@ -114,12 +114,12 @@ fn resolve_allowed_entry(allowed: &str) -> Option<PathBuf> {
 /// Windows 上额外拒绝 `.bat` / `.cmd`：它们必须由 `cmd.exe /c` 解释，
 /// 而那条路径重新引入了引号解析、变量展开与重定向——等于我们手动把 shell 装回去。
 fn canonical_executable(path: &Path) -> Result<PathBuf, CommandDenied> {
-    if let Some(extension) = path.extension().and_then(|ext| ext.to_str()) {
-        if extension.eq_ignore_ascii_case("bat") || extension.eq_ignore_ascii_case("cmd") {
-            return Err(CommandDenied::ProgramNotAllowed {
-                program: path.display().to_string(),
-            });
-        }
+    if let Some(extension) = path.extension().and_then(|ext| ext.to_str())
+        && (extension.eq_ignore_ascii_case("bat") || extension.eq_ignore_ascii_case("cmd"))
+    {
+        return Err(CommandDenied::ProgramNotAllowed {
+            program: path.display().to_string(),
+        });
     }
     let canonical = std::fs::canonicalize(path).map_err(|_| CommandDenied::ProgramNotFound {
         program: path.display().to_string(),
@@ -158,12 +158,11 @@ fn search_path(name: &str) -> Result<Option<PathBuf>, CommandDenied> {
         }
         for candidate in name_candidates(name) {
             let full = directory.join(&candidate);
-            if full.is_file() {
-                if let Ok(canonical) = std::fs::canonicalize(&full) {
-                    if canonical.is_file() {
-                        return Ok(Some(canonical));
-                    }
-                }
+            if full.is_file()
+                && let Ok(canonical) = std::fs::canonicalize(&full)
+                && canonical.is_file()
+            {
+                return Ok(Some(canonical));
             }
         }
     }

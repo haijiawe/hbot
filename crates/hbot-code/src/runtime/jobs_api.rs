@@ -129,38 +129,38 @@ fn parse_enqueue<'js>(
 
     let mut key = None;
     let mut conversation = None;
-    if let Some(options) = options {
-        if !options.is_undefined() && !options.is_null() {
-            let Some(object) = options.as_object() else {
+    if let Some(options) = options
+        && !options.is_undefined()
+        && !options.is_null()
+    {
+        let Some(object) = options.as_object() else {
+            return Err(invalid(
+                "jobs.enqueue 的 options 必须是对象，例如 { idempotencyKey: 'k-1' }",
+            ));
+        };
+        if let Some(value) = object
+            .get::<_, Option<Value<'js>>>("idempotencyKey")
+            .map_err(js_message)?
+            && !value.is_undefined()
+            && !value.is_null()
+        {
+            let text = text_of(&value, "jobs.enqueue 的 idempotencyKey")?;
+            hbot_core::validate_idempotency_key(&text).map_err(|error| error.to_string())?;
+            key = Some(text);
+        }
+        if let Some(value) = object
+            .get::<_, Option<Value<'js>>>("conversation")
+            .map_err(js_message)?
+            && !value.is_undefined()
+            && !value.is_null()
+        {
+            let text = text_of(&value, "jobs.enqueue 的 conversation")?;
+            if text.trim().is_empty() || text.trim() != text {
                 return Err(invalid(
-                    "jobs.enqueue 的 options 必须是对象，例如 { idempotencyKey: 'k-1' }",
+                    "jobs.enqueue 的 conversation 不能是空串或带首尾空白",
                 ));
-            };
-            if let Some(value) = object
-                .get::<_, Option<Value<'js>>>("idempotencyKey")
-                .map_err(js_message)?
-            {
-                if !value.is_undefined() && !value.is_null() {
-                    let text = text_of(&value, "jobs.enqueue 的 idempotencyKey")?;
-                    hbot_core::validate_idempotency_key(&text)
-                        .map_err(|error| error.to_string())?;
-                    key = Some(text);
-                }
             }
-            if let Some(value) = object
-                .get::<_, Option<Value<'js>>>("conversation")
-                .map_err(js_message)?
-            {
-                if !value.is_undefined() && !value.is_null() {
-                    let text = text_of(&value, "jobs.enqueue 的 conversation")?;
-                    if text.trim().is_empty() || text.trim() != text {
-                        return Err(invalid(
-                            "jobs.enqueue 的 conversation 不能是空串或带首尾空白",
-                        ));
-                    }
-                    conversation = Some(text);
-                }
-            }
+            conversation = Some(text);
         }
     }
 

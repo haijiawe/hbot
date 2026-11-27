@@ -118,6 +118,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: dependency direction
         run: cargo run -q -p xtask -- deps
+      # 生成物漂移：Rust DTO 改了但 TS 没重生成时，本地靠人眼，CI 靠这一步。
+      # 故意改脏一个生成文件验证过：这一步会红（scripts/check.sh 也跑同一条）。
+      - name: generated contracts
+        run: cargo run -q -p xtask -- gen --check
+      # 依赖公告 / 许可 / 来源：本地 `cargo deny check`（deny.toml）；CI 用官方 action。
+      - name: supply chain
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
       - name: no node runtime in core
         run: |
           if rg -n --glob 'crates/**' --glob '!**/tests/**' 'Command::new\("node"\)|"npx"|"npm"' ; then

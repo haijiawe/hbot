@@ -247,10 +247,10 @@ impl ProjectSupervisor {
             .await;
 
         runtime.shutdown().await;
-        if temp_dir.exists() {
-            if let Err(error) = tokio::fs::remove_dir_all(&temp_dir).await {
-                warn!(dir = %temp_dir.display(), %error, "清理 project-create 临时目录失败");
-            }
+        if temp_dir.exists()
+            && let Err(error) = tokio::fs::remove_dir_all(&temp_dir).await
+        {
+            warn!(dir = %temp_dir.display(), %error, "清理 project-create 临时目录失败");
         }
 
         let value = result.map_err(|error| HbotError::internal(error.message))?;
@@ -599,10 +599,10 @@ impl ProjectRuntime {
     /// 同步发 kill（`Drop`/进程退出兜底）。
     fn kill_now(&self) {
         self.alive.store(false, Ordering::SeqCst);
-        if let Ok(mut child) = self.child.lock() {
-            if let Some(child) = child.as_mut() {
-                let _ = child.start_kill();
-            }
+        if let Ok(mut child) = self.child.lock()
+            && let Some(child) = child.as_mut()
+        {
+            let _ = child.start_kill();
         }
     }
 

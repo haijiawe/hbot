@@ -33,10 +33,10 @@ pub(crate) fn digest(input: &[u8]) -> [u8; 32] {
     message.extend_from_slice(&bit_len.to_be_bytes());
 
     let mut state = H0;
-    for block in message.chunks_exact(64) {
+    for block in message.as_chunks::<64>().0 {
         let mut words = [0u32; 64];
-        for (index, word) in block.chunks_exact(4).enumerate() {
-            words[index] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+        for (index, word) in block.as_chunks::<4>().0.iter().enumerate() {
+            words[index] = u32::from_be_bytes(*word);
         }
         for index in 16..64 {
             let s0 = words[index - 15].rotate_right(7)

@@ -360,15 +360,15 @@ pub fn validate_schedules(schedules: &[ScheduleSpec]) -> Result<(), TimerError> 
     for schedule in schedules {
         validate_name(&schedule.name)?;
         validate_when(&schedule.when)?;
-        if let Some(conversation) = &schedule.conversation {
-            if conversation.trim() != conversation || conversation.trim().is_empty() {
-                return Err(TimerError::Invalid {
-                    message: format!(
-                        "计划 `{}` 的 `conversation` 不能为空串或带首尾空白：收到的是 `{conversation}`",
-                        schedule.name
-                    ),
-                });
-            }
+        if let Some(conversation) = &schedule.conversation
+            && (conversation.trim() != conversation || conversation.trim().is_empty())
+        {
+            return Err(TimerError::Invalid {
+                message: format!(
+                    "计划 `{}` 的 `conversation` 不能为空串或带首尾空白：收到的是 `{conversation}`",
+                    schedule.name
+                ),
+            });
         }
         if seen.iter().any(|name| *name == schedule.name) {
             return Err(TimerError::Invalid {

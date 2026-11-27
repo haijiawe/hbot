@@ -285,10 +285,10 @@ pub(crate) fn migrate_legacy_api_key(data_dir: &Path) {
             // 非 Windows：没有系统保护，保留原有明文路径，设置页会明确显示 file。
             // 若项目是从 Windows 复制来的，残留的 agent.key 解不开且会挡住 provider，
             // 这里把它删掉；它本来就不是当前平台能用的密钥。
-            if secret::api_key_file_exists(data_dir) {
-                if let Err(error) = secret::delete_api_key(data_dir) {
-                    tracing::warn!(%error, "迁移 API key 时删除不可用的 agent.key 失败");
-                }
+            if secret::api_key_file_exists(data_dir)
+                && let Err(error) = secret::delete_api_key(data_dir)
+            {
+                tracing::warn!(%error, "迁移 API key 时删除不可用的 agent.key 失败");
             }
         }
         Err(error) => {

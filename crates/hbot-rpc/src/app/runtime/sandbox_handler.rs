@@ -864,10 +864,10 @@ impl SandboxHandler {
 
             // 智能能力：工厂现读一次清单，把模型客户端装进沙箱（每个新 isolate 装一次）。
             // 漏掉这一步只会让 `ctx.ai.complete` 报"尚未装配"，是明确的失败，不是静默放行。
-            if let Some(source) = &self.ai {
-                if let Some(client) = source.client(&self.project_root) {
-                    sandbox.set_ai(client);
-                }
+            if let Some(source) = &self.ai
+                && let Some(client) = source.client(&self.project_root)
+            {
+                sandbox.set_ai(client);
             }
 
             // 定时计划：清单里 `capabilities.timer` 现读一遍装进槽位（每个新 isolate 装一次）。

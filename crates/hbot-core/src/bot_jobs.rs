@@ -441,15 +441,15 @@ pub fn validate_request(request: &JobRequest) -> Result<(), JobError> {
     validate_job_name(&request.name)?;
     validate_payload(&request.payload)?;
     validate_idempotency_key(&request.idempotency_key)?;
-    if let Some(conversation) = &request.conversation {
-        if conversation.trim() != conversation || conversation.trim().is_empty() {
-            return Err(JobError::Invalid {
-                message: format!(
-                    "作业 {} 的 conversation 不能为空串或带首尾空白：收到的是 {conversation:?}",
-                    request.name
-                ),
-            });
-        }
+    if let Some(conversation) = &request.conversation
+        && (conversation.trim() != conversation || conversation.trim().is_empty())
+    {
+        return Err(JobError::Invalid {
+            message: format!(
+                "作业 {} 的 conversation 不能为空串或带首尾空白：收到的是 {conversation:?}",
+                request.name
+            ),
+        });
     }
     Ok(())
 }

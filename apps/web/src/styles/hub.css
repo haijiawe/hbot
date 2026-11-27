@@ -1107,6 +1107,52 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
   color: var(--bd-ink-2);
 }
 
+/* ---------- 首载骨架（B-03） ---------- */
+
+.bd-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.bd-skeleton__row {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--bd-line) 0%,
+    var(--bd-line-2, var(--bd-line)) 50%,
+    var(--bd-line) 100%
+  );
+  background-size: 200% 100%;
+  animation: bd-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.bd-skeleton__row:nth-child(2) {
+  width: 82%;
+}
+
+.bd-skeleton__row:nth-child(3) {
+  width: 64%;
+}
+
+@keyframes bd-skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bd-skeleton__row {
+    animation: none;
+  }
+}
+
 /* ---------- 启动台 KPI ---------- */
 
 .bd-kpis {
@@ -1608,6 +1654,14 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
   color: var(--bd-ink-3);
   font-size: 9px;
   white-space: nowrap;
+}
+
+.bd-bot-card__id {
+  font-family: var(--bd-mono, ui-monospace, monospace);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  color: var(--bd-ink-3);
+  opacity: 0.8;
 }
 
 .bd-bot-card__metrics {
@@ -3103,8 +3157,11 @@ html[data-theme='dark'] .bd-surface-tabs button[data-active='true'] {
     padding: 16px 14px 20px;
   }
 
+  /* 必须 minmax(0,1fr)：`1fr 1fr` 的隐式 min 是 auto，KPI 的
+   * min-content（标题 + 单位）会把 390 宽的页面顶到 ~460，右侧整列被裁
+   * （audit B-01，B-390-hub.png）。 */
   .bd-kpis {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .bd-bot-grid,

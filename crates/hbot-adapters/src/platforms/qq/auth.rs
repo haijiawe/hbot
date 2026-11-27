@@ -155,10 +155,11 @@ impl TokenProvider {
                 return Ok(cached.token.clone());
             }
             // 还在冷却期内：不打平台，继续用旧 token（它可能仍然有效）。
-            if let Some(next) = state.next_refresh_attempt {
-                if before(now, next) && before(now, cached.expires_at) {
-                    return Ok(cached.token.clone());
-                }
+            if let Some(next) = state.next_refresh_attempt
+                && before(now, next)
+                && before(now, cached.expires_at)
+            {
+                return Ok(cached.token.clone());
             }
         }
         self.fetch_into(&mut state, now).await
@@ -170,10 +171,10 @@ impl TokenProvider {
     /// 不再多打一次平台。
     pub(crate) async fn renew(&self, stale: &AccessToken) -> Result<AccessToken, AdapterError> {
         let mut state = self.state.lock().await;
-        if let Some(cached) = state.cached.as_ref() {
-            if cached.token != *stale {
-                return Ok(cached.token.clone());
-            }
+        if let Some(cached) = state.cached.as_ref()
+            && cached.token != *stale
+        {
+            return Ok(cached.token.clone());
         }
         let now = self.clock.now();
         self.fetch_into(&mut state, now).await

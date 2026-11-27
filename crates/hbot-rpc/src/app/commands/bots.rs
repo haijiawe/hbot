@@ -577,13 +577,12 @@ pub async fn stop_with_reason(
 ) -> Response {
     // `onStop`：在拆掉执行器之前跑，给它 5 秒（`hbot_core::STOP_BUDGET`）。
     // 失败只落日志 —— 停机路径上没有任何人在等它的结果。
-    if let Some(executor) = state.webhooks().get(&bot_id) {
-        if let Err(error) = executor
+    if let Some(executor) = state.webhooks().get(&bot_id)
+        && let Err(error) = executor
             .run_lifecycle(hbot_core::LifecyclePhase::Stop, Some(reason))
             .await
-        {
-            tracing::warn!(bot = %bot_id, error = %error, "onStop 执行失败");
-        }
+    {
+        tracing::warn!(bot = %bot_id, error = %error, "onStop 执行失败");
     }
     // 先注销 webhook：停下来的 bot 不该再被外部系统打到（下一步的请求立刻 404），
     // 而不是等 supervisor 排空完了才发现执行器已经不可用。

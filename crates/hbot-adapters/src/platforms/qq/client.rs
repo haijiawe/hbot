@@ -353,15 +353,14 @@ async fn session(
             }
             () = tokio::time::sleep_until(wake) => {
                 let now = Instant::now();
-                if let Some(deadline) = ack_deadline {
-                    if now >= deadline {
+                if let Some(deadline) = ack_deadline
+                    && now >= deadline {
                         // 心跳发出去了但一个周期内没有 ACK：当断线处理，不静默假死。
                         return SessionOutcome::ended(
                             Some(AdapterError::timeout("qq heartbeat ack", ack_timeout)),
                             had_activity,
                         );
                     }
-                }
                 if now >= next_beat {
                     let payload = heartbeat_payload(state.last_seq);
                     if let Err(error) = write_frame(&mut write, &payload).await {
@@ -438,11 +437,10 @@ async fn session(
                         if let Some(seq) = frame.seq {
                             state.last_seq = Some(seq);
                         }
-                        if frame.event_name() == Some(EVENT_READY) {
-                            if let Some(session_id) = frame.session_id() {
+                        if frame.event_name() == Some(EVENT_READY)
+                            && let Some(session_id) = frame.session_id() {
                                 state.session_id = Some(session_id.to_owned());
                             }
-                        }
                         match normalize(&frame, config.clock().now()) {
                             Ok(Some(message)) => {
                                 // 有界通道：满则 await（背压），不丢消息。

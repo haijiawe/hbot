@@ -393,17 +393,17 @@ async fn dispatch(app: AppHandle, command: Command) -> Response {
         }),
     };
 
-    if let Some(started) = started {
-        if sequence <= 8 {
-            startup_trace::point(
-                "dispatch_out",
-                &format!(
-                    "n={sequence} cmd={kind} dur_ms={:.3} ok={}",
-                    started.elapsed().as_secs_f64() * 1000.0,
-                    matches!(response, Response::Ok { .. })
-                ),
-            );
-        }
+    if let Some(started) = started
+        && sequence <= 8
+    {
+        startup_trace::point(
+            "dispatch_out",
+            &format!(
+                "n={sequence} cmd={kind} dur_ms={:.3} ok={}",
+                started.elapsed().as_secs_f64() * 1000.0,
+                matches!(response, Response::Ok { .. })
+            ),
+        );
     }
 
     response

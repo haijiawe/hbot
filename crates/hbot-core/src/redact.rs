@@ -345,16 +345,16 @@ fn collect_hex_ranges(text: &str, ranges: &mut Vec<(usize, usize)>) {
     for (index, ch) in text.char_indices() {
         if ch.is_ascii_hexdigit() {
             start.get_or_insert(index);
-        } else if let Some(begin) = start.take() {
-            if index - begin >= MIN_SECRET_HEX_CHARS {
-                ranges.push((begin, index));
-            }
+        } else if let Some(begin) = start.take()
+            && index - begin >= MIN_SECRET_HEX_CHARS
+        {
+            ranges.push((begin, index));
         }
     }
-    if let Some(begin) = start {
-        if text.len() - begin >= MIN_SECRET_HEX_CHARS {
-            ranges.push((begin, text.len()));
-        }
+    if let Some(begin) = start
+        && text.len() - begin >= MIN_SECRET_HEX_CHARS
+    {
+        ranges.push((begin, text.len()));
     }
 }
 

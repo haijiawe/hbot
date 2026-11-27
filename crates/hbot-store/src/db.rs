@@ -1550,10 +1550,10 @@ impl Drop for Store {
         // 先让 db 线程处理完已排队的操作并退出，再关闭只读连接（字段顺序保证后者）。
         match self.ops.lock() {
             Ok(mut guard) => {
-                if let Some(sender) = guard.take() {
-                    if sender.send(StoreOp::Shutdown).is_err() {
-                        tracing::debug!("store op channel already closed before shutdown");
-                    }
+                if let Some(sender) = guard.take()
+                    && sender.send(StoreOp::Shutdown).is_err()
+                {
+                    tracing::debug!("store op channel already closed before shutdown");
                 }
             }
             Err(poisoned) => {
@@ -1563,10 +1563,10 @@ impl Drop for Store {
 
         match self.ops_thread.lock() {
             Ok(mut guard) => {
-                if let Some(handle) = guard.take() {
-                    if handle.join().is_err() {
-                        tracing::warn!("store db thread panicked");
-                    }
+                if let Some(handle) = guard.take()
+                    && handle.join().is_err()
+                {
+                    tracing::warn!("store db thread panicked");
                 }
             }
             Err(poisoned) => {

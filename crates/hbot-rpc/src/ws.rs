@@ -848,11 +848,11 @@ async fn accept(
 }
 
 /// `/healthz` 的应答体。
+///
+/// 只回存活状态，**不回版本号**：探针不需要版本，版本可被用来挑对应版本的已知问题；
+/// 版本仍然在 `hbot serve` 就绪日志里，排障时从日志取。
 fn health_body() -> String {
-    format!(
-        "{{\"status\":\"ok\",\"version\":\"{}\"}}",
-        env!("CARGO_PKG_VERSION")
-    )
+    "{\"status\":\"ok\"}".to_owned()
 }
 
 /// 如果这条连接是一个 `GET /healthz`，就地回一行 HTTP 并关掉它。

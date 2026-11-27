@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 # PE 的 CompanyName 取自这里；留空会让资源里的公司名为空（卸载列表的 Publisher
 # 来自 tauri.conf.json 的 bundle.publisher，不受影响）。
 authors = ["HBot contributors"]

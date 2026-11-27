@@ -256,12 +256,12 @@ fn parse_target_with(
         check_host_name(&host)?;
 
         // 字面 IP 先查一遍，省掉 DNS；域名等解析后再查全部地址。
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            if is_blocked_ip(ip) {
-                return Err(AdapterError::blocked(format!(
-                    "refusing to fetch a private/loopback address: {ip}"
-                )));
-            }
+        if let Ok(ip) = host.parse::<IpAddr>()
+            && is_blocked_ip(ip)
+        {
+            return Err(AdapterError::blocked(format!(
+                "refusing to fetch a private/loopback address: {ip}"
+            )));
         }
     }
     // 歧义纯数字主机（`http://2130706433/`、`http://0x7f.1/`）与"是不是私网"无关：
@@ -651,13 +651,14 @@ async fn resolve(
         )));
     }
     // 名单命中的主机名、以及上游已按清单授权（`allow_private`）时跳过逐地址复核。
-    if !is_host_allowed(host, allowed_hosts) && !allow_private {
-        if let Some(blocked) = addresses.iter().find(|addr| is_blocked_ip(addr.ip())) {
-            return Err(AdapterError::blocked(format!(
-                "host `{host}` resolves to a private/loopback address ({})",
-                blocked.ip()
-            )));
-        }
+    if !is_host_allowed(host, allowed_hosts)
+        && !allow_private
+        && let Some(blocked) = addresses.iter().find(|addr| is_blocked_ip(addr.ip()))
+    {
+        return Err(AdapterError::blocked(format!(
+            "host `{host}` resolves to a private/loopback address ({})",
+            blocked.ip()
+        )));
     }
     Ok(addresses)
 }

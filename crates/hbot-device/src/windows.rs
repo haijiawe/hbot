@@ -1617,7 +1617,7 @@ fn bgra_to_rgb(bgra: &[u8], width: u32, height: u32) -> Result<Vec<u8>, DeviceEr
         });
     }
     let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-    for pixel in bgra[..expected].chunks_exact(4) {
+    for pixel in bgra[..expected].as_chunks::<4>().0 {
         rgb.push(pixel[2]);
         rgb.push(pixel[1]);
         rgb.push(pixel[0]);
@@ -2763,7 +2763,9 @@ mod tests {
     ///
     /// 阈值取 2000：96px 粗体的几个汉字/十几个字母远远超过这个数，而抗锯齿边缘噪声远低于它。
     fn dark_pixel_count(bgra: &[u8]) -> usize {
-        bgra.chunks_exact(4)
+        bgra.as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[0] < 128 && pixel[1] < 128 && pixel[2] < 128)
             .count()
     }

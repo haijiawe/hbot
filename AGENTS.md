@@ -2,7 +2,7 @@
 
 给进入这个仓库的 Agent / 新人。**只写“在哪改、什么不能做、踩过什么坑”**，不重复 README 的产品介绍。
 
-当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地；执行面已改 A 路线：一个项目文件夹 = 一个 `<project>/.hbot/hbot.db` + 一个 `hbot serve` runtime 进程，桌面壳只做 `ProjectSupervisor`/UI/汇总，不持有业务库；BotDeck 单壳迁移 32 个任务闭环、0 按口径不适用（390×844 桌面小窗与浏览器预览均实测，桌面 `minWidth=390`）。当前基线：Rust **2179 条测试 / 118 个测试二进制**（全量 `cargo test --workspace --tests` 2179 passed / 15 ignored / 0 failed；豆包 Agent 的受限父令牌里，写隔离用例显式跳过或断言 fail-closed，不再产生假红）、web **79 文件 944 用例** / 其余闸门（fmt / clippy / deps / gen / build）全绿。Agent 前端回合生命周期、停止、工具卡历史、项目级只写 API key、会话落盘/恢复/删除与真实 Tauri UI 验收已收口；Windows 上 API key 会迁到 DPAPI 的 `agent.key`，会话 JSON 整体 DPAPI 密封（同日段见 HANDOFF）。** 最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
+当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地；执行面已改 A 路线：一个项目文件夹 = 一个 `<project>/.hbot/hbot.db` + 一个 `hbot serve` runtime 进程，桌面壳只做 `ProjectSupervisor`/UI/汇总，不持有业务库；BotDeck 单壳迁移 32 个任务闭环、0 按口径不适用（390×844 桌面小窗与浏览器预览均实测，桌面 `minWidth=390`）。当前基线：Rust **2183 条测试 / 119 个测试二进制**（全量 `cargo test --workspace --tests` 2183 passed / 15 ignored / 0 failed；豆包 Agent 的受限父令牌里，写隔离用例显式跳过或断言 fail-closed，不再产生假红）、web **79 文件 944 用例** / 其余闸门（fmt / clippy / deps / gen / build）全绿。Agent 前端回合生命周期、停止、工具卡历史、项目级只写 API key、会话落盘/恢复/删除与真实 Tauri UI 验收已收口；Windows 上 API key 会迁到 DPAPI 的 `agent.key`，会话 JSON 整体 DPAPI 密封（同日段见 HANDOFF）。** 最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
 
 ---
 
@@ -79,8 +79,7 @@
 ## 3. 命令
 
 ```bash
-./scripts/check.sh              # fmt + clippy + deny + deps + gen check + nextest + UI
-./scripts/check.sh --full       # 再加集成/E2E/打包
+./scripts/check.sh              # fmt + clippy + test + deps + gen check + supply chain（有 cargo-deny 时）+ web（含首屏体积闸）
 cargo xtask gen                 # 重新生成 TS 契约与 hbot.d.ts（生成物要入库）
 cargo test -p hbot-agent        # 单 crate
 cargo clippy -p hbot-code -- -D warnings
@@ -88,7 +87,8 @@ pnpm -C apps/web check          # 别名，等价于 pnpm --dir apps/web run che
 pnpm -C apps/web test
 ```
 
-- 不要用 `npm`；UI 包管理是 pnpm。`apps/web` 的 `check` = `tsc --noEmit && node scripts/check-ipc-no-any.mjs && vitest run && vite build`（**没有 biome**，别写「tsc + biome」）。
+- `check.sh` **没有 `--full`**：集成/桌面 E2E/打包各自是 `scripts/verify-*.ps1` 与 `scripts/build-desktop.mjs`，不进本地闸门（Linux 干净机缺 webkit2gtk 会红）。`check.sh` 的 `test` 只跑 `--workspace`，CI 跑 `--all-targets`。
+- `apps/web` 的 `check` = `tsc --noEmit && node scripts/check-ipc-no-any.mjs && vitest run && vite build && node scripts/check-budget.mjs`（**没有 biome**，别写「tsc + biome」）。`check-budget.mjs` 卡首屏 JS ≤430,000 B。
 - 不要在核心 crate 里加 Node 工具链。
 - 生成物有 diff 就提交，别只改 Rust 不改 TS。
 

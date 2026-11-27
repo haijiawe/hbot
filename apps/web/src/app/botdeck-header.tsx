@@ -15,7 +15,7 @@ import { useRunStore } from '../stores/run-store'
 import { useWorkspaceStore } from '../stores/workspace-store'
 
 const HUB_TITLES: Record<HubPage, { title: string; sub: string }> = {
-  overview: { title: '启动台', sub: '运行概览 · 主集群' },
+  overview: { title: '启动台', sub: '运行概览 · 当前项目' },
   bots: { title: 'Bot 实例', sub: '启停与平台' },
   inspection: { title: '巡检告警', sub: '运行健康' },
   logs: { title: '运行日志', sub: '实时输出' },
@@ -100,7 +100,7 @@ export function BotDeckHeader({
         <div>
           <div className="bd-header__crumbs">
             {view === 'hub' ? (
-              <span>主集群</span>
+              <span>当前项目</span>
             ) : (
               <button type="button" onClick={onStudioHome}>
                 Bot 工坊

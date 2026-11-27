@@ -122,14 +122,14 @@ pub(crate) fn apply(conn: &mut Connection, applied_at: i64) -> Result<u32> {
                 supported,
             });
         }
-        if let Some(migration) = MIGRATIONS.iter().find(|m| m.version == *version) {
-            if recorded != migration.name {
-                return Err(StoreError::MigrationMismatch {
-                    version: *version,
-                    name: migration.name,
-                    recorded: recorded.clone(),
-                });
-            }
+        if let Some(migration) = MIGRATIONS.iter().find(|m| m.version == *version)
+            && recorded != migration.name
+        {
+            return Err(StoreError::MigrationMismatch {
+                version: *version,
+                name: migration.name,
+                recorded: recorded.clone(),
+            });
         }
     }
 

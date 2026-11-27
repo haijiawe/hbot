@@ -285,10 +285,10 @@ pub fn strip_at_mentions(text: &str) -> String {
             Some(end) => {
                 out.push_str(&text[copied..start]);
                 let mut next = end;
-                if let Some(ch) = text[next..].chars().next() {
-                    if ch.is_whitespace() {
-                        next += ch.len_utf8();
-                    }
+                if let Some(ch) = text[next..].chars().next()
+                    && ch.is_whitespace()
+                {
+                    next += ch.len_utf8();
                 }
                 copied = next;
                 cursor = next;

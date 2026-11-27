@@ -496,20 +496,20 @@ fn redact_hex_runs(text: &str) -> String {
                 Some((start, len)) => Some((start, len + 1)),
                 None => Some((index, 1)),
             };
-        } else if let Some((start, len)) = run.take() {
-            if len >= MIN_SECRET_HEX_CHARS {
-                out.push_str(&text[copied..start]);
-                out.push_str(REDACTED);
-                copied = start + len;
-            }
-        }
-    }
-    if let Some((start, len)) = run {
-        if len >= MIN_SECRET_HEX_CHARS {
+        } else if let Some((start, len)) = run.take()
+            && len >= MIN_SECRET_HEX_CHARS
+        {
             out.push_str(&text[copied..start]);
             out.push_str(REDACTED);
             copied = start + len;
         }
+    }
+    if let Some((start, len)) = run
+        && len >= MIN_SECRET_HEX_CHARS
+    {
+        out.push_str(&text[copied..start]);
+        out.push_str(REDACTED);
+        copied = start + len;
     }
     out.push_str(&text[copied..]);
     out

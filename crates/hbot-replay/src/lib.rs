@@ -449,17 +449,17 @@ fn collect(
         })?;
     // 归属校验：库里的项目行按路径登记，路径写法可能带不带尾部分隔符、是不是 canonical
     // 都不一定，所以两种写法都试；都查不到就不拦（老库里可能压根没登记项目行）。
-    if let Some(project) = find_project_row(store, project_dir) {
-        if project.id != bot.project_id {
-            return Err(format!(
-                "bot {} 属于别的项目，不给 {} 回放：它的 project_id 是 {}，而这个项目行的 id 是 {}（{}）",
-                options.bot,
-                project_dir.display(),
-                bot.project_id,
-                project.id,
-                project.path,
-            ));
-        }
+    if let Some(project) = find_project_row(store, project_dir)
+        && project.id != bot.project_id
+    {
+        return Err(format!(
+            "bot {} 属于别的项目，不给 {} 回放：它的 project_id 是 {}，而这个项目行的 id 是 {}（{}）",
+            options.bot,
+            project_dir.display(),
+            bot.project_id,
+            project.id,
+            project.path,
+        ));
     }
 
     let rows = select_inbound(store, &bot_id, options, database)?;
@@ -692,11 +692,11 @@ fn longest_increasing_subsequence(values: &[usize]) -> Vec<usize> {
 
 /// 把这一批 payload 存成 fixture：**JSON 数组**，pretty 打印，结尾换行。
 fn write_fixture(path: &Path, payloads: &[&Value]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("建 fixture 目录失败（{}）：{error}", parent.display()))?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("建 fixture 目录失败（{}）：{error}", parent.display()))?;
     }
     let mut text = serde_json::to_string_pretty(payloads)
         .map_err(|error| format!("序列化 fixture 失败：{error}"))?;

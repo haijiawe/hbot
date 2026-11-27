@@ -750,6 +750,8 @@ device.settings    { settings }                      // 宿主设置被改写/�
 - 桌面 Tauri IPC：仅应用 WebView 可调用；不监听端口。
 - 后台 WS：绑定 `127.0.0.1`；首帧 `auth`（token，5s 超时）；Origin 白名单；帧上限 1 MiB；每连接 32 in-flight。
 - token 只经环境变量/启动参数传给子进程的**安全方式**（桌面不需要）；不写日志、不进 localStorage。
+- **token 的授权语义是「本机操作者全权」，不是多用户凭据**：一个 token 可以调文件、命令、设备、Agent 的全部命令，没有命令级 scope；多人共用必须一人一个 runtime。
+- `--allow-remote` 只在**前置反向代理终结 TLS** 时使用；本进程不提供 TLS，直接暴露等于把 token 明文发出去（启动时会打 warn）。
 
 ### 9.4 错误码（唯一真源）
 
@@ -1007,6 +1009,7 @@ device.settings    { settings }                      // 宿主设置被改写/�
 
 - **桌面宿主**：`hbot-desktop`（Tauri 2 壳）。壳里只有窗口 / 托盘 / 单实例 / 偏好 / 崩溃文件 / `ProjectSupervisor`；不打开业务库、不构造 `AppState`。项目命令经 active 项目 WS 转发。
 - **项目 runtime**：`hbot serve --project <root>`（`crates/hbot-cli`）—— 每个项目一个进程，各自打开 `<root>/.hbot/hbot.db`；打印 ready JSON 到 stdout；停止走 Ctrl-C / `SIGTERM` / `<root>/.hbot/desktop.stop` 三选一。桌面与 CLI 是两条独立入口，但桌面拉起的 runtime 就是同一个 `hbot serve`。
+- **单项目绑定**：带 `--project` 启动的 runtime 在 `open_project` 之后调 `AppState::bind_project`，此后 `project_open` 换成其它目录返回 `-32003`。原因：`store` 在 `AppState::open` 时已固定指向该项目的 `.hbot/hbot.db`，换 workspace 不换库会让两个项目的数据混进第一个项目的库（audit A-01 实测）。桌面壳不绑定 —— 切项目时它拉起新的 runtime。
 - **单实例**：桌面壳用 `tauri-plugin-single-instance` 的命名互斥量 `{identifier}-sim`。第二次启动在**插件 `setup` 阶段**就把 argv 交给已运行实例并 `exit(0)`，此时窗口还没创建、`ProjectSupervisor` 还没拉起任何项目进程 —— 所以不会出现「两个宿主」或「两个 WebView」。同一个项目被两个宿主同时打开仍由项目 runtime 的锁/端口与后续设计约束处理，不能靠单实例代替。
 
 ### 17.2 关闭语义

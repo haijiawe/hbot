@@ -10,8 +10,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { AgentPanel } from '../features/agent/agent-panel'
-import { CommandPalette, type PaletteMode } from '../features/command-palette/command-palette'
-import { ProjectDialog } from '../features/command-palette/project-dialog'
+import type { PaletteMode } from '../features/command-palette/command-palette'
 import { openSearch } from '../features/search/open-search'
 import type { StudioPage, StudioSurface } from '../features/studio/studio-pages'
 import type { HubPage } from '../features/hub/hub-pages'
@@ -47,6 +46,18 @@ const StudioProjectPage = lazy(() =>
 )
 const CodeWorkspace = lazy(() =>
   import('../features/studio/code-workspace').then((module) => ({ default: module.CodeWorkspace })),
+)
+// 命令面板与项目对话框是覆盖层，不进首屏：它们只在快捷键/按钮触发后挂载，
+// 也是 `project-dialog` 里那套焦点陷阱与目录浏览的主要体积（audit C-01）。
+const CommandPalette = lazy(() =>
+  import('../features/command-palette/command-palette').then((module) => ({
+    default: module.CommandPalette,
+  })),
+)
+const ProjectDialog = lazy(() =>
+  import('../features/command-palette/project-dialog').then((module) => ({
+    default: module.ProjectDialog,
+  })),
 )
 
 function initialView(): ShellView {
@@ -355,8 +366,12 @@ export function BotDeckShell() {
         <ErrorBoundary name="主工作区">
           <Suspense
             fallback={
-              <div className="bd-page" role="status">
-                <div className="bd-card bd-card--center">正在加载视图…</div>
+              <div className="bd-page" role="status" aria-live="polite">
+                <div className="bd-card bd-card--center">
+                  {view === 'code'
+                    ? '正在加载编辑器（首次打开需要载入 Monaco 组件）…'
+                    : '正在加载视图…'}
+                </div>
               </div>
             }
           >
@@ -398,9 +413,19 @@ export function BotDeckShell() {
       <BotDeckStatusBar view={view} studioPage={studioPage} notice={notice} />
 
       {paletteMode !== null ? (
-        <CommandPalette mode={paletteMode} onClose={() => setPaletteMode(null)} onNotice={notify} />
+        <Suspense fallback={null}>
+          <CommandPalette
+            mode={paletteMode}
+            onClose={() => setPaletteMode(null)}
+            onNotice={notify}
+          />
+        </Suspense>
       ) : null}
-      {projectDialog !== null ? <ProjectDialog onNotice={notify} /> : null}
+      {projectDialog !== null ? (
+        <Suspense fallback={null}>
+          <ProjectDialog onNotice={notify} />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

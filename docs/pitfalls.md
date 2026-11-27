@@ -1349,3 +1349,24 @@ Windows Update 替换 `ntdll` / `kernel32` / `cmd.exe` 后挂起重启；但
 暴露 `node_program()`，只有插件 `node` 传输能拿到；`PluginTool` / `call_tool` 走
 这条独立授权，`run_command` 仍只看 `allowed_programs()`。回归测试
 `plugin_node_is_a_separate_grant_from_the_shell_allowlist` 钉住“两列表不相交”。
+
+## 178. `hbot serve --project` 之后必须 `bind_project`：否则 `project_open` 会串库
+
+`AppState::open` 把 `store` 固定成 `<data_dir>/hbot.db`，而 serve 的 `data_dir` 来自
+`--project` 的 `.hbot/`。`open_project` 只换 `workspace`，不换 store —— 于是同一个
+runtime 被 `project_open` 切到 p2 后，`bot_create` 写进 p2 的 `bots.json`，但
+`bot_start`/`bot_inject` 的 bots 行、conversation、outbound 全落进 **p1 的库**。
+这不会报错，只会在重开 p2 时发现历史是空的（audit A-01 实测）。
+
+`hbot-cli/src/serve.rs` 在 `open_project` 之后调 `state.bind_project(root)`；
+`open_project` 对其它路径返回 `-32003`。桌面壳不绑定（切项目起新 runtime）。
+回归测试 `crates/hbot-rpc/tests/project_binding.rs`。
+
+## 179. 首屏静态 import 一个次级页，会把整个 chunk 拖进入口
+
+`hub-pages.tsx` 为了「运行日志 / 角色库 / Bot 详情」三个页面静态 import 了
+`run-log`、`studio-pages`、`bot-detail`，首屏 JS 从 427 涨到 510 kB；`studio-pages`
+还会连带整个工坊。改 `lazy(() => import(...))` + `<Suspense>` 后回到 427.8 kB。
+
+判据：`apps/web/scripts/check-budget.mjs` 卡 430,000 B（`pnpm -C apps/web check` 末尾跑）。
+只改 CSS 或加小页面时先跑一次 build 看 chunk，不要凭感觉。

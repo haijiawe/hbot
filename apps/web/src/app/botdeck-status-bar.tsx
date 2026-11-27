@@ -47,7 +47,7 @@ export function BotDeckStatusBar({ view, studioPage, notice }: BotDeckStatusBarP
         ? '未打开文件'
         : `${basename(activePath)}${activeTab?.dirty ? ' ●' : ''}`
       : view === 'hub'
-        ? `主集群 · ${botCount} 个 Bot`
+        ? `Bot 实例 · ${botCount} 个`
         : `${rootName || '当前项目'} · ${view === 'studio' ? STUDIO_LABEL[studioPage] : view === 'project' ? '工坊项目' : '代码编辑'}`
 
   return (

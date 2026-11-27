@@ -143,10 +143,10 @@ pub fn assert_no_path_leak(text: &str, root: &Path) {
         push_path_forms(&mut forms, &canonical);
     }
     // 叶子名是唯一且与短名/长名无关的：它只可能出现在路径里，不可能出现在相对路径中。
-    if let Some(name) = root.file_name().and_then(|name| name.to_str()) {
-        if name.len() >= 8 {
-            forms.push(name.to_owned());
-        }
+    if let Some(name) = root.file_name().and_then(|name| name.to_str())
+        && name.len() >= 8
+    {
+        forms.push(name.to_owned());
     }
     for form in forms {
         if form.is_empty() {
@@ -172,10 +172,10 @@ fn push_path_forms(forms: &mut Vec<String>, path: &Path) {
     }
     forms.push(display.clone());
     forms.push(display.replace('\\', "/"));
-    if let Some(raw) = path.to_str() {
-        if !raw.starts_with(r"\\?\") {
-            forms.push(format!(r"\\?\{raw}"));
-        }
+    if let Some(raw) = path.to_str()
+        && !raw.starts_with(r"\\?\")
+    {
+        forms.push(format!(r"\\?\{raw}"));
     }
 }
 

@@ -889,10 +889,10 @@ impl Visit for ModuleGate<'_> {
     }
 
     fn visit_new_expr(&mut self, node: &NewExpr) {
-        if let Expr::Ident(ident) = &*node.callee {
-            if ident.sym.as_str() == "Function" {
-                self.report(node.span, "new Function()".to_owned());
-            }
+        if let Expr::Ident(ident) = &*node.callee
+            && ident.sym.as_str() == "Function"
+        {
+            self.report(node.span, "new Function()".to_owned());
         }
         node.visit_children_with(self);
     }

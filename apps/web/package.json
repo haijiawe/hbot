@@ -9,8 +9,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "check:no-any": "node scripts/check-ipc-no-any.mjs",
+    "check:budget": "node scripts/check-budget.mjs",
     "test": "vitest run",
-    "check": "tsc --noEmit && node scripts/check-ipc-no-any.mjs && vitest run && vite build"
+    "check": "tsc --noEmit && node scripts/check-ipc-no-any.mjs && vitest run && vite build && node scripts/check-budget.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
