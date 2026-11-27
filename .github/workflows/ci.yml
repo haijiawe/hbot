@@ -80,6 +80,11 @@ jobs:
       - name: frontendDist placeholder
         shell: bash
         run: mkdir -p apps/web/dist
+      # `cargo clippy/test --workspace` 会编译 hbot-desktop；它要求 externalBin
+      # 指向的 sidecar 必须存在，而 binaries/ 被 .gitignore 忽略、干净检出里没有。
+      - name: build runtime sidecar
+        shell: bash
+        run: node scripts/build-sidecar.mjs
       - name: fmt
         if: matrix.os == 'ubuntu-latest'
         run: cargo fmt --all --check
