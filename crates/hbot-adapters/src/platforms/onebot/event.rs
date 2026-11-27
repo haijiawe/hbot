@@ -230,11 +230,6 @@ impl OneBotEvent {
     pub fn reply_to(&self) -> Option<String> {
         self.message.as_ref().and_then(MessagePayload::reply_to)
     }
-
-    /// 平台事件时间（Unix 秒），缺失为 `None`。
-    pub fn event_time_seconds(&self) -> Option<i64> {
-        self.time
-    }
 }
 
 /// 容错读取整数：接受数字、字符串（可带空白）、以及 `1.0` 这种浮点写法。

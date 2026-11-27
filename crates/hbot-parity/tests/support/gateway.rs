@@ -269,10 +269,10 @@ impl Gateway {
     async fn wait_for(&self, timeout: Duration, previous: u32) -> Result<u32, String> {
         let deadline = Instant::now() + timeout;
         loop {
-            if let Some(generation) = self.stable_generation() {
-                if generation > previous {
-                    return Ok(generation);
-                }
+            if let Some(generation) = self.stable_generation()
+                && generation > previous
+            {
+                return Ok(generation);
             }
             if Instant::now() >= deadline {
                 return Err(format!(

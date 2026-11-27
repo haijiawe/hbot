@@ -368,10 +368,10 @@ mod imp {
     /// 注意：这是**配置**目录（自启项的家），与 `hbot_core::data_dir()` 的数据目录
     /// （SQLite/日志）不是一回事。
     fn autostart_dir() -> io::Result<PathBuf> {
-        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-            if !xdg.is_empty() {
-                return Ok(PathBuf::from(xdg));
-            }
+        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME")
+            && !xdg.is_empty()
+        {
+            return Ok(PathBuf::from(xdg));
         }
         let home = std::env::var_os("HOME")
             .filter(|home| !home.is_empty())

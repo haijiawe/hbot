@@ -50,6 +50,8 @@ use crate::landlock::{self, LandlockAbi};
 // 手写的 libc 符号（只声明本文件用到的，够用就好）
 // ---------------------------------------------------------------------------
 
+// SAFETY: 以下声明与 Linux libc / 内核系统调用 ABI 一致（参数与返回类型取自 libc）；
+// Landlock 没有 C 包装函数，只能按 `syscall` 的原型声明，调用点负责传入合法常量与指针。
 unsafe extern "C" {
     /// 通用系统调用入口。Landlock 没有 C 包装函数，只能走这个。
     fn syscall(number: c_long, ...) -> c_long;
@@ -143,6 +145,7 @@ impl WriteConfinement {
         // `handled` 是"内核要检查哪些写位"（与放行无关），`granted` 是"放行哪些"。
         // 两者在 workspace-write 档恰好相等，但对只读档就不等了 —— 别合并成一个变量。
         let ruleset = create_ruleset(plan.handled())?;
+        // SAFETY: getuid 无参数、无副作用，永远安全。
         let own_uid = unsafe { getuid() };
         for rule in plan.rules() {
             // 缓存目录是我们自己建的、又在 tmp 这种世界可写的地方，必须核对属主：

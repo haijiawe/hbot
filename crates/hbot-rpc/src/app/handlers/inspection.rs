@@ -11,7 +11,7 @@ use std::sync::Arc;
 use hbot_core::{BotId, HbotError, ProjectId, Timestamp};
 use hbot_store::{InspectionAlertState, Store};
 
-use crate::app::commands::bots::{collect_summaries, runtime_for_summary};
+use crate::app::handlers::bots::{collect_summaries, runtime_for_summary};
 use crate::app::{AppState, store_failed};
 use crate::dto::{
     Command, InspectionAlertAction, InspectionAlertPhase, InspectionBotView, InspectionSnapshot,
@@ -33,7 +33,7 @@ pub async fn handle(state: &AppState, command: Command) -> Response {
             action,
             silence_minutes,
         } => inspection_alert_set(state, bot_id, action, silence_minutes).await,
-        other => crate::app::commands::failed(HbotError::internal(format!(
+        other => crate::app::handlers::failed(HbotError::internal(format!(
             "inspection 命令层收到不认识的命令：{other:?}"
         ))),
     }
@@ -42,13 +42,13 @@ pub async fn handle(state: &AppState, command: Command) -> Response {
 async fn inspection_snapshot(state: &AppState) -> Response {
     let summaries = match collect_summaries(state).await {
         Ok(summaries) => summaries,
-        Err(error) => return crate::app::commands::failed(error),
+        Err(error) => return crate::app::handlers::failed(error),
     };
 
     let store = Arc::clone(state.store());
     let project_id = match project_id_for_state(state).await {
         Ok(project_id) => project_id,
-        Err(error) => return crate::app::commands::failed(error),
+        Err(error) => return crate::app::handlers::failed(error),
     };
 
     let bot_ids: Vec<BotId> = summaries.iter().map(|summary| summary.bot_id).collect();
@@ -90,7 +90,7 @@ async fn inspection_snapshot(state: &AppState) -> Response {
         .await
     {
         Ok(result) => result,
-        Err(error) => return crate::app::commands::failed(error),
+        Err(error) => return crate::app::handlers::failed(error),
     };
 
     let now = state.clock().now();
@@ -154,7 +154,7 @@ async fn inspection_snapshot(state: &AppState) -> Response {
 
     match serde_json::to_value(snapshot) {
         Ok(value) => Response::with_data(value),
-        Err(error) => crate::app::commands::failed(HbotError::internal(format!(
+        Err(error) => crate::app::handlers::failed(HbotError::internal(format!(
             "inspection_snapshot 序列化失败：{error}"
         ))),
     }
@@ -168,10 +168,10 @@ async fn inspection_alert_set(
 ) -> Response {
     let summaries = match collect_summaries(state).await {
         Ok(summaries) => summaries,
-        Err(error) => return crate::app::commands::failed(error),
+        Err(error) => return crate::app::handlers::failed(error),
     };
     if !summaries.iter().any(|summary| summary.bot_id == bot_id) {
-        return crate::app::commands::failed(HbotError::not_found(
+        return crate::app::handlers::failed(HbotError::not_found(
             "当前项目里的 bot",
             bot_id.to_string(),
         ));
@@ -179,11 +179,11 @@ async fn inspection_alert_set(
     let project_id = match project_id_for_state(state).await {
         Ok(Some(project_id)) => project_id,
         Ok(None) => {
-            return crate::app::commands::failed(HbotError::invalid(
+            return crate::app::handlers::failed(HbotError::invalid(
                 "当前项目还没有登记行：先启动一次 Bot，再处置告警",
             ));
         }
-        Err(error) => return crate::app::commands::failed(error),
+        Err(error) => return crate::app::handlers::failed(error),
     };
 
     let now = state.clock().now().unix_millis();
@@ -205,7 +205,7 @@ async fn inspection_alert_set(
                 silenced_until: None,
                 updated_at: now,
             }),
-        Err(error) => return crate::app::commands::failed(error),
+        Err(error) => return crate::app::handlers::failed(error),
     };
 
     let state_row = match action {
@@ -218,12 +218,12 @@ async fn inspection_alert_set(
             let minutes = match silence_minutes {
                 Some(minutes) if (1..=MAX_SILENCE_MINUTES).contains(&minutes) => minutes,
                 Some(minutes) => {
-                    return crate::app::commands::failed(HbotError::invalid(format!(
+                    return crate::app::handlers::failed(HbotError::invalid(format!(
                         "silenceMinutes={minutes} 超出范围（1–{MAX_SILENCE_MINUTES}）"
                     )));
                 }
                 None => {
-                    return crate::app::commands::failed(HbotError::invalid(
+                    return crate::app::handlers::failed(HbotError::invalid(
                         "action=silence 时必须给 silenceMinutes（1–1440）",
                     ));
                 }
@@ -251,8 +251,8 @@ async fn inspection_alert_set(
         })
         .await
     {
-        Ok(()) => crate::app::commands::done(),
-        Err(error) => crate::app::commands::failed(error),
+        Ok(()) => crate::app::handlers::done(),
+        Err(error) => crate::app::handlers::failed(error),
     }
 }
 

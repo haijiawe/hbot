@@ -143,10 +143,10 @@ pub fn assert_no_path_leak(text: &str, root: &Path) {
         push_path_forms(&mut forms, &canonical);
     }
     // 叶子名是唯一且与短名/长名无关的：它只可能出现在路径里，不可能出现在相对路径中。
-    if let Some(name) = root.file_name().and_then(|name| name.to_str()) {
-        if name.len() >= 8 {
-            forms.push(name.to_owned());
-        }
+    if let Some(name) = root.file_name().and_then(|name| name.to_str())
+        && name.len() >= 8
+    {
+        forms.push(name.to_owned());
     }
     for form in forms {
         if form.is_empty() {
@@ -172,10 +172,10 @@ fn push_path_forms(forms: &mut Vec<String>, path: &Path) {
     }
     forms.push(display.clone());
     forms.push(display.replace('\\', "/"));
-    if let Some(raw) = path.to_str() {
-        if !raw.starts_with(r"\\?\") {
-            forms.push(format!(r"\\?\{raw}"));
-        }
+    if let Some(raw) = path.to_str()
+        && !raw.starts_with(r"\\?\")
+    {
+        forms.push(format!(r"\\?\{raw}"));
     }
 }
 
@@ -192,6 +192,8 @@ pub fn process_exists(pid: u32) -> bool {
     const SYNCHRONIZE: u32 = 0x0010_0000;
     const WAIT_TIMEOUT: u32 = 0x0000_0102;
 
+    // SAFETY: 这些声明与 kernel32 的进程查询 API 一致（名称、参数、返回类型均取自
+    // Windows SDK）；调用方只在 Windows 上使用，并对返回句柄做配对关闭。
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> *mut c_void;

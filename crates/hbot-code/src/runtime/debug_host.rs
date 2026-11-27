@@ -515,17 +515,17 @@ impl DebugRuntime {
         // logpoint, which prints regardless of the condition's verdict.
         let mut hit_condition: Option<String> = None;
         let mut hit = breakpoint;
-        if step.is_none() {
-            if let Some(condition) = condition.as_deref() {
-                let key = format!("{path}:{line}");
-                match self.evaluate_condition(ctx, &key, condition, locals.clone()) {
-                    ConditionOutcome::True => hit_condition = Some(condition.to_owned()),
-                    ConditionOutcome::False => hit = false,
-                    ConditionOutcome::Failed => {
-                        let detail = self.condition_error(ctx);
-                        self.note_condition_failure(&path, line, condition, &detail);
-                        hit = false;
-                    }
+        if step.is_none()
+            && let Some(condition) = condition.as_deref()
+        {
+            let key = format!("{path}:{line}");
+            match self.evaluate_condition(ctx, &key, condition, locals.clone()) {
+                ConditionOutcome::True => hit_condition = Some(condition.to_owned()),
+                ConditionOutcome::False => hit = false,
+                ConditionOutcome::Failed => {
+                    let detail = self.condition_error(ctx);
+                    self.note_condition_failure(&path, line, condition, &detail);
+                    hit = false;
                 }
             }
         }

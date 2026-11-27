@@ -93,6 +93,8 @@ pnpm -C apps/web build           # 产物能构建
 | 桌面到 IPC 首次可用 | < 1500 ms | `scripts/startup-probe.ps1`：进程启动 → web 第一次 `dispatch`（实测 1049 ms 中位 / 1425 p95）。**不要用桌面「核心可用」套 800 ms**：其中 915 ms 在 Tauri/WebView2 进入 `setup` 之前，核心只占 33 ms |
 | UI 首屏 | < 1 s | 本地构建，中端机 |
 | 初始 JS（gzip） | < 1.5 MB | 构建报告 |
+| 首屏 JS（入口 + 首屏依赖） | ≤ 400 kB raw / ≤ 130 kB gzip / 入口单块 ≤ 350 kB | `node apps/web/scripts/check-budget.mjs`（2026-11-27 实测 399,097 B / 127,113 B / 344,406 B，四条口径均达到 R-06 目标；自动回灌提示拆成 `auto-repair` 懒加载 chunk，新增 0.43 kB；跳转定义只进 editor lazy chunk）。浏览器 mock 改为首次 `dispatch` 时动态加载，桌面端不进入首屏 |
+| 首屏 CSS | ≤ 60 kB | 同上（2026-11-27 实测 58,374 B，达到 R-06 目标）。页面样式按功能段拆到 `hub-pages.css` / `settings.css` / `debug.css` / `tryrun.css` / `replay.css` / `command-palette.css`，随懒加载入口加载 |
 | 入站 → 入队 p95 | < 10 ms | 注入 10k 条 |
 | handler p95（本地无网络） | < 20 ms | 固定脚本 |
 | 本地回复 p95 | < 50 ms | 端到端（mock 平台） |
@@ -119,18 +121,19 @@ pnpm -C apps/web build           # 产物能构建
 
 ## 5. CI
 
-**与实际 `.github/workflows/ci.yml` 对齐（2026-11-16 核对）**。下面这张表替换了原先那份"计划中"的 job 清单（`check`/`test-windows`/`e2e`/`perf`/`audit` 五个 job 从未存在过，是设计稿遗留，留着会让人以为 e2e 已经在跑）。
+**与实际 `.github/workflows/ci.yml` 对齐（2026-11-28 核对）**。下面这张表替换了原先那份"计划中"的 job 清单（`check`/`test-windows`/`e2e`/`perf`/`audit` 五个 job 从未存在过，是设计稿遗留，留着会让人以为 e2e 已经在跑）。
 
 | Job | 平台 | 内容 |
 |---|---|---|
 | `rust` | ubuntu-latest + windows-latest | `cargo fmt --check`（仅 ubuntu）/ `cargo clippy --workspace --all-targets -D warnings` / `cargo test --workspace --all-targets` |
 | `web` | ubuntu-latest | `pnpm install --frozen-lockfile && pnpm run check`（`apps/web/package.json` 不存在时跳过） |
 | `gates` | ubuntu-latest | `cargo run -q -p xtask -- deps`（依赖方向）+ 禁止 `crates/**` 出现 `Command::new("node")`/`npx`/`npm` |
-| `bundle-windows` | windows-latest | 真出 NSIS + `scripts/smoke-nsis-install.ps1 -SkipWindowCheck` + 体积/哈希 |
-| `bundle-macos` | macos-13（**默认不跑，手动触发**） | 真出 dmg（未签名未公证）+ 体积/哈希 |
-| `bundle-linux` | ubuntu-latest | **只**做 web build + Tauri 配置闸门；**不**出 deb/appimage（见下） |
+| `desktop-verify` | windows-latest（PR / 手动） | 前端 dist + `scripts/build-sidecar.mjs` + debug 构建 + `scripts/verify-desktop.ps1 -Headless`（autostart / crash-report / single-instance；托盘两条要可见桌面，不跑） |
+| `bundle-windows` | windows-latest | sidecar + 真出 NSIS + `scripts/smoke-nsis-install.ps1 -SkipWindowCheck` + 体积/哈希 |
+| `bundle-macos` | macos-13（**默认不跑，手动触发**） | sidecar + 真出 dmg（未签名未公证）+ 体积/哈希 |
+| `bundle-linux` | ubuntu-latest | **只**做 web build + Linux sidecar + Tauri 配置闸门；**不**出 deb/appimage（见下） |
 
-**`rust` job 必须装 Linux 系统依赖**：Tauri 在 Linux 上**编译期**就要 `webkit2gtk-4.1`/`gtk3`/`soup3` 的 dev 包（build script 走 pkg-config），而 `--workspace` 会把 `crates/hbot-desktop` 一起编进来。缺这一步时 ubuntu job 在 `webkit2gtk-sys` 处红 —— 这是首次 push 就会踩到的，不是偶发。已装：`libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev patchelf`。
+**`rust` job 必须装 Linux 系统依赖**：Tauri 在 Linux 上**编译期**就要 `webkit2gtk-4.1`/`gtk3`/`soup3` 的 dev 包（build script 走 pkg-config），而 `--workspace` 会把 `crates/hbot-desktop` 一起编进来。缺这一步时 ubuntu job 在 `webkit2gtk-sys` 处红 —— 这是首次 push 就会踩到的，不是偶发。已装：`libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev patchelf`。`rust` job 在 clippy/test 前也会跑 `scripts/build-sidecar.mjs`：`crates/hbot-desktop` 的 build script 要求 `externalBin` 指向的 sidecar 存在，而 `crates/hbot-desktop/binaries/` 被 `.gitignore` 忽略，干净检出里没有。
 
 **`bundle-linux` 为什么不出 deb/appimage**：这条路径从未在 Linux 宿主上实测过；与其在 CI 里塞一条没验证过的打包步骤（红了不知道是代码问题还是打包配置问题），不如先留在 `docs/spikes/S5-packaging.md` §9 的「未验证」清单里。现在系统依赖清单已经明确（同上），要开只需在 `bundle-linux` 加同一段 apt + `cargo tauri build --bundles deb,appimage`。
 
@@ -153,7 +156,8 @@ pnpm -C apps/web build           # 产物能构建
 | CI `rust` 的 `fmt` / `clippy` 两平台 | ✅ runner 上通过 | run `44730056833`：`rust (ubuntu-latest)` 的 `fmt` 与 `clippy`、`rust (windows-latest)` 的 `clippy` 都是 success。此前红过的两处（`clippy::result_large_err`、Linux-only `unused import`）已修，见 `docs/pitfalls.md` 坑 115 |
 | CI `rust` 的 `test` 步 | ✅ **两平台全绿且复验通过**（run `44730056833`，head `b9dc9ba`：`rust (ubuntu-latest)` 的 job id `136267205342`，与 `rust (windows-latest)` 的 `test` 都是 success；run `44735231807`，head `d0662e4`、run `44738414777`，head `9648800` 与 run `44756454957`，head `9a035b8` 再次两平台全绿）。这一路共抓出 10 处红点 | ① ubuntu：runner 磁盘耗尽（`signal 7 [Bus error]` + `Free space left: 19 MB`），已加腾磁盘步 + `CARGO_PROFILE_DEV_DEBUG=0`（坑 118）；② windows：设置 watcher 的 mtime 盲点（坑 117），判据已改成比文件字节；③ ubuntu：Linux 的 `RLIMIT_CPU` 软硬上限相等 → `SIGXCPU` 永不出现（坑 119，已确认 `cpu_limit_terminates_a_busy_loop ... ok`）；④ run `44697883029`（head `3e61746`）抓到两条**测试自身的平台/时序假设**：`hbot-device/tests/api.rs` 把 Windows 的能力当跨平台契约（坑 120）、`hbot-bot/tests/runtime.rs` 只等「执行完」不等「落库完」（坑 121）；⑤ run `44700956651`（head `75d73cc`，此时 windows 已 success）抓到 `hbot-redteam/tests/a_path_escape.rs` 的四条 Windows 语义用例没按平台门控（坑 122），改后本地 20 passed；⑥ run `44713015747`（head `5a91c94`）抓到两处：`b_command_injection.rs` 把 `cmd` 写死成被测程序（坑 123）、窗口 OCR 夹具 1121 宽超过 runner 的 1024 虚拟屏导致右边被裁（坑 124）；⑦ run `44717160170`（head `f2edad5`，此时 **windows 已 success**）抓到 `hbot-workspace` 的 `create_dir("a.txt/sub")`：POSIX 返回 `ENOTDIR`、Windows 返回 `NotFound`，同一个语义错误走两个分支，`io_error` 的兜底把「用户输入错」变成 `Internal`（坑 125，已给 `NotADirectory` 加 `Invalid` 分支 + 单测）；⑧ run `44721680378`（head `2c5edfa`，此时 **windows 已 success**）抓到 `hbot-rpc/tests/hot_reload_e2e.rs` 的「时间下界」断言前提被 `bot_start` 自己那次 `stat` 满足掉（坑 126，改成预热前 `sleep(TTL + 250ms)`，断言口径不变）；⑨ 同一个 run 的 windows 侧抓到 `hbot-device/src/windows.rs` 的 `win32_probe` 断言绝对值 `count() == 0`，而它是进程级计数器、被并行的 `virtual_key_of` 抬到 6（坑 127，改成比增量 + 把 `bump()` 挪到真发 Win32 调用的那一行）；⑩ run `44727059044`（head `8305048`，此时 **windows 已 success**）抓到 `hbot-bot/tests/runtime.rs` 的 `outbound_is_persisted_then_retried_until_sent`：`wait_until` 只等假适配器「发出去了」，而 `snapshot().outbox.sent` 是 outbox 在 `mark_outbound_sent` 落库**之后**才 `fetch_add` 的，于是断言读到 `left: 0`（坑 128，等待条件补成「已投递 **且** 已记账」） |
 | CI `bundle (windows, nsis)` | ✅ runner 上通过 | run `44730056833` 与 `44735231807` 都 success（含 NSIS 静默安装 → 启动 → 卸载 smoke 与体积/哈希） |
-| CI `bundle (macos, dmg)` | ❌ 未验（这台账号没有 macOS runner 容量） | 2026-11-21 仓库 public 后第一次读到真正原因（`check-runs/<job_id>/annotations`）：`The configuration 'macos-14-arm64-us-default' is not supported`。换成 `macos-13` 后不再被判「不支持」，但 job 排队 35 分钟等不到 runner（`runner_name` 一直为空），所以默认改成手动触发：`workflow_dispatch`，或在仓库 Actions Variables 里设 `ENABLE_MACOS_BUNDLE=true`。默认 push 时该 job 是 `skipped`，不再拖住整轮 CI。**`skipped` 是"没跑"，不是"通过"** —— 报告里区分清楚，也刻意没用 `continue-on-error` |
+| CI `desktop-verify` | ✅ runner 上通过（2026-11-28） | run `46064362159`（head `69feace`）的 job `140726062218`：`build runtime sidecar` / `build desktop (debug)` / `desktop verify (headless)` 全 success，`autostart` / `crash-report` / `single-instance` 三条全 PASS；整轮 run 结论 `success`。托盘两条仍需可见桌面，只在本机/PR 附件里验 |
+| CI `bundle (macos, dmg)` | ❌ 未验（这台账号没有 macOS runner 容量） | 2026-11-21 仓库 public 后第一次读到真正原因（`check-runs/<job_id>/annotations`）：`The configuration 'macos-14-arm64-us-default' is not supported`。换成 `macos-13` 后不再被判「不支持」，但 job 排队 35 分钟等不到 runner（`runner_name` 一直为空），所以默认改成手动触发：`workflow_dispatch` + `ENABLE_MACOS_BUNDLE=true`（2026-11-28 起仅 `workflow_dispatch` 不再触发，避免手动跑主 CI 时排一条永远等不到的 mac job）。默认 push 时该 job 是 `skipped`，不再拖住整轮 CI。**`skipped` 是"没跑"，不是"通过"** —— 报告里区分清楚，也刻意没用 `continue-on-error` |
 | 长时稳定性（手动，2 h） | ✅ 本地实跑通过 | `pwsh -File scripts/soak-serve.ps1 -Minutes 120`：九条判据全 PASS —— 内存斜率 0.17 MB/10 min、峰值 7.2 MB、延迟 p95 41 ms / max 136 ms、回复 1438/1438、error 行 0、db 增长 1.6 MB、WAL 峰值 4.0 MB、强杀后 10 ms 消失。同一脚本 5 分钟预热轮也全过（p95 24 ms、60/60）。详见 `docs/spikes/S15-soak.md`；首轮红的三条（回复率 0/30、p95/max 无样本）根因是 `hbot serve` 缺事件桥，已修（commit `5082afc`） |
 | Linux target 编译（`hbot-core`/`hbot-command`/`hbot-workspace`/`hbot-parity`） | ✅ 交叉 `cargo check` 通过 | 直接验证了 `confinement_linux.rs`（libc/Landlock）与 `paths.rs`（XDG）确实能编 |
 | Linux target 编译（其余 crate） | ✅ 由 CI 覆盖 | `rust (ubuntu-latest)` 在真 Linux runner 上编全 workspace（本地仍做不到：`ring`/`psm` 需要目标平台 C 工具链） |

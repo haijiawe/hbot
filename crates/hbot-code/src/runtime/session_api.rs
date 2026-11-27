@@ -173,61 +173,62 @@ fn parse_prompt<'js>(
     hbot_core::bot_session::validate_prompt(&prompt).map_err(|error| error.to_string())?;
 
     let mut spec = WaitSpec::new(key, prompt);
-    if let Some(options) = options {
-        if !options.is_undefined() && !options.is_null() {
-            let Some(object) = options.as_object() else {
-                return Err(invalid(
-                    "session.prompt 的 options 必须是对象，例如 { scope: 'sender', timeoutMs: 60000 }",
-                ));
+    if let Some(options) = options
+        && !options.is_undefined()
+        && !options.is_null()
+    {
+        let Some(object) = options.as_object() else {
+            return Err(invalid(
+                "session.prompt 的 options 必须是对象，例如 { scope: 'sender', timeoutMs: 60000 }",
+            ));
+        };
+        if let Some(value) = object
+            .get::<_, Option<Value<'js>>>("scope")
+            .map_err(js_message)?
+            && !value.is_undefined()
+            && !value.is_null()
+        {
+            let text = text_of(&value, "session.prompt 的 scope")?;
+            spec.scope = WaitScope::parse(&text).ok_or_else(|| {
+                invalid(format!(
+                    "session.prompt 的 scope 只接受 \"sender\" 或 \"conversation\"，收到 {text:?}"
+                ))
+            })?;
+        }
+        if let Some(value) = object
+            .get::<_, Option<Value<'js>>>("timeoutMs")
+            .map_err(js_message)?
+            && !value.is_undefined()
+            && !value.is_null()
+        {
+            let Some(number) = value.as_number() else {
+                return Err(invalid("session.prompt 的 timeoutMs 必须是数字"));
             };
-            if let Some(value) = object
-                .get::<_, Option<Value<'js>>>("scope")
-                .map_err(js_message)?
-            {
-                if !value.is_undefined() && !value.is_null() {
-                    let text = text_of(&value, "session.prompt 的 scope")?;
-                    spec.scope = WaitScope::parse(&text).ok_or_else(|| {
-                        invalid(format!(
-                            "session.prompt 的 scope 只接受 \"sender\" 或 \"conversation\"，收到 {text:?}"
-                        ))
-                    })?;
-                }
-            }
-            if let Some(value) = object
-                .get::<_, Option<Value<'js>>>("timeoutMs")
-                .map_err(js_message)?
-            {
-                if !value.is_undefined() && !value.is_null() {
-                    let Some(number) = value.as_number() else {
-                        return Err(invalid("session.prompt 的 timeoutMs 必须是数字"));
-                    };
-                    // 负数 / 非整数一律拒：`as u64` 会把 -1 变成 0，那是一次静默的语义改写。
-                    let Some(millis) = clamp_timeout(number) else {
-                        return Err(invalid(format!(
-                            "session.prompt 的 timeoutMs 必须是正整数毫秒，收到 {number}"
-                        )));
-                    };
-                    spec.timeout_ms = Some(millis);
-                }
-            }
-            if let Some(value) = object
-                .get::<_, Option<Value<'js>>>("reminders")
-                .map_err(js_message)?
-            {
-                if !value.is_undefined() && !value.is_null() {
-                    let Some(number) = value.as_number() else {
-                        return Err(invalid("session.prompt 的 reminders 必须是数字"));
-                    };
-                    // 与 timeoutMs 同口径：越界报错而不是夹取，否则用户以为设了 3 次、实际只重发 1 次。
-                    let Some(reminders) = clamp_reminders(number) else {
-                        return Err(invalid(format!(
-                            "session.prompt 的 reminders 必须是 0..={} 的整数，收到 {number}",
-                            hbot_core::bot_session::MAX_WAIT_REMINDERS
-                        )));
-                    };
-                    spec.reminders = reminders;
-                }
-            }
+            // 负数 / 非整数一律拒：`as u64` 会把 -1 变成 0，那是一次静默的语义改写。
+            let Some(millis) = clamp_timeout(number) else {
+                return Err(invalid(format!(
+                    "session.prompt 的 timeoutMs 必须是正整数毫秒，收到 {number}"
+                )));
+            };
+            spec.timeout_ms = Some(millis);
+        }
+        if let Some(value) = object
+            .get::<_, Option<Value<'js>>>("reminders")
+            .map_err(js_message)?
+            && !value.is_undefined()
+            && !value.is_null()
+        {
+            let Some(number) = value.as_number() else {
+                return Err(invalid("session.prompt 的 reminders 必须是数字"));
+            };
+            // 与 timeoutMs 同口径：越界报错而不是夹取，否则用户以为设了 3 次、实际只重发 1 次。
+            let Some(reminders) = clamp_reminders(number) else {
+                return Err(invalid(format!(
+                    "session.prompt 的 reminders 必须是 0..={} 的整数，收到 {number}",
+                    hbot_core::bot_session::MAX_WAIT_REMINDERS
+                )));
+            };
+            spec.reminders = reminders;
         }
     }
     hbot_core::bot_session::validate_spec(&spec).map_err(|error| error.to_string())?;

@@ -12,6 +12,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import '../../styles/command-palette.css'
 import { pickDocs } from '../../lib/doc-list'
 import { errorMessage } from '../../lib/format'
 import { dispatch } from '../../lib/ipc'

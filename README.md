@@ -56,7 +56,8 @@ Linux：hbot serve（同一核心，本机 WS RPC，systemd）
 ```
 
 消息主链路：**适配器 → 幂等落库 → 每会话有界队列 → QuickJS handler → 持久化 outbox → 发送**。
-先落库再处理；每会话串行；重复投递只执行一次；队列满背压不丢。
+先落库再处理；每会话串行；队列满背压不丢。
+去重分两层，别混成一句：**入库层 exactly-once**（同一 `(bot_id, external_id)` 只插一行）；**执行层 at-least-once**（崩溃窗口会把同一行再执行一次，产生外部副作用请按 `ctx.messageId` 判重）。
 
 细节：[`docs/02-architecture.md`](docs/02-architecture.md)。
 
@@ -70,11 +71,11 @@ Linux：hbot serve（同一核心，本机 WS RPC，systemd）
 | 技术栈 ADR | Proposed（`0002`；转 Accepted 还差 QuickJS 长跑、真 OneBot 网关、macOS 隔离） |
 | 架构 / 目录 / 计划 / 闸门 / IDE | Draft，已按实现回填实测口径（`02`–`06`） |
 | 代码 | **已落地 M0–M2 主体 + M3/M4/M5 绝大部分 + C6 设备能力窄版（Windows）+ M7 第 1–5.5 步全部（`ctx.kv` / `ctx.history` / `ctx.ai` / `onSchedule`（旧名 `onTimer`）/ `ctx.jobs` / `ctx.session` / `ctx.sql`）+ `ctx.send` / `ctx.notify` / `ctx.webhook`（`onWebhook`）+ `onStart` / `onStop` + `ctx.files` + `ctx.device.screen({ window })`（按窗口截图）**（`crates/` 下 16 个 crate + `xtask`，`apps/web` 可构建） |
-| 前端 | **参考项目单壳迁移任务已闭环**：BotDeck 单壳四视图 + 10 个启动页 + 8 个工坊 surface + Agent / 设置 / 会话历史；`apps/web` 79 文件 944 用例，真实 Tauri 桌面已验收。功能 1:1 对齐见 `docs/15-botdeck-parity-audit.md`；后端不由参考项目提供，留在 Rust 运行时（含声明式运行时插件与可选外部 Node 传输、进程模式与 `hbot.deploy/v1` 远端部署，见 `docs/16`） |
-| 测试 | 最近一次 `cargo test --workspace --tests`：**118 个测试二进制 / 2179 passed / 15 ignored / 0 failed**（`rustc 1.100.0`）；`apps/web`：79 文件 944 用例 |
-| CI | GitHub Actions **全绿**（`haijiawe/hbot`，2026-11-21 起 public）：`gates` / `web` / `bundle (ubuntu)` / `bundle (windows, nsis)` 与 `rust` 的 `fmt`+`clippy`+`test`（ubuntu 与 windows 两平台）全部通过，最近一次 head `c84d04d`（run `44822773155`）也是 workflow 级 success（首次是 head `d0132d2` 的 run `44788353950`）；后续纯文档提交不再逐个登记 run id；`bundle (macos, dmg)` 因这台账号没有 macOS runner 容量改成手动触发，默认 `skipped`（≠ 通过）|
-| 真机验证 | QQ 官方群/私聊被动回复已端到端跑通（`docs/spikes/S9-e2e-qq-official.md`）；Windows NSIS 安装包 9.14 MiB、安装冒烟 11/11；Windows 设备能力（截屏/原生 OCR/输入/多显示器）真机验证；DPI 声明 `unaware → per-monitor-v2` 实测 |
-| 未完成 | M6 迁移/影子（缺测试账号）、云端执行宿主（`M9` 只剩真机那一半：`wss`/多客户端 token/备份/24h 验收；本地可做的一半已落地，见 `docs/08` §9.3.1）、真 NapCat 登录（需扫码且二维码会过期）、Linux/macOS 运行（Landlock 只交叉编译过、一次没真跑）、设备混合 DPI 跨屏拼图/中文以外的 OCR 语言包与手机宿主 |
+| 前端 | **参考项目单壳迁移任务已闭环**：BotDeck 单壳四视图 + 10 个启动页 + 8 个工坊 surface + Agent / 设置 / 会话历史；`apps/web` 81 文件 955 用例，真实 Tauri 桌面已验收。功能 1:1 对齐见 `docs/15-botdeck-parity-audit.md`；后端不由参考项目提供，留在 Rust 运行时（含声明式运行时插件与可选外部 Node 传输、进程模式与 `hbot.deploy/v1` 远端部署，见 `docs/16`） |
+| 测试 | 最近一次本地全量 `cargo test --workspace --tests` 全绿（119 个测试二进制 / 15 ignored / 0 failed，`rustc 1.100.0`）；CI 的 `rust` 两平台 `test` 也已通过（run `46066411950`）。`apps/web`：81 文件 955 用例；详细计数见 `docs/05` 与报告附录 E |
+| CI | GitHub Actions 全绿（`haijiawe/hbot`，2026-11-21 起 public）：许可证+README 提交 `1c2c9e4` 的 run `46068448290` 全部 success；此前 H-04 记录提交 `3e4587b` 的 run `46066411950` 也全绿。两轮都覆盖 `rust` 两平台、`web`、`gates`、`bundle (ubuntu)`、`bundle (windows, nsis)` 与 **`desktop verify (windows, headless)`**；`desktop-verify` 三条 `autostart` / `crash-report` / `single-instance` 全 PASS。`bundle (macos, dmg)` 默认 `skipped`（≠ 通过），需要 `workflow_dispatch` + `ENABLE_MACOS_BUNDLE=true` 且账号有 macOS runner 容量 |
+| 真机验证 | QQ 官方群/私聊被动回复已端到端跑通（`docs/spikes/S9-e2e-qq-official.md`）；Windows NSIS 安装包 9.14 MiB、安装冒烟 11/11；Windows 设备能力（截屏/原生 OCR/输入/多显示器）真机验证；DPI 声明 `unaware → per-monitor-v2` 实测；真实 NapCat 4.18.41 + Linux QQ 3.2.28 已登录，测试群完成 6 条真实入站冒烟 |
+| 未完成 | M6 迁移/影子（缺测试账号）、云端执行宿主（`M9` 只剩真机那一半：`wss`/多客户端 token/备份/24h 验收）、Linux 裸机与 macOS 运行未跑（Linux systemd 已用 Docker Ubuntu 24.04 容器通过）、设备混合 DPI 跨屏拼图/中文以外的 OCR 语言包与手机宿主；H-05 第 4 项仍只完成 6 条真实冒烟，100 条/断网 30s/重投未做 |
 
 > 本仓库**没有任何 Go 代码**（0 个 `.go` 文件、0 个 `go.mod`）。Go 只出现在 ADR 的候选对比表里，且未被采用；当前实现是 Rust（核心）+ TypeScript（仅 IDE 前端）。
 
@@ -195,4 +196,11 @@ node scripts/smoke-nsis-install.ps1                # 安装/卸载冒烟
 
 ## 许可
 
-待定（建议 MIT 或 Apache-2.0；发布前定）。
+**PolyForm Noncommercial License 1.0.0**（全文见 [`LICENSE`](LICENSE)）。
+
+- 允许：个人使用、学习、研究、实验、修改、分发（需保留许可与 Required Notice）。
+- 不允许：任何商业用途，包括把本软件或其修改版用于商业产品、商业服务、商业部署，或以此直接/间接获取商业利益。
+- 商业授权需单独联系作者；没有商业授权，不要商用。
+- 说明：禁止商用的许可证**不属于 OSI 定义的开源许可证**，准确说法是 **source-available（源码公开）**。本仓库选择源码公开 + 禁止商用，是为了方便自用、学习和交流，不是放弃著作权。
+
+Required Notice: Copyright 2026 haijiawe (<https://github.com/haijiawe/hbot>)

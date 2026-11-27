@@ -696,10 +696,10 @@ impl FileStore for ProjectFiles {
     fn write(&self, path: &str, text: &str) -> Result<FileEntry, FileError> {
         validate_file_write(path, text)?;
         let resolved = self.resolve(path)?;
-        if let Some(parent) = resolved.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(|error| self.failed(parent, error))?;
-            }
+        if let Some(parent) = resolved.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(|error| self.failed(parent, error))?;
         }
         // 整文件覆盖：写后大小已知，按**差值**记账 —— 覆盖写只占新增的那部分，改短反而退账。
         let before = self.existing_bytes(&resolved)?;

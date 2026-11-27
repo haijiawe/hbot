@@ -1,10 +1,11 @@
 /**
  * 错误边界：每个 feature 外层都有一层，异常不退化成白屏（AGENTS.md §6）。
  *
- * 上报走 console.error（M1 接核心日志），用户可以选择"重试渲染"或"重新加载"。
+ * 上报走 `log.error`（统一出口，见 `lib/log.ts`），用户可以选择"重试渲染"或"重新加载"。
  */
 
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { log } from '../lib/log'
 
 interface ErrorBoundaryProps {
   name: string
@@ -24,7 +25,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     // 显式上报，不静默吞掉（AGENTS.md §0.8）。
-    console.error(`[${this.props.name}] 渲染失败`, error, info.componentStack)
+    log.error(`[${this.props.name}] 渲染失败`, error, info.componentStack)
   }
 
   private readonly handleRetry = (): void => {

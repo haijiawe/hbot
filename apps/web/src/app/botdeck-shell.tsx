@@ -10,8 +10,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { AgentPanel } from '../features/agent/agent-panel'
-import { CommandPalette, type PaletteMode } from '../features/command-palette/command-palette'
-import { ProjectDialog } from '../features/command-palette/project-dialog'
+import type { PaletteMode } from '../features/command-palette/command-palette'
 import { openSearch } from '../features/search/open-search'
 import type { StudioPage, StudioSurface } from '../features/studio/studio-pages'
 import type { HubPage } from '../features/hub/hub-pages'
@@ -21,6 +20,7 @@ import { botDeckStyleVars, resolveBotDeckLayout } from '../lib/layout'
 import { openProject } from '../lib/project-actions'
 import { readRecentProjects } from '../lib/recent-projects'
 import { restoreSessionIfSameProject, startSessionPersistence } from '../lib/session-persistence'
+import type { JournalStore } from '../lib/session-journal'
 import { useDebugStore } from '../stores/debug-store'
 import { useDeviceStore } from '../stores/device-store'
 import { useRunStore } from '../stores/run-store'
@@ -48,6 +48,18 @@ const StudioProjectPage = lazy(() =>
 const CodeWorkspace = lazy(() =>
   import('../features/studio/code-workspace').then((module) => ({ default: module.CodeWorkspace })),
 )
+// 命令面板与项目对话框是覆盖层，不进首屏：它们只在快捷键/按钮触发后挂载，
+// 也是 `project-dialog` 里那套焦点陷阱与目录浏览的主要体积（audit C-01）。
+const CommandPalette = lazy(() =>
+  import('../features/command-palette/command-palette').then((module) => ({
+    default: module.CommandPalette,
+  })),
+)
+const ProjectDialog = lazy(() =>
+  import('../features/command-palette/project-dialog').then((module) => ({
+    default: module.ProjectDialog,
+  })),
+)
 
 function initialView(): ShellView {
   // 静态预览用 `?view=` 核对四种形态；生产默认仍是启动台。
@@ -64,7 +76,18 @@ function initialStudioPage(): StudioPage {
   return value === 'templates' || value === 'roles' ? value : 'overview'
 }
 
-export function BotDeckShell() {
+/**
+ * 单壳的可注入依赖。
+ *
+ * `journalStore` 只给测试用：生产走 IndexedDB，jsdom 没有它；组件测试用内存后端
+ * 验证“挂载即恢复”这条接线，避免为了测试去 mock 整个 session-persistence 模块
+ * （那会把要验的接线一起 mock 掉）。
+ */
+export interface BotDeckShellProps {
+  journalStore?: JournalStore
+}
+
+export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   const layout = useWorkspaceStore((state) => state.layout)
   const theme = useWorkspaceStore((state) => state.theme)
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
@@ -166,10 +189,10 @@ export function BotDeckShell() {
   }, [projectRoot, loadTree, refreshBots, resetBots])
 
   useEffect(() => {
-    const stop = startSessionPersistence()
+    const stop = startSessionPersistence(journalStore ? { store: journalStore } : {})
     void restoreSessionIfSameProject()
     return stop
-  }, [])
+  }, [journalStore])
 
   // 启动自动重开最近项目：只在用户显式打开偏好时做，且整次启动最多尝试一次。
   // 失败不重试、不弹假成功：`openProject` 自己把原因写进状态栏，项目仍停在启动台。
@@ -355,8 +378,12 @@ export function BotDeckShell() {
         <ErrorBoundary name="主工作区">
           <Suspense
             fallback={
-              <div className="bd-page" role="status">
-                <div className="bd-card bd-card--center">正在加载视图…</div>
+              <div className="bd-page" role="status" aria-live="polite">
+                <div className="bd-card bd-card--center">
+                  {view === 'code'
+                    ? '正在加载编辑器（首次打开需要载入 Monaco 组件）…'
+                    : '正在加载视图…'}
+                </div>
               </div>
             }
           >
@@ -398,9 +425,19 @@ export function BotDeckShell() {
       <BotDeckStatusBar view={view} studioPage={studioPage} notice={notice} />
 
       {paletteMode !== null ? (
-        <CommandPalette mode={paletteMode} onClose={() => setPaletteMode(null)} onNotice={notify} />
+        <Suspense fallback={null}>
+          <CommandPalette
+            mode={paletteMode}
+            onClose={() => setPaletteMode(null)}
+            onNotice={notify}
+          />
+        </Suspense>
       ) : null}
-      {projectDialog !== null ? <ProjectDialog onNotice={notify} /> : null}
+      {projectDialog !== null ? (
+        <Suspense fallback={null}>
+          <ProjectDialog onNotice={notify} />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

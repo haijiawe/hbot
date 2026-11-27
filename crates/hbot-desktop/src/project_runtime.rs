@@ -247,10 +247,10 @@ impl ProjectSupervisor {
             .await;
 
         runtime.shutdown().await;
-        if temp_dir.exists() {
-            if let Err(error) = tokio::fs::remove_dir_all(&temp_dir).await {
-                warn!(dir = %temp_dir.display(), %error, "清理 project-create 临时目录失败");
-            }
+        if temp_dir.exists()
+            && let Err(error) = tokio::fs::remove_dir_all(&temp_dir).await
+        {
+            warn!(dir = %temp_dir.display(), %error, "清理 project-create 临时目录失败");
         }
 
         let value = result.map_err(|error| HbotError::internal(error.message))?;
@@ -599,10 +599,10 @@ impl ProjectRuntime {
     /// 同步发 kill（`Drop`/进程退出兜底）。
     fn kill_now(&self) {
         self.alive.store(false, Ordering::SeqCst);
-        if let Ok(mut child) = self.child.lock() {
-            if let Some(child) = child.as_mut() {
-                let _ = child.start_kill();
-            }
+        if let Ok(mut child) = self.child.lock()
+            && let Some(child) = child.as_mut()
+        {
+            let _ = child.start_kill();
         }
     }
 
@@ -1016,9 +1016,11 @@ mod tests {
         // 环境变量是进程级的；这个测试只在没有并行改写它的测试里安全。
         // 用唯一值并还原，避免影响其他用例。
         let previous = std::env::var_os("HBOT_RUNTIME_BIN");
+        // SAFETY: 测试内串行改写进程级环境变量，并在结束时还原；没有其他用例并行读写它。
         unsafe { std::env::set_var("HBOT_RUNTIME_BIN", "D:/tmp/hbot-test.exe") };
         assert_eq!(runtime_binary(), PathBuf::from("D:/tmp/hbot-test.exe"));
         match previous {
+            // SAFETY: 同上，把测试前的值写回；仍在同一个串行测试内。
             Some(value) => unsafe { std::env::set_var("HBOT_RUNTIME_BIN", value) },
             None => unsafe { std::env::remove_var("HBOT_RUNTIME_BIN") },
         }

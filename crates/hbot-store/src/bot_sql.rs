@@ -225,11 +225,7 @@ impl BotSqlSchemas {
                 .map_err(|error| SqlError::Failed {
                     message: format!("SQL 无法编译：{error}"),
                 })?;
-        let columns: Vec<String> = prepared
-            .column_names()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let columns: Vec<String> = prepared.column_names().map(str::to_owned).collect();
         let mut rows = Vec::new();
         let mut truncated = false;
         let limit = usize::try_from(MAX_SQL_ROWS).unwrap_or(usize::MAX);

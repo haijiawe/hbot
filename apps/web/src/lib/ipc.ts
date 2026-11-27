@@ -66,7 +66,8 @@ import type {
   WaitView as WaitViewDto,
 } from '../generated'
 import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tauri'
-import { mockDispatch, subscribeMockEvents } from './ipc-mock'
+import { log } from './log'
+import { subscribeMockEvents } from './mock-events'
 
 export { IpcError, isUnimplementedError } from './ipc-tauri'
 export {
@@ -242,7 +243,7 @@ export type WaitView = WaitViewDto
  * 一条诊断（问题面板的一行）。
  *
  * `path` 为空串表示项目级诊断（没有具体文件），这类条目**不能跳转**；`line` 为 0
- * 表示核心不知道位置（见 `crates/hbot-rpc/src/app/commands/files.rs` 的 `diagnostics`）。
+ * 表示核心不知道位置（见 `crates/hbot-rpc/src/app/handlers/files.rs` 的 `diagnostics`）。
  */
 export type Diagnostic = DiagnosticDto
 
@@ -741,8 +742,6 @@ export interface CommandOutputs {
   fixtureRun: FixtureRunReportDto
 }
 
-export type CommandResult<T extends Command> = CommandOutputs[T['type']]
-
 /**
  * 旧的真实后端接入点（M0 遗留）：页面加载前挂 `window.__HBOT__ = { dispatch }`。
  *
@@ -784,7 +783,7 @@ export type CoreEventHandler = (event: CoreEvent) => void
  * 会推 `file.search`），所以 mock 分支订阅的是它而不是空订阅 —— 否则搜索面板在唯一
  * 能跑的模式下永远是空的。旧桥（`window.__HBOT__`）本来就不产出事件，仍由 Tauri 分支
  * 之外的路径落到空订阅。
- * 订阅失败会 `console.error` 留痕，而不是让整个 IDE 静默失去实时性。
+ * 订阅失败会 `log.error` 留痕，而不是让整个 IDE 静默失去实时性。
  */
 export function onEvent(handler: CoreEventHandler): () => void {
   if (!isTauriRuntime()) return subscribeMockEvents(handler)
@@ -803,7 +802,7 @@ export function onEvent(handler: CoreEventHandler): () => void {
     .catch((error: unknown) => {
       // 桌面端最常见的原因是 `crates/hbot-desktop/capabilities/default.json` 缺 `core:default`：
       // 那时 `plugin:event|listen` 被 ACL 拒，事件一条都到不了，而 UI 上一切看起来正常（坑 162）。
-      console.error('[ipc] 订阅核心事件失败（桌面端通常是 capabilities 缺 core:default）', error)
+      log.error('[ipc] 订阅核心事件失败（桌面端通常是 capabilities 缺 core:default）', error)
     })
 
   return () => {
@@ -828,6 +827,9 @@ export async function dispatch<T extends Command>(command: T): Promise<CommandOu
   if (isTauriRuntime()) {
     return (await dispatchViaTauri(command)) as CommandOutputs[T['type']]
   }
+  // 浏览器 mock 是几十 KB 的开发后端，只在真正走到这一步时才加载：
+  // 桌面端有 bridge / Tauri 分支，首屏不必为它付体积。
+  const { mockDispatch } = await import('./ipc-mock')
   // mock 返回的是命令结果联合类型；按 T 收窄由调用方的判别字段保证。
   return (await mockDispatch(command)) as CommandOutputs[T['type']]
 }

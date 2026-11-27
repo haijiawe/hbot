@@ -41,7 +41,7 @@ pub fn app_info(state: &AppState) -> Response {
 /// 这是**宿主**进程（Bot 与桌面壳同进程），不是每 Bot 一个 PID；端口/延迟没有
 /// 通用来源，不在这里伪造。
 pub fn host_process() -> Response {
-    match crate::app::metrics::host_process() {
+    match crate::app::services::metrics::host_process() {
         Ok(view) => match serde_json::to_value(view) {
             Ok(value) => Response::with_data(value),
             Err(error) => failed(HbotError::internal(format!(
@@ -508,7 +508,7 @@ mod tests {
 
         // workspace 已经切到新项目：后续命令不用再 open。
         assert_eq!(state.project_root().as_deref(), Some(root.as_path()));
-        let listing = runtime().block_on(crate::app::commands::files::handle(
+        let listing = runtime().block_on(crate::app::handlers::files::handle(
             &state,
             Command::FileList {
                 path: "src".to_owned(),
@@ -518,7 +518,7 @@ mod tests {
             matches!(listing, Response::Ok { .. }),
             "file_list 必须立刻可用，实际 {listing:?}"
         );
-        let read = runtime().block_on(crate::app::commands::files::handle(
+        let read = runtime().block_on(crate::app::handlers::files::handle(
             &state,
             Command::FileRead {
                 path: "src/main.ts".to_owned(),

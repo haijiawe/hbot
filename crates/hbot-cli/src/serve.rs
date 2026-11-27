@@ -191,10 +191,10 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
     // 如果先让 `AppState::open` 去 create `<project>/.hbot`，不存在的路径会被连同
     // 项目目录一起造出来，后面的 `open_project` 反而会成功——这是静默创建，不是
     // 用户要的。先把存在性钉死。
-    if let Some(project) = &plan.project {
-        if !project.is_dir() {
-            anyhow::bail!("项目目录不存在或不是目录：{}", project.display());
-        }
+    if let Some(project) = &plan.project
+        && !project.is_dir()
+    {
+        anyhow::bail!("项目目录不存在或不是目录：{}", project.display());
     }
 
     // A 路线没有“无项目的全局业务库”这个默认：要么打开一个项目（库在
@@ -271,11 +271,18 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
 
     // 项目 runtime 进程：库已经落在项目自己的 `.hbot/`，再把工作区切到项目根。
     // 没有 `--project` 时保持旧行为（等客户端 `project_open`）。
+    //
+    // 切完就**绑定**：`store` 已经固定指向这个项目的 `.hbot/hbot.db`，再允许
+    // `project_open` 换成别的目录，只会把另一个项目的 bot/会话/历史写进本项目的库
+    // （`audit/A-服务端正确性守门.md` A-01 的实测）。绑定后换路径返回 `-32003`。
     if let Some(project) = &plan.project {
-        state
+        let root = state
             .open_project(project)
             .await
             .with_context(|| format!("打开项目失败：{}", project.display()))?;
+        state
+            .bind_project(&root)
+            .with_context(|| format!("绑定项目失败：{}", root.display()))?;
     }
 
     // 留一份 `Arc` 给收尾用：`Dispatcher` 拿走之后还要能调 `AppState::shutdown()`，

@@ -7,7 +7,8 @@
  * 宿主进程指标来自 `host_process`（CPU / 内存 / 运行时长，5 秒刷新一次）。
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import '../../styles/hub-pages.css'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { getHostProcess, getBotProcessModel, listAdapters, createBot, setBotProcessMode } from '../../lib/hub-api'
@@ -35,14 +36,28 @@ import {
 import { readRecentProjects } from '../../lib/recent-projects'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
-import { RunLog } from '../run/run-log'
-import { CapabilitiesView } from '../workbench/capabilities-view'
-import { DocsView } from '../workbench/docs-view'
-import { JobsBoardView } from '../workbench/jobs-board-view'
-import { SettingsView } from '../settings/settings-view'
-import { StudioRoleLibrary } from '../studio/studio-pages'
-import { BotDetail } from './bot-detail'
-import { HubInspection } from './hub-inspection'
+import { LoadingRows } from './loading-rows'
+
+// 启动台是首屏；日志/角色库/Bot 详情/巡检/能力/设置/作业/文档只在点进对应页
+// 时出现。全部静态 import 会把它们拖进首屏 chunk（audit C-01：首屏 ≈510 KB）。
+const RunLog = lazy(() => import('../run/run-log').then((m) => ({ default: m.RunLog })))
+const StudioRoleLibrary = lazy(() =>
+  import('../studio/studio-pages').then((m) => ({ default: m.StudioRoleLibrary })),
+)
+const BotDetail = lazy(() => import('./bot-detail').then((m) => ({ default: m.BotDetail })))
+const HubInspection = lazy(() =>
+  import('./hub-inspection').then((m) => ({ default: m.HubInspection })),
+)
+const CapabilitiesView = lazy(() =>
+  import('../workbench/capabilities-view').then((m) => ({ default: m.CapabilitiesView })),
+)
+const DocsView = lazy(() => import('../workbench/docs-view').then((m) => ({ default: m.DocsView })))
+const JobsBoardView = lazy(() =>
+  import('../workbench/jobs-board-view').then((m) => ({ default: m.JobsBoardView })),
+)
+const SettingsView = lazy(() =>
+  import('../settings/settings-view').then((m) => ({ default: m.SettingsView })),
+)
 
 export type HubPage =
   | 'overview'
@@ -153,6 +168,11 @@ function BotCard({
             {BOT_STATUS_LABEL[bot.status]}
             <span className="bd-dot-sep" />
             {platformLabel(bot.platform)}
+            <span className="bd-dot-sep" />
+            {/* 名字可能相近，id 是唯一的辨认手段；只显示前 8 位，完整值放 title。 */}
+            <small className="bd-bot-card__id" title={bot.botId}>
+              {bot.botId.slice(0, 8)}
+            </small>
           </p>
         </div>
         <span className={'bd-chip bd-chip--' + statusTone(bot.status)}>{BOT_STATUS_LABEL[bot.status]}</span>
@@ -266,6 +286,8 @@ export function HubOverview({ onNavigate }: HubPageProps) {
   const bots = useRunStore((state) => state.bots)
   const status = useRunStore((state) => state.status)
   const logs = useRunStore((state) => state.logs)
+  // 首载态与「真的没有」必须能分开：`hydrated=false` 时用骨架，读完再显示空态。
+  const hydrated = useRunStore((state) => state.hydrated)
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const rootName = useWorkspaceStore((state) => state.rootName)
   const files = useWorkspaceStore((state) => state.files)
@@ -519,7 +541,7 @@ export function HubOverview({ onNavigate }: HubPageProps) {
         <section className="bd-card bd-card--span">
           <header className="bd-card__head">
             <div>
-              <h2>Bot 集群</h2>
+              <h2>Bot 列表</h2>
               <p>状态来自事件与 bot.list；单 Bot 内存来自 QuickJS isolate，CPU 是该 Bot 各 isolate 线程自启动以来的平均占用（含启动 / 模块求值，Windows 有采样；按 Bot 拆分，不含宿主 UI / 编译）。</p>
             </div>
             <button type="button" className="bd-link" onClick={() => onNavigate('bots')}>
@@ -527,20 +549,24 @@ export function HubOverview({ onNavigate }: HubPageProps) {
             </button>
           </header>
           {bots.length === 0 ? (
-            <div className="bd-inline-empty">
-              <p>
-                这个项目还没有登记 Bot。<code>bots.json</code> 是登记表；也可以新建一个独立的
-                Bot 项目。
-              </p>
-              <button
-                type="button"
-                className="bd-btn bd-btn--sm"
-                onClick={() => showProjectDialog('create')}
-              >
-                <BotDeckIcon name="plus" size={13} />
-                新建独立项目
-              </button>
-            </div>
+            hydrated ? (
+              <div className="bd-inline-empty">
+                <p>
+                  这个项目还没有登记 Bot。<code>bots.json</code> 是登记表；也可以新建一个独立的
+                  Bot 项目。
+                </p>
+                <button
+                  type="button"
+                  className="bd-btn bd-btn--sm"
+                  onClick={() => showProjectDialog('create')}
+                >
+                  <BotDeckIcon name="plus" size={13} />
+                  新建独立项目
+                </button>
+              </div>
+            ) : (
+              <LoadingRows rows={3} label="正在载入 Bot 列表" />
+            )
           ) : (
             <div className="bd-bot-grid">
               {bots.slice(0, 4).map((bot) => (
@@ -561,10 +587,14 @@ export function HubOverview({ onNavigate }: HubPageProps) {
             </button>
           </header>
           {recent.length === 0 ? (
-            <div className="bd-inline-empty">
-              <p>还没有运行日志。</p>
-              <span>启动一个 Bot 后会在这里出现。</span>
-            </div>
+            hydrated ? (
+              <div className="bd-inline-empty">
+                <p>还没有运行日志。</p>
+                <span>启动一个 Bot 后会在这里出现。</span>
+              </div>
+            ) : (
+              <LoadingRows rows={3} label="正在载入最近日志" />
+            )
           ) : (
             <ul className="bd-log-list">
               {recent.map((line, index) => (
@@ -672,7 +702,13 @@ export function HubBots({ onNavigate }: HubPageProps) {
   }, [bots])
 
   if (projectRoot === null) return <EmptyProject />
-  if (detail) return <BotDetail bot={detail} onBack={() => setDetailId(null)} />
+  if (detail) {
+    return (
+      <Suspense fallback={<LoadingRows rows={5} label="正在载入 Bot 详情" />}>
+        <BotDetail bot={detail} onBack={() => setDetailId(null)} />
+      </Suspense>
+    )
+  }
 
   const submit = async () => {
     if (form.name.trim().length === 0) {
@@ -937,7 +973,9 @@ export function HubLogs() {
         </div>
       </div>
       <section className="bd-card bd-card--logs">
-        <RunLog />
+        <Suspense fallback={<LoadingRows rows={4} label="正在载入运行日志" />}>
+          <RunLog />
+        </Suspense>
       </section>
     </div>
   )
@@ -1102,7 +1140,9 @@ export function HubCapabilitiesPage() {
         </div>
       </div>
       <section className="bd-card bd-card--embed">
-        <CapabilitiesView />
+        <Suspense fallback={<LoadingRows rows={4} label="正在载入能力清单" />}>
+          <CapabilitiesView />
+        </Suspense>
       </section>
     </div>
   )
@@ -1122,7 +1162,9 @@ export function HubSettingsPage() {
         </div>
       </div>
       <section className="bd-card bd-card--embed">
-        <SettingsView />
+        <Suspense fallback={<LoadingRows rows={4} label="正在载入设置" />}>
+          <SettingsView />
+        </Suspense>
       </section>
     </div>
   )
@@ -1141,7 +1183,9 @@ export function HubBoardPage() {
           <p className="bd-sub">定时器、等待与运行中的任务；来自 job snapshot。</p>
         </div>
       </div>
-      <JobsBoardView />
+      <Suspense fallback={<LoadingRows rows={4} label="正在载入作业看板" />}>
+        <JobsBoardView />
+      </Suspense>
     </div>
   )
 }
@@ -1159,7 +1203,9 @@ export function HubDocsPage() {
           <p className="bd-sub">项目 `docs/` 下的 Markdown；与磁盘同一份内容。</p>
         </div>
       </div>
-      <DocsView />
+      <Suspense fallback={<LoadingRows rows={4} label="正在载入文档" />}>
+        <DocsView />
+      </Suspense>
     </div>
   )
 }
@@ -1183,9 +1229,17 @@ export function HubPageView({ page, onNavigate }: HubPageProps) {
     case 'docs':
       return <HubDocsPage />
     case 'inspection':
-      return <HubInspection onNavigate={onNavigate} />
+      return (
+        <Suspense fallback={<LoadingRows rows={4} label="正在载入巡检快照" />}>
+          <HubInspection onNavigate={onNavigate} />
+        </Suspense>
+      )
     case 'roles':
-      return <StudioRoleLibrary onBack={() => onNavigate('overview')} />
+      return (
+        <Suspense fallback={<LoadingRows rows={4} label="正在载入角色库" />}>
+          <StudioRoleLibrary onBack={() => onNavigate('overview')} />
+        </Suspense>
+      )
     default:
       return null
   }

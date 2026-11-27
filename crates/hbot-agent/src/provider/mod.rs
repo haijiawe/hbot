@@ -253,11 +253,6 @@ pub struct Completion {
 }
 
 impl Completion {
-    /// 本步是否有工具调用。
-    pub fn has_tool_calls(&self) -> bool {
-        !self.tool_calls.is_empty()
-    }
-
     /// 文本内容（空为 `""`）。
     pub fn text(&self) -> &str {
         self.content.as_deref().unwrap_or("")

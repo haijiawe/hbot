@@ -526,6 +526,7 @@ impl WindowsBackend {
 impl DeviceBackend for WindowsBackend {
     fn capabilities(&self) -> DeviceCapabilityReport {
         // 屏幕：能拿到屏幕 DC 就认为能截图（真正的失败会以 `Failed` 出现）。
+        // SAFETY: GetDC(NULL) 只查询整个屏幕的 DC，不接管所有权；下面配对 ReleaseDC。
         let screen_dc = unsafe { GetDC(ptr::null_mut()) };
         let screen = !screen_dc.is_null();
         if screen {
@@ -676,7 +677,9 @@ impl DeviceBackend for WindowsBackend {
     fn windows(&self) -> Result<Vec<WindowInfo>, DeviceError> {
         let mut context = EnumContext {
             windows: Vec::new(),
+            // SAFETY: GetCurrentProcessId 无参数、无副作用。
             own_pid: unsafe { GetCurrentProcessId() },
+            // SAFETY: GetForegroundWindow 无参数，返回可能为空的前台窗口句柄。
             foreground: unsafe { GetForegroundWindow() },
             truncated: false,
         };
@@ -820,7 +823,7 @@ unsafe extern "system" fn monitor_enum_proc(
     // SAFETY: `MONITORINFOEXW` 是 POD，全零合法；`cbSize` 必须写对，否则系统拒绝。
     let mut info: MONITORINFOEXW = unsafe { std::mem::zeroed() };
     info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
-    // `MONITORINFOEXW` 的第一个字段就是 `MONITORINFO`，`GetMonitorInfoW` 只写那一部分，
+    // SAFETY: `MONITORINFOEXW` 的第一个字段就是 `MONITORINFO`，`GetMonitorInfoW` 只写那一部分，
     // 所以把整个结构体的地址按 `*mut MONITORINFO` 传进去是合法的（`repr(C)` 保证布局）。
     let ok = unsafe {
         GetMonitorInfoW(
@@ -1617,7 +1620,7 @@ fn bgra_to_rgb(bgra: &[u8], width: u32, height: u32) -> Result<Vec<u8>, DeviceEr
         });
     }
     let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-    for pixel in bgra[..expected].chunks_exact(4) {
+    for pixel in bgra[..expected].as_chunks::<4>().0 {
         rgb.push(pixel[2]);
         rgb.push(pixel[1]);
         rgb.push(pixel[0]);
@@ -2763,7 +2766,9 @@ mod tests {
     ///
     /// 阈值取 2000：96px 粗体的几个汉字/十几个字母远远超过这个数，而抗锯齿边缘噪声远低于它。
     fn dark_pixel_count(bgra: &[u8]) -> usize {
-        bgra.chunks_exact(4)
+        bgra.as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[0] < 128 && pixel[1] < 128 && pixel[2] < 128)
             .count()
     }

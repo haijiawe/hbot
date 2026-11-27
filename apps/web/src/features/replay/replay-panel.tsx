@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import '../../styles/replay.css'
 import type { FixtureRunReport, ReplayReport } from '../../generated'
 import { errorMessage, formatCount } from '../../lib/format'
 import type { BotSummary } from '../../lib/ipc'

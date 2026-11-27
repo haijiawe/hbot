@@ -677,11 +677,11 @@ pub enum Command {
 ### 9.1.1 命令分发层（已落地）
 
 `crates/hbot-rpc/src/dispatch.rs` 的 `Dispatcher` 只做**路由**，实现按域放在
-`crates/hbot-rpc/src/app/commands/{system,files,dirs,bots,agent,debug}.rs`：
+`crates/hbot-rpc/src/app/handlers/{system,files,dirs,bots,agent,debug}.rs`：
 
 ```text
 WsServer (后台) ─┐
-                 ├─> Dispatcher::dispatch(Command) -> Response ─> app::commands::<域>::handle
+                 ├─> Dispatcher::dispatch(Command) -> Response ─> app::handlers::<域>::handle
 Tauri #[command] ┘        │
                           └─ 读写 AppState { store, workspace, events, bots, clock, ids }
 ```
@@ -750,6 +750,8 @@ device.settings    { settings }                      // 宿主设置被改写/�
 - 桌面 Tauri IPC：仅应用 WebView 可调用；不监听端口。
 - 后台 WS：绑定 `127.0.0.1`；首帧 `auth`（token，5s 超时）；Origin 白名单；帧上限 1 MiB；每连接 32 in-flight。
 - token 只经环境变量/启动参数传给子进程的**安全方式**（桌面不需要）；不写日志、不进 localStorage。
+- **token 的授权语义是「本机操作者全权」，不是多用户凭据**：一个 token 可以调文件、命令、设备、Agent 的全部命令，没有命令级 scope；多人共用必须一人一个 runtime。
+- `--allow-remote` 只在**前置反向代理终结 TLS** 时使用；本进程不提供 TLS，直接暴露等于把 token 明文发出去（启动时会打 warn）。
 
 ### 9.4 错误码（唯一真源）
 
@@ -1007,6 +1009,7 @@ device.settings    { settings }                      // 宿主设置被改写/�
 
 - **桌面宿主**：`hbot-desktop`（Tauri 2 壳）。壳里只有窗口 / 托盘 / 单实例 / 偏好 / 崩溃文件 / `ProjectSupervisor`；不打开业务库、不构造 `AppState`。项目命令经 active 项目 WS 转发。
 - **项目 runtime**：`hbot serve --project <root>`（`crates/hbot-cli`）—— 每个项目一个进程，各自打开 `<root>/.hbot/hbot.db`；打印 ready JSON 到 stdout；停止走 Ctrl-C / `SIGTERM` / `<root>/.hbot/desktop.stop` 三选一。桌面与 CLI 是两条独立入口，但桌面拉起的 runtime 就是同一个 `hbot serve`。
+- **单项目绑定**：带 `--project` 启动的 runtime 在 `open_project` 之后调 `AppState::bind_project`，此后 `project_open` 换成其它目录返回 `-32003`。原因：`store` 在 `AppState::open` 时已固定指向该项目的 `.hbot/hbot.db`，换 workspace 不换库会让两个项目的数据混进第一个项目的库（audit A-01 实测）。桌面壳不绑定 —— 切项目时它拉起新的 runtime。
 - **单实例**：桌面壳用 `tauri-plugin-single-instance` 的命名互斥量 `{identifier}-sim`。第二次启动在**插件 `setup` 阶段**就把 argv 交给已运行实例并 `exit(0)`，此时窗口还没创建、`ProjectSupervisor` 还没拉起任何项目进程 —— 所以不会出现「两个宿主」或「两个 WebView」。同一个项目被两个宿主同时打开仍由项目 runtime 的锁/端口与后续设计约束处理，不能靠单实例代替。
 
 ### 17.2 关闭语义
@@ -1054,5 +1057,7 @@ A 路线（`docs/14-per-bot-process.md`）：**一个项目 = 一个文件夹 = 
 ### 17.5 可验证性
 
 `scripts/verify-single-instance.ps1` / `verify-tray-close.ps1` / `verify-autostart.ps1` / `verify-tray-actions.ps1` / `verify-crash-report.ps1` 是真机脚本（起真进程、看真退出码与真日志、读真注册表；自启脚本会备份并还原真实注册表与 `desktop.json`）。**要求 `pwsh` 7**：Windows PowerShell 5.1 的 `Start-Process -RedirectStandardError` 会丢子进程 `.ExitCode`。
+
+统一入口是 `scripts/verify-desktop.ps1`：默认跑 autostart / crash-report / single-instance 三条（单实例加 `-SkipForegroundCheck`，避免无前台会话时假红），`-IncludeTray` 再跑两条托盘脚本，`-Headless` 给 CI 用（单实例加 `-SkipWindowCheck`，不要求可见窗口，也不跑托盘）。每条单独落日志并在最后汇总退出码；本地已用 `target/debug/hbot-desktop.exe` 跑通默认三条与 `-Headless` 三条。CI 的 `desktop-verify` job 只在 PR / `workflow_dispatch` 跑，因为 `crash-report` 的 panic 开关只在 debug 构建生效；2026-11-28 已在 GitHub runner 上真实跑通（run `46064362159`，job `140726062218`，三条全 PASS）。
 
 已经验过的：单实例退出码 0 且未进 `setup`、关窗隐藏进程不退、第二次启动恢复窗口、`closeToTray=false` 优雅退出 0、注册表写入/幂等/删除、`desktop.json` 字段、托盘三个菜单 id → 动作派发（show / autostart / quit）、崩溃文件落盘与脱敏、下次启动 stderr 提示、`logs_tail` 读到 `source=agent`/`error` 的崩溃行。**没验过的**（Linux systemd/logrotate、macOS 全部、鼠标真的点中托盘菜单项、崩溃提示在 UI 中的渲染、有真实 bot 时的退出、重启后自启）逐条列在 S6 §9 —— 不要把它们当成已验证。

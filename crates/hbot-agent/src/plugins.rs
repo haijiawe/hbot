@@ -1077,13 +1077,13 @@ fn read_manifest(dir: &Path) -> Result<PluginManifest, String> {
             node_entry_path(dir, entry).map_err(|error| error.to_string())?;
         }
     }
-    if let Some(name) = dir.file_name().and_then(|name| name.to_str()) {
-        if name != manifest.id {
-            return Err(format!(
-                "目录名 {name} 与清单 id {} 不一致：拒绝装错目录",
-                manifest.id
-            ));
-        }
+    if let Some(name) = dir.file_name().and_then(|name| name.to_str())
+        && name != manifest.id
+    {
+        return Err(format!(
+            "目录名 {name} 与清单 id {} 不一致：拒绝装错目录",
+            manifest.id
+        ));
     }
     Ok(manifest)
 }

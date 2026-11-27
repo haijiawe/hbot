@@ -25,7 +25,7 @@
 | `src/dispatch.rs` | 唯一入口：鉴权后的命令分发与错误映射 |
 | `src/ws.rs` | 后台模式：auth、限流、背压、`event_sink` |
 | `src/app/mod.rs` | `AppState::open`：数据目录、`Store`、`EventBus`、bot 注册表、shutdown |
-| `src/app/commands/` | 每组命令一个文件：`bots` / `files` / `agent` / `debug` / `device` / `replay` / `system` |
+| `src/app/handlers/` | 每组命令一个文件：`bots` / `files` / `agent` / `debug` / `device` / `replay` / `system` |
 | `src/app/runtime/sandbox_handler.rs` | 最大的一处：把消息 / 定时器 / 作业 / 等待恢复派发进 isolate，并回收回复与日志 |
 | `src/app/runtime/{send,state,ai,jobs,waits,sql,files,net}.rs` | 每个能力的宿主端口实现（相对路径 → 项目根内 → 落库 / 入队） |
 | `src/app/runtime/{onebot,qq,local}.rs` | `BotAdapter` 的具体实现（`local` 把回复写进 run log） |

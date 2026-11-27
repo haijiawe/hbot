@@ -313,10 +313,10 @@ fn refresh_menu(app: &AppHandle, settings: &DesktopSettings) {
             return;
         }
     };
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        if let Err(error) = tray.set_menu(Some(menu)) {
-            tracing::error!(%error, "更新托盘菜单失败");
-        }
+    if let Some(tray) = app.tray_by_id(TRAY_ID)
+        && let Err(error) = tray.set_menu(Some(menu))
+    {
+        tracing::error!(%error, "更新托盘菜单失败");
     }
 }
 

@@ -14,7 +14,7 @@
 //!
 //! ## 为什么是一张进程级单例
 //!
-//! 断点必须同时被**两侧**看见：命令侧（[`crate::app::commands::debug`]，
+//! 断点必须同时被**两侧**看见：命令侧（[`crate::app::handlers::debug`]，
 //! 拿得到 [`crate::app::AppState`]）与 isolate 侧（[`crate::app::runtime::sandbox_handler`]，
 //! 每个 bot 一个 `SandboxHandler` 实例，构造参数 [`crate::app::runtime::SandboxHandlerConfig`]
 //! 由 `commands::bots` 用完整结构体字面量给出）。那条装配缝属于别的单元，本单元不能改，
@@ -140,7 +140,7 @@ impl DebugRegistry {
     /// （[`Breakpoints::set`] 的语义，行号 0 被忽略）。
     ///
     /// 长度上限（200 字符）与"空白条件当无条件"都在命令层
-    /// （[`crate::app::commands::debug::set_breakpoints`]）做：本层是状态层，把它当纯
+    /// （[`crate::app::handlers::debug::set_breakpoints`]）做：本层是状态层，把它当纯
     /// 数据存，测试可以不经过命令层直接验证推送形状。
     ///
     /// 返回这个 bot 设完之后的**完整**断点集合（诊断/日志用）。
@@ -172,7 +172,7 @@ impl DebugRegistry {
     ///
     /// 为什么要有两条方法而不是一条：`set` 与 `set_logs` 各自**整份替换**自己那张表，
     /// 合并成一条就得在这里猜"调用方到底想动哪张"——而命令层恰好知道（见
-    /// [`crate::app::commands::debug::set_breakpoints`] 的两路拆分）。状态层只负责存与推。
+    /// [`crate::app::handlers::debug::set_breakpoints`] 的两路拆分）。状态层只负责存与推。
     ///
     /// 返回这个 bot 设完之后的**完整**断点集合（含日志点；诊断/日志用）。
     pub fn set_logpoints(
@@ -200,19 +200,6 @@ impl DebugRegistry {
             .get(bot_id)
             .map(|state| state.breakpoints.clone())
             .unwrap_or_default()
-    }
-
-    /// 清空断点（不唤醒暂停，也不动等待者）。
-    pub fn clear_breakpoints(&self, bot_id: &BotId) {
-        let (empty, targets) = {
-            let mut bots = self.lock();
-            let state = bots.entry(*bot_id).or_default();
-            state.breakpoints.clear();
-            (Breakpoints::new(), live(state))
-        };
-        for target in targets {
-            target.apply_breakpoints(empty.clone());
-        }
     }
 
     /// 登记一个刚出生的 isolate：把当前断点套上去，并记住它（下次设断点时推给它）。

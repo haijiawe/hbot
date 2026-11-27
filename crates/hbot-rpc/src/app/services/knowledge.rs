@@ -131,6 +131,53 @@ pub fn resolve_inside(root: &Path, relative: &str) -> Result<std::path::PathBuf,
     Ok(root.join(path))
 }
 
+/// 知识检索与评测的端口。
+///
+/// 项目根由调用方每次传入（同一个进程可以切项目），所以端口不持有根目录；
+/// 生产实现直接读文件，测试实现可以返回固定命中，验证命令层只做分派与序列化。
+pub trait KnowledgeService: Send + Sync {
+    /// 检索并返回 wire 形状；`limit` 由调用方校验（1..=20）。
+    fn search(
+        &self,
+        root: &Path,
+        bot_id: &BotId,
+        query: &str,
+        limit: u32,
+    ) -> Result<KnowledgeSearchResult, HbotError>;
+
+    /// 跑评测用例；`path` 为空时用 Bot 档案里的缺省用例文件。
+    fn evaluate(
+        &self,
+        root: &Path,
+        bot_id: &BotId,
+        path: Option<&str>,
+    ) -> Result<EvaluationReport, HbotError>;
+}
+
+/// 落盘实现：直接读项目内文本文件。
+pub struct FileKnowledgeService;
+
+impl KnowledgeService for FileKnowledgeService {
+    fn search(
+        &self,
+        root: &Path,
+        bot_id: &BotId,
+        query: &str,
+        limit: u32,
+    ) -> Result<KnowledgeSearchResult, HbotError> {
+        search(root, bot_id, query, limit)
+    }
+
+    fn evaluate(
+        &self,
+        root: &Path,
+        bot_id: &BotId,
+        path: Option<&str>,
+    ) -> Result<EvaluationReport, HbotError> {
+        evaluate(root, bot_id, path)
+    }
+}
+
 /// 检索并返回 wire 形状；`limit` 由调用方校验（1..=20）。
 pub fn search(
     root: &Path,

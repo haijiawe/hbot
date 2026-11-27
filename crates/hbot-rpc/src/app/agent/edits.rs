@@ -5,7 +5,7 @@
 //! `AGENTS.md` §0.7：Agent 写入必须走 Diff 逐块接受/拒绝，禁止静默覆盖。所以
 //! `write_file` / `edit_file` 在 Agent 会话里**只产出提案**（[`ProposedEdit`]），
 //! 由本模块登记并推 `agent.diff`；真正落盘发生在
-//! [`crate::app::commands::agent::edit_apply`]，并且带**提案时的**基线哈希
+//! [`crate::app::handlers::agent::edit_apply`]，并且带**提案时的**基线哈希
 //! （`-32003` 表示文件在提案之后被别人改过）。
 //!
 //! ## 归属

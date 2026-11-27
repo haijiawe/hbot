@@ -1,0 +1,243 @@
+/* BotDeck 页面样式：命令面板 / 项目对话框。从 app.css 拆出，随对应懒加载入口加载。 */
+
+/* ---------- 命令面板 ---------- */
+
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.palette {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 92vw);
+  max-height: 62vh;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.palette__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.palette__prompt {
+  color: var(--fg-dim);
+  font-family: var(--font-mono);
+}
+
+.palette__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+}
+
+.palette__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px;
+}
+
+.palette__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--radius-row);
+  cursor: pointer;
+}
+
+.palette__item--active {
+  background: var(--bg-active);
+}
+
+.palette__item--disabled {
+  opacity: 0.5;
+}
+
+.palette__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette__hint {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+
+.palette__keys {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg-muted);
+}
+
+.palette__footer {
+  display: flex;
+  gap: 14px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--fg-dim);
+  font-size: 11px;
+}
+
+/* ---------- 项目对话框（打开 / 新建） ---------- */
+
+/* 复用 `.palette` 的卡片与 `.palette-backdrop` 的遮罩，只把宽度和内边距收窄。 */
+.project-dialog {
+  width: min(520px, 92vw);
+  gap: 12px;
+  padding: 14px 16px;
+  max-height: none;
+  overflow: visible;
+}
+
+.project-dialog__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.project-dialog__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.project-dialog__label {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.project-dialog__input {
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.project-dialog__input:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.project-dialog__hint {
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+
+.project-dialog__path-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* 输入框吃掉剩余宽度，「浏览…」按内容宽度 —— 两者同一行，省掉一层纵向空间。 */
+.project-dialog__path-row .project-dialog__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.directory-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+
+.directory-browser__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 路径可能很长：单行省略，完整值在 title 里（悬停可见）。 */
+.directory-browser__path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.directory-browser__nav {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* 固定高度 + 滚动：目录很长时对话框不跟着长，按钮位置也就不会跳。 */
+.directory-browser__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.directory-browser__entry {
+  display: block;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.directory-browser__entry:hover {
+  background: var(--bg-hover);
+}
+
+/* 文件不可选（项目根必须是目录），灰着显示只为了让人确认"东西在这儿"。 */
+.directory-browser__entry--file {
+  color: var(--fg-dim);
+  cursor: default;
+}
+
+.directory-browser__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.project-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}

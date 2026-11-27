@@ -18,7 +18,7 @@
 //!    "发出去了"在这个平台上的定义就是"写进日志了"，没有哪个接收方会失败。
 //! 3. `declared_conversations()` 是默认的空实现（不预置会话）：试跑用的
 //!    `local:default` 行由 `bot_start` 幂等建好（见
-//!    `crate::app::commands::bots::ensure_local_conversation`）。
+//!    `crate::app::handlers::bots::ensure_local_conversation`）。
 //!
 //! ## 为什么日志走 store + `Event::RunLog` 而不是 `tracing`
 //!

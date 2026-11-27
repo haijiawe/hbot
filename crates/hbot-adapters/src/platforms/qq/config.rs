@@ -307,12 +307,6 @@ impl QqConfig {
         self
     }
 
-    /// 设置提前续期窗口。
-    pub fn with_token_refresh_margin(mut self, margin: Duration) -> Self {
-        self.token_refresh_margin = margin;
-        self
-    }
-
     /// 覆盖心跳看门狗（`None` = 2 × 服务器心跳间隔）。
     pub fn with_heartbeat_timeout(mut self, timeout: Option<Duration>) -> Self {
         self.heartbeat_timeout = timeout;
@@ -334,12 +328,6 @@ impl QqConfig {
     /// 设置抖动源。
     pub fn with_jitter(mut self, jitter: Arc<dyn Jitter>) -> Self {
         self.jitter = jitter;
-        self
-    }
-
-    /// 设置时间源。
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = clock;
         self
     }
 

@@ -21,6 +21,7 @@ import { isRunning } from '../lib/bot-action'
 import { errorMessage } from '../lib/format'
 import type { BotSummary } from '../lib/ipc'
 import { dispatch } from '../lib/ipc'
+import { log } from '../lib/log'
 
 export interface TryRunState {
   /** `bot_list` 的当前快照（选择器的数据来源）。 */
@@ -121,7 +122,7 @@ async function isRunningOnCore(botId: string): Promise<boolean> {
     return found !== undefined && isBotRunning(found.status)
   } catch (error) {
     // 不静默：留痕，但不改写 `error`（用户等的是"开始试跑"的结论，不是这次探测）。
-    console.warn('[tryrun] 读取 bot 列表失败，按「未在运行」继续', error)
+    log.warn('[tryrun] 读取 bot 列表失败，按「未在运行」继续', error)
     return false
   }
 }

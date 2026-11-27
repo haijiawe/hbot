@@ -589,7 +589,7 @@
 126. **「时间下界」类断言的前提，可能被启动路径自己悄悄满足掉**（2026-11-20，CI 的 ubuntu 红，差 12.78ms）。
     `crates/hbot-rpc/tests/hot_reload_e2e.rs` 的 `hot_reload_latency_after_saving_main_ts` 断言
     「保存 → 生效」的延迟 ≥ 由 metadata TTL 推出的下界，推导前提是「上一次 stat 就发生在预热那条消息里」。
-    但每个 trial 的 `restart_ok()` 会调 `bot_start`，而 `crates/hbot-rpc/src/app/commands/bots.rs:279` 的
+    但每个 trial 的 `restart_ok()` 会调 `bot_start`，而 `crates/hbot-rpc/src/app/handlers/bots.rs:279` 的
     `start_bot` 要跑 `run_lifecycle(Start)`，`run_lifecycle`（`sandbox_handler.rs:1742`）**第一句就是 `compiled()`**
     —— 也就是先算一次指纹、stat 一次。于是预热那条消息落在 TTL 内、**根本不 stat**，真正"上一次 stat"在
     `bot_start` 里，比 `warm_started` 早若干毫秒；下界因此被高估。本机 stat 快、预热回程 11–12ms，抵减后
@@ -697,7 +697,7 @@
 ## 135. 旁路参数塞不进一个「整个值」的通道（2026-11-21，C3.send 附件）
 
     `ctx.sendImage` 的宿主端口要把「发什么」送进 supervisor，而中间只有一条
-    `mpsc<OutboundRequest>`（`crates/hbot-rpc/src/app/commands/bots.rs` 建通道、`sandbox_handler` 消费）。
+    `mpsc<OutboundRequest>`（`crates/hbot-rpc/src/app/handlers/bots.rs` 建通道、`sandbox_handler` 消费）。
     第一版为了少改十几处结构体字面量，把附件做成 `Outbox::enqueue_with_attachment(request, attachment)`
     的**第二个参数** —— 到接线时才发现 `OutboundRequest` 是这个通道唯一载荷，附件在那个位置没有落脚点，
     只能要么再开一条通道，要么在通道里塞一个 `Option` 假装是正文的一部分。
@@ -1082,9 +1082,9 @@ runStore 的环形缓冲是 10000 行，于是打开日志面就是一万个节�
 ## 158. 选项目要用「宿主级」只读命令，不能用 `file_list`
 
 2026-11-22。「打开项目 / 新建项目」需要目录选择器，第一反应是复用 `file_list` —— 但
-`crates/hbot-rpc/src/app/commands/files.rs` 的 `list()` 第一句就是 `state.workspace()?`，
+`crates/hbot-rpc/src/app/handlers/files.rs` 的 `list()` 第一句就是 `state.workspace()?`，
 路径守卫把浏览范围钉在**已打开项目的根内**；而选项目的那一刻恰恰还没有项目。于是加了一条
-宿主级只读命令 `dir_list`（`crates/hbot-rpc/src/app/commands/dirs.rs`），只认绝对路径。
+宿主级只读命令 `dir_list`（`crates/hbot-rpc/src/app/handlers/dirs.rs`），只认绝对路径。
 
 规则：
 
@@ -1349,3 +1349,24 @@ Windows Update 替换 `ntdll` / `kernel32` / `cmd.exe` 后挂起重启；但
 暴露 `node_program()`，只有插件 `node` 传输能拿到；`PluginTool` / `call_tool` 走
 这条独立授权，`run_command` 仍只看 `allowed_programs()`。回归测试
 `plugin_node_is_a_separate_grant_from_the_shell_allowlist` 钉住“两列表不相交”。
+
+## 178. `hbot serve --project` 之后必须 `bind_project`：否则 `project_open` 会串库
+
+`AppState::open` 把 `store` 固定成 `<data_dir>/hbot.db`，而 serve 的 `data_dir` 来自
+`--project` 的 `.hbot/`。`open_project` 只换 `workspace`，不换 store —— 于是同一个
+runtime 被 `project_open` 切到 p2 后，`bot_create` 写进 p2 的 `bots.json`，但
+`bot_start`/`bot_inject` 的 bots 行、conversation、outbound 全落进 **p1 的库**。
+这不会报错，只会在重开 p2 时发现历史是空的（audit A-01 实测）。
+
+`hbot-cli/src/serve.rs` 在 `open_project` 之后调 `state.bind_project(root)`；
+`open_project` 对其它路径返回 `-32003`。桌面壳不绑定（切项目起新 runtime）。
+回归测试 `crates/hbot-rpc/tests/project_binding.rs`。
+
+## 179. 首屏静态 import 一个次级页，会把整个 chunk 拖进入口
+
+`hub-pages.tsx` 为了「运行日志 / 角色库 / Bot 详情」三个页面静态 import 了
+`run-log`、`studio-pages`、`bot-detail`，首屏 JS 从 427 涨到 510 kB；`studio-pages`
+还会连带整个工坊。改 `lazy(() => import(...))` + `<Suspense>` 后回到 427.8 kB。
+
+判据：`apps/web/scripts/check-budget.mjs` 卡 430,000 B（`pnpm -C apps/web check` 末尾跑）。
+只改 CSS 或加小页面时先跑一次 build 看 chunk，不要凭感觉。

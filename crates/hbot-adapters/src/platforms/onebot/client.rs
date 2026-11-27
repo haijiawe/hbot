@@ -195,12 +195,6 @@ impl OneBotConfig {
         self
     }
 
-    /// 注入时钟。
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = clock;
-        self
-    }
-
     /// 注入抖动源。
     pub fn with_jitter(mut self, jitter: Arc<dyn Jitter>) -> Self {
         self.jitter = jitter;
@@ -505,10 +499,10 @@ impl OneBotClient {
     pub async fn shutdown(mut self) {
         let _ = self.cancel.send(true);
         // supervisor 每个 select 分支都会看到 cancel；读阻塞时也能被打断。
-        if let Some(task) = self.task.take() {
-            if let Err(err) = task.await {
-                tracing::warn!(error = %err, "onebot supervisor task ended abnormally");
-            }
+        if let Some(task) = self.task.take()
+            && let Err(err) = task.await
+        {
+            tracing::warn!(error = %err, "onebot supervisor task ended abnormally");
         }
     }
 }
@@ -931,8 +925,8 @@ async fn run_session(
             }
             () = tokio::time::sleep_until(tokio::time::Instant::from_std(wake_at)) => {
                 let now = Instant::now();
-                if let Some(watchdog) = watchdog.as_ref() {
-                    if watchdog.expired(now) {
+                if let Some(watchdog) = watchdog.as_ref()
+                    && watchdog.expired(now) {
                         let timeout_ms = u64::try_from(watchdog.timeout().as_millis())
                             .unwrap_or(u64::MAX);
                         fail_pending(&mut pending, "onebot heartbeat timeout");
@@ -944,9 +938,8 @@ async fn run_session(
                             had_activity,
                         };
                     }
-                }
-                if let Some(ping_at) = next_ping {
-                    if now >= ping_at {
+                if let Some(ping_at) = next_ping
+                    && now >= ping_at {
                         // 空 Ping 只测往返；对端不回 Pong 不会让连接失败，
                         // 判死仍然只由上面的看门狗负责。
                         if let Err(err) = write.send(WsMessage::Ping(Vec::new())).await {
@@ -961,7 +954,6 @@ async fn run_session(
                         pending_ping_at = Some(now);
                         next_ping = Some(now + ping_interval);
                     }
-                }
             }
         }
     }

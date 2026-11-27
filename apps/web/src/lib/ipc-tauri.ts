@@ -85,6 +85,7 @@ import type {
   WaitView,
 } from '../generated'
 import type { Command, FileNode, ProjectOpenResult, ReadFileResult, WriteFileResult } from './ipc'
+import { log } from './log'
 
 /** 事件通道名。必须与 `crates/hbot-desktop/src/lib.rs` 的 `EVENT_CHANNEL` 一致。 */
 export const EVENT_CHANNEL = 'hbot://event'
@@ -296,7 +297,7 @@ async function listenWire(
       void internals
         .invoke('plugin:event|unlisten', { event, eventId })
         .catch((error: unknown) => {
-          console.warn(`[ipc] 取消订阅 ${event} 失败`, error)
+          log.warn(`[ipc] 取消订阅 ${event} 失败`, error)
         })
     }
   }
@@ -304,7 +305,7 @@ async function listenWire(
   const listen = typeof window === 'undefined' ? undefined : window.__TAURI__?.event?.listen
   if (listen) return listen(event, handler)
 
-  console.warn('[ipc] 当前运行时没有事件通道，onEvent 订阅不会收到任何事件')
+  log.warn('[ipc] 当前运行时没有事件通道，onEvent 订阅不会收到任何事件')
   return () => {}
 }
 
@@ -752,7 +753,7 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         always: command.always,
       })
     // Agent 会话历史（`agent_sessions` / `agent_session_load` / `agent_session_delete`）：
-    // 三条都在 `crates/hbot-rpc/src/app/commands/agent.rs`，与其他 Agent 命令同一套 wire。
+    // 三条都在 `crates/hbot-rpc/src/app/handlers/agent.rs`，与其他 Agent 命令同一套 wire。
     // ⚠️ 2026-11-27 真机验收发现它们只在 `ipc-mock` 里接了：桌面端 switch 没这三条，
     // `dispatch` 返回 undefined，面板把列表当“没会话”（一直显示“未落盘”）。
     // `loadSessions` 的 `Array.isArray` / `openSession` 的 `view.messages` 都会静默跳过或报错，
@@ -939,7 +940,7 @@ function isCoreEvent(value: unknown): value is CoreEvent {
 export async function subscribeCoreEvents(handler: (event: CoreEvent) => void): Promise<() => void> {
   return listenWire(EVENT_CHANNEL, (payload) => {
     if (!isCoreEvent(payload)) {
-      console.warn('[ipc] 丢弃无法识别的事件', payload)
+      log.warn('[ipc] 丢弃无法识别的事件', payload)
       return
     }
     handler(payload)

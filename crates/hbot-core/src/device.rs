@@ -610,14 +610,13 @@ impl DeviceRateWindow {
         prune(&mut state.frames, now);
 
         // 先看更严的那条：帧超了即使总数没超也要拒。
-        if capability.is_frame() {
-            if let Some(retry_after_ms) = wait_ms(&state.frames, self.limits.frames_per_second, now)
-            {
-                return Err(DeviceError::RateLimited {
-                    capability,
-                    retry_after_ms,
-                });
-            }
+        if capability.is_frame()
+            && let Some(retry_after_ms) = wait_ms(&state.frames, self.limits.frames_per_second, now)
+        {
+            return Err(DeviceError::RateLimited {
+                capability,
+                retry_after_ms,
+            });
         }
         if let Some(retry_after_ms) = wait_ms(&state.calls, self.limits.calls_per_second, now) {
             return Err(DeviceError::RateLimited {

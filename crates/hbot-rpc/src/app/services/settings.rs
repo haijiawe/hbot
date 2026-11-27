@@ -20,12 +20,46 @@ use hbot_agent::provider::LlmProvider;
 use hbot_core::{HbotError, SandboxMode};
 use serde::Deserialize;
 
+use super::secret::{self, SealKind};
 use crate::app::agent::config::{
     CONFIG_FILE, ENV_ALLOW_SHELL, ENV_ALLOWED_PROGRAMS, ENV_API_KEY, ENV_BASE_URL, ENV_MAX_STEPS,
     ENV_MODEL, ENV_PROVIDER, ENV_SANDBOX, allow_shell, is_interpreter_program, parse_sandbox_mode,
 };
-use crate::app::secret::{self, SealKind};
 use crate::dto::{ApiKeyStorage, HostSettingsPatch, HostSettingsView};
+
+/// 宿主设置的读写端口。
+///
+/// 命令层只依赖这个端口，不直接拼 `data_dir`；生产用 [`FileSettingsStore`]，
+/// 测试可以注入内存实现，验证“读失败仍给默认值 + warnings”“写校验拒绝时不落盘”等契约。
+pub(crate) trait SettingsStore: Send + Sync {
+    /// 读 `agent.json` 的安全投影。
+    fn read(&self) -> Result<HostSettingsView, HbotError>;
+    /// 校验并写回；失败时文件保持原样。
+    fn write(&self, patch: &HostSettingsPatch) -> Result<HostSettingsView, HbotError>;
+}
+
+/// 落盘实现：一个 `data_dir` 对应一份 `<data_dir>/agent.json`。
+pub(crate) struct FileSettingsStore {
+    data_dir: PathBuf,
+}
+
+impl FileSettingsStore {
+    pub(crate) fn new(data_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            data_dir: data_dir.into(),
+        }
+    }
+}
+
+impl SettingsStore for FileSettingsStore {
+    fn read(&self) -> Result<HostSettingsView, HbotError> {
+        read(&self.data_dir)
+    }
+
+    fn write(&self, patch: &HostSettingsPatch) -> Result<HostSettingsView, HbotError> {
+        write(&self.data_dir, patch)
+    }
+}
 
 /// 读 `agent.json` 的安全投影。
 pub(crate) fn read(data_dir: &Path) -> Result<HostSettingsView, HbotError> {
@@ -285,10 +319,10 @@ pub(crate) fn migrate_legacy_api_key(data_dir: &Path) {
             // 非 Windows：没有系统保护，保留原有明文路径，设置页会明确显示 file。
             // 若项目是从 Windows 复制来的，残留的 agent.key 解不开且会挡住 provider，
             // 这里把它删掉；它本来就不是当前平台能用的密钥。
-            if secret::api_key_file_exists(data_dir) {
-                if let Err(error) = secret::delete_api_key(data_dir) {
-                    tracing::warn!(%error, "迁移 API key 时删除不可用的 agent.key 失败");
-                }
+            if secret::api_key_file_exists(data_dir)
+                && let Err(error) = secret::delete_api_key(data_dir)
+            {
+                tracing::warn!(%error, "迁移 API key 时删除不可用的 agent.key 失败");
             }
         }
         Err(error) => {

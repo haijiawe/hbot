@@ -26,7 +26,7 @@ use hbot_core::{HbotError, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::app::AppState;
-use crate::app::commands::bots::collect_summaries;
+use crate::app::handlers::bots::collect_summaries;
 use crate::app::runtime::config::DeclaredBot;
 use crate::app::studio_state;
 use crate::dto::{
@@ -122,7 +122,7 @@ pub async fn project(state: &AppState) -> Response {
         .iter()
         .map(|summary| StudioProjectBotView {
             summary: summary.clone(),
-            runtime: crate::app::commands::bots::runtime_for_summary(state, summary, now),
+            runtime: crate::app::handlers::bots::runtime_for_summary(state, summary, now),
         })
         .collect();
     let project_name = manifest
@@ -194,7 +194,132 @@ pub async fn set_surface(state: &AppState, surface: String, base_hash: Option<St
     }
 }
 
-/// 发布当前项目（`release_publish`）。
+/// 发布端口：制品读写与版本校验在实现里，命令层只做前置检查。
+pub trait ReleaseService: Send + Sync {
+    /// 冻结当前项目源码为下一个版本；`created_at` 由调用方提供，便于测试固定时间。
+    fn publish(
+        &self,
+        project_root: &Path,
+        releases_root: &Path,
+        created_at: Timestamp,
+    ) -> Result<ReleaseView, HbotError>;
+
+    /// 从新到旧列出本地版本。
+    fn list(&self, releases_root: &Path) -> Result<Vec<ReleaseView>, HbotError>;
+
+    /// 回滚到某个版本；版本号格式与制品哈希都在实现里校验。
+    fn rollback(
+        &self,
+        project_root: &Path,
+        releases_root: &Path,
+        version: &str,
+    ) -> Result<ReleaseView, HbotError>;
+}
+
+/// 本地发布版本库：`<data_dir>/releases/<project-key>/vN/`。
+pub struct FileReleaseService;
+
+impl ReleaseService for FileReleaseService {
+    fn publish(
+        &self,
+        root: &Path,
+        base: &Path,
+        created_at: Timestamp,
+    ) -> Result<ReleaseView, HbotError> {
+        let manifest = hbot_code::manifest::load(root)
+            .map_err(|error| HbotError::invalid(format!("清单不可发布：{error}")))?;
+        let entry = root.join(&manifest.entry);
+        if !entry.is_file() {
+            return Err(HbotError::invalid(format!(
+                "入口文件不存在（只报相对路径）：{}",
+                manifest.entry.display()
+            )));
+        }
+        let declared = crate::app::runtime::config::declared_bots(root);
+        if declared.is_empty() {
+            return Err(HbotError::invalid(
+                "项目里没有登记 Bot：先在 bots.json 里登记一条再发布",
+            ));
+        }
+        // 只把 Bot 登记指纹和条数写进 `release.json`，不复制文件本身：发布包
+        // 不应成为第二份凭据副本，但用户仍能核对这一版是用哪份 Bot 登记发布的。
+        // 指纹只覆盖 id / name / platform，不覆盖 token / clientSecret 等凭据。
+        let bots_hash = bots_fingerprint(&declared).map_err(|error| {
+            HbotError::internal(format!("计算 bots.json 指纹失败（不读凭据）：{error}"))
+        })?;
+        let bots_count = u32::try_from(declared.len()).unwrap_or(u32::MAX);
+
+        let files = source_files(root, false)?;
+        if files.is_empty() {
+            return Err(HbotError::invalid("项目里没有可打包的源文件"));
+        }
+        let (artifact_hash, file_count, size_bytes) = hash_files(root, &files)?;
+        let manifest_bytes = std::fs::read(root.join(hbot_code::manifest::MANIFEST_FILE))
+            .map_err(|error| HbotError::internal(format!("读取清单失败（只报文件名）：{error}")))?;
+        let manifest_hash = blake3::hash(&manifest_bytes).to_hex().to_string();
+
+        std::fs::create_dir_all(base).map_err(|error| {
+            HbotError::internal(format!("创建发布目录失败（只报目录名）：{error}"))
+        })?;
+        let version = next_version(base)?;
+        let tmp = base.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
+        let final_dir = base.join(&version);
+        let record = ReleaseRecord {
+            version: version.clone(),
+            created_at,
+            artifact_hash: artifact_hash.clone(),
+            manifest_hash: manifest_hash.clone(),
+            file_count,
+            size_bytes,
+            bots_hash: bots_hash.clone(),
+            bots_count,
+        };
+        let copy_result = std::fs::create_dir_all(&tmp)
+            .and_then(|_| copy_tree(root, &files, &tmp.join("files")))
+            .and_then(|_| write_record(&tmp.join(RELEASE_RECORD), &record))
+            .and_then(|_| std::fs::rename(&tmp, &final_dir));
+        if let Err(error) = copy_result {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(HbotError::internal(format!(
+                "写入发布制品失败（只报阶段，不报绝对路径）：{error}"
+            )));
+        }
+        Ok(ReleaseView {
+            version,
+            created_at,
+            artifact_hash,
+            manifest_hash,
+            file_count,
+            size_bytes,
+            bots_hash,
+            bots_count,
+        })
+    }
+
+    fn list(&self, base: &Path) -> Result<Vec<ReleaseView>, HbotError> {
+        list_records(base).map(|records| records.into_iter().map(ReleaseRecord::view).collect())
+    }
+
+    fn rollback(&self, root: &Path, base: &Path, version: &str) -> Result<ReleaseView, HbotError> {
+        let version = normalize_version(version)
+            .ok_or_else(|| HbotError::invalid("版本号必须是 v1、v2 这样的正整数"))?;
+        let record = read_record(&base.join(&version).join(RELEASE_RECORD))?;
+        let files_dir = base.join(&version).join("files");
+        let current = source_files(&files_dir, false)?;
+        let (hash, _, _) = hash_files(&files_dir, &current)?;
+        if hash != record.artifact_hash {
+            return Err(HbotError::conflict(format!(
+                "版本 {version} 的制品哈希不一致：拒绝覆盖项目（文件可能被改动或损坏）"
+            )));
+        }
+        copy_tree(&files_dir, &current, root).map_err(|error| {
+            HbotError::internal(format!("回滚写入失败（只报阶段，不报绝对路径）：{error}"))
+        })?;
+        Ok(record.view())
+    }
+}
+
+/// 发布当前项目（`release_publish`）：前置检查在命令层，制品写入在端口。
 pub async fn publish(state: &AppState) -> Response {
     let Some(root) = state.project_root() else {
         return failed(HbotError::invalid("没有打开的项目：先 project_open 再发布"));
@@ -204,103 +329,16 @@ pub async fn publish(state: &AppState) -> Response {
             "发布前先停止所有 Bot：运行中的文件可能在复制途中变化，版本会不完整",
         ));
     }
-    let manifest = match hbot_code::manifest::load(&root) {
-        Ok(manifest) => manifest,
-        Err(error) => {
-            return failed(HbotError::invalid(format!("清单不可发布：{error}")));
-        }
-    };
-    let entry = root.join(&manifest.entry);
-    if !entry.is_file() {
-        return failed(HbotError::invalid(format!(
-            "入口文件不存在（只报相对路径）：{}",
-            manifest.entry.display()
-        )));
-    }
-    let declared = crate::app::runtime::config::declared_bots(&root);
-    if declared.is_empty() {
-        return failed(HbotError::invalid(
-            "项目里没有登记 Bot：先在 bots.json 里登记一条再发布",
-        ));
-    }
-    // 只把 Bot 登记指纹和条数写进 `release.json`，不复制文件本身：发布包
-    // 不应成为第二份凭据副本，但用户仍能核对这一版是用哪份 Bot 登记发布的。
-    // 指纹只覆盖 id / name / platform，不覆盖 token / clientSecret 等凭据。
-    let bots_hash = match bots_fingerprint(&declared) {
-        Ok(hash) => hash,
-        Err(error) => {
-            return failed(HbotError::internal(format!(
-                "计算 bots.json 指纹失败（不读凭据）：{error}"
-            )));
-        }
-    };
-    let bots_count = u32::try_from(declared.len()).unwrap_or(u32::MAX);
-
-    let files = match source_files(&root, false) {
-        Ok(files) => files,
-        Err(error) => return failed(error),
-    };
-    if files.is_empty() {
-        return failed(HbotError::invalid("项目里没有可打包的源文件"));
-    }
-    let (artifact_hash, file_count, size_bytes) = match hash_files(&root, &files) {
-        Ok(hash) => hash,
-        Err(error) => return failed(error),
-    };
-    let manifest_bytes = match std::fs::read(root.join(hbot_code::manifest::MANIFEST_FILE)) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return failed(HbotError::internal(format!(
-                "读取清单失败（只报文件名）：{error}"
-            )));
-        }
-    };
-    let manifest_hash = blake3::hash(&manifest_bytes).to_hex().to_string();
-    let created_at = state.clock().now();
     let base = releases_root(state, &root);
-    if let Err(error) = std::fs::create_dir_all(&base) {
-        return failed(HbotError::internal(format!(
-            "创建发布目录失败（只报目录名）：{error}"
-        )));
+    let service = state.releases();
+    let created_at = state.clock().now();
+    match state
+        .blocking(move || service.publish(&root, &base, created_at))
+        .await
+    {
+        Ok(view) => json_ok(view),
+        Err(error) => failed(error),
     }
-    let version = match next_version(&base) {
-        Ok(version) => version,
-        Err(error) => return failed(error),
-    };
-    let tmp = base.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
-    let final_dir = base.join(&version);
-    let record = ReleaseRecord {
-        version: version.clone(),
-        created_at,
-        artifact_hash: artifact_hash.clone(),
-        manifest_hash: manifest_hash.clone(),
-        file_count,
-        size_bytes,
-        bots_hash: bots_hash.clone(),
-        bots_count,
-    };
-    let root_for_copy = root.clone();
-    let files_for_copy = files.clone();
-    let copy_result = std::fs::create_dir_all(&tmp)
-        .and_then(|_| copy_tree(&root_for_copy, &files_for_copy, &tmp.join("files")))
-        .and_then(|_| write_record(&tmp.join(RELEASE_RECORD), &record))
-        .and_then(|_| std::fs::rename(&tmp, &final_dir));
-    if let Err(error) = copy_result {
-        let _ = std::fs::remove_dir_all(&tmp);
-        return failed(HbotError::internal(format!(
-            "写入发布制品失败（只报阶段，不报绝对路径）：{error}"
-        )));
-    }
-    json_ok(ReleaseView {
-        version,
-        created_at,
-        artifact_hash,
-        manifest_hash,
-        file_count,
-        size_bytes,
-        bots_hash,
-        bots_count,
-    })
 }
 
 /// 列出本地发布版本（`release_list`），从新到旧。
@@ -310,19 +348,14 @@ pub fn list(state: &AppState) -> Response {
             "没有打开的项目：release_list 只能读当前项目的版本",
         ));
     };
-    match list_records(&releases_root(state, &root)) {
-        Ok(records) => json_ok(
-            records
-                .into_iter()
-                .map(ReleaseRecord::view)
-                .collect::<Vec<_>>(),
-        ),
+    match state.releases().list(&releases_root(state, &root)) {
+        Ok(views) => json_ok(views),
         Err(error) => failed(error),
     }
 }
 
-/// 回滚到某个本地版本（`release_rollback`）。
-pub fn rollback(state: &AppState, version: &str) -> Response {
+/// 回滚到某个本地版本（`release_rollback`）：前置检查在命令层，覆盖写入在端口。
+pub async fn rollback(state: &AppState, version: &str) -> Response {
     let Some(root) = state.project_root() else {
         return failed(HbotError::invalid("没有打开的项目：无法回滚"));
     };
@@ -331,38 +364,16 @@ pub fn rollback(state: &AppState, version: &str) -> Response {
             "回滚前先停止所有 Bot：运行中的代码可能正在使用旧 isolate",
         ));
     }
-    let version = match normalize_version(version) {
-        Some(version) => version,
-        None => return failed(HbotError::invalid("版本号必须是 v1、v2 这样的正整数")),
-    };
     let base = releases_root(state, &root);
-    let record_path = base.join(&version).join(RELEASE_RECORD);
-    let record = match read_record(&record_path) {
-        Ok(record) => record,
-        Err(error) => return failed(error),
-    };
-    let files_dir = base.join(&version).join("files");
-    let current = match source_files(&files_dir, false) {
-        Ok(files) => files,
-        Err(error) => return failed(error),
-    };
-    let (hash, _, _) = match hash_files(&files_dir, &current) {
-        Ok(hash) => hash,
-        Err(error) => return failed(error),
-    };
-    if hash != record.artifact_hash {
-        return failed(HbotError::conflict(format!(
-            "版本 {version} 的制品哈希不一致：拒绝覆盖项目（文件可能被改动或损坏）"
-        )));
+    let service = state.releases();
+    let version = version.to_owned();
+    match state
+        .blocking(move || service.rollback(&root, &base, &version))
+        .await
+    {
+        Ok(view) => json_ok(view),
+        Err(error) => failed(error),
     }
-    let target = root.clone();
-    let source = files_dir.clone();
-    if let Err(error) = copy_tree(&source, &current, &target) {
-        return failed(HbotError::internal(format!(
-            "回滚写入失败（只报阶段，不报绝对路径）：{error}"
-        )));
-    }
-    json_ok(record.view())
 }
 
 /// 项目源文件数（不含 `bots.json` / `.env` 等配置），`studio_project` 也用它。
@@ -752,5 +763,58 @@ mod tests {
         let reordered = vec![PathBuf::from("b.ts"), PathBuf::from("a.ts")];
         let (second, _, _) = hash_files(dir.path(), &reordered).expect("hash");
         assert_ne!(first, second);
+    }
+
+    struct FakeRelease {
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl ReleaseService for FakeRelease {
+        fn publish(
+            &self,
+            _project_root: &Path,
+            _releases_root: &Path,
+            created_at: Timestamp,
+        ) -> Result<ReleaseView, HbotError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(ReleaseView {
+                version: "v1".to_owned(),
+                created_at,
+                artifact_hash: String::new(),
+                manifest_hash: String::new(),
+                file_count: 0,
+                size_bytes: 0,
+                bots_hash: String::new(),
+                bots_count: 0,
+            })
+        }
+
+        fn list(&self, _releases_root: &Path) -> Result<Vec<ReleaseView>, HbotError> {
+            Ok(Vec::new())
+        }
+
+        fn rollback(
+            &self,
+            _project_root: &Path,
+            _releases_root: &Path,
+            _version: &str,
+        ) -> Result<ReleaseView, HbotError> {
+            Err(HbotError::internal("测试不需要回滚"))
+        }
+    }
+
+    /// 命令层检查完前置条件后，制品写入全部交给注入的端口。
+    #[tokio::test]
+    async fn publish_uses_the_injected_service() {
+        let (_dir, state, _project) =
+            crate::app::test_support::async_temp_state_with_project().await;
+        let service = std::sync::Arc::new(FakeRelease {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let state = state.with_releases(service.clone());
+
+        let response = super::publish(&state).await;
+        assert!(matches!(response, Response::Ok { .. }));
+        assert_eq!(service.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

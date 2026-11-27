@@ -5,9 +5,8 @@ members = ["crates/*", "xtask"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
-license = "MIT OR Apache-2.0"
-repository = "https://example.invalid/hbot"
+rust-version = "1.100"
+license = "PolyForm-Noncommercial-1.0.0"
 
 [workspace.dependencies]
 # 内部 crate：统一在这里写一次 path + version，子 crate 用 { workspace = true }。
@@ -17,9 +16,7 @@ hbot-code = { path = "crates/hbot-code", version = "0.1.0" }
 hbot-bot = { path = "crates/hbot-bot", version = "0.1.0" }
 hbot-agent = { path = "crates/hbot-agent", version = "0.1.0" }
 hbot-workspace = { path = "crates/hbot-workspace", version = "0.1.0" }
-hbot-adapters = { path = "crates/hbot-adapters", version = "0.1.0" }
 hbot-command = { path = "crates/hbot-command", version = "0.1.0" }
-hbot-device = { path = "crates/hbot-device", version = "0.1.0" }
 hbot-rpc = { path = "crates/hbot-rpc", version = "0.1.0" }
 
 anyhow = "1"
@@ -40,14 +37,12 @@ futures-util = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 ignore = "0.4"
 grep-searcher = "0.1"
-grep-matcher = "0.1"
 grep-regex = "0.1"
 blake3 = "1"
 memchr = "2"
-bytes = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 base64 = "0.22"
 async-trait = "0.1"

@@ -25,8 +25,3 @@ export function registerEditorModelProvider(next: EditorModelProvider): () => vo
 export function editorModel(path: string): UndoableModel | null {
   return provider ? provider(path) : null
 }
-
-/** 有没有编辑器注册过（没有就是"纯磁盘模式"，应用只落盘、不碰编辑器）。 */
-export function hasEditorModels(): boolean {
-  return provider !== null
-}

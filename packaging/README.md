@@ -4,6 +4,11 @@
 >
 > **这套部署物从未在真实 Linux 主机上运行过。**
 >
+> 2026-11-28 更新：已在 Windows Docker Desktop 的 Ubuntu 24.04 + systemd 容器里实跑通过
+> `install.sh` / `systemctl enable --now` / `stop/start/restart` / `healthz` /
+> `systemd-analyze verify` / `logrotate -d`。容器有真实 systemd，但不是裸机/云主机；
+> 下面“从未运行过”的描述对裸机最终验收仍然成立，容器证据不能替代裸机验收。
+>
 > 它是在 Windows 机器上写的，作者没有 Linux 主机、没有 `systemd`、没有 `journalctl`
 > 可验。文件里的每一行都是照 systemd 文档写的，**不是**从一台跑通的机器上抄下来的。
 > 因此：

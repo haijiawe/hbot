@@ -44,12 +44,6 @@ impl StorePendingOutbox {
             limit: RECOVER_LIMIT,
         }
     }
-
-    /// 覆盖单次续发上限（0 会被当作 1：一次都不捞等于假装续发成功）。
-    pub fn with_limit(mut self, limit: u32) -> Self {
-        self.limit = limit.max(1);
-        self
-    }
 }
 
 impl PendingOutboxSource for StorePendingOutbox {

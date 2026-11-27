@@ -13,6 +13,7 @@
  */
 
 import type { DebugBreakpoint, StackFrame } from '../../generated'
+import '../../styles/debug.css'
 import { UNSERIALIZABLE, formatDebugValue } from '../../lib/debug-format'
 import { DEBUG_STACK_WIDTH } from '../../lib/layout'
 import { useDebugStore, type LogLine } from '../../stores/debug-store'

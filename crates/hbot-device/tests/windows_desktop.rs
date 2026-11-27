@@ -360,6 +360,9 @@ const WINDOW_TEXT: &str = "HBOT WIN OCR 7788";
 
 /// 窗口过程：`WM_PAINT` / `WM_PRINTCLIENT` 都往给定的 DC 上画同一行字。
 ///
+/// SAFETY: 这是 `WNDPROC` 回调，参数由系统在窗口消息期间传入；`hwnd` 是本测试自建窗口，
+/// 回调内不解引用调用方指针，只使用消息附带的 DC。
+///
 /// `WM_PRINTCLIENT` 是 `PrintWindow` 真正走的那条路（`PW_RENDERFULLCONTENT` 由 DWM 帮忙），
 /// 所以两个分支都要画 —— 否则 `PrintWindow` 抓到的是一张空白窗口。
 unsafe extern "system" fn ocr_window_proc(

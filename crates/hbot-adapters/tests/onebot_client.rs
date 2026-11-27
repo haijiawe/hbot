@@ -4,7 +4,7 @@
 //! 不连真实 NapCat：CI 里没有账号也不稳定；这里只验证协议层行为。
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -16,14 +16,14 @@ use hbot_adapters::platforms::onebot::backoff::Backoff;
 use hbot_adapters::platforms::onebot::client::{OneBotClient, OneBotConfig, validate_ws_url};
 
 /// 一条群消息事件（字段形状与真实 OneBot 11 一致）。
-fn group_event(text: &str) -> String {
+fn group_event_with_id(text: &str, message_id: i64) -> String {
     json!({
         "post_type": "message",
         "message_type": "group",
         "sub_type": "normal",
         "time": 1731652800,
         "self_id": 10000,
-        "message_id": 4321,
+        "message_id": message_id,
         "user_id": 20001,
         "group_id": 30001,
         "raw_message": text,
@@ -32,6 +32,10 @@ fn group_event(text: &str) -> String {
         "message": [{ "type": "text", "data": { "text": text } }]
     })
     .to_string()
+}
+
+fn group_event(text: &str) -> String {
+    group_event_with_id(text, 4321)
 }
 
 /// 启动 mock 服务器，返回 ws 地址。
@@ -208,6 +212,90 @@ async fn heartbeat_timeout_triggers_reconnect() {
         .expect("reconnected event arrives in time")
         .expect("channel open");
     assert_eq!(event.text, "重连之后的消息");
+
+    client.shutdown().await;
+}
+
+#[tokio::test]
+#[ignore = "30s wall-clock acceptance: cargo test -p hbot-adapters --test onebot_client offline_30s -- --ignored --nocapture"]
+async fn offline_30s_events_are_delivered_in_order_after_reconnect() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let address = listener.local_addr().expect("local addr");
+    let url = format!("ws://{address}");
+
+    tokio::spawn(async move {
+        // 第一条连接：正常握手，先送一条“断网前”的事件，然后像网线被拔掉一样直接断开。
+        let (stream, _peer) = listener.accept().await.expect("first accept");
+        let mut ws = tokio_tungstenite::accept_async(stream)
+            .await
+            .expect("first handshake");
+        ws.send(WsMessage::text(group_event_with_id("断网前", 1)))
+            .await
+            .expect("send before outage");
+        drop(ws);
+
+        // 第二条连接：TCP 能连上，但 30s 内不做 WebSocket 握手 —— 模拟“网络黑洞”。
+        // 客户端这 30s 里既收不到事件，也不该把已收到的事件丢掉或重放。
+        let (stream, _peer) = listener.accept().await.expect("second accept");
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        let mut ws = tokio_tungstenite::accept_async(stream)
+            .await
+            .expect("second handshake");
+        ws.send(WsMessage::text(group_event_with_id("恢复后第一条", 2)))
+            .await
+            .expect("send after outage 1");
+        ws.send(WsMessage::text(group_event_with_id("恢复后第二条", 3)))
+            .await
+            .expect("send after outage 2");
+
+        // 保持连接，等客户端收完再停。
+        while let Some(frame) = ws.next().await {
+            if frame.is_err() {
+                break;
+            }
+        }
+    });
+
+    // connect_timeout 必须大于 30s，否则客户端会在“网络黑洞”里自己超时重连，
+    // 测到的就不是同一条 TCP 连接上的恢复。
+    let config = OneBotConfig::new(url)
+        .with_heartbeat_timeout(None)
+        .with_connect_timeout(Some(Duration::from_secs(60)))
+        .with_backoff(Backoff::new(
+            Duration::from_millis(5),
+            Duration::from_millis(20),
+        ))
+        .with_capacities(16, 8);
+    let mut client = OneBotClient::start(config).expect("client starts");
+
+    let before = tokio::time::timeout(Duration::from_secs(10), client.next_event())
+        .await
+        .expect("event before outage arrives")
+        .expect("channel open");
+    assert_eq!(before.external_id, "1");
+    assert_eq!(before.text, "断网前");
+
+    let started = Instant::now();
+    let after_first = tokio::time::timeout(Duration::from_secs(60), client.next_event())
+        .await
+        .expect("event after outage arrives")
+        .expect("channel open");
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(30),
+        "断网窗口必须真的等够 30s，实际 {elapsed:?}"
+    );
+    assert_eq!(after_first.external_id, "2");
+    assert_eq!(after_first.text, "恢复后第一条");
+
+    let after_second = tokio::time::timeout(Duration::from_secs(10), client.next_event())
+        .await
+        .expect("second event after outage arrives")
+        .expect("channel open");
+    assert_eq!(after_second.external_id, "3");
+    assert_eq!(after_second.text, "恢复后第二条");
 
     client.shutdown().await;
 }

@@ -160,7 +160,7 @@ describe('HubPlatforms', () => {
 })
 
 describe('HubBots', () => {
-  it('Bot 卡的详情入口进入详情页，返回后回到列表', () => {
+  it('Bot 卡的详情入口进入详情页，返回后回到列表', async () => {
     useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
     useRunStore.setState({
       bots: [
@@ -177,7 +177,8 @@ describe('HubBots', () => {
     render(<HubBots page="bots" onNavigate={() => undefined} />)
 
     fireEvent.click(screen.getByRole('button', { name: '查看 客服助手 详情' }))
-    expect(screen.getByText('BOT DETAIL')).toBeTruthy()
+    // 详情页是 lazy chunk（首屏体积预算），所以这一步是异步挂载。
+    expect(await screen.findByText('BOT DETAIL')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /返回列表/ }))
     expect(screen.getByRole('heading', { name: 'Bot 实例' })).toBeTruthy()
   })

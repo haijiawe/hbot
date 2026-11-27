@@ -2,7 +2,7 @@
 /**
  * `project_open` / `project_create` 的桌面壳映射（`lib/ipc-tauri.ts`）。
  *
- * 这里钉的是**协议形状**：`crates/hbot-rpc/src/app/commands/system.rs` 的
+ * 这里钉的是**协议形状**：`crates/hbot-rpc/src/app/handlers/system.rs` 的
  * `project_open` 成功时返回 `Response::with_data(ProjectOpenResult)` ——
  * data 是 `{ "path": "<规范化后的绝对路径>" }`，不是裸字符串、也不是 `ProjectSummary`
  * （`project_create` 才返回摘要）。生成物见 `src/generated/ProjectOpenResult.ts`。

@@ -20,6 +20,7 @@ import * as monaco from 'monaco-editor'
 import { useEffect, useRef, useState } from 'react'
 import type { DebugBreakpoint } from '../../generated'
 import { languageForPath } from '../../lib/paths'
+import { MODEL_SCHEME, modelUri, pathFromUri } from '../../lib/monaco/model-uri'
 import { monacoTheme, setupMonaco } from '../../lib/monaco/setup'
 import {
   MAX_CONDITION_CHARS,
@@ -41,23 +42,18 @@ import {
   type InlineEditSelection,
 } from '../../lib/inline-edit'
 import { InlineEditPopover } from './inline-edit-popover'
+import {
+  disposeTypeScriptLibs,
+  installDefinitionNavigation,
+  releaseTypeScriptLib,
+  warmTypeScriptProject,
+} from './definition-navigation'
 
-const MODEL_SCHEME = 'hbot'
-
-/** 浮层按"最坏情况"预留的尺寸，只用于把位置夹进容器（真实尺寸由 CSS 决定）。 */
 const INLINE_EDIT_WIDTH = 360
 const INLINE_EDIT_HEIGHT = 160
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max)
-}
-
-function modelUri(path: string): monaco.Uri {
-  return monaco.Uri.from({ scheme: MODEL_SCHEME, path: `/${path}` })
-}
-
-function pathFromUri(uri: monaco.Uri): string {
-  return uri.path.startsWith('/') ? uri.path.slice(1) : uri.path
 }
 
 /** 断点条目 → glyph margin 上的装饰（行号越界的丢掉，见 `breakpointGlyphs`）。 */
@@ -150,6 +146,7 @@ export default function EditorSurface() {
       ariaLabel: '代码编辑器',
     })
     editorRef.current = editor
+    const definitionAction = installDefinitionNavigation(editor)
 
     // 行槽位左键 = 切换该行断点。行号区域的点击仍是正常选行，不做处理。
     const gutterClick = editor.onMouseDown((event) => {
@@ -185,11 +182,13 @@ export default function EditorSurface() {
     })
 
     return () => {
+      definitionAction.dispose()
       gutterClick.dispose()
       gutterMenu.dispose()
       for (const subscription of subscriptionsRef.current.values()) subscription.dispose()
       subscriptionsRef.current.clear()
       decorationsRef.current.clear()
+      disposeTypeScriptLibs()
       editor.dispose()
       editorRef.current = null
       // 卸载时回收本文件创建的所有 model，避免 HMR / 重挂载泄漏。
@@ -216,6 +215,7 @@ export default function EditorSurface() {
     let model = monaco.editor.getModel(uri)
     if (!model) {
       const initial = useWorkspaceStore.getState().contents[activePath] ?? ''
+      releaseTypeScriptLib(activePath)
       model = monaco.editor.createModel(initial, languageForPath(activePath), uri)
       const created = model
       const subscription = created.onDidChangeContent(() => {
@@ -225,6 +225,7 @@ export default function EditorSurface() {
     }
     editor.setModel(model)
     editor.focus()
+    warmTypeScriptProject(activePath, model.getValue())
   }, [activePath, updateContent])
 
   // 断点圆点 + 暂停行高亮：按 model 记装饰 id，切 tab 回来不会重复叠加。
@@ -296,7 +297,10 @@ export default function EditorSurface() {
     if (lineCount === 0) return
     // 结果可能来自搜索之后的旧行号（文件已改短）：夹到有效范围，别越界。
     const line = Math.min(Math.max(reveal.line, 1), lineCount)
-    editor.setPosition({ lineNumber: line, column: 1 })
+    // 列号同理：只给了行号就落在行首；给了列号也要夹到该行最大列，防止越界。
+    const maxColumn = editor.getModel()?.getLineMaxColumn(line) ?? 1
+    const column = Math.min(Math.max(reveal.column ?? 1, 1), maxColumn)
+    editor.setPosition({ lineNumber: line, column })
     editor.revealLineInCenter(line)
     editor.focus()
   }, [reveal, activePath])

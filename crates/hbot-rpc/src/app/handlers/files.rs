@@ -484,13 +484,13 @@ mod tests {
     /// 铺夹具：也走 `Workspace`，测试里不绕过路径守卫。
     fn seed(state: &AppState, path: &str, content: &str) {
         let workspace = workspace_of(state);
-        if let Some(parent) = Path::new(path).parent() {
-            if !parent.as_os_str().is_empty() {
-                // 目录可能已经被上一个 fixture 建过：`Conflict` 不是错误。
-                match workspace.create_dir(parent) {
-                    Ok(_) | Err(HbotError::Conflict { .. }) => {}
-                    Err(error) => panic!("建夹具目录失败：{error}"),
-                }
+        if let Some(parent) = Path::new(path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            // 目录可能已经被上一个 fixture 建过：`Conflict` 不是错误。
+            match workspace.create_dir(parent) {
+                Ok(_) | Err(HbotError::Conflict { .. }) => {}
+                Err(error) => panic!("建夹具目录失败：{error}"),
             }
         }
         workspace

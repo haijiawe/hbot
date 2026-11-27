@@ -122,16 +122,18 @@
 
 **不包含**：FR-15 之后除上述之外的项；macOS 公证；自动更新下载安装；MCP；多平台适配器（飞书/钉钉/Telegram 等，MVP 后）。
 
-**MVP 验收**：
+**范围漂移说明（2026-11-27）**：`docs/07-bot-runtime-blueprint.md` 的能力面已扩到 `ctx.kv` / `ctx.history` / `ctx.ai` / `ctx.jobs` / `ctx.session` / `ctx.sql` / `ctx.device` 等，本节 MVP 清单没有逐项回填 —— 实现先于需求文档，属已知文档债；新增能力是否算 MVP 以 `docs/04-implementation-plan.md` 的出口标准为准。
 
-- [ ] Agent 从空项目写出多文件“hello → world”，每个文件改动都有 Diff，可逐块接受/拒绝。
-- [ ] 编辑器可打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局。
-- [ ] 编译错误显示在问题面板；Agent 能根据诊断自动修复一轮。
-- [ ] OneBot 测试账号：连发 100 条有序、断网 30s 不丢、重复投递只执行一次。
-- [ ] 热重载失败时旧版本继续跑。
-- [ ] 只读档拒绝写；命令无隔离时拒绝执行。
-- [ ] 桌面空闲 RSS 与启动达标（实测数字写入 `docs/spikes/`）。
-- [ ] Linux `hbot serve` 由 systemd 启停。
+**MVP 验收**（口径：未勾 = 尚无自动化或实测证据；勾选前必须附证据链接。逐项证据与缺口见 `docs/17-mvp-acceptance-evidence.md`）
+
+- [x] Agent 从空项目写出多文件“hello → world”，每个文件改动都有 Diff，可逐块接受/拒绝。（证据：`docs/17-mvp-acceptance-evidence.md` 第 1 项，口径=取消勾选拒绝该块）
+- [x] 编辑器可打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局。（证据：`docs/17` 第 2 项；F12/右键跳转由自研 `hbot.revealDefinition` + TS worker + 相对 import extra lib 提供，2026-11-27 浏览器实测 `src/main.ts:11:22` → `src/lib/reply.ts:2:17`；跨文件按 TS `textSpan` 精确到行/列）
+- [x] 编译错误显示在问题面板；Agent 能根据诊断自动修复一轮。（证据：`docs/17` 第 3 项，自动回灌最多 2 轮）
+- [ ] OneBot 测试账号：连发 100 条有序、断网 30s 不丢、重复投递不重复执行（入库层 exactly-once；执行层 at-least-once，外部副作用按 `ctx.messageId` 判重）。（协议层已测；2026-11-28 真实 NapCat 已登录并通 `3001` / `get_login_info` / 心跳 / 重连；测试群 `927941994` 已通 6 条真实入站冒烟（墨白 `6→1` 全部按序收到），100 条/断网 30s/重复投递仍需可控发送方，未在测试群刷屏）
+- [x] 热重载失败时旧版本继续跑。
+- [x] 只读档拒绝写；命令无隔离时拒绝执行。
+- [x] 桌面空闲 RSS 与启动达标（实测数字写入 `docs/spikes/`）。（口径：Private 求和 ≤300 MB、IPC 首次可用 <1500 ms；见 `docs/spikes/S0-memory.md` §7）
+- [x] Linux `hbot serve` 由 systemd 启停。（证据：`docs/17` 第 8 项；2026-11-28 Docker Desktop Ubuntu 24.04 + systemd 容器实跑 `packaging/install.sh`、`systemctl enable --now`、`stop/start/restart`、`healthz`、`systemd-analyze verify`、`logrotate -d` 全通过；裸机/云主机另测）
 
 ---
 
@@ -156,6 +158,8 @@
 | 桌面崩溃率 | < 0.5% 会话 |
 | 平均空闲内存（private commit） | < 260 MB（实测中位 206 MB） |
 | Agent 一次修复成功率（编译/测试通过） | > 70% |
+
+**采集口径（2026-11-27 复核）**：本仓库不内置埋点、不做远程遥测，因此上表目前只能靠现场观测与日志抽样，**不能自动出数**。要把它们变成对外承诺的指标，需要单独立项做本地计数器与「用户自愿导出」的诊断包（见 `audit/实施计划.md` 批次 3）；在此之前不对外引用这些数字。
 
 ---
 

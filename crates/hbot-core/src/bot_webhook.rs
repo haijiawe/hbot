@@ -130,13 +130,6 @@ impl WebhookRequest {
         }
     }
 
-    /// 带上 `Content-Type`。
-    #[must_use]
-    pub fn with_content_type(mut self, content_type: impl Into<String>) -> Self {
-        self.content_type = Some(content_type.into());
-        self
-    }
-
     /// 请求体按 UTF-8 解释；不是合法 UTF-8 时给出错误而不是替换字符。
     ///
     /// 替换字符（U+FFFD）会让「看起来收到了」和「真的收到了」分不清 —— 二进制

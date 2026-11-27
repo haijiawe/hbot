@@ -253,13 +253,6 @@ pub enum ApprovalPolicy {
     Deny(ApprovalKey),
 }
 
-impl ApprovalPolicy {
-    /// 是否需要弹审批。
-    pub fn requires_prompt(&self) -> bool {
-        matches!(self, Self::Ask)
-    }
-}
-
 /// 审批请求：交给 UI / 用户的完整动作描述。
 #[derive(Clone, Debug)]
 pub struct ApprovalRequest {

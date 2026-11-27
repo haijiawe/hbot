@@ -42,7 +42,7 @@
 
 ```text
 bot_inject (Command::BotInject)
-  → Dispatcher → Supervisor → 真 SandboxHandler            （app/commands/bots.rs:144 装配）
+  → Dispatcher → Supervisor → 真 SandboxHandler            （app/handlers/bots.rs:144 装配）
   → FingerprintCache::current()                            （生产 TTL：2 s / 5 s）
   → 命中缓存？ → 是：直接跑上一版                            （fingerprint_cache.rs:186-191）
   → 否：去抖 300 ms → compile_project_debug（swc + QuickJS 编译）

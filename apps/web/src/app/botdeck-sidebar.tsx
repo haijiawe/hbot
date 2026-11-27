@@ -142,7 +142,7 @@ export function BotDeckSidebar({
           <BotDeckIcon name={dev ? 'project' : 'grid'} size={14} />
         </span>
         <span>
-          <b>{dev ? name : '主集群'}</b>
+          <b>{dev ? name : '当前项目'}</b>
           <small>
             {dev
               ? projectRoot === null

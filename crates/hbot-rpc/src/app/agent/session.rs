@@ -26,7 +26,7 @@ use hbot_agent::{CancellationToken, ChatMessage};
 use hbot_core::{Clock, HbotError, SessionId, SystemClock, Timestamp, ToolCall};
 use serde::{Deserialize, Serialize};
 
-use crate::app::secret;
+use crate::app::services::secret;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -491,11 +491,6 @@ impl SessionState {
     /// 是否有一轮正在跑。
     pub fn is_busy(&self) -> bool {
         lock(&self.inner).busy
-    }
-
-    /// 当前（或下一次）回合的取消令牌。
-    pub fn cancel_token(&self) -> CancellationToken {
-        lock(&self.inner).cancel.clone()
     }
 
     /// 取消当前回合；返回是否确实有回合在跑。

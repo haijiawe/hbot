@@ -2,7 +2,7 @@
 //!
 //! 一个 bot 从 `bot_start` 到 `bot_stop` 之间是"运行中"：它有一个后台任务（supervisor
 //! 的读循环 + 会话队列）和一条停止信号。这里只做**登记**，不实现启动逻辑——启动需要
-//! 适配器、执行器、store 三样东西，由 [`crate::app::commands::bots`] 装配。
+//! 适配器、执行器、store 三样东西，由 [`crate::app::handlers::bots`] 装配。
 //!
 //! 为什么不让 `hbot-bot` 自己保存这张表：`hbot-bot` 不认识 `BotId` 之外的进程状态
 //! （它被设计成可在测试里跑多个实例），"哪些 bot 在本进程里活着"是应用层的事实。
@@ -117,11 +117,6 @@ impl BotRegistry {
         let mut ids: Vec<BotId> = self.lock().keys().copied().collect();
         ids.sort_by_key(ToString::to_string);
         ids
-    }
-
-    /// 正在运行的平台标识。
-    pub fn platform_of(&self, bot_id: &BotId) -> Option<String> {
-        self.lock().get(bot_id).map(|bot| bot.platform.clone())
     }
 
     /// 正在运行的 supervisor（`bot_inject` 用）。

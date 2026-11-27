@@ -463,21 +463,21 @@ fn key_of(token: &str) -> Result<ComboKey, DeviceError> {
     if let Some(key) = named {
         return Ok(key);
     }
-    if let Some(digits) = lower.strip_prefix('f') {
-        if let Ok(number) = digits.parse::<u8>() {
-            if (1..=12).contains(&number) {
-                return Ok(ComboKey::Function(number));
-            }
-        }
+    if let Some(digits) = lower.strip_prefix('f')
+        && let Ok(number) = digits.parse::<u8>()
+        && (1..=12).contains(&number)
+    {
+        return Ok(ComboKey::Function(number));
     }
     let mut characters = token.chars();
-    if let (Some(character), None) = (characters.next(), characters.next()) {
-        if !character.is_control() && !character.is_whitespace() {
-            // 归一到小写：`Ctrl+C` 与 `ctrl+c` 必须解析出**相同**的 `Combo`，否则
-            // "大小写不敏感"只在错误分支上成立、在比较里失效。注入侧按虚拟键码处理字母，
-            // 大小写不影响实际按键。
-            return Ok(ComboKey::Char(character.to_ascii_lowercase()));
-        }
+    if let (Some(character), None) = (characters.next(), characters.next())
+        && !character.is_control()
+        && !character.is_whitespace()
+    {
+        // 归一到小写：`Ctrl+C` 与 `ctrl+c` 必须解析出**相同**的 `Combo`，否则
+        // "大小写不敏感"只在错误分支上成立、在比较里失效。注入侧按虚拟键码处理字母，
+        // 大小写不影响实际按键。
+        return Ok(ComboKey::Char(character.to_ascii_lowercase()));
     }
     Err(combo_error(&format!(
         "不认识的键名 `{token}`（支持集合：{COMBO_SUPPORTED}）"

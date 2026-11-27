@@ -24,7 +24,7 @@ use hbot_rpc::app::ids::UuidIds;
 use hbot_rpc::app::runtime::AdapterFactory;
 use hbot_rpc::app::runtime::config::BotConfig;
 use hbot_rpc::app::runtime::sandbox_handler::{
-    REPLY_CAPACITY, SandboxHandler, SandboxHandlerConfig,
+    REPLY_CAPACITY, SandboxCapabilities, SandboxHandler, SandboxHandlerConfig,
 };
 use hbot_rpc::{Event, EventBus, LogLevel};
 use hbot_store::{Bot, LogRow, Project, Store};
@@ -695,16 +695,9 @@ pub fn sandbox_executor(
         events,
         clock: Arc::new(SystemClock),
         replies,
-        // 对等性测试不装状态能力：本文件的新断言都不依赖 `ctx.kv`。
-        state: None,
-        // 同样不装智能能力：这些用例不调 `ctx.ai.complete`，装了反而多一层不确定性。
-        ai: None,
-        // 同理不装作业端口：对等性用例不调 `ctx.jobs.enqueue`。
-        jobs: None,
-        waits: None,
-        // 也不装 SQL 后端：对等性用例不调 `ctx.sql.*`（不装配时调用会报 `HBOT_SQL_UNAVAILABLE`）。
-        sql: None,
-        files: None,
+        // 对等性测试不装任何能力：这些用例不调 `ctx.kv` / `ctx.ai` / `ctx.jobs` /
+        // `ctx.session` / `ctx.sql` / `ctx.files`，装了反而多一层不确定性。
+        capabilities: SandboxCapabilities::none(),
     })
     // 热重载防抖在生产里是 300ms；测试里关掉，否则每条消息都要多等一拍。
     .with_debounce(Duration::ZERO);

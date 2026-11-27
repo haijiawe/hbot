@@ -198,22 +198,23 @@ fn parse_send<'js>(
     let body = text_of(text, "send 的 text")?;
 
     let mut kind = None;
-    if let Some(options) = options {
-        if !options.is_undefined() && !options.is_null() {
-            let Some(object) = options.as_object() else {
-                return Err(invalid(
-                    "send 的 options 必须是对象，例如 { kind: 'group' }",
-                ));
-            };
-            if let Some(value) = object
-                .get::<_, Option<Value<'js>>>("kind")
-                .map_err(js_message)?
-            {
-                if !value.is_undefined() && !value.is_null() {
-                    let raw = text_of(&value, "send 的 kind")?;
-                    kind = Some(parse_conversation_kind(&raw).map_err(|error| error.to_string())?);
-                }
-            }
+    if let Some(options) = options
+        && !options.is_undefined()
+        && !options.is_null()
+    {
+        let Some(object) = options.as_object() else {
+            return Err(invalid(
+                "send 的 options 必须是对象，例如 { kind: 'group' }",
+            ));
+        };
+        if let Some(value) = object
+            .get::<_, Option<Value<'js>>>("kind")
+            .map_err(js_message)?
+            && !value.is_undefined()
+            && !value.is_null()
+        {
+            let raw = text_of(&value, "send 的 kind")?;
+            kind = Some(parse_conversation_kind(&raw).map_err(|error| error.to_string())?);
         }
     }
 
@@ -242,22 +243,23 @@ fn parse_attachment<'js>(
     let relative = text_of(path, "出站附件的 path")?;
 
     let mut kind = None;
-    if let Some(options) = options {
-        if !options.is_undefined() && !options.is_null() {
-            let Some(object) = options.as_object() else {
-                return Err(invalid(
-                    "出站附件的 options 必须是对象，例如 { kind: 'group' }",
-                ));
-            };
-            if let Some(value) = object
-                .get::<_, Option<Value<'js>>>("kind")
-                .map_err(js_message)?
-            {
-                if !value.is_undefined() && !value.is_null() {
-                    let raw = text_of(&value, "出站附件的 kind")?;
-                    kind = Some(parse_conversation_kind(&raw).map_err(|error| error.to_string())?);
-                }
-            }
+    if let Some(options) = options
+        && !options.is_undefined()
+        && !options.is_null()
+    {
+        let Some(object) = options.as_object() else {
+            return Err(invalid(
+                "出站附件的 options 必须是对象，例如 { kind: 'group' }",
+            ));
+        };
+        if let Some(value) = object
+            .get::<_, Option<Value<'js>>>("kind")
+            .map_err(js_message)?
+            && !value.is_undefined()
+            && !value.is_null()
+        {
+            let raw = text_of(&value, "出站附件的 kind")?;
+            kind = Some(parse_conversation_kind(&raw).map_err(|error| error.to_string())?);
         }
     }
 

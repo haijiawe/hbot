@@ -43,10 +43,10 @@ fn parse_doc(raw: &str) -> Result<Value, HbotError> {
     if !doc.is_object() {
         return Err(HbotError::invalid("bots.json 最外层必须是对象"));
     }
-    if let Some(bots) = doc.get("bots") {
-        if !bots.is_array() {
-            return Err(HbotError::invalid("bots.json 的 `bots` 必须是数组"));
-        }
+    if let Some(bots) = doc.get("bots")
+        && !bots.is_array()
+    {
+        return Err(HbotError::invalid("bots.json 的 `bots` 必须是数组"));
     }
     Ok(doc)
 }
@@ -132,6 +132,20 @@ pub fn bot_count(doc: &Value) -> usize {
         .map_or(0, Vec::len)
 }
 
+/// `name` 是否已被另一条占用；`except` 用于改名时排除自己。
+///
+/// 名字是 UI 上唯一的辨认手段（`bot_id` 36 位没人读），重名会让
+/// 「删哪一个 / 启哪一个」变成猜谜，所以在写入面直接拒绝。
+fn name_taken(doc: &Value, name: &str, except: Option<BotId>) -> bool {
+    doc.get("bots")
+        .and_then(Value::as_array)
+        .is_some_and(|bots| {
+            bots.iter().any(|entry| {
+                entry.get("name").and_then(Value::as_str) == Some(name) && entry_id(entry) != except
+            })
+        })
+}
+
 /// 新建一条 Bot；id 已存在返回 -32003。
 pub fn create(
     doc: &mut Value,
@@ -149,6 +163,11 @@ pub fn create(
     if find_entry(doc, bot_id).is_some() {
         return Err(HbotError::conflict(format!(
             "bots.json 里已经有 id = {bot_id} 的条目"
+        )));
+    }
+    if name_taken(doc, &name, None) {
+        return Err(HbotError::conflict(format!(
+            "bots.json 里已经有名为 `{name}` 的 Bot：改一个能区分的名字，或先给旧 bot 改名"
         )));
     }
     if process_mode(doc)? == PROCESS_MODE_BOT {
@@ -192,6 +211,16 @@ pub fn update(
     let name = name.map(validate_name).transpose()?;
     if let Some(profile) = profile {
         validate_profile(profile)?;
+    }
+    if find_entry(doc, bot_id).is_none() {
+        return Err(HbotError::not_found("bot", bot_id.to_string()));
+    }
+    if let Some(new_name) = name.as_deref()
+        && name_taken(doc, new_name, Some(bot_id))
+    {
+        return Err(HbotError::conflict(format!(
+            "bots.json 里已经有名为 `{new_name}` 的 Bot：改一个能区分的名字"
+        )));
     }
     let Some(entry) = find_entry_mut(doc, bot_id) else {
         return Err(HbotError::not_found("bot", bot_id.to_string()));
@@ -265,12 +294,12 @@ pub fn validate_profile(profile: &BotProfileConfig) -> Result<(), HbotError> {
     if let Some(value) = profile.model.model.as_deref() {
         check_len("profile.model.model", value.trim(), 120)?;
     }
-    if let Some(temperature) = profile.model.temperature {
-        if !temperature.is_finite() || !(0.0..=2.0).contains(&temperature) {
-            return Err(HbotError::invalid(format!(
-                "profile.model.temperature 必须在 0..=2 之间，收到 {temperature}"
-            )));
-        }
+    if let Some(temperature) = profile.model.temperature
+        && (!temperature.is_finite() || !(0.0..=2.0).contains(&temperature))
+    {
+        return Err(HbotError::invalid(format!(
+            "profile.model.temperature 必须在 0..=2 之间，收到 {temperature}"
+        )));
     }
     if profile.knowledge.len() > 24 {
         return Err(HbotError::invalid("profile.knowledge 最多 24 项"));
@@ -387,10 +416,10 @@ fn existing_connection(entry: &Value) -> Map<String, Value> {
         .unwrap_or_default();
     if let Some(object) = entry.as_object() {
         for key in ["url", "token", "appId", "clientSecret", "selfId"] {
-            if connection.get(key).is_none() {
-                if let Some(value) = object.get(key) {
-                    connection.insert(key.to_owned(), value.clone());
-                }
+            if connection.get(key).is_none()
+                && let Some(value) = object.get(key)
+            {
+                connection.insert(key.to_owned(), value.clone());
             }
         }
     }
@@ -710,5 +739,46 @@ mod tests {
         )
         .expect("project 模式可以再加一个");
         assert!(set_process_mode(&mut doc, PROCESS_MODE_BOT).is_err());
+    }
+
+    #[test]
+    fn duplicate_names_are_rejected_on_create_and_rename() {
+        let mut doc = empty_doc();
+        create(
+            &mut doc,
+            bot(),
+            "值班助手",
+            Some("local"),
+            None,
+            Some(&BotConnectionInput::default()),
+        )
+        .expect("第一个");
+        let second = BotId::from_uuid(uuid::Uuid::from_u128(0x2222));
+        let error = create(
+            &mut doc,
+            second,
+            "值班助手",
+            Some("local"),
+            None,
+            Some(&BotConnectionInput::default()),
+        )
+        .expect_err("同名必须拒绝");
+        assert_eq!(error.code(), -32003);
+        assert_eq!(bot_count(&doc), 1, "被拒绝的 create 不能留下半条");
+
+        // 改自己的名字（同名）不算冲突；改成别人的名字要拒绝。
+        update(&mut doc, bot(), Some("值班助手"), None, None, None).expect("同名改名是幂等");
+        create(
+            &mut doc,
+            second,
+            "另一个",
+            Some("local"),
+            None,
+            Some(&BotConnectionInput::default()),
+        )
+        .expect("不同名可以加");
+        let error = update(&mut doc, second, Some("值班助手"), None, None, None)
+            .expect_err("重名改名必须拒绝");
+        assert_eq!(error.code(), -32003);
     }
 }

@@ -18,8 +18,6 @@ import type {
   BotProfileConfig,
   BotProfileView,
   BotProcessView,
-  BotRuntimeView,
-  BotSummary,
   HostProcessView,
   HostSettingsPatch,
   HostSettingsView,
@@ -38,16 +36,6 @@ import type {
   PluginView,
 } from './ipc'
 import { dispatch } from './ipc'
-
-/** 当前项目的 Bot 列表（`bot_list`；空数组 = 项目里还没有登记 Bot）。 */
-export function listBots(): Promise<BotSummary[]> {
-  return dispatch({ type: 'bot.list' })
-}
-
-/** 一个 Bot 的运行态读模型（未运行也返回对象，指标字段为 null）。 */
-export function getBotRuntime(botId: string): Promise<BotRuntimeView> {
-  return dispatch({ type: 'bot.runtime', botId })
-}
 
 /** 当前项目每个 Bot 的适配器健康度（不联网、不读凭据）。 */
 export function listAdapters(): Promise<AdapterView[]> {

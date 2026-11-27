@@ -56,7 +56,7 @@ export function ProblemsPanel() {
 
   useEffect(() => {
     // 切到问题页签（或面板首次挂载）就拉一次：诊断只在按下按钮后才新鲜，
-    // 核心不会主动推（`crates/hbot-rpc/src/app/commands/files.rs`）。
+    // 核心不会主动推（`crates/hbot-rpc/src/app/handlers/files.rs`）。
     //
     // 没有打开项目时不发：核心会以 `-32002 没有打开的项目` 拒绝，而底部面板是常驻挂载的，
     // 这一条会变成首屏状态栏上的一行红字（用户什么都没做就报错）。

@@ -15,6 +15,16 @@ cargo test --workspace
 echo "== deps direction =="
 cargo run -q -p xtask -- deps
 
+echo "== generated contracts =="
+cargo run -q -p xtask -- gen --check
+
+if command -v cargo-deny >/dev/null 2>&1; then
+  echo "== supply chain =="
+  cargo deny check
+else
+  echo "== supply chain skipped (cargo-deny 未安装；CI 会跑) =="
+fi
+
 if [ -d apps/web/node_modules ]; then
   echo "== web =="
   (cd apps/web && pnpm run check)

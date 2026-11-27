@@ -176,10 +176,10 @@ pub fn bot_system_prompt(root: &Path, bot_id: BotId) -> Option<String> {
                 .map(|persona| bots_doc::persona_from_manifest(&persona))
         });
     let mut parts = Vec::new();
-    if let Some(persona) = &persona {
-        if let Some(block) = persona_block(persona) {
-            parts.push(block);
-        }
+    if let Some(persona) = &persona
+        && let Some(block) = persona_block(persona)
+    {
+        parts.push(block);
     }
     if let Some(profile) = &profile {
         let extra = profile.system_prompt.trim();

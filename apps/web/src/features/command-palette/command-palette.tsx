@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import '../../styles/command-palette.css'
 import { jumpToProblem } from '../../app/use-global-keybindings'
 import { requestInlineEdit } from '../../lib/inline-edit'
 import {

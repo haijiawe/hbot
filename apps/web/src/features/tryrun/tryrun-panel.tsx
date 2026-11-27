@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import '../../styles/tryrun.css'
 import { useRunStore } from '../../stores/run-store'
 import { useTryRunStore } from '../../stores/tryrun-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'

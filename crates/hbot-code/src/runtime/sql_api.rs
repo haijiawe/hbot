@@ -123,15 +123,16 @@ fn parse_call<'js>(
 ) -> Result<(String, Vec<SqlValue>), String> {
     let sql = text_of(sql, &format!("{what} 的 sql"))?;
     let mut collected = Vec::new();
-    if let Some(params) = params {
-        if !params.is_undefined() && !params.is_null() {
-            let Some(array) = params.as_array() else {
-                return Err(invalid(format!("{what} 的 params 必须是数组")));
-            };
-            for index in 0..array.len() {
-                let value = array.get::<Value<'js>>(index).map_err(js_message)?;
-                collected.push(sql_value(ctx, &value, index + 1)?);
-            }
+    if let Some(params) = params
+        && !params.is_undefined()
+        && !params.is_null()
+    {
+        let Some(array) = params.as_array() else {
+            return Err(invalid(format!("{what} 的 params 必须是数组")));
+        };
+        for index in 0..array.len() {
+            let value = array.get::<Value<'js>>(index).map_err(js_message)?;
+            collected.push(sql_value(ctx, &value, index + 1)?);
         }
     }
     Ok((sql, collected))

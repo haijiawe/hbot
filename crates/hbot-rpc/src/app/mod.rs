@@ -37,21 +37,15 @@ pub mod agent;
 pub mod ai;
 pub mod bot_chat;
 pub mod bots;
-pub mod commands;
 pub mod debug;
-pub mod deploy;
 pub mod device;
 pub mod events;
 pub mod files;
+pub mod handlers;
 pub mod ids;
-pub mod knowledge;
-pub mod metrics;
-pub mod platforms;
-pub mod releases;
 pub mod runtime;
 pub mod search;
-pub mod secret;
-pub mod settings;
+pub mod services;
 pub mod state;
 pub mod studio_state;
 
@@ -73,6 +67,20 @@ pub use files::ActiveFiles;
 /// 构造在组合根（`hbot-cli serve` / `hbot-desktop`），之后只以 `Arc<AppState>` 传递。
 pub struct AppState {
     data_dir: PathBuf,
+    /// 宿主设置端口。生产是 `<data_dir>/agent.json` 的落盘实现；测试可注入假实现。
+    settings: Arc<dyn services::settings::SettingsStore>,
+    /// 知识检索/评测端口。生产直接读项目内文本文件；测试可注入固定命中。
+    knowledge: Arc<dyn services::knowledge::KnowledgeService>,
+    /// 远端部署端口。生产走 HTTPS；测试可注入假投递。
+    deploy: Arc<dyn services::deploy::DeployService>,
+    /// 本地发布版本库端口。生产读写 `<data_dir>/releases/`；测试可注入假实现。
+    releases: Arc<dyn services::releases::ReleaseService>,
+    /// 启动时显式绑定的项目根（`hbot serve --project` 设置）。
+    ///
+    /// `None` 表示未绑定，`project_open` 可以自由切换（桌面壳就是这种形态：切项目
+    /// 会起一个新的 runtime）。一旦绑定，`store` / `bot_sql` 就固定在这个项目的
+    /// `.hbot/` 下，再切到别的目录只会让两个项目的数据混进同一个库 —— 所以拒绝。
+    bound_project: RwLock<Option<PathBuf>>,
     store: Arc<Store>,
     workspace: RwLock<Option<Arc<Workspace>>>,
     files: RwLock<ActiveFiles>,
@@ -173,7 +181,7 @@ impl AppState {
         })?;
         phase.done();
         ensure_data_dir_gitignored(&data_dir);
-        settings::migrate_legacy_api_key(&data_dir);
+        services::settings::migrate_legacy_api_key(&data_dir);
         let phase = hbot_store::startup_trace::Phase::start("app_store_open");
         let store = Arc::new(Store::open(data_dir.join("hbot.db")).map_err(store_failed)?);
         phase.done();
@@ -235,8 +243,16 @@ impl AppState {
                 .map_err(|error| HbotError::internal(format!("无法创建 SQL 库目录：{error}")))?,
         );
 
+        let settings: Arc<dyn services::settings::SettingsStore> =
+            Arc::new(services::settings::FileSettingsStore::new(data_dir.clone()));
+
         let state = Self {
             data_dir,
+            settings,
+            knowledge: Arc::new(services::knowledge::FileKnowledgeService),
+            deploy: Arc::new(services::deploy::HttpDeployService),
+            releases: Arc::new(services::releases::FileReleaseService),
+            bound_project: RwLock::new(None),
             store,
             workspace: RwLock::new(None),
             files: RwLock::new(ActiveFiles::default()),
@@ -283,6 +299,66 @@ impl AppState {
     /// 应用数据目录（`hbot.db` 所在）。
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+
+    /// 宿主设置端口（`settings_get` / `settings_set` 的唯一读写入口）。
+    pub(crate) fn settings(&self) -> Arc<dyn services::settings::SettingsStore> {
+        Arc::clone(&self.settings)
+    }
+
+    /// 换掉宿主设置端口（仅测试装配使用）。
+    ///
+    /// 生产装配不调用它（缺省是 `<data_dir>/agent.json` 的落盘实现）；测试用它注入
+    /// 内存实现，验证命令层只依赖端口、不直接碰文件。
+    #[cfg(test)]
+    pub(crate) fn with_settings(
+        mut self,
+        settings: Arc<dyn services::settings::SettingsStore>,
+    ) -> Self {
+        self.settings = settings;
+        self
+    }
+
+    /// 知识检索/评测端口。
+    pub(crate) fn knowledge(&self) -> Arc<dyn services::knowledge::KnowledgeService> {
+        Arc::clone(&self.knowledge)
+    }
+
+    /// 换掉知识检索/评测端口（仅测试装配使用）。
+    #[cfg(test)]
+    pub(crate) fn with_knowledge(
+        mut self,
+        knowledge: Arc<dyn services::knowledge::KnowledgeService>,
+    ) -> Self {
+        self.knowledge = knowledge;
+        self
+    }
+
+    /// 远端部署端口。
+    pub(crate) fn deploy(&self) -> Arc<dyn services::deploy::DeployService> {
+        Arc::clone(&self.deploy)
+    }
+
+    /// 本地发布版本库端口（`release_publish` / `release_list` / `release_rollback`）。
+    pub(crate) fn releases(&self) -> Arc<dyn services::releases::ReleaseService> {
+        Arc::clone(&self.releases)
+    }
+
+    /// 换掉本地发布版本库端口（仅测试装配使用）。
+    #[cfg(test)]
+    pub(crate) fn with_releases(
+        mut self,
+        releases: Arc<dyn services::releases::ReleaseService>,
+    ) -> Self {
+        self.releases = releases;
+        self
+    }
+
+    /// 换掉远端部署端口（仅测试装配使用）。
+    #[cfg(test)]
+    pub(crate) fn with_deploy(mut self, deploy: Arc<dyn services::deploy::DeployService>) -> Self {
+        self.deploy = deploy;
+        self
     }
 
     /// 存储层。
@@ -391,7 +467,7 @@ impl AppState {
     /// 而"Ctrl-C 之后什么都没保存"正是最难解释的一类现象。走命令层的
     /// `stop_with_reason` 还能顺带注销 webhook、取消未完成作业与等待。
     pub async fn shutdown(&self) {
-        crate::app::commands::bots::stop_all_with_reason(self, hbot_core::StopReason::Shutdown)
+        crate::app::handlers::bots::stop_all_with_reason(self, hbot_core::StopReason::Shutdown)
             .await;
     }
 
@@ -404,14 +480,55 @@ impl AppState {
             .map(|workspace| workspace.root().to_path_buf())
     }
 
+    /// 把当前 runtime 绑定到这个项目根（只能绑一次，重复绑定同一路径是幂等的）。
+    ///
+    /// `hbot serve --project <p>` 在 `open_project` 之后调用。绑定之后
+    /// [`Self::open_project`] 只接受同一路径 —— 否则 `store`（已固定指向
+    /// `<p>/.hbot/hbot.db`）会把另一个项目的 bot / 会话 / 历史写进 `<p>` 的库。
+    /// 桌面壳**不调用**它：桌面切项目会起新的 runtime，不存在同一进程换库。
+    pub fn bind_project(&self, path: impl AsRef<Path>) -> Result<PathBuf, HbotError> {
+        let root = std::fs::canonicalize(path.as_ref()).map_err(|error| {
+            HbotError::invalid(format!(
+                "无法绑定项目 `{}`：{error}",
+                path.as_ref().display()
+            ))
+        })?;
+        *self
+            .bound_project
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(root.clone());
+        Ok(root)
+    }
+
+    /// 当前绑定的项目根；未绑定（或桌面壳）时 `None`。
+    pub fn bound_project(&self) -> Option<PathBuf> {
+        self.bound_project
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     /// 打开（或切换）项目根。
     ///
     /// 先停掉旧项目在跑的 bot，再打开新的 workspace：两个项目的 bot 同时对着
     /// 各自的 `hbot.db` 读写会让"哪个项目在跑"变得说不清（`docs/06-ide.md` §6）。
+    ///
+    /// 若 runtime 已绑定项目（`hbot serve --project`），换成别的目录直接 `-32003`：
+    /// 数据目录不跟着换，继续放行就是跨项目串库。
     pub async fn open_project(&self, path: impl AsRef<Path>) -> Result<PathBuf, HbotError> {
         let path = path.as_ref().to_path_buf();
         let workspace = Workspace::open(path)?;
         let root = workspace.root().to_path_buf();
+        if let Some(bound) = self.bound_project() {
+            // `Workspace::open` 已经做过 realpath，直接比规范化路径。
+            if root != bound {
+                return Err(HbotError::conflict(format!(
+                    "该 runtime 已绑定项目 `{}`：不能切换到 `{}`；请为另一个项目启动新的 runtime",
+                    bound.display(),
+                    root.display()
+                )));
+            }
+        }
 
         self.shutdown().await;
         // 上一轮的 Agent 回合还在跑（或在等审批）时不能让新项目接手：它会拿着旧项目

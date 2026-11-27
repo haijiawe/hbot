@@ -23,6 +23,7 @@ import type { EditApplyHooks } from '../lib/edit-apply'
 import { errorMessage } from '../lib/format'
 import type { CoreEvent } from '../lib/ipc'
 import { dispatch } from '../lib/ipc'
+import { log } from '../lib/log'
 
 export type AgentRole = 'user' | 'agent' | 'system'
 
@@ -84,6 +85,8 @@ export interface AgentState {
   error: string | null
   /** 正在追加的流式消息 id：`agent.delta` 往这条上拼。 */
   streamId: string | null
+  /** 自动回灌编译诊断已经发出的轮数（0–2）；用户手动发新消息时归零。 */
+  autoFixAttempts: number
 
   setDraft: (draft: string) => void
   /**
@@ -93,7 +96,16 @@ export interface AgentState {
    * 一次真实动作，清掉界面等于让用户再也点不到它们（核心那边还挂着）。
    */
   newSession: () => void
-  send: (text: string) => Promise<void>
+  /**
+   * 发一条用户消息。`autoFix` 只由诊断回灌内部使用：它不重置自动修复计数，
+   * 否则“接受一次修复 → 又编译失败”会被当成用户的新请求，循环再也停不下来。
+   */
+  send: (text: string, options?: { autoFix?: boolean }) => Promise<void>
+  /**
+   * 自动回灌一次编译诊断（最多 2 轮）。Agent 忙或已到上限时静默不发，
+   * 让问题面板留在用户眼前，而不是硬塞一条排队消息。
+   */
+  sendAutoFix: (text: string) => Promise<void>
   /** 拉取最近会话列表（面板启动、每轮结束后各一次）。 */
   loadSessions: () => Promise<void>
   /** 用上一页最后一行的游标再拉一页，追加到会话列表。 */
@@ -176,6 +188,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
   approval: null,
   error: null,
   streamId: null,
+  autoFixAttempts: 0,
 
   setDraft(draft) {
     set({ draft })
@@ -199,10 +212,11 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
       approval: null,
       error: null,
       streamId: null,
+      autoFixAttempts: 0,
     })
   },
 
-  async send(text) {
+  async send(text, options) {
     const trimmed = text.trim()
     if (trimmed.length === 0 || get().sending || get().cancelling) return
 
@@ -220,6 +234,8 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
       streamId: null,
       step: 0,
       tool: null,
+      // 用户自己发的新请求 = 新的一轮；自动修复计数从头开始。
+      autoFixAttempts: options?.autoFix === true ? state.autoFixAttempts : 0,
     }))
 
     try {
@@ -230,6 +246,14 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
     } catch (error) {
       set({ sending: false, cancelling: false, error: `发送失败：${errorMessage(error)}` })
     }
+  },
+
+  async sendAutoFix(text) {
+    const state = get()
+    if (state.sending || state.cancelling || state.autoFixAttempts >= 2) return
+    // 先占住这一轮，再走普通 send（autoFix 让 send 不再把它当成用户的新一轮）。
+    set({ autoFixAttempts: state.autoFixAttempts + 1 })
+    await get().send(text, { autoFix: true })
   },
 
   async loadSessions() {
@@ -244,7 +268,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
       }
     } catch (error) {
       // 列表读不到不该把正在跑的回合弄出红条；但也不能假装“没有会话”。
-      console.error('[agent] 读取会话列表失败', error)
+      log.error('[agent] 读取会话列表失败', error)
     }
   },
 
@@ -276,7 +300,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
       })
     } catch (error) {
       set({ sessionsLoadingMore: false })
-      console.error('[agent] 加载更多会话失败', error)
+      log.error('[agent] 加载更多会话失败', error)
     }
   },
 
@@ -316,6 +340,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
         approval: null,
         error: null,
         streamId: null,
+        autoFixAttempts: 0,
       })
     } catch (error) {
       set({ error: `恢复会话失败：${errorMessage(error)}` })
@@ -343,6 +368,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
               approval: null,
               error: null,
               streamId: null,
+              autoFixAttempts: 0,
             }
           : {}),
       }))

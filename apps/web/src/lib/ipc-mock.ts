@@ -4,7 +4,7 @@
  * 行为与真实核心对齐的部分：路径守卫（项目内、不写 `hbot.d.ts`、不写 `.hbot/`）、
  * 版本号单调递增、搜索（`search_start` 回 `data: null`、命中走 `file.search` 事件、
  * `column` 恒 1、`text` 是整行）、`bot.list` / `agent.send` 的返回形状（含会话 ID）。
- * 真实实现见 `crates/hbot-workspace` 与 `crates/hbot-rpc/src/app/commands/`。
+ * 真实实现见 `crates/hbot-workspace` 与 `crates/hbot-rpc/src/app/handlers/`。
  *
  * 这里没有 `hbot://event` 通道，所以自带一条**内存事件总线**（`subscribeMockEvents` /
  * `emitMockEvent`）：`ipc.ts` 的 `onEvent` 在非 Tauri 分支订阅它，否则搜索面板在唯一
@@ -13,7 +13,7 @@
  * `bot.status` 仍靠 `bot.list` 的返回值播种（与真机路径一致：UI 不自己编运行态）。
  *
  * 取消语义也照核心来：`search_cancel` 之后那条还没送出的事件**不再发**，也不补一条
- * "假结果"（`crates/hbot-rpc/src/app/commands/files.rs` 的 `search` 在 cancelled 时直接返回）。
+ * "假结果"（`crates/hbot-rpc/src/app/handlers/files.rs` 的 `search` 在 cancelled 时直接返回）。
  */
 
 import type {
@@ -28,7 +28,6 @@ import type {
   DirEntry,
   DirListing,
   DeviceStatus,
-  Event as CoreEvent,
   FixtureRunReport,
   HostProcessView,
   HostSettingsView,
@@ -55,6 +54,9 @@ import type {
   FileNode,
 } from './ipc'
 import { searchMatches } from './mock-search'
+import { emitMockEvent } from './mock-events'
+
+export { subscribeMockEvents } from './mock-events'
 
 const BOT_ID = 'demo-bot'
 const BOT_NAME = '演示 bot'
@@ -992,22 +994,7 @@ function injectedReplyLines(text: string): string[] {
 // 事件总线（mock 没有 `hbot://event`，用内存订阅模拟）
 // ---------------------------------------------------------------------------
 
-type MockEventListener = (event: CoreEvent) => void
-
-const eventListeners = new Set<MockEventListener>()
-
-/** 订阅 mock 事件，返回取消订阅函数（`ipc.ts` 的 `onEvent` 用它兜住 mock 模式）。 */
-export function subscribeMockEvents(listener: MockEventListener): () => void {
-  eventListeners.add(listener)
-  return () => {
-    eventListeners.delete(listener)
-  }
-}
-
-function emitMockEvent(event: CoreEvent): void {
-  // 先复制再遍历：监听者在回调里退订不该影响本次派发。
-  for (const listener of [...eventListeners]) listener(event)
-}
+/** 订阅 mock 事件由 `mock-events.ts` 提供，这里重新导出以兼容现有调用方。 */
 
 /** mock 记下的某个文件的断点（测试用；顺序与写入时一致）。 */
 export function mockBreakpointsOf(file: string): DebugBreakpoint[] {
@@ -1801,7 +1788,7 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
       return null
 
     // 设备能力：状态与授权有 `data`，撤销与请求只回 null（docs/09 §8.1）。
-    // 真机的这四条目前还是桩（`crates/hbot-rpc/src/app/commands/device.rs`），
+    // 真机的这四条目前还是桩（`crates/hbot-rpc/src/app/handlers/device.rs`），
     // 但**形状**已经冻结，所以 mock 按最终契约实现，前端测试才有东西可测。
     case 'deviceStatus':
       if (command.botId !== BOT_ID) throw new Error(`device_status: 未知 bot（${command.botId}）`)

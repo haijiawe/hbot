@@ -7,6 +7,7 @@
  */
 
 import { lazy, Suspense } from 'react'
+import '../../styles/hub-pages.css'
 import {
   BOTTOM_PANEL_MAX_HEIGHT,
   BOTTOM_PANEL_MIN_HEIGHT,

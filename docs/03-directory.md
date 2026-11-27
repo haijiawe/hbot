@@ -163,6 +163,10 @@ hbot-rpc/src/
   dto/common.rs    Response / ApiError / 载荷结构
   dispatch.rs      唯一入口
   ws.rs            后台模式（auth、限流、背压）
+  app/             应用层：AppState、命令处理与业务服务
+    handlers/      Command → 参数校验 → service 调用（不写业务规则）
+    services/      可注入端口：settings / knowledge / releases / deploy
+    runtime/       bot 沙箱装配、消息与生命周期
 
 hbot-cli/src/
   main.rs serve.rs check.rs

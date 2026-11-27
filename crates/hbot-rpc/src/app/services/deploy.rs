@@ -22,8 +22,8 @@ use hbot_core::HbotError;
 use reqwest::Url;
 use serde::Serialize;
 
+use super::releases::{self, ReleaseRecord};
 use crate::app::AppState;
-use crate::app::releases::{self, ReleaseRecord};
 use crate::dto::{DeployResult, Response};
 
 /// 部署协议版本。
@@ -57,7 +57,87 @@ struct DeployBody {
     files: Vec<DeployFile>,
 }
 
-/// 远端部署入口（`release_deploy`）。
+/// 远端部署端口。
+///
+/// 命令层只负责“有没有项目、Bot 是否都停了”这两条前置条件；协议校验、制品读取与
+/// HTTP 投递都在端口实现里。测试可以注入假实现，验证前置条件与错误映射。
+#[async_trait::async_trait]
+pub trait DeployService: Send + Sync {
+    /// 把 `releases_root/<version>` 推到 `target`，返回 wire 形状的结果。
+    async fn deploy(
+        &self,
+        project_root: &Path,
+        releases_root: &Path,
+        version: &str,
+        target: &str,
+    ) -> Result<DeployResult, HbotError>;
+}
+
+/// 生产实现：`hbot.deploy/v1` over HTTPS。
+pub struct HttpDeployService;
+
+#[async_trait::async_trait]
+impl DeployService for HttpDeployService {
+    async fn deploy(
+        &self,
+        project_root: &Path,
+        releases_root: &Path,
+        version: &str,
+        target: &str,
+    ) -> Result<DeployResult, HbotError> {
+        let version = releases::normalize_version(version)
+            .ok_or_else(|| HbotError::invalid("版本号必须是 v1、v2 这样的正整数"))?;
+        let target = parse_target(target)?;
+        let record = releases::read_record(&releases_root.join(&version).join("release.json"))?;
+        let files_dir = releases_root.join(&version).join("files");
+        let body = build_body(project_root, &files_dir, &record)?;
+        let token = std::env::var(DEPLOY_TOKEN_ENV)
+            .ok()
+            .filter(|value| !value.trim().is_empty());
+        if token.is_none() && !is_loopback(&target) {
+            return Err(HbotError::invalid(format!(
+                "远端目标不在本机：先设置环境变量 {DEPLOY_TOKEN_ENV}（token 不写进项目文件）"
+            )));
+        }
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(DEPLOY_TIMEOUT)
+            .build()
+            .map_err(|error| HbotError::internal(format!("创建部署 HTTP 客户端失败：{error}")))?;
+        let started = Instant::now();
+        let (status, response_body) = post(&client, &target, token.as_deref(), &body).await?;
+        if !(200..300).contains(&status) {
+            let hint = if status == 401 || status == 403 {
+                format!("；目标端拒绝认证（检查 {DEPLOY_TOKEN_ENV}）")
+            } else {
+                String::new()
+            };
+            let detail = truncate(&redact(&response_body, token.as_deref()), 240);
+            return Err(HbotError::invalid(format!(
+                "目标端返回 {status}{hint}：{detail}"
+            )));
+        }
+        let file_count = body.files.len();
+        let size_bytes = body
+            .files
+            .iter()
+            .try_fold(0_u64, |total, file| {
+                total.checked_add(decoded_len(&file.content_base64))
+            })
+            .unwrap_or(u64::MAX);
+        Ok(DeployResult {
+            version: record.version,
+            target: target.to_string(),
+            status,
+            file_count: u32::try_from(file_count).unwrap_or(u32::MAX),
+            size_bytes,
+            artifact_hash: record.artifact_hash,
+            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        })
+    }
+}
+
+/// 远端部署入口（`release_deploy`）：前置条件在命令层，协议与投递在端口。
 pub async fn deploy(state: &AppState, version: &str, target: &str) -> Response {
     let Some(root) = state.project_root() else {
         return failed(HbotError::invalid(
@@ -69,81 +149,15 @@ pub async fn deploy(state: &AppState, version: &str, target: &str) -> Response {
             "部署前先停止所有 Bot：避免本地还在写文件时把半成品推出去",
         ));
     }
-    let Some(version) = releases::normalize_version(version) else {
-        return failed(HbotError::invalid("版本号必须是 v1、v2 这样的正整数"));
-    };
-    let target = match parse_target(target) {
-        Ok(target) => target,
-        Err(error) => return failed(error),
-    };
-    let record = match releases::read_record(
-        &releases::releases_root(state, &root)
-            .join(&version)
-            .join("release.json"),
-    ) {
-        Ok(record) => record,
-        Err(error) => return failed(error),
-    };
-    let files_dir = releases::releases_root(state, &root)
-        .join(&version)
-        .join("files");
-    let body = match build_body(&root, &files_dir, &record) {
-        Ok(body) => body,
-        Err(error) => return failed(error),
-    };
-    let token = std::env::var(DEPLOY_TOKEN_ENV)
-        .ok()
-        .filter(|value| !value.trim().is_empty());
-    if token.is_none() && !is_loopback(&target) {
-        return failed(HbotError::invalid(format!(
-            "远端目标不在本机：先设置环境变量 {DEPLOY_TOKEN_ENV}（token 不写进项目文件）"
-        )));
-    }
-    let client = match reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(DEPLOY_TIMEOUT)
-        .build()
+    let releases_root = releases::releases_root(state, &root);
+    match state
+        .deploy()
+        .deploy(&root, &releases_root, version, target)
+        .await
     {
-        Ok(client) => client,
-        Err(error) => {
-            return failed(HbotError::internal(format!(
-                "创建部署 HTTP 客户端失败：{error}"
-            )));
-        }
-    };
-    let started = Instant::now();
-    let (status, response_body) = match post(&client, &target, token.as_deref(), &body).await {
-        Ok(result) => result,
-        Err(error) => return failed(error),
-    };
-    if !(200..300).contains(&status) {
-        let hint = if status == 401 || status == 403 {
-            format!("；目标端拒绝认证（检查 {DEPLOY_TOKEN_ENV}）")
-        } else {
-            String::new()
-        };
-        let detail = truncate(&redact(&response_body, token.as_deref()), 240);
-        return failed(HbotError::invalid(format!(
-            "目标端返回 {status}{hint}：{detail}"
-        )));
+        Ok(result) => json_ok(result),
+        Err(error) => failed(error),
     }
-    let file_count = body.files.len();
-    let size_bytes = body
-        .files
-        .iter()
-        .try_fold(0_u64, |total, file| {
-            total.checked_add(decoded_len(&file.content_base64))
-        })
-        .unwrap_or(u64::MAX);
-    json_ok(DeployResult {
-        version: record.version,
-        target: target.to_string(),
-        status,
-        file_count: u32::try_from(file_count).unwrap_or(u32::MAX),
-        size_bytes,
-        artifact_hash: record.artifact_hash,
-        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-    })
 }
 
 /// 解析并校验目标 URL：HTTPS，或回环地址的 HTTP。
@@ -485,5 +499,45 @@ mod tests {
 
     fn find_header_end(bytes: &[u8]) -> Option<usize> {
         bytes.windows(4).position(|window| window == b"\r\n\r\n")
+    }
+
+    struct FakeDeploy {
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl DeployService for FakeDeploy {
+        async fn deploy(
+            &self,
+            _project_root: &Path,
+            _releases_root: &Path,
+            version: &str,
+            target: &str,
+        ) -> Result<DeployResult, HbotError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(DeployResult {
+                version: version.to_owned(),
+                target: target.to_owned(),
+                status: 200,
+                file_count: 0,
+                size_bytes: 0,
+                artifact_hash: String::new(),
+                duration_ms: 0,
+            })
+        }
+    }
+
+    /// 命令层检查完前置条件后，协议与投递全部交给注入的端口。
+    #[tokio::test]
+    async fn deploy_uses_the_injected_service() {
+        let (_dir, state, _project) =
+            crate::app::test_support::async_temp_state_with_project().await;
+        let service = std::sync::Arc::new(FakeDeploy {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let state = state.with_deploy(service.clone());
+
+        let _ = super::deploy(&state, "v1", "https://deploy.example.com").await;
+        assert_eq!(service.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

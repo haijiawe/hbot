@@ -573,12 +573,6 @@ impl Sandbox {
         self.sql.set_backend(backend);
     }
 
-    /// SQL 后端是否装上了（声明开关可以独立为假）。
-    #[must_use]
-    pub fn is_sql_assembled(&self) -> bool {
-        self.sql.is_assembled()
-    }
-
     /// 装（或替换）文件能力的声明与端口。
     ///
     /// 声明与端口**一起**装：只装端口会让「声明了才准读写」变成「装配了就能读写」。
@@ -591,12 +585,6 @@ impl Sandbox {
         self.files.set_backend(store);
     }
 
-    /// 文件后端是否装上了（声明可以独立为拒绝）。
-    #[must_use]
-    pub fn is_files_assembled(&self) -> bool {
-        self.files.is_assembled()
-    }
-
     /// 装（或替换）会话等待的声明开关与端口。
     ///
     /// 声明与端口**一起**装：只装端口会让「声明了才准开等待」变成「装配了就能开」。
@@ -605,11 +593,6 @@ impl Sandbox {
         self.session.set_queue(queue);
     }
 
-    /// 会话等待端口是否装上了（声明开关可以独立为假）。
-    #[must_use]
-    pub fn is_session_assembled(&self) -> bool {
-        self.session.is_assembled()
-    }
     /// 装（或替换）作业声明表与入队端口。
     ///
     /// `specs` 来自 `hbot.json` 的 `capabilities.jobs`，`queue` 是宿主实现的端口
@@ -647,12 +630,6 @@ impl Sandbox {
         self.send.set_send_declared(send_declared);
         self.send.set_notify_target(target);
         self.send.set_queue(queue);
-    }
-
-    /// 已声明的作业类型数（0 表示清单没写 `capabilities.jobs`）。
-    #[must_use]
-    pub fn job_count(&self) -> usize {
-        self.jobs.len()
     }
 
     /// 跑一次 `onJob(ctx, name)`：宿主的作业循环取到一条到期作业后调它。

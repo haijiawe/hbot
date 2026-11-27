@@ -82,15 +82,6 @@ impl DebugInfo {
             .map(String::as_str)
     }
 
-    /// The id assigned to a module, for tests and for the debugger UI.
-    #[must_use]
-    pub fn id_of(&self, name: &str) -> Option<u32> {
-        self.files
-            .iter()
-            .position(|file| file == name)
-            .and_then(|index| u32::try_from(index).ok())
-    }
-
     /// Every path, indexed by id.
     #[must_use]
     pub fn files(&self) -> &[String] {
@@ -889,10 +880,10 @@ impl Visit for ModuleGate<'_> {
     }
 
     fn visit_new_expr(&mut self, node: &NewExpr) {
-        if let Expr::Ident(ident) = &*node.callee {
-            if ident.sym.as_str() == "Function" {
-                self.report(node.span, "new Function()".to_owned());
-            }
+        if let Expr::Ident(ident) = &*node.callee
+            && ident.sym.as_str() == "Function"
+        {
+            self.report(node.span, "new Function()".to_owned());
         }
         node.visit_children_with(self);
     }
