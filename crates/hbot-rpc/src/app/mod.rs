@@ -70,6 +70,8 @@ pub use files::ActiveFiles;
 /// 构造在组合根（`hbot-cli serve` / `hbot-desktop`），之后只以 `Arc<AppState>` 传递。
 pub struct AppState {
     data_dir: PathBuf,
+    /// 宿主设置端口。生产是 `<data_dir>/agent.json` 的落盘实现；测试可注入假实现。
+    settings: Arc<dyn services::settings::SettingsStore>,
     /// 启动时显式绑定的项目根（`hbot serve --project` 设置）。
     ///
     /// `None` 表示未绑定，`project_open` 可以自由切换（桌面壳就是这种形态：切项目
@@ -238,8 +240,12 @@ impl AppState {
                 .map_err(|error| HbotError::internal(format!("无法创建 SQL 库目录：{error}")))?,
         );
 
+        let settings: Arc<dyn services::settings::SettingsStore> =
+            Arc::new(services::settings::FileSettingsStore::new(data_dir.clone()));
+
         let state = Self {
             data_dir,
+            settings,
             bound_project: RwLock::new(None),
             store,
             workspace: RwLock::new(None),
@@ -287,6 +293,24 @@ impl AppState {
     /// 应用数据目录（`hbot.db` 所在）。
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+
+    /// 宿主设置端口（`settings_get` / `settings_set` 的唯一读写入口）。
+    pub(crate) fn settings(&self) -> Arc<dyn services::settings::SettingsStore> {
+        Arc::clone(&self.settings)
+    }
+
+    /// 换掉宿主设置端口（仅测试装配使用）。
+    ///
+    /// 生产装配不调用它（缺省是 `<data_dir>/agent.json` 的落盘实现）；测试用它注入
+    /// 内存实现，验证命令层只依赖端口、不直接碰文件。
+    #[cfg(test)]
+    pub(crate) fn with_settings(
+        mut self,
+        settings: Arc<dyn services::settings::SettingsStore>,
+    ) -> Self {
+        self.settings = settings;
+        self
     }
 
     /// 存储层。

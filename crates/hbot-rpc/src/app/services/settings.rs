@@ -27,6 +27,40 @@ use crate::app::agent::config::{
 use crate::app::secret::{self, SealKind};
 use crate::dto::{ApiKeyStorage, HostSettingsPatch, HostSettingsView};
 
+/// 宿主设置的读写端口。
+///
+/// 命令层只依赖这个端口，不直接拼 `data_dir`；生产用 [`FileSettingsStore`]，
+/// 测试可以注入内存实现，验证“读失败仍给默认值 + warnings”“写校验拒绝时不落盘”等契约。
+pub(crate) trait SettingsStore: Send + Sync {
+    /// 读 `agent.json` 的安全投影。
+    fn read(&self) -> Result<HostSettingsView, HbotError>;
+    /// 校验并写回；失败时文件保持原样。
+    fn write(&self, patch: &HostSettingsPatch) -> Result<HostSettingsView, HbotError>;
+}
+
+/// 落盘实现：一个 `data_dir` 对应一份 `<data_dir>/agent.json`。
+pub(crate) struct FileSettingsStore {
+    data_dir: PathBuf,
+}
+
+impl FileSettingsStore {
+    pub(crate) fn new(data_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            data_dir: data_dir.into(),
+        }
+    }
+}
+
+impl SettingsStore for FileSettingsStore {
+    fn read(&self) -> Result<HostSettingsView, HbotError> {
+        read(&self.data_dir)
+    }
+
+    fn write(&self, patch: &HostSettingsPatch) -> Result<HostSettingsView, HbotError> {
+        write(&self.data_dir, patch)
+    }
+}
+
 /// 读 `agent.json` 的安全投影。
 pub(crate) fn read(data_dir: &Path) -> Result<HostSettingsView, HbotError> {
     let path = config_path(data_dir);
