@@ -127,7 +127,7 @@
 **MVP 验收**（口径：未勾 = 尚无自动化或实测证据；勾选前必须附证据链接。逐项证据与缺口见 `docs/17-mvp-acceptance-evidence.md`）
 
 - [x] Agent 从空项目写出多文件“hello → world”，每个文件改动都有 Diff，可逐块接受/拒绝。（证据：`docs/17-mvp-acceptance-evidence.md` 第 1 项，口径=取消勾选拒绝该块）
-- [ ] 编辑器可打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局。（重开恢复已测；跳转定义待手工确认）
+- [x] 编辑器可打开/编辑/保存/搜索/跳转定义；关闭再开恢复标签与布局。（证据：`docs/17` 第 2 项；F12/右键跳转由自研 `hbot.revealDefinition` + TS worker + 相对 import extra lib 提供，2026-11-27 浏览器实测 `src/main.ts` → `src/lib/reply.ts:2`；跨文件为行级跳转）
 - [x] 编译错误显示在问题面板；Agent 能根据诊断自动修复一轮。（证据：`docs/17` 第 3 项，自动回灌最多 2 轮）
 - [ ] OneBot 测试账号：连发 100 条有序、断网 30s 不丢、重复投递不重复执行（入库层 exactly-once；执行层 at-least-once，外部副作用按 `ctx.messageId` 判重）。（协议层已测，真实账号待补）
 - [x] 热重载失败时旧版本继续跑。

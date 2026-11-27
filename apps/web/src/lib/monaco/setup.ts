@@ -7,6 +7,9 @@
 
 import { loader } from '@monaco-editor/react'
 import * as monaco from 'monaco-editor'
+// 主入口没有把右键菜单 contribution 一起注册；显式引入后 editor.addAction 的
+// contextMenuGroupId 才会真的出现在右键菜单里。
+import 'monaco-editor/editor/contrib/contextmenu/browser/contextmenu.js'
 // 子路径走 monaco-editor 0.57 的 exports 映射（"./*" → "./esm/vs/*.js"）。
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 import JsonWorker from 'monaco-editor/languages/features/json/json.worker?worker'
