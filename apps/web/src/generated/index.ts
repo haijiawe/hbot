@@ -15,6 +15,8 @@ export type { ApiKeyStorage } from "./ApiKeyStorage";
 export type { AppInfo } from "./AppInfo";
 export type { ApprovalDecision } from "./ApprovalDecision";
 export type { ApprovalId } from "./ApprovalId";
+export type { BotChatMessage } from "./BotChatMessage";
+export type { BotChatReply } from "./BotChatReply";
 export type { BotConnectionInput } from "./BotConnectionInput";
 export type { BotId } from "./BotId";
 export type { BotKnowledgeRef } from "./BotKnowledgeRef";

@@ -77,3 +77,19 @@ v1 选择**声明式插件**：插件只声明清单与工具传输，宿主不�
 **边界**：没有目标端 SDK/服务端实现；没有断点续传、重试队列、灰度、签名、回滚确认；
 没有把 `bots.json` 放进部署包（与本地发布一致，避免凭据副本）。目标端必须自己实现
 `hbot.deploy/v1` 的接收与落盘。
+
+## 4. 后续补齐：每 Bot 人设进入提示词与“对话”页签
+
+这一节不属于 #109 的三项，但它补上了 M1 留下的“persona 不驱动提示词”和“缺 chat 页签”。
+
+- **运行时**：`BotScopedAiSource` 包住 `HostAiSource`，每次起 isolate 时读该 Bot 的
+  `profile.persona` / `systemPrompt`，拼成 `ctx.ai.complete` 的 system 前缀；每 Bot 人设优先，
+  旧项目回落到 `hbot.json` 的项目级 `persona`。调用方自己写的 `system` 追加在人设之后，
+  不会被覆盖。它只改提示词，不授予工具或沙箱能力。
+- **对话**：新命令 `bot_chat { botId, messages }`，按 profile 的模型覆盖 / 温度调宿主
+  provider。最多 50 条、合计 32k 字符，只允许 `user` / `assistant`；不带工具、不写项目
+  文件、不落会话库。UI 在 Bot 详情新增“对话”页签，历史只在该页签内持有，刷新即清空。
+- **边界**：聊天不是平台消息链路，不会进入 `inbound`/`outbound`；模型仍是宿主级配置，每 Bot
+  只覆盖模型名与温度，不提供每 Bot 的 baseUrl / key。Bot 运行时是否真的用 `ctx.ai` 仍由
+  项目代码决定；人设进入的是“调用 `ctx.ai` 时”的 system，不是自动回复引擎。
+

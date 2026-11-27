@@ -47,7 +47,7 @@ use tokio::sync::mpsc;
 
 use crate::app::AppState;
 use crate::app::bots::running_bot;
-use crate::app::commands::{done, failed, unimplemented};
+use crate::app::commands::{done, failed, ok_data, unimplemented};
 use crate::app::runtime::bots_doc;
 use crate::app::runtime::config::{BOTS_FILE, BotConfig, read_bot_config};
 use crate::app::runtime::files::{ProjectFiles, declared_file_quota};
@@ -127,6 +127,12 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
             persona,
             base_hash,
         } => bot_persona_set(state, bot_id, persona, base_hash).await,
+        Command::BotChat { bot_id, messages } => {
+            match crate::app::bot_chat::chat(state, bot_id, messages).await {
+                Ok(reply) => ok_data(&reply),
+                Err(error) => failed(error),
+            }
+        }
         Command::BotProcessModel => bot_process_model(state).await,
         Command::BotProcessModeSet { mode, base_hash } => {
             bot_process_mode_set(state, mode, base_hash).await
@@ -218,8 +224,10 @@ async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<(), HbotErr
             ))),
             // 智能能力：声明闸在 `ProviderAiClient` 里（每次调用重读），工厂每次起
             // isolate 现读清单与 `agent.json`；没配模型时沙箱侧报 `HBOT_AI_UNAVAILABLE`。
-            ai: Some(Arc::new(crate::app::ai::HostAiSource::new(
-                state.data_dir(),
+            // 外层按 Bot 补人设：每 Bot profile 优先，旧项目回落到项目级 `persona`。
+            ai: Some(Arc::new(crate::app::ai::BotScopedAiSource::new(
+                Arc::new(crate::app::ai::HostAiSource::new(state.data_dir())),
+                bot_id,
             ))),
             // 作业能力：入队端口落 `bot_jobs` 表（声明闸在沙箱侧现读清单，见
             // `SandboxHandler::worker`）。不装配 = `ctx.jobs.enqueue` 报

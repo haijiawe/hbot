@@ -66,6 +66,7 @@
 //! | `BotRuntime` | [`BotRuntimeView`]（单个 bot 的运行指标；未运行时的可空字段见 DTO 注释） |
 //! | `BotProfile` | [`BotProfileView`]（身份 + 生效人设/每 Bot profile；旧项目回落到项目级 `persona`） |
 //! | `BotPersonaSet` | [`BotProfileView`]（写回项目级 `hbot.json` 人设；旧兼容路径，`baseHash` 不匹配时 `-32003`） |
+//! | `BotChat` | [`BotChatReply`]（按 profile 人设调宿主模型；无工具、不写文件、不落会话库） |
 //! | `BotCreate` | [`BotProfileView`]（写 `bots.json` 新条目；连接参数只写不读） |
 //! | `BotUpdate` | [`BotProfileView`]（只改给出的字段；`baseHash` 不匹配时 `-32003`） |
 //! | `BotDelete` | `null`（运行中先 `-32003`；删条目再删库行） |
@@ -115,14 +116,14 @@ pub use command::Command;
 pub use common::{
     AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
     AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionView,
-    ApiError, ApiKeyStorage, AppInfo, BotConnectionInput, BotKnowledgeRef, BotModelConfig,
-    BotPersona, BotProcessView, BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary,
-    BotToolPolicy, ConversationSummary, DebugBreakpoint, DebugScope, DeployResult, DeviceSettings,
-    DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile,
-    EvaluationCaseResult, EvaluationReport, FileChangeKind, FileContent, FixtureEntry,
-    FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
-    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, KnowledgeHit,
-    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, PlatformCatalogEntry,
+    ApiError, ApiKeyStorage, AppInfo, BotChatMessage, BotChatReply, BotConnectionInput,
+    BotKnowledgeRef, BotModelConfig, BotPersona, BotProcessView, BotProfileConfig, BotProfileView,
+    BotRuntimeView, BotSummary, BotToolPolicy, ConversationSummary, DebugBreakpoint, DebugScope,
+    DeployResult, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry,
+    DirListing, EditFile, EvaluationCaseResult, EvaluationReport, FileChangeKind, FileContent,
+    FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView,
+    InspectionAlertAction, InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView,
+    KnowledgeHit, KnowledgeSearchResult, KnowledgeSourceView, LogLevel, PlatformCatalogEntry,
     PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult,
     ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
     RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,

@@ -350,6 +350,18 @@ pub enum Command {
         base_hash: Option<String>,
     },
 
+    /// 在 Bot 详情「对话」页签试聊一次（`bot_chat`）。
+    ///
+    /// 按该 Bot 的 profile 人设 / systemPrompt / 模型覆盖调用宿主 provider；不带工具、
+    /// 不写项目文件、不落会话库。历史由 UI 随请求带来（最多 50 条、合计 32k 字符）。
+    /// `data` 是 [`BotChatReply`](super::BotChatReply)。
+    BotChat {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 对话历史（最后一条通常是本次 user 输入）。
+        messages: Vec<super::BotChatMessage>,
+    },
+
     /// 读项目进程模式（`bot_process_model`）。
     ///
     /// `data` 是 [`BotProcessView`](super::BotProcessView)。执行模型仍是“一项目一
@@ -809,6 +821,7 @@ impl Command {
             Self::BotDelete { .. } => "bot_delete",
             Self::BotProfileSet { .. } => "bot_profile_set",
             Self::BotPersonaSet { .. } => "bot_persona_set",
+            Self::BotChat { .. } => "bot_chat",
             Self::BotProcessModel => "bot_process_model",
             Self::BotProcessModeSet { .. } => "bot_process_mode_set",
             Self::HostProcess => "host_process",

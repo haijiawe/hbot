@@ -16,18 +16,19 @@ use super::{GeneratedFile, HEADER, INDEX_FILE, TsGenError};
 use crate::dto::{
     AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
     AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionView,
-    AgentTurnState, ApiError, ApiKeyStorage, AppInfo, BotConnectionInput, BotKnowledgeRef,
-    BotModelConfig, BotPersona, BotProcessView, BotProfileConfig, BotProfileView, BotRuntimeView,
-    BotSummary, BotToolPolicy, Command, ConversationSummary, DebugBreakpoint, DebugScope,
-    DeployResult, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry,
-    DirListing, EditFile, EvaluationCaseResult, EvaluationReport, Event, FileChangeKind,
-    FileContent, FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch,
-    HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionBotView,
-    InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult, KnowledgeSourceView,
-    LogLevel, PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult, PluginToolView,
-    PluginView, ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange,
-    ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
-    StudioManifestView, StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
+    AgentTurnState, ApiError, ApiKeyStorage, AppInfo, BotChatMessage, BotChatReply,
+    BotConnectionInput, BotKnowledgeRef, BotModelConfig, BotPersona, BotProcessView,
+    BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary, BotToolPolicy, Command,
+    ConversationSummary, DebugBreakpoint, DebugScope, DeployResult, DeviceSettings, DeviceStatus,
+    Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
+    EvaluationReport, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport,
+    HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
+    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, KnowledgeHit,
+    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, PlatformCatalogEntry,
+    PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult,
+    ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
+    RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,
+    StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -126,6 +127,9 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         AgentRunLedger,
         // 每 Bot 进程策略（一项目一 runtime 进程；`bot` 模式仅在单 Bot 项目成立）。
         BotProcessView,
+        // Bot 详情试聊（UI 持有历史，后端不落会话库）。
+        BotChatMessage,
+        BotChatReply,
         PluginToolView,
         PluginView,
         PluginCatalogEntryView,

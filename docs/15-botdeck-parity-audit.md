@@ -83,7 +83,7 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 - persona 真正进入 Agent/Bot 提示词（先复用 `crates/hbot-agent` 单循环，不新写第二套循环）。
 - 旧项目级 persona 迁移：保留兼容读取，首次写 per-Bot profile 时回填。
 - 前端：Bot 实例新建/删除/搜索；Bot 详情 `config/chat/plugins`；角色库套用到指定 Bot。
-- **进度（2026-11-27）**：数据模型 + `bot_create/update/delete/profile_set` + `bots.json` 原子写/冲突检测 + `bot_profile` 读模型 + Bot 实例新建/删除/搜索 + 详情 `config` 编辑 + 角色库写 per-Bot profile 已落地；`chat/plugins` 页签与 persona 自动进入运行时提示词仍未做。
+- **进度（2026-11-27）**：数据模型 + `bot_create/update/delete/profile_set` + `bots.json` 原子写/冲突检测 + `bot_profile` 读模型 + Bot 实例新建/删除/搜索 + 详情 `config` 编辑 + 角色库写 per-Bot profile 已落地；`bot_chat` 与详情「对话」页签已接真实模型（历史只由 UI 持有，不落会话库）；每 Bot `persona` / `systemPrompt` 已通过 `BotScopedAiSource` 进入 `ctx.ai` 的 system 段（每 Bot 优先，旧项目回落项目级 `persona`）。`bot_chat` 与 `ctx.ai` 都只读 profile，不授予工具或沙箱能力。
 
 ### M2（任务 #108）工坊项目 surface 持久化
 

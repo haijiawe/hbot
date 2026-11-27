@@ -14,7 +14,7 @@ import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { deleteBot, getBotProfile, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setPluginEnabled, uninstallPlugin, updateBot } from '../../lib/hub-api'
+import { chatBot, deleteBot, getBotProfile, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setPluginEnabled, uninstallPlugin, updateBot } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
@@ -22,11 +22,12 @@ import { CapabilitiesView } from '../workbench/capabilities-view'
 import { JobsBoardView } from '../workbench/jobs-board-view'
 import { RunLog } from '../run/run-log'
 
-type DetailTab = 'overview' | 'config' | 'plugins' | 'capabilities' | 'board' | 'conversations' | 'logs'
+type DetailTab = 'overview' | 'config' | 'chat' | 'plugins' | 'capabilities' | 'board' | 'conversations' | 'logs'
 
 const TABS: readonly { id: DetailTab; label: string }[] = [
   { id: 'overview', label: '概览' },
   { id: 'config', label: '配置' },
+  { id: 'chat', label: '对话' },
   { id: 'plugins', label: '插件' },
   { id: 'capabilities', label: '能力' },
   { id: 'board', label: '作业 / 等待' },
@@ -333,6 +334,108 @@ function PluginsPanel() {
         )}
       </section>
     </div>
+  )
+}
+
+/**
+ * Bot 详情试聊：按每 Bot 的 profile 人设 / systemPrompt 调宿主模型。
+ *
+ * 清楚写明边界：这不是平台消息链路，不带工具、不写文件、不落会话库；历史只在
+ * 这个页签里，刷新即清空（要长期对话去 Agent 面板）。
+ */
+function ChatPanel({ botId }: { botId: string }) {
+  type Turn = { role: 'user' | 'assistant'; content: string; meta?: string }
+  const [turns, setTurns] = useState<Turn[]>([])
+  const [input, setInput] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function send(): Promise<void> {
+    const text = input.trim()
+    if (text === '' || busy) return
+    if (turns.filter((turn) => turn.role === 'user').length >= 50) {
+      setError('一次最多 50 条用户消息；先清空再继续。')
+      return
+    }
+    const next: Turn[] = [...turns, { role: 'user', content: text }]
+    setTurns(next)
+    setInput('')
+    setError(null)
+    setBusy(true)
+    try {
+      const reply = await chatBot(
+        botId,
+        next.map((turn) => ({ role: turn.role, content: turn.content })),
+      )
+      setTurns([
+        ...next,
+        {
+          role: 'assistant',
+          content: reply.text,
+          meta: `${reply.model} · 输入 ${reply.promptTokens} / 输出 ${reply.completionTokens} tokens`,
+        },
+      ])
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="bd-card bd-chat-card">
+      <header className="bd-card__head">
+        <div>
+          <h2>和这个 Bot 对话</h2>
+          <p>按 `bots.json` 的 profile 人设与 systemPrompt 调宿主模型；不接工具、不写项目文件、不落会话库。</p>
+        </div>
+        <button
+          type="button"
+          className="bd-btn bd-btn--sm"
+          disabled={busy || turns.length === 0}
+          onClick={() => {
+            setTurns([])
+            setError(null)
+          }}
+        >
+          清空
+        </button>
+      </header>
+      <>
+        <div className="bd-chat-log" role="log" aria-label="Bot 试聊记录">
+          {turns.length === 0 ? (
+            <p className="bd-inline-empty">还没有消息。发一句试试；人设来自配置页签里保存的 profile。</p>
+          ) : (
+            turns.map((turn, index) => (
+              <div key={`${turn.role}-${index}`} className={'bd-chat-turn bd-chat-turn--' + turn.role}>
+                <span className="bd-chat-role">{turn.role === 'user' ? '你' : 'Bot'}</span>
+                <p>{turn.content}</p>
+                {turn.meta ? <small>{turn.meta}</small> : null}
+              </div>
+            ))
+          )}
+          {busy ? <p className="bd-note">正在等模型回复…</p> : null}
+        </div>
+        {error !== null ? <p className="inline-error" role="alert">{error}</p> : null}
+        <div className="bd-chat-compose">
+          <textarea
+            rows={3}
+            value={input}
+            placeholder="问它一句；Enter 发送，Shift+Enter 换行"
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                void send()
+              }
+            }}
+          />
+          <button type="button" className="bd-btn bd-btn--primary" disabled={busy || input.trim() === ''} onClick={() => void send()}>
+            {busy ? '发送中…' : '发送'}
+          </button>
+        </div>
+      </>
+    </section>
   )
 }
 
@@ -785,6 +888,8 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
           />
         )
       ) : null}
+
+      {tab === 'chat' ? <ChatPanel botId={bot.botId} /> : null}
 
       {tab === 'plugins' ? <PluginsPanel /> : null}
 

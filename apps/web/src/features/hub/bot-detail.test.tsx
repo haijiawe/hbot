@@ -6,7 +6,7 @@
  * 这里重复 mock 只会把“页面结构”和“数据链路”混成一条脆断言。
  */
 
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BotRuntimeView, BotSummary } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
@@ -75,9 +75,21 @@ describe('BotDetail', () => {
   it('页签齐全，作业与等待共用一个真实快照面', () => {
     render(<BotDetail bot={bot} onBack={() => undefined} />)
 
-    for (const label of ['概览', '能力', '作业 / 等待', '会话', '日志', '插件']) {
+    for (const label of ['概览', '配置', '对话', '插件', '能力', '作业 / 等待', '会话', '日志']) {
       expect(screen.getByRole('tab', { name: label })).toBeTruthy()
     }
+  })
+
+  it('对话页签发消息后按 mock 后端回一条 Bot 回复', async () => {
+    render(<BotDetail bot={{ ...bot, botId: 'demo-bot' }} onBack={() => undefined} />)
+
+    screen.getByRole('tab', { name: '对话' }).click()
+    const input = await screen.findByPlaceholderText(/问它一句/)
+    fireEvent.change(input, { target: { value: '今天有几单？' } })
+    screen.getByRole('button', { name: '发送' }).click()
+
+    expect(await screen.findByText(/收到：今天有几单？/)).toBeTruthy()
+    expect(screen.getByText(/mock-chat/)).toBeTruthy()
   })
 
   it('插件页签读项目级安装目录与启停入口', async () => {

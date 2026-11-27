@@ -40,10 +40,12 @@ use std::time::Duration;
 
 use hbot_agent::provider::NullSink;
 use hbot_agent::{CancellationToken, ChatMessage, CompletionRequest, LlmProvider, Provider};
+use hbot_core::BotId;
 use hbot_core::bot_ai::{self, AiClient, AiError, AiRequest, AiText, AiUsage};
 use hbot_core::redact::redact_text;
 
 use crate::app::agent::config::ProviderConfig;
+use crate::app::runtime::bots_doc;
 
 /// 一次补全的发请求预算。
 ///
@@ -152,6 +154,125 @@ impl AiSource for HostAiSource {
             model: config.model().to_owned(),
         });
         Some(client)
+    }
+}
+
+/// 某个 Bot 的人设提示词（每 Bot profile 优先，旧项目回落到 `hbot.json` 的 `persona`）。
+///
+/// 只把**身份与边界**写进提示词，不授予任何能力；能力仍由清单与审批闸决定。
+/// 返回 `None` 表示这个人设没有任何可写进提示词的内容。
+pub fn bot_system_prompt(root: &Path, bot_id: BotId) -> Option<String> {
+    let profile = bots_doc::read_doc(root)
+        .ok()
+        .and_then(|doc| bots_doc::profile_of(&doc, bot_id).ok().flatten());
+    let persona = profile
+        .as_ref()
+        .and_then(|profile| profile.persona.as_ref())
+        .cloned()
+        .or_else(|| {
+            hbot_code::manifest::load(root)
+                .ok()
+                .and_then(|manifest| manifest.persona)
+                .map(|persona| bots_doc::persona_from_manifest(&persona))
+        });
+    let mut parts = Vec::new();
+    if let Some(persona) = &persona {
+        if let Some(block) = persona_block(persona) {
+            parts.push(block);
+        }
+    }
+    if let Some(profile) = &profile {
+        let extra = profile.system_prompt.trim();
+        if !extra.is_empty() {
+            parts.push(format!("## 这个 Bot 的额外规则\n{extra}"));
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n\n"))
+    }
+}
+
+/// 把一份人设写成提示词区块；没有内容的字段不占行。
+fn persona_block(persona: &crate::dto::BotPersona) -> Option<String> {
+    let name = persona.name.trim();
+    let title = persona.title.trim();
+    let summary = persona.summary.trim();
+    let boundaries: Vec<&str> = persona
+        .boundaries
+        .iter()
+        .map(|item| item.trim())
+        .filter(|item| !item.is_empty())
+        .collect();
+    if name.is_empty() && title.is_empty() && summary.is_empty() && boundaries.is_empty() {
+        return None;
+    }
+    let mut lines = vec!["## 你是谁（人设；不授予额外权限）".to_owned()];
+    if !name.is_empty() {
+        lines.push(format!("- 名称：{name}"));
+    }
+    if !title.is_empty() {
+        lines.push(format!("- 职位：{title}"));
+    }
+    if !summary.is_empty() {
+        lines.push(format!("- 介绍：{summary}"));
+    }
+    if !boundaries.is_empty() {
+        lines.push(format!("- 不做：{}", boundaries.join("；")));
+    }
+    Some(lines.join("\n"))
+}
+
+/// 按 Bot 给 `ctx.ai` 的 system 段补上人设与每 Bot规则。
+///
+/// 这是**装配层**：清单与 provider 配置两道闸仍由 [`HostAiSource`] 判。包装后
+/// `ctx.ai.complete` 自己写的 `system` 不会被覆盖——人设在前、调用方规则在后。
+pub struct BotScopedAiSource {
+    inner: Arc<dyn AiSource>,
+    bot_id: BotId,
+}
+
+impl BotScopedAiSource {
+    /// 包一层某个 Bot 的人设。
+    #[must_use]
+    pub fn new(inner: Arc<dyn AiSource>, bot_id: BotId) -> Self {
+        Self { inner, bot_id }
+    }
+}
+
+impl AiSource for BotScopedAiSource {
+    fn client(&self, root: &Path) -> Option<Arc<dyn AiClient>> {
+        let inner = self.inner.client(root)?;
+        let Some(prefix) = bot_system_prompt(root, self.bot_id) else {
+            return Some(inner);
+        };
+        Some(Arc::new(ScopedAiClient { inner, prefix }))
+    }
+}
+
+/// 在人设前缀之后转发原客户端。
+struct ScopedAiClient {
+    inner: Arc<dyn AiClient>,
+    prefix: String,
+}
+
+impl AiClient for ScopedAiClient {
+    fn complete<'a>(
+        &'a self,
+        request: &'a AiRequest,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<AiText, AiError>> + Send + 'a>>
+    {
+        Box::pin(async move {
+            let mut request = request.clone();
+            request.system = Some(match request.system.take() {
+                Some(system) if !system.trim().is_empty() => {
+                    format!("{}\n\n{}", self.prefix, system)
+                }
+                _ => self.prefix.clone(),
+            });
+            self.inner.complete(&request).await
+        })
     }
 }
 
@@ -476,6 +597,52 @@ mod tests {
         let fixture = Fixture::new("happy", manifest, Some(CONFIG));
         let source = HostAiSource::new(fixture.data());
         assert!(source.client(&fixture.project()).is_some());
+    }
+
+    fn bot_id() -> BotId {
+        "00000000-0000-4000-8000-000000000001"
+            .parse()
+            .expect("合法 BotId")
+    }
+
+    #[test]
+    fn a_per_bot_profile_drives_the_prompt_and_overrides_project_persona() {
+        let manifest = r#"{"name":"b","platform":{"kind":"local"},
+            "persona":{"name":"项目旧人设","summary":"旧摘要"}}"#;
+        let fixture = Fixture::new("profile-prompt", manifest, None);
+        fs::write(
+            fixture.project().join("bots.json"),
+            format!(
+                r#"{{"bots":[{{"id":"{}","platform":"local","profile":{{
+                    "persona":{{"name":"小助手","title":"售后","summary":"只答订单",
+                    "boundaries":["不报价"]}},
+                    "systemPrompt":"先查订单再回答。"
+                }}}}]}}"#,
+                bot_id()
+            ),
+        )
+        .expect("写 bots.json");
+        let prompt = bot_system_prompt(&fixture.project(), bot_id()).expect("应有人设提示词");
+        assert!(prompt.contains("小助手"), "每 Bot 名称必须在：{prompt}");
+        assert!(prompt.contains("只答订单"));
+        assert!(prompt.contains("不报价"));
+        assert!(prompt.contains("先查订单再回答。"));
+        assert!(!prompt.contains("项目旧人设"), "每 Bot 人设优先：{prompt}");
+    }
+
+    #[test]
+    fn a_legacy_project_persona_is_used_when_the_bot_has_none() {
+        let manifest = r#"{"name":"b","platform":{"kind":"local"},
+            "persona":{"name":"项目旧人设","title":"值班","summary":"旧摘要"}}"#;
+        let fixture = Fixture::new("legacy-prompt", manifest, None);
+        fs::write(
+            fixture.project().join("bots.json"),
+            format!(r#"{{"bots":[{{"id":"{}","platform":"local"}}]}}"#, bot_id()),
+        )
+        .expect("写 bots.json");
+        let prompt = bot_system_prompt(&fixture.project(), bot_id()).expect("应回落到项目人设");
+        assert!(prompt.contains("项目旧人设"), "{prompt}");
+        assert!(prompt.contains("值班"));
     }
 
     #[test]

@@ -21,6 +21,8 @@ import type {
   AgentSessionPruneResult as AgentSessionPruneResultDto,
   AgentSessionSummary as AgentSessionSummaryDto,
   AgentSessionView as AgentSessionViewDto,
+  BotChatMessage as BotChatMessageDto,
+  BotChatReply as BotChatReplyDto,
   BotConnectionInput as BotConnectionInputDto,
   BotPersona as BotPersonaDto,
   BotProfileConfig as BotProfileConfigDto,
@@ -151,6 +153,12 @@ export type DeployResult = DeployResultDto
 
 /** 项目进程模式（`bot_process_model` / `bot_process_mode_set`）。 */
 export type BotProcessView = BotProcessViewDto
+
+/** Bot 详情试聊的一条消息；历史只由 UI 持有。 */
+export type BotChatMessage = BotChatMessageDto
+
+/** 一次 Bot 试聊回复。 */
+export type BotChatReply = BotChatReplyDto
 
 /** 新建 / 更新 Bot 时的连接参数；密钥只写不读。 */
 export type BotConnectionInput = BotConnectionInputDto
@@ -319,6 +327,8 @@ export interface CommandInputs {
    * `manifestError` 有值、`persona` 为 `null`，不会伪造默认人设。
    */
   'bot.profile': { botId: string }
+  /** 在 Bot 详情试聊一次（wire `bot_chat`）；按 profile 人设，history 由 UI 携带。 */
+  'bot.chat': { botId: string; messages: BotChatMessageDto[] }
   /** 新建一个配置化 Bot（写 `bots.json`，不启动）。 */
   'bot.create': {
     name: string
@@ -328,8 +338,7 @@ export interface CommandInputs {
     baseHash?: string | null
   }
   /** 改名字 / 平台 / 配置档 / 连接参数；只改给出的字段。 */
-  'bot.update': {
-    botId: string
+  'bot.update': {    botId: string
     name?: string | null
     platform?: string | null
     profile?: BotProfileConfigDto | null
@@ -618,6 +627,7 @@ export interface CommandOutputs {
   /** 单个 bot 的运行指标；未运行时的可空字段见 `BotRuntimeView`。 */
   'bot.runtime': BotRuntimeViewDto
   'bot.profile': BotProfileViewDto
+  'bot.chat': BotChatReplyDto
   'bot.create': BotProfileViewDto
   'bot.update': BotProfileViewDto
   'bot.delete': null

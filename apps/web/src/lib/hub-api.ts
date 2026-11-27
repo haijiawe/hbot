@@ -11,6 +11,8 @@
 
 import type {
   AdapterView,
+  BotChatMessage,
+  BotChatReply,
   BotConnectionInput,
   BotPersona,
   BotProfileConfig,
@@ -55,6 +57,11 @@ export function listAdapters(): Promise<AdapterView[]> {
 /** 一个 Bot 的项目级资料：人设 + 已声明能力；清单读不了时带 `manifestError`。 */
 export function getBotProfile(botId: string): Promise<BotProfileView> {
   return dispatch({ type: 'bot.profile', botId })
+}
+
+/** 在 Bot 详情试聊一次；历史由调用方携带，后端不落会话库。 */
+export function chatBot(botId: string, messages: BotChatMessage[]): Promise<BotChatReply> {
+  return dispatch({ type: 'bot.chat', botId, messages })
 }
 
 /** 把角色库选中的人设写回 `hbot.json`；`baseHash` 用来拒绝覆盖外部改动。 */

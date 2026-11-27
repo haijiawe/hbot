@@ -34,4 +34,4 @@ tags: Array<string>,
 /**
  * 角色卡来源 id。
  */
-source: string | null, };
+source?: string | null, };

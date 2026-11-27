@@ -233,18 +233,25 @@ pub struct BotConnectionInput {
 #[serde(rename_all = "camelCase")]
 pub struct BotPersona {
     /// 展示名。
+    #[serde(default)]
     pub name: String,
     /// 一句话职位。
+    #[serde(default)]
     pub title: String,
     /// 自我介绍 / 行为约束摘要。
+    #[serde(default)]
     pub summary: String,
     /// 明确不做什么。
+    #[serde(default)]
     pub boundaries: Vec<String>,
     /// 主要接入渠道（只做展示）。
+    #[serde(default)]
     pub channels: Vec<String>,
     /// 检索标签。
+    #[serde(default)]
     pub tags: Vec<String>,
     /// 角色卡来源 id。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
 
@@ -1526,6 +1533,30 @@ pub struct DeployResult {
     pub artifact_hash: String,
     /// 请求墙钟耗时。
     pub duration_ms: u64,
+}
+
+/// Bot 详情「对话」页签的一条消息（只由 UI 持有，不落库）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChatMessage {
+    /// `user` / `assistant`；`system` 由后端按 profile 生成，UI 不能注入。
+    pub role: String,
+    /// 正文；空串拒绝。
+    pub content: String,
+}
+
+/// 一次 Bot 试聊的回复。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChatReply {
+    /// 回复正文。
+    pub text: String,
+    /// 实际请求的模型名。
+    pub model: String,
+    /// 输入 token（provider 没给时为 0）。
+    pub prompt_tokens: u64,
+    /// 输出 token（provider 没给时为 0）。
+    pub completion_tokens: u64,
 }
 
 /// 项目进程模式（`bot_process_model` / `bot_process_mode_set` 的 `data`）。

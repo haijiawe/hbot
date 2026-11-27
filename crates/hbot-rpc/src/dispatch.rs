@@ -152,6 +152,7 @@ impl Dispatcher {
             | Command::BotDelete { .. }
             | Command::BotProfileSet { .. }
             | Command::BotPersonaSet { .. }
+            | Command::BotChat { .. }
             | Command::BotProcessModel
             | Command::BotProcessModeSet { .. }
             | Command::AdapterList

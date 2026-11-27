@@ -35,6 +35,7 @@
 
 pub mod agent;
 pub mod ai;
+pub mod bot_chat;
 pub mod bots;
 pub mod commands;
 pub mod debug;

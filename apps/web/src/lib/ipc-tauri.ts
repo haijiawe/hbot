@@ -47,6 +47,7 @@ import type {
   AgentSessionSummary,
   AgentSessionView,
   ApiError,
+  BotChatReply,
   BotProfileView,
   BotRuntimeView,
   BotSummary,
@@ -541,6 +542,12 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
       return callWire<BotProfileView>('bot_profile', {
         type: 'bot_profile',
         botId: command.botId,
+      })
+    case 'bot.chat':
+      return callWire<BotChatReply>('bot_chat', {
+        type: 'bot_chat',
+        botId: command.botId,
+        messages: command.messages,
       })
     case 'bot.persona-set':
       return callWire<BotProfileView>('bot_persona_set', {

@@ -20,6 +20,7 @@ import type {
   BotPersona,
   BotProcessView,
   BotProfileConfig,
+  BotChatReply,
   BotProfileView,
   DebugBreakpoint,
   DeployResult,
@@ -1376,6 +1377,22 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
     case 'bot.profile':
       if (command.botId !== BOT_ID) throw new Error(`bot_profile: 未知 bot（${command.botId}）`)
       return mockBotProfile()
+
+    case 'bot.chat': {
+      if (command.botId !== BOT_ID) throw new Error(`bot_chat: 未知 bot（${command.botId}）`)
+      const last = command.messages[command.messages.length - 1]
+      if (!last || last.role !== 'user' || last.content.trim() === '') {
+        throw new Error('bot_chat: 最后一条必须是非空 user 消息')
+      }
+      const persona = mockProfileConfig.persona
+      const reply: BotChatReply = {
+        text: `${persona?.name ? `我是${persona.name}。` : ''}（mock）收到：${last.content.trim()}`,
+        model: 'mock-chat',
+        promptTokens: last.content.length,
+        completionTokens: 12,
+      }
+      return reply
+    }
 
     case 'bot.profile-set':
       if (command.botId !== BOT_ID) throw new Error(`bot_profile_set: 未知 bot（${command.botId}）`)

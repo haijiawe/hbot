@@ -14,9 +14,9 @@
   （2026-11-26 第六批：适配器端点/连接数/最近活动/连接耗时/协议心跳 RTT、宿主 PID、启动自动重开、删除旧 IDE 壳、390 抽屉 + Agent 底浮层 + 表格转卡片、Agent Diff 逐块接受；此前第五批补 P1-06 真机矩阵、P5-02 截图、P5-04 Tauri E2E、P5-05 无 Node 子进程记录并修掉 Tauri 事件 payload 解包）。
 - 用户可见面：启动模式 10 页里 **巡检已接真实快照 + 告警确认/静默、角色库可填 Agent / 可写回人设、设置已接模型/沙箱、平台页已接适配器连接状态、启动台有宿主进程指标**；
   平台已有适配器端点 / 端口 / 连接数 / 最近活动 / 启动握手耗时 / 协议心跳 RTT；开发 8 个 surface **都有真实来源，但多数是只读/派生**，不是参考项目那种可编辑 surface；模板 11 **可创建**、角色 6 **可写回**。
-- 后端：`InspectionSnapshot` / `HostSettingsView` / `AdapterView` / `BotProfileView` / `HostProcessView` / `StudioProjectView` / `ReleaseView` / 插件与进程模式读模型已落地（命令数 **74**、生成物 **99**）；发布走本地版本化（ADR-0010）+ `hbot.deploy/v1` 远端推送（token 只从 `HBOT_DEPLOY_TOKEN` 读）。
+- 后端：`InspectionSnapshot` / `HostSettingsView` / `AdapterView` / `BotProfileView` / `HostProcessView` / `StudioProjectView` / `ReleaseView` / 插件与进程模式读模型 / Bot 试聊已落地（命令数 **75**、生成物 **101**）；发布走本地版本化（ADR-0010）+ `hbot.deploy/v1` 远端推送（token 只从 `HBOT_DEPLOY_TOKEN` 读）。
 - 验收：DoD 16 项**全部勾选**；生产无 Node 由依赖检查 + Tauri 运行时子进程树证明（只有 `msedgewebview2.exe` / `conhost.exe`，无 `node.exe`）。
-  web 全量 **79 文件 / 943 用例**、`vite build`、`fmt` / workspace `clippy` / `cargo test --workspace --tests` / `deps` 与 `gen --check` 已绿；
+  web 全量 **79 文件 / 944 用例**、`vite build`、`fmt` / workspace `clippy` / `cargo test --workspace --tests` / `deps` 与 `gen --check` 已绿；
   完整 `cargo test --workspace --doc` 已在本机全绿（adapters 5、code 1、command 1、core 4、rpc 1、store 1，desktop 0）；此前 `os error 206` 未再复现。
 - 本批实机验收：`examples/chat` 与临时 `botdeck-acceptance` 两个项目在 Tauri 2 真壳里走通启动台 → 工坊 → 项目 → 代码 → 编辑/保存 → 启动 Bot → 返回启动台；全局搜索命中的 `file.search` 事件终于能到 UI（此前被事件外层形状吞掉）。
 - **2026-11-27 Agent 前端六缺口收口 + 真实桌面 UI 验收**：回合生命周期（`agent.turn`）/ 停止、工具卡历史、只写 API key、会话落盘与下拉恢复/删除、真实 Tauri 窗口全流程都已跑通。真机用 WebView2 CDP（Node 内置 WebSocket，脚本 `cdp.mjs`）驱动：慢速流式中点“停止”得到 `（本轮已取消）`；`创建文件` 走审批 → Diff → 接受，`agent-ui.txt` 落盘 `hello desktop ui`；设置页轮换 / 清除 / 恢复 `fake-ui-key` 后文件与状态一致，DOM 不回显 key；重启后自动打开项目并列出历史会话，恢复出消息与工具卡，删除后 JSON 文件消失。**验收中抓到一个真 bug**：`dispatchViaTauri` 没接 `agent_sessions` / `agent_session_load` / `agent_session_delete`，也没接 `studio_project` / `release_publish` / `release_list` / `release_rollback`，桌面端这 7 条命令返回 `undefined`，会话下拉一直显示“未落盘”；已补齐并加 `never` 兜底（漏一条命令编译期就红），`AgentPanel` 改为项目根变化时重读会话列表。

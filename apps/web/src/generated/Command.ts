@@ -10,6 +10,7 @@
 import type { AgentSessionCursor } from "./AgentSessionCursor";
 import type { ApprovalDecision } from "./ApprovalDecision";
 import type { ApprovalId } from "./ApprovalId";
+import type { BotChatMessage } from "./BotChatMessage";
 import type { BotConnectionInput } from "./BotConnectionInput";
 import type { BotId } from "./BotId";
 import type { BotPersona } from "./BotPersona";
@@ -278,7 +279,15 @@ persona: BotPersona,
 /**
  * 期望的 `hbot.json` 内容哈希；`None` 表示使用已记住的哈希。
  */
-baseHash: string | null, } | { "type": "bot_process_model" } | { "type": "bot_process_mode_set", 
+baseHash: string | null, } | { "type": "bot_chat", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 对话历史（最后一条通常是本次 user 输入）。
+ */
+messages: Array<BotChatMessage>, } | { "type": "bot_process_model" } | { "type": "bot_process_mode_set", 
 /**
  * `project`（默认，一个项目进程可含多个 Bot）/ `bot`（唯一 Bot 独占进程）。
  */
