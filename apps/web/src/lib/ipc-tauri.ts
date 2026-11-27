@@ -752,7 +752,7 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         always: command.always,
       })
     // Agent 会话历史（`agent_sessions` / `agent_session_load` / `agent_session_delete`）：
-    // 三条都在 `crates/hbot-rpc/src/app/commands/agent.rs`，与其他 Agent 命令同一套 wire。
+    // 三条都在 `crates/hbot-rpc/src/app/handlers/agent.rs`，与其他 Agent 命令同一套 wire。
     // ⚠️ 2026-11-27 真机验收发现它们只在 `ipc-mock` 里接了：桌面端 switch 没这三条，
     // `dispatch` 返回 undefined，面板把列表当“没会话”（一直显示“未落盘”）。
     // `loadSessions` 的 `Array.isArray` / `openSession` 的 `view.messages` 都会静默跳过或报错，

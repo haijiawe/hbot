@@ -117,49 +117,12 @@ pub struct SandboxHandlerConfig {
     pub clock: Arc<dyn Clock>,
     /// `ctx.reply()` 产出的回复发到这里；由 supervisor 的 drain 任务转成 outbox 行。
     pub replies: mpsc::Sender<OutboundRequest>,
-    /// 状态能力（`ctx.kv` / `ctx.history`）的装配工厂。
+    /// 一次装配进来的全部能力端口。
     ///
-    /// `None` = 这台宿主没有装配状态端口（测试、`hbot-bench`、以及任何没走
-    /// `AppState::start_bot` 的路径），此时生成代码里 `ctx.kv.*` 每次调用都回
-    /// `HBOT_STATE_UNAVAILABLE`，**不是**静默成功。
-    ///
-    /// 与 [`Self::device`] 同一套装配纪律：存的是工厂而不是现成实例，每次新建
-    /// isolate 时现调一次，这样清单被 Agent 改过之后热重载能读到新声明
-    /// （见 `crate::app::state` 的模块文档）。
-    pub state: Option<Arc<dyn crate::app::state::StateSource>>,
-
-    /// 智能能力（`ctx.ai.complete`）的装配工厂。
-    ///
-    /// `None` = 这台宿主没有装配模型客户端（测试、`hbot-bench`、以及任何没走
-    /// `AppState::start_bot` 的路径），此时生成代码里 `ctx.ai.complete` 每次调用都回
-    /// `HBOT_AI_UNAVAILABLE`，**不是**静默返回一段假文本。
-    ///
-    /// 存工厂而不是现成实例：清单的 `capabilities.ai` 会被 Agent 改，每次新建
-    /// isolate 时现读一遍（与 [`Self::state`] 同一理由）。
-    pub ai: Option<Arc<dyn crate::app::ai::AiSource>>,
-
-    /// 作业入队端口（`ctx.jobs.enqueue` 落到 `bot_jobs` 表）。
-    ///
-    /// `None` = 这台宿主没有装配作业端口（测试、`hbot-bench`、以及任何没走
-    /// `AppState::start_bot` 的路径），此时生成代码里 `ctx.jobs.enqueue` 每次调用都回
-    /// `HBOT_JOBS_UNAVAILABLE`，**不是**静默把作业收进内存（那样重启后消失会像正常行为）。
-    ///
-    /// 装的是端口而不是"队列"：真正排在哪由 store 决定，沙箱不留第二份队列。
-    pub jobs: Option<Arc<crate::app::runtime::jobs::StoreJobQueue>>,
-
-    /// 会话等待端口（`ctx.session.prompt` 落到 `bot_waits` 表）。
-    ///
-    /// `None` = 这台宿主没有装配等待后端（测试、`hbot-bench`、以及任何没走
-    /// `AppState::start_bot` 的路径），此时 `ctx.session.prompt` 报
-    /// `HBOT_SESSION_UNAVAILABLE`，**不是**把等待收进内存（那样重启后消失会像正常行为）。
-    pub waits: Option<Arc<crate::app::runtime::waits::StoreWaitQueue>>,
-    /// SQL 后端（`None` = 未装配，`ctx.sql.*` 报 `HBOT_SQL_UNAVAILABLE`）。
-    pub sql: Option<Arc<crate::app::runtime::sql::StoreSqlBackend>>,
-    /// 文件后端（`None` = 未装配，`ctx.files.*` 报 `HBOT_FILE_UNAVAILABLE`）。
-    ///
-    /// 路径钉在项目根里：用户给的相对路径只在这个根的子树内解析，符号链接也要
-    /// 落到根里才放行（见 `app/runtime/files.rs`）。
-    pub files: Option<Arc<crate::app::runtime::files::ProjectFiles>>,
+    /// 生产路径必须逐个字段写出（[`SandboxCapabilities`] 没有 `Default`）：
+    /// 少写一个就是编译错误，而不是“某个 `ctx.*` 运行时静默不可用”。
+    /// 测试 / `hbot-bench` 用 [`SandboxCapabilities::none`] 显式表示什么都没装。
+    pub capabilities: SandboxCapabilities,
 }
 
 /// 一个 worker 槽位：指纹一致就复用，不一致说明代码变了，换新 isolate。
@@ -407,9 +370,62 @@ pub struct SandboxHandler {
 ///
 /// 为什么白名单不在这里存：应用的清单是**项目文件**，改它不会产生新的 isolate 指纹以外的
 /// 信号；每次起 isolate 时现读一遍最省事，也避免"清单改了但沙箱还拿着旧名单"。
-struct DeviceAssembly {
+pub struct DeviceAssembly {
     gate: Arc<dyn hbot_core::DeviceGate>,
     backend: Arc<dyn hbot_core::DeviceBackend>,
+}
+
+impl DeviceAssembly {
+    /// 组装闸与后端。生产装配只允许在 `bot_start` 里调一次。
+    pub fn new(
+        gate: Arc<dyn hbot_core::DeviceGate>,
+        backend: Arc<dyn hbot_core::DeviceBackend>,
+    ) -> Self {
+        Self { gate, backend }
+    }
+}
+
+/// 沙箱一次装配的全部能力端口。
+///
+/// 这是一个**不可省略的清单**：没有 `Default`，生产装配必须逐字段写出；
+/// 哪个能力没接上，编译器会先发现，而不是等运行时某条 `ctx.*` 调用回
+/// `HBOT_*_UNAVAILABLE`。
+pub struct SandboxCapabilities {
+    /// 状态能力（`ctx.kv` / `ctx.history`）的工厂（每次起 isolate 现读清单）。
+    pub state: Option<Arc<dyn crate::app::state::StateSource>>,
+    /// 智能能力（`ctx.ai.complete`）的工厂（每次起 isolate 现读清单与 `agent.json`）。
+    pub ai: Option<Arc<dyn crate::app::ai::AiSource>>,
+    /// 作业入队端口（`ctx.jobs.enqueue` 落 `bot_jobs` 表）。
+    pub jobs: Option<Arc<crate::app::runtime::jobs::StoreJobQueue>>,
+    /// 会话等待端口（`ctx.session.prompt` 落 `bot_waits` 表）。
+    pub waits: Option<Arc<crate::app::runtime::waits::StoreWaitQueue>>,
+    /// 出站端口（`ctx.send` / `ctx.notify`）。
+    pub send: Option<Arc<dyn hbot_code::send::SendQueue>>,
+    /// SQL 后端（每 bot 一个库文件）。
+    pub sql: Option<Arc<crate::app::runtime::sql::StoreSqlBackend>>,
+    /// 文件后端（路径钉在项目根里，符号链接也必须落在根内）。
+    pub files: Option<Arc<crate::app::runtime::files::ProjectFiles>>,
+    /// 设备能力的闸与后端。
+    pub device: Option<DeviceAssembly>,
+}
+
+impl SandboxCapabilities {
+    /// 什么都不装。
+    ///
+    /// 只给测试、`hbot-bench` 和没走 `AppState::start_bot` 的路径用：
+    /// 每个 `ctx.*` 调用会回明确的 `HBOT_*_UNAVAILABLE`，不是静默成功。
+    pub fn none() -> Self {
+        Self {
+            state: None,
+            ai: None,
+            jobs: None,
+            waits: None,
+            send: None,
+            sql: None,
+            files: None,
+            device: None,
+        }
+    }
 }
 
 impl SandboxHandler {
@@ -424,6 +440,16 @@ impl SandboxHandler {
         let worker_cpu = (0..MAX_ISOLATES)
             .map(|_| Arc::new(AtomicU64::new(0)))
             .collect();
+        let SandboxCapabilities {
+            state,
+            ai,
+            jobs,
+            waits,
+            send,
+            sql,
+            files,
+            device,
+        } = config.capabilities;
         Self {
             bot_id: config.bot_id,
             project_root: config.project_root,
@@ -442,14 +468,14 @@ impl SandboxHandler {
             worker_live,
             worker_cpu,
             debug: crate::app::debug::registry(),
-            device: None,
-            state: config.state,
-            ai: config.ai,
-            jobs: config.jobs,
-            waits: config.waits,
-            send: None,
-            sql: config.sql,
-            files: config.files,
+            device,
+            state,
+            ai,
+            jobs,
+            waits,
+            send,
+            sql,
+            files,
         }
     }
 
@@ -524,50 +550,6 @@ impl SandboxHandler {
             let bytes = u64::try_from(report.heap_bytes.max(0)).unwrap_or(u64::MAX);
             memory.store(bytes, Ordering::Relaxed);
         }
-    }
-
-    /// 装配设备能力（闸 + 后端）。在 [`Self::new`] 之后立刻调，其它什么都不用改。
-    ///
-    /// 两件事必须一起做（`hbot-code` 的 `s3_device` 测试钉住）：
-    ///
-    /// 1. `Sandbox::set_device(gate, backend)` —— 不做就是每次调用回
-    ///    `HBOT_DEVICE_UNAVAILABLE: 设备能力尚未装配`；
-    /// 2. `Sandbox::set_device_apps(apps)`（在起 isolate 时按清单读）—— 不做则 **`input`
-    ///    永远被拒且没有任何提示**，因为后端的空名单是 fail-closed 的。
-    ///
-    /// 授权判据不在这里：闸（[`hbot_core::DeviceGate`]）是唯一真源，见
-    /// `crate::app::device`。这里只负责"把闸装进去"。
-    pub fn with_device(
-        mut self,
-        gate: Arc<dyn hbot_core::DeviceGate>,
-        backend: Arc<dyn hbot_core::DeviceBackend>,
-    ) -> Self {
-        self.device = Some(DeviceAssembly { gate, backend });
-        self
-    }
-
-    /// 装配状态能力（`ctx.kv` / `ctx.history` 的工厂）。在 [`Self::new`] 之后立刻调。
-    ///
-    /// 传的是工厂而不是现成实例：清单里的 `capabilities.state` 是**项目文件**，改了它
-    /// 不会产生别的信号，所以每次起 isolate 时现读一遍（见 `crate::app::state` 的模块
-    /// 文档）。不调用本方法 = `ctx.kv.*` 每次回 `HBOT_STATE_UNAVAILABLE`，明确失败，
-    /// 不是静默放行。
-    ///
-    /// 授权判据不在这里：声明闸在 [`crate::app::state::StoreBotState`] 的每个方法第一句
-    /// （唯一一份），这里只负责"把工厂装进去"。
-    pub fn with_state(mut self, source: Arc<dyn crate::app::state::StateSource>) -> Self {
-        self.state = Some(source);
-        self
-    }
-
-    /// 装配出站能力（`ctx.send` / `ctx.notify` 的端口）。在 [`Self::new`] 之后立刻调。
-    ///
-    /// 不调用本方法 = `ctx.send` 每次回 `HBOT_SEND_UNAVAILABLE`，明确失败，不是静默把消息丢掉。
-    /// 声明闸不在这里：清单的 `capabilities.send` / `capabilities.notify` 在每次起 isolate 时现读
-    /// （见 [`Self::worker`]），这里只负责「把端口装进去」。
-    pub fn with_send(mut self, queue: Arc<dyn hbot_code::send::SendQueue>) -> Self {
-        self.send = Some(queue);
-        self
     }
 
     /// 覆盖去抖窗口（测试用；生产不要调，§6.4 的 300ms 是验过的值）。
@@ -1868,7 +1850,7 @@ impl SandboxHandler {
 ///
 /// 1. **调试注入**（`bot_inject`）：不是平台事件，`external_id` 是合成的去重键
 ///    （`inject-…`），拿去当 `reply_to` 会被平台拒发。判定依据是注入方写进 payload 的
-///    `injected` 标记（见 `crate::app::commands::bots::inject`），另有 `inject-` 前缀兜底。
+///    `injected` 标记（见 `crate::app::handlers::bots::inject`），另有 `inject-` 前缀兜底。
 /// 2. **平台没给 `message_id`**：适配器会用兜底幂等键
 ///    `"{user_id}-{time}-{fnv1a64:016x}"` 填 `external_id`
 ///    （`hbot_adapters::platforms::onebot::normalize`）。那个键**只是本地的去重键**，
@@ -2454,16 +2436,8 @@ mod tests {
                     events: Arc::clone(&events),
                     clock: Arc::new(hbot_adapters::SystemClock),
                     replies: reply_tx,
-                    // 测试夹具不装状态能力：`ctx.kv.*` 一律回 `HBOT_STATE_UNAVAILABLE`。
-                    state: None,
-                    // 同上：`ctx.ai.complete` 一律回 `HBOT_AI_UNAVAILABLE`。
-                    ai: None,
-                    // 本文件的用例都不依赖 `ctx.jobs`；不装端口时入队报
-                    // `HBOT_JOBS_UNAVAILABLE`（明确的失败，不是静默收下）。
-                    jobs: None,
-                    waits: None,
-                    sql: None,
-                    files: None,
+                    // 测试夹具不装任何能力：`ctx.*` 一律回明确的 `HBOT_*_UNAVAILABLE`。
+                    capabilities: SandboxCapabilities::none(),
                 })
                 .with_debounce(debounce)
                 .with_fingerprint_ttls(metadata_ttl, content_floor),

@@ -99,16 +99,16 @@ impl Dispatcher {
         };
 
         match &command {
-            Command::AppInfo => crate::app::commands::system::app_info(state),
+            Command::AppInfo => crate::app::handlers::system::app_info(state),
             Command::ProjectOpen { path } => {
-                crate::app::commands::system::project_open(state, path.clone()).await
+                crate::app::handlers::system::project_open(state, path.clone()).await
             }
             Command::ProjectCreate {
                 path,
                 name,
                 template,
             } => {
-                crate::app::commands::system::project_create(
+                crate::app::handlers::system::project_create(
                     state,
                     path.clone(),
                     name.clone(),
@@ -116,8 +116,8 @@ impl Dispatcher {
                 )
                 .await
             }
-            Command::HostProcess => crate::app::commands::system::host_process(),
-            Command::DirList { .. } => crate::app::commands::dirs::handle(state, command).await,
+            Command::HostProcess => crate::app::handlers::system::host_process(),
+            Command::DirList { .. } => crate::app::handlers::dirs::handle(state, command).await,
             Command::FileRead { .. }
             | Command::FileWrite { .. }
             | Command::FileList { .. }
@@ -127,7 +127,7 @@ impl Dispatcher {
             | Command::SearchStart { .. }
             | Command::SearchCancel { .. }
             | Command::Diagnostics { .. } => {
-                crate::app::commands::files::handle(state, command).await
+                crate::app::handlers::files::handle(state, command).await
             }
             Command::BotStart { .. }
             | Command::BotStop { .. }
@@ -147,9 +147,9 @@ impl Dispatcher {
             | Command::BotConversations { .. }
             | Command::BotJobs { .. }
             | Command::BotWaits { .. }
-            | Command::LogsTail { .. } => crate::app::commands::bots::handle(state, command).await,
+            | Command::LogsTail { .. } => crate::app::handlers::bots::handle(state, command).await,
             Command::InspectionSnapshot | Command::InspectionAlertSet { .. } => {
-                crate::app::commands::inspection::handle(state, command).await
+                crate::app::handlers::inspection::handle(state, command).await
             }
             Command::StudioProject => crate::app::releases::project(state).await,
             Command::StudioSurfaceSet { surface, base_hash } => {
@@ -160,7 +160,7 @@ impl Dispatcher {
             | Command::KnowledgeSearch { .. }
             | Command::EvaluationRun { .. }
             | Command::AgentRunLedger { .. } => {
-                crate::app::commands::catalog::handle(state, command).await
+                crate::app::handlers::catalog::handle(state, command).await
             }
             Command::PluginList
             | Command::PluginCatalog
@@ -168,7 +168,7 @@ impl Dispatcher {
             | Command::PluginUninstall { .. }
             | Command::PluginSetEnabled { .. }
             | Command::PluginInvokeTool { .. } => {
-                crate::app::commands::plugins::handle(state, command).await
+                crate::app::handlers::plugins::handle(state, command).await
             }
             Command::ReleasePublish => crate::app::releases::publish(state).await,
             Command::ReleaseList => crate::app::releases::list(state),
@@ -177,7 +177,7 @@ impl Dispatcher {
                 crate::app::deploy::deploy(state, version, target).await
             }
             Command::SettingsGet | Command::SettingsSet { .. } => {
-                crate::app::commands::settings::handle(state, command).await
+                crate::app::handlers::settings::handle(state, command).await
             }
             Command::AgentSend { .. }
             | Command::AgentCancel { .. }
@@ -189,12 +189,12 @@ impl Dispatcher {
             | Command::AgentApprove { .. }
             | Command::EditApply { .. }
             | Command::EditReject { .. } => {
-                crate::app::commands::agent::handle(state, command).await
+                crate::app::handlers::agent::handle(state, command).await
             }
             Command::DebugSetBreakpoints { .. }
             | Command::DebugResume { .. }
             | Command::DebugStep { .. } => {
-                crate::app::commands::debug::handle(state, command).await
+                crate::app::handlers::debug::handle(state, command).await
             }
             Command::DeviceStatus { .. }
             | Command::DeviceGrant { .. }
@@ -202,14 +202,14 @@ impl Dispatcher {
             | Command::DeviceRequest { .. }
             | Command::DeviceSettingsGet
             | Command::DeviceSettingsSet { .. } => {
-                crate::app::commands::device::handle(state, command).await
+                crate::app::handlers::device::handle(state, command).await
             }
 
             // 回放：只读历史 + 用当前代码重跑，不写库不联网。
             Command::ReplayRun { .. }
             | Command::ReplaySaveFixture { .. }
             | Command::FixtureRun { .. } => {
-                crate::app::commands::replay::handle(state, command).await
+                crate::app::handlers::replay::handle(state, command).await
             }
         }
     }

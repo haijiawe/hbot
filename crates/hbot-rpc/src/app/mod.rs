@@ -37,12 +37,12 @@ pub mod agent;
 pub mod ai;
 pub mod bot_chat;
 pub mod bots;
-pub mod commands;
 pub mod debug;
 pub mod deploy;
 pub mod device;
 pub mod events;
 pub mod files;
+pub mod handlers;
 pub mod ids;
 pub mod knowledge;
 pub mod metrics;
@@ -398,7 +398,7 @@ impl AppState {
     /// 而"Ctrl-C 之后什么都没保存"正是最难解释的一类现象。走命令层的
     /// `stop_with_reason` 还能顺带注销 webhook、取消未完成作业与等待。
     pub async fn shutdown(&self) {
-        crate::app::commands::bots::stop_all_with_reason(self, hbot_core::StopReason::Shutdown)
+        crate::app::handlers::bots::stop_all_with_reason(self, hbot_core::StopReason::Shutdown)
             .await;
     }
 

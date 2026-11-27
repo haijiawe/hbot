@@ -508,7 +508,7 @@ mod tests {
 
         // workspace 已经切到新项目：后续命令不用再 open。
         assert_eq!(state.project_root().as_deref(), Some(root.as_path()));
-        let listing = runtime().block_on(crate::app::commands::files::handle(
+        let listing = runtime().block_on(crate::app::handlers::files::handle(
             &state,
             Command::FileList {
                 path: "src".to_owned(),
@@ -518,7 +518,7 @@ mod tests {
             matches!(listing, Response::Ok { .. }),
             "file_list 必须立刻可用，实际 {listing:?}"
         );
-        let read = runtime().block_on(crate::app::commands::files::handle(
+        let read = runtime().block_on(crate::app::handlers::files::handle(
             &state,
             Command::FileRead {
                 path: "src/main.ts".to_owned(),

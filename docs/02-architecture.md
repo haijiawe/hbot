@@ -677,11 +677,11 @@ pub enum Command {
 ### 9.1.1 命令分发层（已落地）
 
 `crates/hbot-rpc/src/dispatch.rs` 的 `Dispatcher` 只做**路由**，实现按域放在
-`crates/hbot-rpc/src/app/commands/{system,files,dirs,bots,agent,debug}.rs`：
+`crates/hbot-rpc/src/app/handlers/{system,files,dirs,bots,agent,debug}.rs`：
 
 ```text
 WsServer (后台) ─┐
-                 ├─> Dispatcher::dispatch(Command) -> Response ─> app::commands::<域>::handle
+                 ├─> Dispatcher::dispatch(Command) -> Response ─> app::handlers::<域>::handle
 Tauri #[command] ┘        │
                           └─ 读写 AppState { store, workspace, events, bots, clock, ids }
 ```

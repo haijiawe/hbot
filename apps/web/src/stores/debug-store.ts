@@ -34,7 +34,7 @@ export const BREAKPOINT_FLUSH_MS = 120
 
 /**
  * 条件长度上限（字符，不是字节），与核心的 `MAX_CONDITION_CHARS`
- * （`crates/hbot-rpc/src/app/commands/debug.rs`）一致。
+ * （`crates/hbot-rpc/src/app/handlers/debug.rs`）一致。
  *
  * 两边都查是有意的：核心那条是契约（绕过 UI 也得拦住），这里这条只是让用户
  * 在输入框里当场看到提示，不必等一次往返才被 `-32002` 打回。
@@ -43,7 +43,7 @@ export const MAX_CONDITION_CHARS = 200
 
 /**
  * 日志点模板长度上限（字符，不是字节），与核心的 `MAX_LOG_CHARS`
- * （`crates/hbot-rpc/src/app/commands/debug.rs`）一致。
+ * （`crates/hbot-rpc/src/app/handlers/debug.rs`）一致。
  */
 export const MAX_LOG_CHARS = 500
 

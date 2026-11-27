@@ -47,7 +47,7 @@ use tokio::sync::mpsc;
 
 use crate::app::AppState;
 use crate::app::bots::running_bot;
-use crate::app::commands::{done, failed, ok_data, unimplemented};
+use crate::app::handlers::{done, failed, ok_data, unimplemented};
 use crate::app::runtime::bots_doc;
 use crate::app::runtime::config::{BOTS_FILE, BotConfig, read_bot_config};
 use crate::app::runtime::files::{ProjectFiles, declared_file_quota};
@@ -56,7 +56,8 @@ use crate::app::runtime::local;
 use crate::app::runtime::onebot::PLATFORM;
 use crate::app::runtime::outbox_source::StorePendingOutbox;
 use crate::app::runtime::sandbox_handler::{
-    REPLY_CAPACITY, SandboxHandler, SandboxHandlerConfig, TICK_INTERVAL,
+    DeviceAssembly, REPLY_CAPACITY, SandboxCapabilities, SandboxHandler, SandboxHandlerConfig,
+    TICK_INTERVAL,
 };
 use crate::app::runtime::send::StoreSendQueue;
 use crate::app::runtime::sql::StoreSqlBackend;
@@ -206,88 +207,91 @@ async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<(), HbotErr
 
     // 沙箱执行器：回复先落在有界 channel 上，再由下面的搬运任务转进 outbox。
     let (replies_tx, mut replies_rx) = mpsc::channel(REPLY_CAPACITY);
-    let executor = Arc::new(
-        SandboxHandler::new(SandboxHandlerConfig {
+
+    // 出站端口要复用同一条通道：`ctx.send` 的主动消息与 handler 返回值排在同一个队列里。
+    let send = Arc::new(StoreSendQueue::new(
+        bot_id,
+        root.clone(),
+        Arc::clone(state.store()),
+        replies_tx.clone(),
+        Arc::clone(state.clock()),
+    )) as Arc<dyn hbot_code::send::SendQueue>;
+
+    // 能力装配只有这一处：八个端口必须逐个写出（`SandboxCapabilities` 没有 `Default`），
+    // 少接一个就是编译错误，而不是运行时某个 `ctx.*` 静默报不可用。
+    let capabilities = SandboxCapabilities {
+        // 状态能力：声明闸在 `StoreBotState` 里，工厂每次起 isolate 现读清单。
+        state: Some(Arc::new(crate::app::state::StoreStateSource::new(
+            Arc::clone(state.store()),
+            Arc::clone(state.clock()),
+        ))),
+        // 智能能力：声明闸在 `ProviderAiClient` 里（每次调用重读），工厂每次起
+        // isolate 现读清单与 `agent.json`；没配模型时沙箱侧报 `HBOT_AI_UNAVAILABLE`。
+        // 外层按 Bot 补人设：每 Bot profile 优先，旧项目回落到项目级 `persona`。
+        ai: Some(Arc::new(crate::app::ai::BotScopedAiSource::new(
+            Arc::new(crate::app::ai::HostAiSource::new(state.data_dir())),
             bot_id,
-            project_root: root.clone(),
-            limits: config.limits,
-            store: Arc::clone(state.store()),
-            events: Arc::clone(state.events()),
-            clock: Arc::clone(state.clock()),
-            // 出站端口要复用同一条通道（`ctx.send` 的主动消息与 handler 返回值排在同一个队列里），
-            // 所以这里留一份给下面的 `with_send`。
-            replies: replies_tx.clone(),
-            // 状态能力：声明闸在 `StoreBotState` 里，工厂每次起 isolate 现读清单。
-            state: Some(Arc::new(crate::app::state::StoreStateSource::new(
-                Arc::clone(state.store()),
-                Arc::clone(state.clock()),
-            ))),
-            // 智能能力：声明闸在 `ProviderAiClient` 里（每次调用重读），工厂每次起
-            // isolate 现读清单与 `agent.json`；没配模型时沙箱侧报 `HBOT_AI_UNAVAILABLE`。
-            // 外层按 Bot 补人设：每 Bot profile 优先，旧项目回落到项目级 `persona`。
-            ai: Some(Arc::new(crate::app::ai::BotScopedAiSource::new(
-                Arc::new(crate::app::ai::HostAiSource::new(state.data_dir())),
-                bot_id,
-            ))),
-            // 作业能力：入队端口落 `bot_jobs` 表（声明闸在沙箱侧现读清单，见
-            // `SandboxHandler::worker`）。不装配 = `ctx.jobs.enqueue` 报
-            // `HBOT_JOBS_UNAVAILABLE`，明确失败，不是把作业收进内存。
-            // SQL 能力：每 bot 一个库文件（隔离靠文件，不靠表名前缀）。
-            // 迁移在 `start_bot` 的后面执行一次（见 `apply_sql_migrations`）。
-            sql: Some(Arc::new(StoreSqlBackend::new(
-                bot_id,
-                root.clone(),
-                Arc::clone(state.bot_sql()),
-            ))),
-            // 文件能力：路径钉在项目根里（符号链接也要落在根内），读 / 写分开声明。
-            // 不装配 = `ctx.files.*` 报 `HBOT_FILE_UNAVAILABLE`，明确失败。
-            // 磁盘配额：上限从 `hbot.json` 的 `limits.quotaMb` 现读（`bots.json` 的
-            // `limits` 只有内存与 handler 超时，两处不是同一份配置），账本按 bot 记在
-            // `bot_file_usage` 表里。
-            files: Some(Arc::new(
-                ProjectFiles::new(root.clone())
-                    .map_err(|error| {
-                        HbotError::internal(format!("项目根不可用，无法装配文件能力：{error}"))
-                    })?
-                    .with_quota(
-                        bot_id,
-                        Arc::clone(state.store()),
-                        Arc::clone(state.clock()),
-                        declared_file_quota(&root),
-                    ),
-            )),
-            jobs: Some(Arc::new(StoreJobQueue::new(
-                bot_id,
-                root.clone(),
-                Arc::clone(state.store()),
-                Arc::clone(state.ids()),
-                Arc::clone(state.clock()),
-            ))),
-            // 会话等待：`ctx.session.prompt` 落 `bot_waits`；声明闸在沙箱侧现读清单。
-            waits: Some(Arc::new(StoreWaitQueue::new(
-                bot_id,
-                Arc::clone(state.store()),
-                Arc::clone(state.ids()),
-                Arc::clone(state.clock()),
-            ))),
-        })
-        // 设备能力：闸是 `AppState` 那一份（唯一判据），后端是当前平台的那一个。
-        // 生产装配只有这一处 —— 别的路径（测试/bench）不装，`ctx.device.*` 会明确报
-        // `HBOT_DEVICE_UNAVAILABLE`，不会静默成功。
-        .with_device(
-            state.device().gate(),
-            Arc::new(hbot_device::platform_backend()),
-        )
-        // 出站能力：`ctx.send` / `ctx.notify` 走 supervisor 的回复通道（`reply_to: None` = 主动消息）。
-        // 生产装配只有这一处 —— 不装配时 `ctx.send` 明确报 `HBOT_SEND_UNAVAILABLE`，不是静默丢消息。
-        .with_send(Arc::new(StoreSendQueue::new(
+        ))),
+        // 作业能力：入队端口落 `bot_jobs` 表（声明闸在沙箱侧现读清单）。
+        jobs: Some(Arc::new(StoreJobQueue::new(
             bot_id,
             root.clone(),
             Arc::clone(state.store()),
-            replies_tx,
+            Arc::clone(state.ids()),
             Arc::clone(state.clock()),
-        )) as Arc<dyn hbot_code::send::SendQueue>),
-    );
+        ))),
+        // 会话等待：`ctx.session.prompt` 落 `bot_waits`；声明闸在沙箱侧现读清单。
+        waits: Some(Arc::new(StoreWaitQueue::new(
+            bot_id,
+            Arc::clone(state.store()),
+            Arc::clone(state.ids()),
+            Arc::clone(state.clock()),
+        ))),
+        // 出站能力：`ctx.send` / `ctx.notify` 走 supervisor 的回复通道
+        // （`reply_to: None` = 主动消息）。
+        send: Some(send),
+        // SQL 能力：每 bot 一个库文件（隔离靠文件，不靠表名前缀）。
+        // 迁移在 `start_bot` 的后面执行一次（见 `apply_sql_migrations`）。
+        sql: Some(Arc::new(StoreSqlBackend::new(
+            bot_id,
+            root.clone(),
+            Arc::clone(state.bot_sql()),
+        ))),
+        // 文件能力：路径钉在项目根里（符号链接也要落在根内），读 / 写分开声明。
+        // 磁盘配额：上限从 `hbot.json` 的 `limits.quotaMb` 现读（`bots.json` 的
+        // `limits` 只有内存与 handler 超时，两处不是同一份配置），账本按 bot 记在
+        // `bot_file_usage` 表里。
+        files: Some(Arc::new(
+            ProjectFiles::new(root.clone())
+                .map_err(|error| {
+                    HbotError::internal(format!("项目根不可用，无法装配文件能力：{error}"))
+                })?
+                .with_quota(
+                    bot_id,
+                    Arc::clone(state.store()),
+                    Arc::clone(state.clock()),
+                    declared_file_quota(&root),
+                ),
+        )),
+        // 设备能力：闸是 `AppState` 那一份（唯一判据），后端是当前平台的那一个。
+        // 生产装配只有这一处 —— 别的路径（测试/bench）不装，`ctx.device.*` 会明确报
+        // `HBOT_DEVICE_UNAVAILABLE`，不会静默成功。
+        device: Some(DeviceAssembly::new(
+            state.device().gate(),
+            Arc::new(hbot_device::platform_backend()),
+        )),
+    };
+
+    let executor = Arc::new(SandboxHandler::new(SandboxHandlerConfig {
+        bot_id,
+        project_root: root.clone(),
+        limits: config.limits,
+        store: Arc::clone(state.store()),
+        events: Arc::clone(state.events()),
+        clock: Arc::clone(state.clock()),
+        replies: replies_tx,
+        capabilities,
+    }));
 
     // 执行器要给两处：supervisor（跑 handler）和下面的定时器 tick 循环。
     // 这里显式把具体类型转成 trait object —— 直接写 `Arc::clone(&executor)` 会得到
@@ -894,7 +898,7 @@ pub(crate) async fn collect_summaries(state: &AppState) -> Result<Vec<BotSummary
             bot_id: entry.id,
             name: entry
                 .name
-                .unwrap_or_else(|| crate::app::commands::bots::project_name(&root)),
+                .unwrap_or_else(|| crate::app::handlers::bots::project_name(&root)),
             platform: entry.platform.unwrap_or_else(|| PLATFORM.to_owned()),
             // 库里没有这行 = 从没启动过，落盘状态就是"停着"。
             status: hbot_core::BotStatus::Stopped,

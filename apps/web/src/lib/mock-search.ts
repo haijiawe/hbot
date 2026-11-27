@@ -4,7 +4,7 @@
  * 真语义在 `crates/hbot-workspace/src/search.rs`：`ignore::overrides` 的 glob（`*.ts`
  * 只搜 TS、`!vendor/**` 排除）、大小写**恒不敏感**（核心把 `case_sensitive` 写死为
  * `false`）、命中按 `SearchHit{path, line_number, line}` 返回 —— 所以这里 `column` 恒 1、
- * `text` 是整行原文，与 `crates/hbot-rpc/src/app/commands/files.rs` 的映射一致。
+ * `text` 是整行原文，与 `crates/hbot-rpc/src/app/handlers/files.rs` 的映射一致。
  *
  * 这是**近似**，刻意保留：真机的 glob 还认 `[abc]` 之类，mock 项目里用不到；
  * 非法正则照核心一样抛错（错误会显示在搜索面板的错误行里）。

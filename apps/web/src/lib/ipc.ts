@@ -242,7 +242,7 @@ export type WaitView = WaitViewDto
  * 一条诊断（问题面板的一行）。
  *
  * `path` 为空串表示项目级诊断（没有具体文件），这类条目**不能跳转**；`line` 为 0
- * 表示核心不知道位置（见 `crates/hbot-rpc/src/app/commands/files.rs` 的 `diagnostics`）。
+ * 表示核心不知道位置（见 `crates/hbot-rpc/src/app/handlers/files.rs` 的 `diagnostics`）。
  */
 export type Diagnostic = DiagnosticDto
 

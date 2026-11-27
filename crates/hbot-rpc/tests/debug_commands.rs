@@ -773,7 +773,7 @@ async fn an_over_long_log_template_is_invalid_and_changes_nothing() {
     harness.mark_running(bot_id, project_id);
 
     // 上限是 500 个字符，501 就是参数错误（-32002，与超长条件同一个码）。
-    let long = "a".repeat(hbot_rpc::app::commands::debug::MAX_LOG_CHARS + 1);
+    let long = "a".repeat(hbot_rpc::app::handlers::debug::MAX_LOG_CHARS + 1);
     let response = harness
         .call(set_logpoints(bot_id, "src/main.ts", &[(4, &long)]))
         .await;
@@ -788,7 +788,7 @@ async fn an_over_long_log_template_is_invalid_and_changes_nothing() {
 async fn the_log_template_limit_is_checked_before_the_bot_state() {
     // 与超长条件同一条顺序：参数不合法先报 -32002，不该被"bot 不存在"（-32001）掩盖。
     let harness = Harness::new("long-log-unknown-bot");
-    let long = "a".repeat(hbot_rpc::app::commands::debug::MAX_LOG_CHARS + 1);
+    let long = "a".repeat(hbot_rpc::app::handlers::debug::MAX_LOG_CHARS + 1);
     let response = harness
         .call(set_logpoints(bot(), "src/main.ts", &[(4, &long)]))
         .await;

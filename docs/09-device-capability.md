@@ -461,10 +461,10 @@ interface DeviceApi {
 | 契约（DTO/事件/错误码/trait） | **已冻结并提交**（`da97da6`） | `crates/hbot-core/src/device.rs`、`crates/hbot-rpc/src/dto/{common,command,event}.rs` |
 | 存储（两表 + 6 方法） | **已完成** | `crates/hbot-store/src/migrations/0004_device.sql`、`src/repositories/device.rs` |
 | 宿主闸 + `ctx.device.*` | **已完成**（`hbot-code` 158 passed） | `crates/hbot-code/src/device/`、`src/runtime/device_api.rs` |
-| 设置 + 四条命令 + 到期 tick | **已完成**（`hbot-rpc` lib 253 passed） | `crates/hbot-rpc/src/app/device/`、`src/app/commands/device.rs` |
+| 设置 + 四条命令 + 到期 tick | **已完成**（`hbot-rpc` lib 253 passed） | `crates/hbot-rpc/src/app/device/`、`src/app/handlers/device.rs` |
 | Windows 后端 | **已完成**（34 passed / 2 ignored，clippy 0） | `crates/hbot-device/` |
 | IDE 面板 + 授权弹窗 | **已完成**（web 30 文件 / 230 用例） | `apps/web/src/features/device/`、`src/stores/device-store.ts` |
-| 注入沙箱（装配） | **已完成**（2026-11-17） | `SandboxHandler::with_device(gate, backend)`，在 `crates/hbot-rpc/src/app/commands/bots.rs` 的 `start_bot` 里调；每次新建 isolate 时 `set_device` + `set_device_apps(device_apps(project_root))` |
+| 注入沙箱（装配） | **已完成**（2026-11-17） | `SandboxHandler::with_device(gate, backend)`，在 `crates/hbot-rpc/src/app/handlers/bots.rs` 的 `start_bot` 里调；每次新建 isolate 时 `set_device` + `set_device_apps(device_apps(project_root))` |
 | 切项目时刷新清单 | **已完成** | `AppState::open_project` 末尾 `self.device.note_project_root(Some(root))` |
 | 限速（20 次/秒、2 帧/秒） | **已完成（2026-11-17）** | 判据只有一份：`hbot_core::DeviceRateWindow`（一秒滑动窗口，先判后记，被拒的那次不占配额）。两处各持一个实例：bot 代码在 `hbot-code` 的 `DeviceSlot`（一个 `Sandbox` = 一个 bot），Agent 在 `hbot-rpc` 的 `DeviceRegistry`。参数错误在闸之前返回，所以传错参数不占配额、也不会被限速文案盖住。Agent 侧调用同样吃该会话的 `maxActionsPerSession` 动作配额（与 bot 代码共用一个计数，否则一个 `while` 循环里的 Agent 能一直读到会话到期）。超时已拆成 `HBOT_DEVICE_TIMEOUT`（见 §13 问 8） |
 | OCR | **已完成（窄版）**（`hbot-device` 26 lib + 7 api + 14 desktop，clippy 0） | §9.1 的 B 路线：`Windows.Media.Ocr` → 文本。宿主函数 `__hbot.device.ocr`、Agent 工具 `read_screen` |

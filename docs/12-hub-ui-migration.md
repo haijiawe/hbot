@@ -50,7 +50,7 @@
 ### 0.1 P0-07 已闭环（2026-11-26）
 
 - `BotRuntimeView`：`crates/hbot-rpc/src/dto/common.rs`，字段只取核心真能给出的 `BotSnapshot` / `BotRegistry.started_at` / `OutboxStats`；未运行时指标是 `null`，UI 显示 `—`。
-- `bot_runtime` 命令：`crates/hbot-rpc/src/app/commands/bots.rs`，声明未落库的 bot 也能读（返回“停着”的对象），既不在库也不在 `bots.json` 才 `-32001`。
+- `bot_runtime` 命令：`crates/hbot-rpc/src/app/handlers/bots.rs`，声明未落库的 bot 也能读（返回“停着”的对象），既不在库也不在 `bots.json` 才 `-32001`。
 - `bot.runtime` 事件：启动成功后随 `bot.status` 推一条；`runStore` 在 5s 轮询里刷新 `runtimes`，`bot.status=stopped` 清掉旧指标。
 - 启动台 Bot 卡改为真实 `运行时长 / 队列 / 已发`；PID / 端口 / 延迟 / CPU / 内存仍没有来源，不显示假数字。
 - 验证：`cargo test -p hbot-rpc --test commands --test events --test bot_runtime`（31 条通过）、`cargo clippy -p hbot-rpc --all-targets -- -D warnings`、`cargo run -p xtask -- gen`（57 个文件）、web `tsc` / 892 用例 / `vite build`。
@@ -73,7 +73,7 @@
 ### 0.4 P3-01 / P3-02 巡检已闭环（2026-11-26）
 
 - `InspectionSnapshot` / `InspectionBotView`：`generatedAt,window,bots,running,degraded,failing`；每 bot 带运行指标 + 最近 200 条日志的 error/warn/total 计数。
-- `Command::InspectionSnapshot`（wire `inspection_snapshot`，当时命令数 42；P3-03 后 43、P2-01 后 44）；`app/commands/inspection.rs` 复用 `collect_summaries` + `runtime_for_summary`，不新增第二套 bot 列表逻辑。
+- `Command::InspectionSnapshot`（wire `inspection_snapshot`，当时命令数 42；P3-03 后 43、P2-01 后 44）；`app/handlers/inspection.rs` 复用 `collect_summaries` + `runtime_for_summary`，不新增第二套 bot 列表逻辑。
 - Web `hub-inspection.tsx`：KPI、逐 bot 表、5s 轮询、手动刷新；对没在跑的 Bot 提供真实 `bot_start` 的「重启」，运行中的不画（避免冲突假按钮）。
 - 当时明确不做：告警持久化、确认/静默、自动恢复（P3-03 后已补确认/静默）；适配器当时只有连接状态，第六批已补端点/连接数/最近活动/握手耗时与协议心跳 RTT。
 - 验证：`cargo test -p hbot-rpc --test commands --test inspection_snapshot`、`hub-pages.test.tsx` 7 条。
@@ -352,7 +352,7 @@ profile?, manifest?
 - `crates/hbot-rpc/src/dto/event.rs`：新增 `bot.runtime`；`adapter.status` / `inspection.alert` 未做，不假装有事件。
 - `crates/hbot-rpc/src/dto/mod.rs`：更新导出/计数表（51 条）。
 - `crates/hbot-rpc/src/dispatch.rs`：加路由。
-- `crates/hbot-rpc/src/app/commands/`：`BotRuntime` 在 `bots.rs`；`AdapterList` / `InspectionSnapshot` 在 `commands/inspection.rs` 与 `bots.rs`；`BotProfile` / `BotPersonaSet` 在 `bots.rs`；`HostProcess` 在 `app/metrics.rs`。
+- `crates/hbot-rpc/src/app/handlers/`：`BotRuntime` 在 `bots.rs`；`AdapterList` / `InspectionSnapshot` 在 `commands/inspection.rs` 与 `bots.rs`；`BotProfile` / `BotPersonaSet` 在 `bots.rs`；`HostProcess` 在 `app/metrics.rs`。
 - `crates/hbot-code/src/manifest.rs`：`Persona`、`TEMPLATE_IDS`、`scaffold_template`。
 - `crates/hbot-rpc/tests/commands.rs`：DTO 往返 + 缺省字段 + 命令键集/数量。
 - `crates/hbot-rpc/tests/event_shape_dts.rs`：事件形状与 d.ts 不漂移。

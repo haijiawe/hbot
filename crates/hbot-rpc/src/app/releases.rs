@@ -26,7 +26,7 @@ use hbot_core::{HbotError, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::app::AppState;
-use crate::app::commands::bots::collect_summaries;
+use crate::app::handlers::bots::collect_summaries;
 use crate::app::runtime::config::DeclaredBot;
 use crate::app::studio_state;
 use crate::dto::{
@@ -122,7 +122,7 @@ pub async fn project(state: &AppState) -> Response {
         .iter()
         .map(|summary| StudioProjectBotView {
             summary: summary.clone(),
-            runtime: crate::app::commands::bots::runtime_for_summary(state, summary, now),
+            runtime: crate::app::handlers::bots::runtime_for_summary(state, summary, now),
         })
         .collect();
     let project_name = manifest

@@ -274,7 +274,7 @@ fn entry_of(row: HistoryRow) -> HistoryEntry {
 
 /// 生产用的 [`StateSource`]：`Store` + 宿主时钟，按项目清单里的声明装配。
 ///
-/// 组合根在 `crate::app::commands::bots` 的 `bot_start` 里造一个塞进
+/// 组合根在 `crate::app::handlers::bots` 的 `bot_start` 里造一个塞进
 /// `SandboxHandlerConfig::state`。
 pub struct StoreStateSource {
     store: Arc<Store>,
