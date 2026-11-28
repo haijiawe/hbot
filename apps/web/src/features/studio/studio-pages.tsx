@@ -408,6 +408,20 @@ const EMPTY_BOT_PROFILE: BotProfileConfig = {
   permissions: { allow: [], deny: [] },
 }
 
+const CHANNEL_OPTIONS = [
+  'QQ',
+  '飞书',
+  'Telegram',
+  '微信',
+  '企业微信',
+  'Slack',
+  'Discord',
+  '抖音',
+  'Minecraft',
+  '网页',
+  'CLI',
+]
+
 interface PersonaDraft {
   roleId: string
   roleName: string
@@ -415,7 +429,7 @@ interface PersonaDraft {
   title: string
   summary: string
   boundaries: string
-  channels: string
+  channels: string[]
   tags: string
 }
 
@@ -457,6 +471,17 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
     },
   })
   const roles = category === '全部' ? STUDIO_ROLES : STUDIO_ROLES.filter((role) => role.category === category)
+  const channelOptions = Array.from(new Set([...CHANNEL_OPTIONS, ...(editing?.channels ?? [])]))
+
+  const toggleChannel = (channel: string) => {
+    if (editing === null) return
+    setEditing({
+      ...editing,
+      channels: editing.channels.includes(channel)
+        ? editing.channels.filter((item) => item !== channel)
+        : [...editing.channels, channel],
+    })
+  }
 
   // Bot 列表是异步读来的：先给一个默认目标，用户仍可切换。
   useEffect(() => {
@@ -516,7 +541,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
       title: role.title,
       summary: role.summary,
       boundaries: role.boundaries.join('\n'),
-      channels: role.channels.join('、'),
+      channels: role.channels,
       tags: role.tags.join('、'),
     })
     setEditError(null)
@@ -547,7 +572,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
             title: editing.title.trim(),
             summary: editing.summary.trim(),
             boundaries: linesOf(editing.boundaries),
-            channels: listOf(editing.channels),
+            channels: editing.channels,
             tags: listOf(editing.tags),
             source: editing.roleId,
           },
@@ -735,15 +760,27 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
                   />
                 </label>
               </div>
+              <div className="bd-persona-channels-block">
+                <span className="bd-persona-channels-label">渠道（可多选）</span>
+                <div className="bd-persona-channels" role="group" aria-label="人设渠道">
+                  {channelOptions.map((channel) => {
+                    const selected = editing.channels.includes(channel)
+                    return (
+                      <button
+                        key={channel}
+                        type="button"
+                        className="bd-persona-channel"
+                        aria-pressed={selected}
+                        onClick={() => toggleChannel(channel)}
+                      >
+                        <span aria-hidden="true">{selected ? '✓' : '+'}</span>
+                        {channel}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
               <div className="bd-form-grid">
-                <label>
-                  渠道（逗号分隔）
-                  <input
-                    aria-label="人设渠道"
-                    value={editing.channels}
-                    onChange={(event) => setEditing({ ...editing, channels: event.target.value })}
-                  />
-                </label>
                 <label>
                   标签（逗号分隔）
                   <input

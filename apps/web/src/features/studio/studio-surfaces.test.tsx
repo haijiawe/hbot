@@ -6,7 +6,7 @@
  * `bot-manifest` / `replay-panel` / `jobs-board-view` 自己的测试覆盖。
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ManifestView } from '../../lib/bot-manifest'
 import type { ReleaseView } from '../../lib/ipc'
@@ -291,7 +291,7 @@ describe('工坊工作面', () => {
     fireEvent.change(screen.getByLabelText('人设边界'), {
       target: { value: '不承诺到账时间\n不索要验证码' },
     })
-    fireEvent.change(screen.getByLabelText('人设渠道'), { target: { value: 'QQ、飞书' } })
+    fireEvent.click(within(screen.getByRole('group', { name: '人设渠道' })).getByRole('button', { name: 'QQ' }))
     fireEvent.click(screen.getByRole('button', { name: '保存到 Bot' }))
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已保存'))
@@ -301,7 +301,7 @@ describe('工坊工作面', () => {
     expect(call?.[1].persona).toMatchObject({
       name: '小退（定制）',
       boundaries: ['不承诺到账时间', '不索要验证码'],
-      channels: ['QQ', '飞书'],
+      channels: ['Telegram', '飞书', 'QQ'],
       source: 'role-after-sales',
     })
     expect(call?.[2]).toBe('hash-1')
