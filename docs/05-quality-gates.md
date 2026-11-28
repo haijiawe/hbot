@@ -93,7 +93,7 @@ pnpm -C apps/web build           # 产物能构建
 | 桌面到 IPC 首次可用 | < 1500 ms | `scripts/startup-probe.ps1`：进程启动 → web 第一次 `dispatch`（实测 1049 ms 中位 / 1425 p95）。**不要用桌面「核心可用」套 800 ms**：其中 915 ms 在 Tauri/WebView2 进入 `setup` 之前，核心只占 33 ms |
 | UI 首屏 | < 1 s | 本地构建，中端机 |
 | 初始 JS（gzip） | < 1.5 MB | 构建报告 |
-| 首屏 JS（入口 + 首屏依赖） | ≤ 400 kB raw / ≤ 130 kB gzip / 入口单块 ≤ 350 kB | `node apps/web/scripts/check-budget.mjs`（2026-11-29 实测 397,086 B / 126,775 B / 344,406 B，四条口径均达到 R-06 目标；自动回灌提示拆成 `auto-repair` 懒加载 chunk，新增 0.43 kB；跳转定义只进 editor lazy chunk）。浏览器 mock 改为首次 `dispatch` 时动态加载，桌面端不进入首屏 |
+| 首屏 JS（入口 + 首屏依赖） | ≤ 400 kB raw / ≤ 130 kB gzip / 入口单块 ≤ 350 kB | `node apps/web/scripts/check-budget.mjs`（2026-11-29 实测 397,086 B / 126,777 B / 344,406 B，四条口径均达到 R-06 目标；自动回灌提示拆成 `auto-repair` 懒加载 chunk，新增 0.43 kB；跳转定义只进 editor lazy chunk）。浏览器 mock 改为首次 `dispatch` 时动态加载，桌面端不进入首屏 |
 | 首屏 CSS | ≤ 60 kB | 同上（2026-11-29 实测 59,023 B，达到 R-06 目标）。页面样式按功能段拆到 `hub-pages.css` / `settings.css` / `debug.css` / `tryrun.css` / `replay.css` / `command-palette.css`，随懒加载入口加载 |
 | 入站 → 入队 p95 | < 10 ms | 注入 10k 条 |
 | handler p95（本地无网络） | < 20 ms | 固定脚本 |
