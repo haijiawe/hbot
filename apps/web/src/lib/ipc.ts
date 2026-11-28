@@ -516,9 +516,13 @@ export interface CommandInputs {
   /** 删除一个 Agent 会话的持久化文件（wire `agent_session_delete`）；幂等。 */
   agent_session_delete: { sessionId: string }
   /** 按游标翻会话列表（wire `agent_sessions_page`）；`cursor` 为上一页最后一行。 */
-  agent_sessions_page: { cursor?: AgentSessionCursorDto | null; limit?: number }
+  agent_sessions_page: { cursor?: AgentSessionCursorDto | null; limit?: number | null }
   /** 按条数/天数清理会话（wire `agent_sessions_prune`）；默认 dryRun。 */
-  agent_sessions_prune: { maxCount?: number; maxAgeDays?: number; dryRun?: boolean }
+  agent_sessions_prune: {
+    maxCount?: number | null
+    maxAgeDays?: number | null
+    dryRun?: boolean | null
+  }
   'edit.apply': { editId: string; acceptHunks: number[] }
   'edit.reject': { editId: string }
   /**

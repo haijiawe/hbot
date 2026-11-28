@@ -1331,597 +1331,624 @@ function mockRunFixture(botId: string, path: string): FixtureRunReport {
   return { path: target, events: events.length, replies, errors, entries }
 }
 
+type MockHandler<K extends CommandType> = (
+  command: Extract<Command, { type: K }>,
+) => CommandOutputs[K] | Promise<CommandOutputs[K]>
+
+type MockHandlers = { [K in CommandType]: MockHandler<K> }
+
+/**
+ * `bot.create` / `bot.update` 共用同一条写路径：两者都是"只改给出的字段"，
+ * 成功都回同一份 `BotProfileView`。放在 map 外是为了不让两个 case 各抄一遍。
+ */
+function createOrUpdateBot(
+  command: Extract<Command, { type: 'bot.create' | 'bot.update' }>,
+): CommandOutputs['bot.create'] {
+  if (command.type === 'bot.update' && command.botId !== BOT_ID) {
+    throw new Error('bot_update: 未知 bot')
+  }
+  if (command.name !== undefined && command.name !== null && command.name.trim().length === 0) {
+    throw new Error(`${command.type}: 名称不能为空`)
+  }
+  if (command.profile) mockProfileConfig = command.profile
+  mockPersonaSource = 'bots'
+  mockBotsHash = `mock-bots-${Date.now()}`
+  return mockBotProfile()
+}
+
+/** 成功只回 `data: null` 的命令共用同一个 handler，避免 18 条各写一遍。 */
+const voidHandler = (): null => null
+
+/**
+ * 72 条 UI 命令的 mock 处理器。
+ *
+ * `satisfies MockHandlers` 是编译期闸门：`CommandType` 新增一条命令时，这里没有
+ * 对应 handler 会直接报错，而不是落到运行时的「未实现的命令」。`ipc-mock.ts`
+ * 不再是 72 个 `case` 的 switch；行为实现仍留在本文件的内存状态旁边。
+ */
+export const MOCK_HANDLERS = {
+  'workspace.tree': () =>
+    // 只有一条演示项目（见 `MockProject` 的注释）：无论 `project_open` 打开的是哪个
+    // 路径，树都来自 `TREE`。真机上这里由核心按"当前 project 根"现扫。
+    structuredClone(TREE),
+
+  'fs.read': (command) => {
+    const path = assertInsideProject(command.path)
+    const content = FILES.get(path)
+    if (content === undefined) throw new Error(`文件不存在：${command.path}`)
+    return { path, content, version: versionOf(path) }
+  },
+
+  'fs.write': (command) => {
+    assertWritable(command.path)
+    const path = command.path.replace(/\\/g, '/')
+    FILES.set(path, command.content)
+    const version = versionOf(path) + 1
+    VERSIONS.set(path, version)
+    return { path, version }
+  },
+
+  'search.start': (command) => {
+    // 命中先算出来（非法正则在这里抛，和核心一样走错误行），事件用 `queueMicrotask`
+    // 送出：保证它在 `dispatch` 的 Promise 结算之后到达，与真机的顺序一致。
+    const matches = searchMatches(FILES, command.query, command.regex, command.globs)
+    const searchId = nextSearchId()
+    if (cancelledSearches.size > 64) cancelledSearches.clear()
+    queueMicrotask(() => {
+      // `delete` 兼顾"已经取消过"的判定与集合清理。
+      if (cancelledSearches.delete(searchId)) return
+      emitMockEvent({ type: 'file.search', searchId, matches })
+    })
+    return null
+  },
+
+  'search.cancel': (command) => {
+    cancelledSearches.add(command.searchId)
+    return null
+  },
+
+  diagnostics: (command) => {
+    // mock 没有 TS 编译器（真机由 `hbot_code::compile_project` 出诊断），所以这里恒回
+    // 空集；但**照核心的契约补推一条 `diagnostics` 事件**（`files.rs` 的 `diagnostics`
+    // 无论 items 是否为空都会推），否则问题面板在浏览器里永远等不到"刷新完成"。
+    const eventPath = command.path ?? ''
+    queueMicrotask(() => {
+      emitMockEvent({ type: 'diagnostics', path: eventPath, items: [] })
+    })
+    return []
+  },
+
+  // 真机上是 `bot_list`：行来自 hbot-store 的 bot 表 + 本进程的 supervisor 状态。
+  'bot.list': () => [mockBotSummary()],
+
+  // 运行态读模型：与真机一致，未运行也返回对象，只是指标字段为 null。
+  'bot.runtime': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_runtime: 未知 bot（${command.botId}）`)
+    return mockBotRuntime()
+  },
+
+  'bot.profile': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_profile: 未知 bot（${command.botId}）`)
+    return mockBotProfile()
+  },
+
+  'bot.chat': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_chat: 未知 bot（${command.botId}）`)
+    const last = command.messages[command.messages.length - 1]
+    if (!last || last.role !== 'user' || last.content.trim() === '') {
+      throw new Error('bot_chat: 最后一条必须是非空 user 消息')
+    }
+    const persona = mockProfileConfig.persona
+    const reply: BotChatReply = {
+      text: `${persona?.name ? `我是${persona.name}。` : ''}（mock）收到：${last.content.trim()}`,
+      model: 'mock-chat',
+      promptTokens: last.content.length,
+      completionTokens: 12,
+    }
+    return reply
+  },
+
+  'bot.profile-set': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_profile_set: 未知 bot（${command.botId}）`)
+    if (command.baseHash !== undefined && command.baseHash !== null && command.baseHash !== mockBotsHash) {
+      throw new Error('bot_profile_set: bots.json 已被外部改动（baseHash 不匹配）')
+    }
+    mockProfileConfig = command.profile
+    mockPersonaSource = 'bots'
+    mockBotsHash = `mock-bots-${Date.now()}`
+    return mockBotProfile()
+  },
+
+  'bot.create': createOrUpdateBot,
+  'bot.update': createOrUpdateBot,
+
+  'bot.delete': (command) => {
+    if (command.botId !== BOT_ID) throw new Error('bot_delete: 未知 bot')
+    throw new Error('bot_delete: 演示后端只有这一个 bot，不能删除')
+  },
+
+  'bot.persona-set': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_persona_set: 未知 bot（${command.botId}）`)
+    if (command.persona.name.trim().length === 0) throw new Error('bot_persona_set: 人设名不能为空')
+    if (command.baseHash !== undefined && command.baseHash !== null && command.baseHash !== mockManifestHash) {
+      throw new Error('bot_persona_set: hbot.json 已被外部改动（baseHash 不匹配）')
+    }
+    mockPersona = command.persona
+    mockProfileConfig = { ...mockProfileConfig, persona: command.persona }
+    mockPersonaSource = 'project'
+    mockManifestHash = `mock-manifest-${Date.now()}`
+    return mockBotProfile()
+  },
+
+  host_process: () => mockHostProcess(),
+
+  adapter_list: () => {
+    const runtime = mockBotRuntime()
+    const running = runtime.status === 'running' || runtime.status === 'degraded'
+    return [
+      {
+        botId: BOT_ID,
+        name: BOT_NAME,
+        platform: BOT_PLATFORM,
+        connected: running,
+        detail: running ? 'mock 适配器已订阅' : '未启动：本进程没有活的适配器实例',
+        endpoint: null,
+        connections: null,
+        lastActivityAgeSec: running ? 12 : null,
+        connectLatencyMs: null,
+        heartbeatRttMs: null,
+      },
+    ]
+  },
+
+  // 启停只回"命令已接受"（真机 `data: null`），运行态由 `bot.status` 事件推进；
+  // mock 在这里改内部状态**并补推一条 `bot.status`**：真机核心启停后总会推它，
+  // 少了这条，浏览器里的状态栏/试跑面板会永远停在 stopped。
+  'bot.start': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_start: 未知 bot（${command.botId}）`)
+    setMockStatus('running')
+    queueMicrotask(() => {
+      emitMockEvent({ type: 'bot.status', botId: BOT_ID, status: 'running', error: null })
+      emitMockEvent({ type: 'bot.runtime', runtime: mockBotRuntime() })
+    })
+    return null
+  },
+
+  'bot.stop': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_stop: 未知 bot（${command.botId}）`)
+    setMockStatus('stopped')
+    queueMicrotask(() => {
+      emitMockEvent({ type: 'bot.status', botId: BOT_ID, status: 'stopped', error: null })
+      emitMockEvent({ type: 'bot.runtime', runtime: mockBotRuntime() })
+    })
+    return null
+  },
+
+  // 本地平台的会话是固定的（见 `MOCK_CONVERSATION`）：真机上这条命令查的是适配器
+  // 登记过的会话表，空数组是合法结果（还没登记过任何会话）。
+  bot_conversations: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_conversations: 未知 bot（${command.botId}）`)
+    return [MOCK_CONVERSATION]
+  },
+
+  // 试跑的核心：把注入的文本逐行回显成 `[reply] ` 日志，并照真机顺序推 `run.log` 事件。
+  // 事件用 `queueMicrotask` 送出，保证它在 `dispatch` 的 Promise 结算之后到达
+  // （与 `search.start` 同一个理由：run-store 先拿到"命令成功"，再收日志）。
+  bot_inject: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_inject: 未知 bot（${command.botId}）`)
+    // 只认内部 UUID：把 `externalId`（`local:default`）传进来必须被拒 —— 真机是
+    // `get_conversation` 查不到 → -32001，UI 若拿错字段，mock 不该替它兜住。
+    if (command.conversationId !== MOCK_CONVERSATION.conversationId) {
+      throw new Error(`bot_inject: 会话不存在（${command.conversationId}）`)
+    }
+    if (mockStatus !== 'running') {
+      // 真机上注入一个没在跑的 bot 是拒绝而不是静默丢弃（试跑面板会把它显示成错误）。
+      throw new Error('bot_inject: bot 未在运行（先点「开始试跑」）')
+    }
+    const lines = injectedReplyLines(command.text)
+    if (lines.length === 0) throw new Error('bot_inject: text 不能为空')
+    const at = Date.now()
+    const rows = lines.map((line, index) => ({
+      botId: command.botId,
+      at: at + index,
+      level: 'info' as const,
+      line,
+      source: 'bot',
+    }))
+    mockRunLogs.push(...rows)
+    if (mockRunLogs.length > MOCK_RUN_LOG_LIMIT) {
+      mockRunLogs.splice(0, mockRunLogs.length - MOCK_RUN_LOG_LIMIT)
+    }
+    queueMicrotask(() => {
+      for (const row of rows) {
+        emitMockEvent({
+          type: 'run.log',
+          botId: row.botId,
+          level: row.level,
+          line: row.line,
+          at: row.at,
+        })
+      }
+    })
+    return null
+  },
+
+  // 作业与等待：mock 只有演示数据（没有作业引擎），所以这里回固定几条。
+  // 未知 bot 一律抛错，与 `bot_conversations` 同一条纪律：界面拿错 ID 时不该看到数据。
+  bot_jobs: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_jobs: 未知 bot（${command.botId}）`)
+    return command.limit > 0 ? MOCK_JOBS.slice(0, command.limit) : MOCK_JOBS
+  },
+
+  bot_waits: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_waits: 未知 bot（${command.botId}）`)
+    return command.limit > 0 ? MOCK_WAITS.slice(0, command.limit) : MOCK_WAITS
+  },
+
+  bot_tickets: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_tickets: 未知 bot（${command.botId}）`)
+    return command.limit > 0 ? MOCK_TICKETS.slice(0, command.limit) : MOCK_TICKETS
+  },
+
+  // 巡检快照：与真机同口径的只读聚合，数据来自同一个 mockStatus / mockRunLogs。
+  inspection_snapshot: () => mockInspectionSnapshot(),
+
+  // 工坊项目聚合：mock 的项目只有一套演示文件，所以这里从同一份 FILES / bot 状态拼。
+  studio_project: () => mockStudioProject(),
+
+  studio_surface_set: (command) => {
+    mockSurface = command.surface
+    return { surface: mockSurface, studioHash: `mock-studio-${mockSurface}` }
+  },
+
+  platform_catalog: () => mockPlatformCatalog(),
+
+  knowledge_search: (command) => mockKnowledgeSearch(command.botId, command.query, command.limit),
+
+  evaluation_run: (command) => {
+    // 浏览器 mock 没有真实的评试用例文件；返回空报告而不是按序号造通过率。
+    return {
+      botId: command.botId,
+      total: 0,
+      passed: 0,
+      failed: 0,
+      cases: [],
+    }
+  },
+
+  agent_run_ledger: () => ({ entries: [], scanned: 0 }),
+
+  plugin_list: () =>
+    mockPlugins.map((plugin) => ({ ...plugin, tools: plugin.tools.map((tool) => ({ ...tool })) })),
+
+  plugin_catalog: () =>
+    mockPluginCatalog.map((entry) => ({
+      ...entry,
+      installed: mockPlugins.some((plugin) => plugin.id === entry.id),
+    })),
+
+  plugin_install: (command) => {
+    if (mockPlugins.some((plugin) => plugin.id === command.pluginId)) {
+      throw new Error(`plugin_install: 已安装（${command.pluginId}）`)
+    }
+    const entry = mockPluginCatalog.find((item) => item.id === command.pluginId)
+    if (entry === undefined) throw new Error(`plugin_install: 目录里没有（${command.pluginId}）`)
+    const installed: PluginView = {
+      id: entry.id,
+      name: entry.name,
+      version: entry.version,
+      description: entry.description,
+      enabled: true,
+      valid: true,
+      error: null,
+      tools: [],
+      dir: `.hbot/plugins/${entry.id}`,
+    }
+    mockPlugins.push(installed)
+    return installed
+  },
+
+  plugin_uninstall: (command) => {
+    const index = mockPlugins.findIndex((plugin) => plugin.id === command.pluginId)
+    if (index >= 0) mockPlugins.splice(index, 1)
+    return null
+  },
+
+  plugin_set_enabled: (command) => {
+    const plugin = mockFindPlugin(command.pluginId)
+    plugin.enabled = command.enabled
+    return { ...plugin, tools: plugin.tools.map((tool) => ({ ...tool })) }
+  },
+
+  plugin_invoke_tool: (command) =>
+    mockInvokePluginTool(command.pluginId, command.toolId, command.args ?? {}),
+
+  release_list: () => [...mockReleases],
+
+  bot_process_model: () => mockBotProcess(),
+
+  bot_process_mode_set: (command) => {
+    if (command.mode !== 'project' && command.mode !== 'bot') {
+      throw new Error(`bot_process_mode_set: 未知模式（${command.mode}）`)
+    }
+    if (command.mode === 'bot' && mockBotCount() !== 1) {
+      throw new Error(`bot_process_mode_set: bot 模式要求恰好一个 Bot，当前 ${mockBotCount()} 个`)
+    }
+    mockProcessMode = command.mode
+    return mockBotProcess()
+  },
+
+  release_publish: () => mockPublishRelease(),
+
+  release_rollback: (command) => mockRollbackRelease(command.version),
+
+  release_deploy: (command) => {
+    if (mockStatus === 'running') throw new Error('release_deploy: 先停止 Bot 再部署')
+    const release = mockReleases.find((item) => item.version === command.version)
+    if (release === undefined) throw new Error(`release_deploy: 版本不存在（${command.version}）`)
+    let target: URL
+    try {
+      target = new URL(command.target)
+    } catch {
+      throw new Error(`release_deploy: 目标不是合法 URL（${command.target}）`)
+    }
+    const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)
+    if (target.protocol !== 'https:' && !(target.protocol === 'http:' && loopback)) {
+      throw new Error('release_deploy: 只有回环地址允许 http，其它目标必须 https')
+    }
+    const result: DeployResult = {
+      version: release.version,
+      target: target.toString(),
+      status: 200,
+      fileCount: release.fileCount,
+      sizeBytes: release.sizeBytes,
+      artifactHash: release.artifactHash,
+      durationMs: 1,
+    }
+    return result
+  },
+
+  inspection_alert_set: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`inspection_alert_set: 未知 bot（${command.botId}）`)
+    const now = Date.now()
+    if (command.action === 'ack') {
+      mockAlertAckedAt = now
+      mockAlertSilencedUntil = null
+    } else if (command.action === 'silence') {
+      const minutes = command.silenceMinutes ?? 0
+      if (minutes < 1 || minutes > 1440) throw new Error(`silenceMinutes=${minutes} 超出范围（1–1440）`)
+      mockAlertSilencedUntil = now + minutes * 60_000
+    } else {
+      mockAlertAckedAt = null
+      mockAlertSilencedUntil = null
+    }
+    mockAlertUpdatedAt = now
+    return null
+  },
+
+  // 宿主设置：mock 只改内存，形状与真机的安全投影一致。校验照核心的写路径来，
+  // 免得浏览器里“非法值也能保存”给出一份与真机相反的体验。
+  settings_get: () => ({ ...mockHostSettings }),
+
+  settings_set: (command) => {
+    const patch = command.settings
+    const next = { ...mockHostSettings }
+    if (patch.baseUrl !== null) {
+      const value = patch.baseUrl.trim().replace(/\/+$/, '')
+      if (!/^https?:\/\//.test(value)) throw new Error(`baseUrl 必须是 http(s) 地址，当前是 \`${patch.baseUrl}\``)
+      next.baseUrl = value
+    }
+    if (patch.model !== null) {
+      const value = patch.model.trim()
+      if (!value) throw new Error('model 不能为空')
+      next.model = value
+    }
+    if (patch.provider !== null) {
+      if (patch.provider !== 'openai' && patch.provider !== 'anthropic') {
+        throw new Error(`provider 只能是 openai / anthropic，当前是 \`${patch.provider}\``)
+      }
+      next.provider = patch.provider
+    }
+    if (patch.maxSteps !== null) {
+      if (patch.maxSteps <= 0) throw new Error('maxSteps 必须大于 0')
+      next.maxSteps = patch.maxSteps
+    }
+    if (patch.sandbox !== null) {
+      if (!['read_only', 'workspace_write', 'danger'].includes(patch.sandbox)) {
+        throw new Error(`sandbox 只能是 read_only / workspace_write / danger，当前是 \`${patch.sandbox}\``)
+      }
+      next.sandbox = patch.sandbox
+    }
+    if (patch.allowedPrograms !== null) {
+      const programs = Array.from(new Set(patch.allowedPrograms.map((item) => item.trim()).filter(Boolean)))
+      const interpreter = programs.find((name) => ['cmd', 'cmd.exe', 'powershell', 'pwsh', 'sh', 'bash', 'node', 'python'].includes(name.toLowerCase()))
+      if (interpreter) throw new Error(`白名单不能包含解释器/外壳程序：${interpreter}`)
+      next.allowedPrograms = programs
+    }
+    // 与核心一致：空串清除，非空写入。浏览器没有系统密钥保护，非空时来源是
+    // `file`（真机 Windows 会是 `dpapi`）；mock 不存密钥值。
+    if (patch.apiKey !== null) {
+      next.apiKeyPresent = patch.apiKey.trim().length > 0
+      next.apiKeyStorage = next.apiKeyPresent ? 'file' : 'missing'
+    }
+    mockHostSettings = next
+    return { ...mockHostSettings }
+  },
+
+  // mock 没有 SQLite：只回本进程里试跑过的那批 run log（真机按 bot 过滤查数据库）。
+  'logs.tail': (command) => {
+    const rows =
+      command.botId === null
+        ? mockRunLogs
+        : mockRunLogs.filter((row) => row.botId === command.botId)
+    const tail = command.limit > 0 ? rows.slice(-command.limit) : rows
+    return tail.map((row) => ({
+      at: row.at,
+      level: row.level,
+      line: row.line,
+      source: row.source,
+    }))
+  },
+
+  'agent.send': (command) => {
+    const sessionId = command.sessionId ?? MOCK_SESSION_ID
+    // mock 没有真实模型：按新契约发一轮 running → 一条明确标注的占位 delta → finished，
+    // 让“回合只由 agent.turn 收口”在浏览器里也能走完，而不是永远卡在“运行中…”。
+    setTimeout(() => {
+      emitMockEvent({ type: 'agent.turn', sessionId, state: 'running', error: null })
+      emitMockEvent({
+        type: 'agent.delta',
+        sessionId,
+        text: '（浏览器 mock 没有真实模型；这条只是占位回复。）',
+      })
+      emitMockEvent({ type: 'agent.turn', sessionId, state: 'finished', error: null })
+    }, 0)
+    return { sessionId }
+  },
+
+  'agent.cancel': voidHandler,
+  'agent.approve': voidHandler,
+  agent_session_delete: voidHandler,
+  'edit.apply': voidHandler,
+  'edit.reject': voidHandler,
+
+  agent_sessions: () =>
+    // 浏览器 mock 没有持久化目录：返回空列表（合法结果），不伪造历史会话。
+    [],
+
+  agent_sessions_page: () =>
+    // 同上：分页也返回空页；游标由真桌面端的会话文件提供。
+    [],
+
+  agent_sessions_prune: (command) =>
+    // 预演默认 true；mock 没有文件可删，返回 0 候选。
+    ({
+      dryRun: command.dryRun ?? true,
+      candidates: 0,
+      removed: [],
+      skippedBusy: 0,
+    }),
+
+  agent_session_load: (command) => {
+    throw new Error(
+      `agent_session_load: 浏览器 mock 没有持久化会话（${command.sessionId}，-32001）`,
+    )
+  },
+
+  'debug.set-breakpoints': (command) => {
+    // 全量覆盖：空数组 = 移除该文件（与核心 `Breakpoints::set` 一致）。
+    // 条件原样记下（`null` = 无条件），mock 不求值任何表达式。
+    mockBreakpoints.set(command.file, command.breakpoints.map((entry) => ({ ...entry })))
+    return null
+  },
+
+  'debug.resume': voidHandler,
+  'debug.step': voidHandler,
+
+  // 设备能力：状态与授权有 `data`，撤销与请求只回 null（docs/09 §8.1）。
+  // 真机的这四条目前还是桩（`crates/hbot-rpc/src/app/handlers/device.rs`），
+  // 但**形状**已经冻结，所以 mock 按最终契约实现，前端测试才有东西可测。
+  deviceStatus: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`device_status: 未知 bot（${command.botId}）`)
+    return mockDeviceStatus(command.botId)
+  },
+
+  deviceGrant: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`device_grant: 未知 bot（${command.botId}）`)
+    // 空列表 = 全拒而不是"无限制"：在这里拒绝，前端才不会以为空数组是放行。
+    if (command.allowedApps.length === 0) {
+      throw new Error('device_grant: allowedApps 不能为空（空数组等于全拒，-32002）')
+    }
+    const minutes = command.minutes ?? MOCK_DEVICE_DEFAULT_MINUTES
+    if (!Number.isInteger(minutes) || minutes <= 0 || minutes > MOCK_DEVICE_MAX_MINUTES) {
+      throw new Error(`device_grant: minutes 必须在 1..30 之间（收到 ${minutes}，-32002）`)
+    }
+    const grantedAt = Date.now()
+    mockDevice = {
+      botId: command.botId,
+      sessionId: MOCK_DEVICE_SESSION_ID,
+      state: 'active',
+      sub: [...command.sub],
+      allowedApps: [...command.allowedApps],
+      grantedAt,
+      deadline: grantedAt + minutes * 60_000,
+    }
+    return mockDeviceStatus(command.botId)
+  },
+
+  deviceRevoke: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`device_revoke: 未知 bot（${command.botId}）`)
+    // 幂等：没有会话时也回成功（核心 `device_revoke` 同语义）。
+    mockDevice = null
+    return null
+  },
+
+  deviceRequest: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`device_request: 未知 bot（${command.botId}）`)
+    // mock 不自动放行、也不假造 `device.request` 事件：请求必须由人点「允许」。
+    return null
+  },
+
+  // 宿主设置：get 读回内存里那份，set 校验后**真的覆盖**它（见 `checkedMockDeviceSettings`）。
+  // 不额外推 `device.settings` 事件，理由与 `device.status` 同一条（上面的 mock 纪律）：
+  // 保存成功已经把生效值回给了调用方，前端不该靠"mock 恰好推了事件"才正确。
+  deviceSettingsGet: () => cloneMockDeviceSettings(mockDeviceSettings),
+
+  deviceSettingsSet: (command) => {
+    mockDeviceSettings = checkedMockDeviceSettings(command.settings)
+    return cloneMockDeviceSettings(mockDeviceSettings)
+  },
+
+  // 打开项目：核心规范化路径并切换 workspace（`system.rs` 的 `project_open`）。
+  // mock 只有一条演示项目，所以任何路径都登记到这同一张表上——`TREE` / `FILES`
+  // 就是它的内容，于是"打开项目之后树不是空的"在浏览器里也成立。
+  'project.open': (command) => {
+    const path = normalizeMockProjectPath(command.path)
+    if (!mockProjects.has(path)) {
+      mockProjects.set(path, { path, name: projectNameOf(path), entry: 'src/main.ts' })
+    }
+    return { path }
+  },
+
+  // 新建项目：核心会 scaffold 目录并回 `ProjectSummary`；mock 不写盘，只登记 + 回摘要。
+  // "已登记同路径"照核心回 -32003（目录非空那条也算它）。
+  'project.create': (command) => {
+    const path = normalizeMockProjectPath(command.path)
+    const name = command.name.trim()
+    if (name.length === 0) throw new Error('project_create: name 不能为空')
+    if (mockProjects.has(path)) {
+      throw new Error(`project_create: 该路径已登记为项目（${path}，-32003）`)
+    }
+    mockProjects.set(path, { path, name, entry: 'src/main.ts' })
+    return { path, name, entry: 'src/main.ts' }
+  },
+
+  // 目录浏览：宿主级、不碰 `mockProjects`（选项目的时候还没有项目）。
+  'dir.list': (command) => mockDirListing(command.path),
+
+  // 回放：不联网、不写库，一次回整份对账报告（没有事件可等）。
+  // botId 照 device 系列同样校验：拿空串/别的 bot 去回放，等于对着不存在的 bot 跑一遍历史。
+  replay_run: (command) => {
+    if (command.botId.length === 0) throw new Error('replay_run: botId 不能为空（-32002）')
+    if (command.botId !== BOT_ID) throw new Error(`replay_run: 未知 bot（${command.botId}）`)
+    return mockReplayReport(command.botId, command.from, command.limit)
+  },
+
+  // 夹具：写一份、再读一份（见上面那节）。两条命令的路径守卫都与核心同一套
+  // （项目内 + `.json`），所以越界路径在 mock 里也会被拒 —— 前端测试才测得到错误分支。
+  replaySaveFixture: (command) =>
+    mockSaveFixture(command.botId, command.from, command.limit, command.path),
+
+  fixtureRun: (command) => mockRunFixture(command.botId, command.path),
+} satisfies MockHandlers
+
 /** mock 分发：与 `dispatch()` 的返回类型一致，由 ipc.ts 收窄。 */
 export async function mockDispatch(command: Command): Promise<CommandOutputs[CommandType]> {
-  switch (command.type) {
-    case 'workspace.tree':
-      // 只有一条演示项目（见 `MockProject` 的注释）：无论 `project_open` 打开的是哪个
-      // 路径，树都来自 `TREE`。真机上这里由核心按"当前 project 根"现扫。
-      return structuredClone(TREE)
-
-    case 'fs.read': {
-      const path = assertInsideProject(command.path)
-      const content = FILES.get(path)
-      if (content === undefined) throw new Error(`文件不存在：${command.path}`)
-      return { path, content, version: versionOf(path) }
-    }
-
-    case 'fs.write': {
-      assertWritable(command.path)
-      const path = command.path.replace(/\\/g, '/')
-      FILES.set(path, command.content)
-      const version = versionOf(path) + 1
-      VERSIONS.set(path, version)
-      return { path, version }
-    }
-
-    case 'search.start': {
-      // 命中先算出来（非法正则在这里抛，和核心一样走错误行），事件用 `queueMicrotask`
-      // 送出：保证它在 `dispatch` 的 Promise 结算之后到达，与真机的顺序一致。
-      const matches = searchMatches(FILES, command.query, command.regex, command.globs)
-      const searchId = nextSearchId()
-      if (cancelledSearches.size > 64) cancelledSearches.clear()
-      queueMicrotask(() => {
-        // `delete` 兼顾"已经取消过"的判定与集合清理。
-        if (cancelledSearches.delete(searchId)) return
-        emitMockEvent({ type: 'file.search', searchId, matches })
-      })
-      return null
-    }
-
-    case 'search.cancel':
-      cancelledSearches.add(command.searchId)
-      return null
-
-    case 'diagnostics': {
-      // mock 没有 TS 编译器（真机由 `hbot_code::compile_project` 出诊断），所以这里恒回
-      // 空集；但**照核心的契约补推一条 `diagnostics` 事件**（`files.rs` 的 `diagnostics`
-      // 无论 items 是否为空都会推），否则问题面板在浏览器里永远等不到"刷新完成"。
-      const eventPath = command.path ?? ''
-      queueMicrotask(() => {
-        emitMockEvent({ type: 'diagnostics', path: eventPath, items: [] })
-      })
-      return []
-    }
-
-    // 真机上是 `bot_list`：行来自 hbot-store 的 bot 表 + 本进程的 supervisor 状态。
-    case 'bot.list':
-      return [mockBotSummary()]
-
-    // 运行态读模型：与真机一致，未运行也返回对象，只是指标字段为 null。
-    case 'bot.runtime':
-      if (command.botId !== BOT_ID) throw new Error(`bot_runtime: 未知 bot（${command.botId}）`)
-      return mockBotRuntime()
-
-    case 'bot.profile':
-      if (command.botId !== BOT_ID) throw new Error(`bot_profile: 未知 bot（${command.botId}）`)
-      return mockBotProfile()
-
-    case 'bot.chat': {
-      if (command.botId !== BOT_ID) throw new Error(`bot_chat: 未知 bot（${command.botId}）`)
-      const last = command.messages[command.messages.length - 1]
-      if (!last || last.role !== 'user' || last.content.trim() === '') {
-        throw new Error('bot_chat: 最后一条必须是非空 user 消息')
-      }
-      const persona = mockProfileConfig.persona
-      const reply: BotChatReply = {
-        text: `${persona?.name ? `我是${persona.name}。` : ''}（mock）收到：${last.content.trim()}`,
-        model: 'mock-chat',
-        promptTokens: last.content.length,
-        completionTokens: 12,
-      }
-      return reply
-    }
-
-    case 'bot.profile-set':
-      if (command.botId !== BOT_ID) throw new Error(`bot_profile_set: 未知 bot（${command.botId}）`)
-      if (command.baseHash !== undefined && command.baseHash !== null && command.baseHash !== mockBotsHash) {
-        throw new Error('bot_profile_set: bots.json 已被外部改动（baseHash 不匹配）')
-      }
-      mockProfileConfig = command.profile
-      mockPersonaSource = 'bots'
-      mockBotsHash = `mock-bots-${Date.now()}`
-      return mockBotProfile()
-
-    case 'bot.create':
-    case 'bot.update': {
-      if (command.type === 'bot.update' && command.botId !== BOT_ID) {
-        throw new Error('bot_update: 未知 bot')
-      }
-      if ('name' in command && command.name !== undefined && command.name !== null && command.name.trim().length === 0) {
-        throw new Error(`${command.type}: 名称不能为空`)
-      }
-      if (command.profile) mockProfileConfig = command.profile
-      mockPersonaSource = 'bots'
-      mockBotsHash = `mock-bots-${Date.now()}`
-      return mockBotProfile()
-    }
-
-    case 'bot.delete':
-      if (command.botId !== BOT_ID) throw new Error('bot_delete: 未知 bot')
-      throw new Error('bot_delete: 演示后端只有这一个 bot，不能删除')
-
-    case 'bot.persona-set': {
-      if (command.botId !== BOT_ID) throw new Error(`bot_persona_set: 未知 bot（${command.botId}）`)
-      if (command.persona.name.trim().length === 0) throw new Error('bot_persona_set: 人设名不能为空')
-      if (command.baseHash !== undefined && command.baseHash !== null && command.baseHash !== mockManifestHash) {
-        throw new Error('bot_persona_set: hbot.json 已被外部改动（baseHash 不匹配）')
-      }
-      mockPersona = command.persona
-      mockProfileConfig = { ...mockProfileConfig, persona: command.persona }
-      mockPersonaSource = 'project'
-      mockManifestHash = `mock-manifest-${Date.now()}`
-      return mockBotProfile()
-    }
-
-    case 'host_process':
-      return mockHostProcess()
-
-    case 'adapter_list': {
-      const runtime = mockBotRuntime()
-      const running = runtime.status === 'running' || runtime.status === 'degraded'
-      return [
-        {
-          botId: BOT_ID,
-          name: BOT_NAME,
-          platform: BOT_PLATFORM,
-          connected: running,
-          detail: running ? 'mock 适配器已订阅' : '未启动：本进程没有活的适配器实例',
-          endpoint: null,
-          connections: null,
-          lastActivityAgeSec: running ? 12 : null,
-          connectLatencyMs: null,
-          heartbeatRttMs: null,
-        },
-      ]
-    }
-
-    // 启停只回"命令已接受"（真机 `data: null`），运行态由 `bot.status` 事件推进；
-    // mock 在这里改内部状态**并补推一条 `bot.status`**：真机核心启停后总会推它，
-    // 少了这条，浏览器里的状态栏/试跑面板会永远停在 stopped。
-    case 'bot.start':
-      if (command.botId !== BOT_ID) throw new Error(`bot_start: 未知 bot（${command.botId}）`)
-      setMockStatus('running')
-      queueMicrotask(() => {
-        emitMockEvent({ type: 'bot.status', botId: BOT_ID, status: 'running', error: null })
-        emitMockEvent({ type: 'bot.runtime', runtime: mockBotRuntime() })
-      })
-      return null
-
-    case 'bot.stop':
-      if (command.botId !== BOT_ID) throw new Error(`bot_stop: 未知 bot（${command.botId}）`)
-      setMockStatus('stopped')
-      queueMicrotask(() => {
-        emitMockEvent({ type: 'bot.status', botId: BOT_ID, status: 'stopped', error: null })
-        emitMockEvent({ type: 'bot.runtime', runtime: mockBotRuntime() })
-      })
-      return null
-
-    // 本地平台的会话是固定的（见 `MOCK_CONVERSATION`）：真机上这条命令查的是适配器
-    // 登记过的会话表，空数组是合法结果（还没登记过任何会话）。
-    case 'bot_conversations':
-      if (command.botId !== BOT_ID) throw new Error(`bot_conversations: 未知 bot（${command.botId}）`)
-      return [MOCK_CONVERSATION]
-
-    // 试跑的核心：把注入的文本逐行回显成 `[reply] ` 日志，并照真机顺序推 `run.log` 事件。
-    // 事件用 `queueMicrotask` 送出，保证它在 `dispatch` 的 Promise 结算之后到达
-    // （与 `search.start` 同一个理由：run-store 先拿到"命令成功"，再收日志）。
-    case 'bot_inject': {
-      if (command.botId !== BOT_ID) throw new Error(`bot_inject: 未知 bot（${command.botId}）`)
-      // 只认内部 UUID：把 `externalId`（`local:default`）传进来必须被拒 —— 真机是
-      // `get_conversation` 查不到 → -32001，UI 若拿错字段，mock 不该替它兜住。
-      if (command.conversationId !== MOCK_CONVERSATION.conversationId) {
-        throw new Error(`bot_inject: 会话不存在（${command.conversationId}）`)
-      }
-      if (mockStatus !== 'running') {
-        // 真机上注入一个没在跑的 bot 是拒绝而不是静默丢弃（试跑面板会把它显示成错误）。
-        throw new Error('bot_inject: bot 未在运行（先点「开始试跑」）')
-      }
-      const lines = injectedReplyLines(command.text)
-      if (lines.length === 0) throw new Error('bot_inject: text 不能为空')
-      const at = Date.now()
-      const rows = lines.map((line, index) => ({
-        botId: command.botId,
-        at: at + index,
-        level: 'info' as const,
-        line,
-        source: 'bot',
-      }))
-      mockRunLogs.push(...rows)
-      if (mockRunLogs.length > MOCK_RUN_LOG_LIMIT) {
-        mockRunLogs.splice(0, mockRunLogs.length - MOCK_RUN_LOG_LIMIT)
-      }
-      queueMicrotask(() => {
-        for (const row of rows) {
-          emitMockEvent({
-            type: 'run.log',
-            botId: row.botId,
-            level: row.level,
-            line: row.line,
-            at: row.at,
-          })
-        }
-      })
-      return null
-    }
-
-    // 作业与等待：mock 只有演示数据（没有作业引擎），所以这里回固定几条。
-    // 未知 bot 一律抛错，与 `bot_conversations` 同一条纪律：界面拿错 ID 时不该看到数据。
-    case 'bot_jobs':
-      if (command.botId !== BOT_ID) throw new Error(`bot_jobs: 未知 bot（${command.botId}）`)
-      return command.limit > 0 ? MOCK_JOBS.slice(0, command.limit) : MOCK_JOBS
-
-    case 'bot_waits':
-      if (command.botId !== BOT_ID) throw new Error(`bot_waits: 未知 bot（${command.botId}）`)
-      return command.limit > 0 ? MOCK_WAITS.slice(0, command.limit) : MOCK_WAITS
-
-    case 'bot_tickets':
-      if (command.botId !== BOT_ID) throw new Error(`bot_tickets: 未知 bot（${command.botId}）`)
-      return command.limit > 0 ? MOCK_TICKETS.slice(0, command.limit) : MOCK_TICKETS
-
-    // 巡检快照：与真机同口径的只读聚合，数据来自同一个 mockStatus / mockRunLogs。
-    case 'inspection_snapshot':
-      return mockInspectionSnapshot()
-
-    // 工坊项目聚合：mock 的项目只有一套演示文件，所以这里从同一份 FILES / bot 状态拼。
-    case 'studio_project':
-      return mockStudioProject()
-
-    case 'studio_surface_set':
-      mockSurface = command.surface
-      return { surface: mockSurface, studioHash: `mock-studio-${mockSurface}` }
-
-    case 'platform_catalog':
-      return mockPlatformCatalog()
-
-    case 'knowledge_search':
-      return mockKnowledgeSearch(command.botId, command.query, command.limit)
-
-    case 'evaluation_run':
-      // 浏览器 mock 没有真实的评试用例文件；返回空报告而不是按序号造通过率。
-      return {
-        botId: command.botId,
-        total: 0,
-        passed: 0,
-        failed: 0,
-        cases: [],
-      }
-
-    case 'agent_run_ledger':
-      return { entries: [], scanned: 0 }
-
-    case 'plugin_list':
-      return mockPlugins.map((plugin) => ({ ...plugin, tools: plugin.tools.map((tool) => ({ ...tool })) }))
-
-    case 'plugin_catalog':
-      return mockPluginCatalog.map((entry) => ({
-        ...entry,
-        installed: mockPlugins.some((plugin) => plugin.id === entry.id),
-      }))
-
-    case 'plugin_install': {
-      if (mockPlugins.some((plugin) => plugin.id === command.pluginId)) {
-        throw new Error(`plugin_install: 已安装（${command.pluginId}）`)
-      }
-      const entry = mockPluginCatalog.find((item) => item.id === command.pluginId)
-      if (entry === undefined) throw new Error(`plugin_install: 目录里没有（${command.pluginId}）`)
-      const installed: PluginView = {
-        id: entry.id,
-        name: entry.name,
-        version: entry.version,
-        description: entry.description,
-        enabled: true,
-        valid: true,
-        error: null,
-        tools: [],
-        dir: `.hbot/plugins/${entry.id}`,
-      }
-      mockPlugins.push(installed)
-      return installed
-    }
-
-    case 'plugin_uninstall': {
-      const index = mockPlugins.findIndex((plugin) => plugin.id === command.pluginId)
-      if (index >= 0) mockPlugins.splice(index, 1)
-      return null
-    }
-
-    case 'plugin_set_enabled': {
-      const plugin = mockFindPlugin(command.pluginId)
-      plugin.enabled = command.enabled
-      return { ...plugin, tools: plugin.tools.map((tool) => ({ ...tool })) }
-    }
-
-    case 'plugin_invoke_tool':
-      return mockInvokePluginTool(command.pluginId, command.toolId, command.args ?? {})
-
-    case 'release_list':
-      return [...mockReleases]
-
-    case 'bot_process_model':
-      return mockBotProcess()
-
-    case 'bot_process_mode_set': {
-      if (command.mode !== 'project' && command.mode !== 'bot') {
-        throw new Error(`bot_process_mode_set: 未知模式（${command.mode}）`)
-      }
-      if (command.mode === 'bot' && mockBotCount() !== 1) {
-        throw new Error(`bot_process_mode_set: bot 模式要求恰好一个 Bot，当前 ${mockBotCount()} 个`)
-      }
-      mockProcessMode = command.mode
-      return mockBotProcess()
-    }
-
-    case 'release_publish':
-      return mockPublishRelease()
-
-    case 'release_rollback':
-      return mockRollbackRelease(command.version)
-
-    case 'release_deploy': {
-      if (mockStatus === 'running') throw new Error('release_deploy: 先停止 Bot 再部署')
-      const release = mockReleases.find((item) => item.version === command.version)
-      if (release === undefined) throw new Error(`release_deploy: 版本不存在（${command.version}）`)
-      let target: URL
-      try {
-        target = new URL(command.target)
-      } catch {
-        throw new Error(`release_deploy: 目标不是合法 URL（${command.target}）`)
-      }
-      const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)
-      if (target.protocol !== 'https:' && !(target.protocol === 'http:' && loopback)) {
-        throw new Error('release_deploy: 只有回环地址允许 http，其它目标必须 https')
-      }
-      const result: DeployResult = {
-        version: release.version,
-        target: target.toString(),
-        status: 200,
-        fileCount: release.fileCount,
-        sizeBytes: release.sizeBytes,
-        artifactHash: release.artifactHash,
-        durationMs: 1,
-      }
-      return result
-    }
-
-    case 'inspection_alert_set': {
-      if (command.botId !== BOT_ID) throw new Error(`inspection_alert_set: 未知 bot（${command.botId}）`)
-      const now = Date.now()
-      if (command.action === 'ack') {
-        mockAlertAckedAt = now
-        mockAlertSilencedUntil = null
-      } else if (command.action === 'silence') {
-        const minutes = command.silenceMinutes ?? 0
-        if (minutes < 1 || minutes > 1440) throw new Error(`silenceMinutes=${minutes} 超出范围（1–1440）`)
-        mockAlertSilencedUntil = now + minutes * 60_000
-      } else {
-        mockAlertAckedAt = null
-        mockAlertSilencedUntil = null
-      }
-      mockAlertUpdatedAt = now
-      return null
-    }
-
-    // 宿主设置：mock 只改内存，形状与真机的安全投影一致。校验照核心的写路径来，
-    // 免得浏览器里“非法值也能保存”给出一份与真机相反的体验。
-    case 'settings_get':
-      return { ...mockHostSettings }
-
-    case 'settings_set': {
-      const patch = command.settings
-      const next = { ...mockHostSettings }
-      if (patch.baseUrl !== null) {
-        const value = patch.baseUrl.trim().replace(/\/+$/, '')
-        if (!/^https?:\/\//.test(value)) throw new Error(`baseUrl 必须是 http(s) 地址，当前是 \`${patch.baseUrl}\``)
-        next.baseUrl = value
-      }
-      if (patch.model !== null) {
-        const value = patch.model.trim()
-        if (!value) throw new Error('model 不能为空')
-        next.model = value
-      }
-      if (patch.provider !== null) {
-        if (patch.provider !== 'openai' && patch.provider !== 'anthropic') {
-          throw new Error(`provider 只能是 openai / anthropic，当前是 \`${patch.provider}\``)
-        }
-        next.provider = patch.provider
-      }
-      if (patch.maxSteps !== null) {
-        if (patch.maxSteps <= 0) throw new Error('maxSteps 必须大于 0')
-        next.maxSteps = patch.maxSteps
-      }
-      if (patch.sandbox !== null) {
-        if (!['read_only', 'workspace_write', 'danger'].includes(patch.sandbox)) {
-          throw new Error(`sandbox 只能是 read_only / workspace_write / danger，当前是 \`${patch.sandbox}\``)
-        }
-        next.sandbox = patch.sandbox
-      }
-      if (patch.allowedPrograms !== null) {
-        const programs = Array.from(new Set(patch.allowedPrograms.map((item) => item.trim()).filter(Boolean)))
-        const interpreter = programs.find((name) => ['cmd', 'cmd.exe', 'powershell', 'pwsh', 'sh', 'bash', 'node', 'python'].includes(name.toLowerCase()))
-        if (interpreter) throw new Error(`白名单不能包含解释器/外壳程序：${interpreter}`)
-        next.allowedPrograms = programs
-      }
-      // 与核心一致：空串清除，非空写入。浏览器没有系统密钥保护，非空时来源是
-      // `file`（真机 Windows 会是 `dpapi`）；mock 不存密钥值。
-      if (patch.apiKey !== null) {
-        next.apiKeyPresent = patch.apiKey.trim().length > 0
-        next.apiKeyStorage = next.apiKeyPresent ? 'file' : 'missing'
-      }
-      mockHostSettings = next
-      return { ...mockHostSettings }
-    }
-
-    // mock 没有 SQLite：只回本进程里试跑过的那批 run log（真机按 bot 过滤查数据库）。
-    case 'logs.tail': {
-      const rows =
-        command.botId === null
-          ? mockRunLogs
-          : mockRunLogs.filter((row) => row.botId === command.botId)
-      const tail = command.limit > 0 ? rows.slice(-command.limit) : rows
-      return tail.map((row) => ({
-        at: row.at,
-        level: row.level,
-        line: row.line,
-        source: row.source,
-      }))
-    }
-
-    case 'agent.send': {
-      const sessionId = command.sessionId ?? MOCK_SESSION_ID
-      // mock 没有真实模型：按新契约发一轮 running → 一条明确标注的占位 delta → finished，
-      // 让“回合只由 agent.turn 收口”在浏览器里也能走完，而不是永远卡在“运行中…”。
-      setTimeout(() => {
-        emitMockEvent({ type: 'agent.turn', sessionId, state: 'running', error: null })
-        emitMockEvent({
-          type: 'agent.delta',
-          sessionId,
-          text: '（浏览器 mock 没有真实模型；这条只是占位回复。）',
-        })
-        emitMockEvent({ type: 'agent.turn', sessionId, state: 'finished', error: null })
-      }, 0)
-      return { sessionId }
-    }
-
-    case 'agent.cancel':
-    case 'agent.approve':
-    case 'agent_session_delete':
-    case 'edit.apply':
-    case 'edit.reject':
-      return null
-
-    case 'agent_sessions':
-      // 浏览器 mock 没有持久化目录：返回空列表（合法结果），不伪造历史会话。
-      return []
-
-    case 'agent_sessions_page':
-      // 同上：分页也返回空页；游标由真桌面端的会话文件提供。
-      return []
-
-    case 'agent_sessions_prune':
-      // 预演默认 true；mock 没有文件可删，返回 0 候选。
-      return {
-        dryRun: command.dryRun ?? true,
-        candidates: 0,
-        removed: [],
-        skippedBusy: 0,
-      }
-
-    case 'agent_session_load':
-      throw new Error(
-        `agent_session_load: 浏览器 mock 没有持久化会话（${command.sessionId}，-32001）`,
-      )
-
-    case 'debug.set-breakpoints':
-      // 全量覆盖：空数组 = 移除该文件（与核心 `Breakpoints::set` 一致）。
-      // 条件原样记下（`null` = 无条件），mock 不求值任何表达式。
-      mockBreakpoints.set(command.file, command.breakpoints.map((entry) => ({ ...entry })))
-      return null
-
-    case 'debug.resume':
-    case 'debug.step':
-      // mock 没有插桩执行器，收下命令即可；不会推 `debug.paused`。
-      return null
-
-    // 设备能力：状态与授权有 `data`，撤销与请求只回 null（docs/09 §8.1）。
-    // 真机的这四条目前还是桩（`crates/hbot-rpc/src/app/handlers/device.rs`），
-    // 但**形状**已经冻结，所以 mock 按最终契约实现，前端测试才有东西可测。
-    case 'deviceStatus':
-      if (command.botId !== BOT_ID) throw new Error(`device_status: 未知 bot（${command.botId}）`)
-      return mockDeviceStatus(command.botId)
-
-    case 'deviceGrant': {
-      if (command.botId !== BOT_ID) throw new Error(`device_grant: 未知 bot（${command.botId}）`)
-      // 空列表 = 全拒而不是"无限制"：在这里拒绝，前端才不会以为空数组是放行。
-      if (command.allowedApps.length === 0) {
-        throw new Error('device_grant: allowedApps 不能为空（空数组等于全拒，-32002）')
-      }
-      const minutes = command.minutes ?? MOCK_DEVICE_DEFAULT_MINUTES
-      if (!Number.isInteger(minutes) || minutes <= 0 || minutes > MOCK_DEVICE_MAX_MINUTES) {
-        throw new Error(`device_grant: minutes 必须在 1..30 之间（收到 ${minutes}，-32002）`)
-      }
-      const grantedAt = Date.now()
-      mockDevice = {
-        botId: command.botId,
-        sessionId: MOCK_DEVICE_SESSION_ID,
-        state: 'active',
-        sub: [...command.sub],
-        allowedApps: [...command.allowedApps],
-        grantedAt,
-        deadline: grantedAt + minutes * 60_000,
-      }
-      return mockDeviceStatus(command.botId)
-    }
-
-    case 'deviceRevoke':
-      if (command.botId !== BOT_ID) throw new Error(`device_revoke: 未知 bot（${command.botId}）`)
-      // 幂等：没有会话时也回成功（核心 `device_revoke` 同语义）。
-      mockDevice = null
-      return null
-
-    case 'deviceRequest':
-      if (command.botId !== BOT_ID) throw new Error(`device_request: 未知 bot（${command.botId}）`)
-      // mock 不自动放行、也不假造 `device.request` 事件：请求必须由人点「允许」。
-      return null
-
-    // 宿主设置：get 读回内存里那份，set 校验后**真的覆盖**它（见 `checkedMockDeviceSettings`）。
-    // 不额外推 `device.settings` 事件，理由与 `device.status` 同一条（上面的 mock 纪律）：
-    // 保存成功已经把生效值回给了调用方，前端不该靠"mock 恰好推了事件"才正确。
-    case 'deviceSettingsGet':
-      return cloneMockDeviceSettings(mockDeviceSettings)
-
-    case 'deviceSettingsSet': {
-      mockDeviceSettings = checkedMockDeviceSettings(command.settings)
-      return cloneMockDeviceSettings(mockDeviceSettings)
-    }
-
-    // 打开项目：核心规范化路径并切换 workspace（`system.rs` 的 `project_open`）。
-    // mock 只有一条演示项目，所以任何路径都登记到这同一张表上——`TREE` / `FILES`
-    // 就是它的内容，于是"打开项目之后树不是空的"在浏览器里也成立。
-    case 'project.open': {
-      const path = normalizeMockProjectPath(command.path)
-      if (!mockProjects.has(path)) {
-        mockProjects.set(path, { path, name: projectNameOf(path), entry: 'src/main.ts' })
-      }
-      return { path }
-    }
-
-    // 新建项目：核心会 scaffold 目录并回 `ProjectSummary`；mock 不写盘，只登记 + 回摘要。
-    // "已登记同路径"照核心回 -32003（目录非空那条也算它）。
-    case 'project.create': {
-      const path = normalizeMockProjectPath(command.path)
-      const name = command.name.trim()
-      if (name.length === 0) throw new Error('project_create: name 不能为空')
-      if (mockProjects.has(path)) {
-        throw new Error(`project_create: 该路径已登记为项目（${path}，-32003）`)
-      }
-      mockProjects.set(path, { path, name, entry: 'src/main.ts' })
-      return { path, name, entry: 'src/main.ts' }
-    }
-
-    // 目录浏览：宿主级、不碰 `mockProjects`（选项目的时候还没有项目）。
-    case 'dir.list':
-      return mockDirListing(command.path)
-
-    // 回放：不联网、不写库，一次回整份对账报告（没有事件可等）。
-    // botId 照 device 系列同样校验：拿空串/别的 bot 去回放，等于对着不存在的 bot 跑一遍历史。
-    case 'replay_run': {
-      if (command.botId.length === 0) throw new Error('replay_run: botId 不能为空（-32002）')
-      if (command.botId !== BOT_ID) throw new Error(`replay_run: 未知 bot（${command.botId}）`)
-      return mockReplayReport(command.botId, command.from, command.limit)
-    }
-
-    // 夹具：写一份、再读一份（见上面那节）。两条命令的路径守卫都与核心同一套
-    // （项目内 + `.json`），所以越界路径在 mock 里也会被拒 —— 前端测试才测得到错误分支。
-    case 'replaySaveFixture':
-      return mockSaveFixture(command.botId, command.from, command.limit, command.path)
-
-    case 'fixtureRun':
-      return mockRunFixture(command.botId, command.path)
-
-    default: {
-      const exhaustive: never = command
-      throw new Error(`未实现的命令：${JSON.stringify(exhaustive)}`)
-    }
-  }
+  const handler = MOCK_HANDLERS[command.type] as
+    | ((command: Command) => CommandOutputs[CommandType] | Promise<CommandOutputs[CommandType]>)
+    | undefined
+  // 类型上 `MOCK_HANDLERS` 已覆盖全部命令；这条只在外部把非法对象传进 dispatch 时兜底，
+  // 保持旧 switch 的 `default` 语义（明确报“未实现”，而不是 TypeError: not a function）。
+  if (handler === undefined) throw new Error(`未实现的命令：${JSON.stringify(command)}`)
+  return await handler(command)
 }

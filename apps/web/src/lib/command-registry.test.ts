@@ -12,6 +12,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ALL_WIRE_COMMANDS_COVERED,
+  COMMAND_INPUTS_MATCH_WIRE,
+  COMMAND_OUTPUTS_MATCH_WIRE,
   COMMAND_SPECS,
   UNUSED_WIRE_COMMANDS,
 } from './command-registry'
@@ -37,6 +39,8 @@ afterEach(() => {
 describe('COMMAND_SPECS', () => {
   it('覆盖 72 条命令，生成物里的未使用 wire 命令只有 4 条', () => {
     expect(ALL_WIRE_COMMANDS_COVERED).toBe(true)
+    expect(COMMAND_INPUTS_MATCH_WIRE).toBe(true)
+    expect(COMMAND_OUTPUTS_MATCH_WIRE).toBe(true)
     expect(Object.keys(COMMAND_SPECS)).toHaveLength(72)
     expect(UNUSED_WIRE_COMMANDS).toEqual([
       'app_info',

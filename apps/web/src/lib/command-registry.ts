@@ -17,10 +17,14 @@
  * 表里没有 `app_info` / `file_create` / `file_rename` / `file_delete`：它们由
  * Rust 侧或其他消费方使用，Web IDE 当前没有对应动作。`ALL_WIRE_COMMANDS_COVERED`
  * 会把"新 wire 命令既没接、也没登记为未使用"变成类型错误，逼着这里显式决定。
+ *
+ * `COMMAND_INPUTS_MATCH_WIRE` / `COMMAND_OUTPUTS_MATCH_WIRE` 再把手写的
+ * `CommandInputs` / `CommandOutputs` 与生成物对齐：wire 字段改名、增删或成功形状
+ * 从 data 变 void 时，`tsc --noEmit` 直接失败。
  */
 
 import type { Command as WireCommand } from '../generated'
-import type { CommandType } from './ipc'
+import type { CommandInputs, CommandOutputs, CommandType } from './ipc'
 
 /** 通用转发的成功形状。 */
 export type CommandWireMode = 'data' | 'void' | 'custom'
@@ -162,3 +166,76 @@ type MissingWireCommands = Exclude<
  * 这里的类型会变成 `never`，赋值 `true` 当场报错。
  */
 export const ALL_WIRE_COMMANDS_COVERED: [MissingWireCommands] extends [never] ? true : never = true
+
+/** 走通用转发的命令（`custom` 的入参由本地适配定义，不参与 wire 入参对齐）。 */
+type GenericCommandType = {
+  [K in CommandType]: (typeof COMMAND_SPECS)[K]['mode'] extends 'custom' ? never : K
+}[CommandType]
+
+/** wire 命令的入参对象，去掉判别字段 `type`。 */
+type WireArgs<W extends WireCommand['type']> = Omit<Extract<WireCommand, { type: W }>, 'type'>
+
+/** registry 里登记的可选字段；只保留真正存在于该 wire 命令上的键。 */
+type NullableKeys<K extends CommandType> = Extract<
+  (typeof COMMAND_SPECS)[K] extends { nullable: readonly (infer F extends string)[] }
+    ? F
+    : never,
+  keyof WireArgs<(typeof COMMAND_SPECS)[K]['wire']>
+>
+
+/**
+ * 通用命令在 UI 侧的入参：wire 入参去掉 `type`，再把 `nullable` 字段变成可选。
+ *
+ * 这和 `ipc-tauri.ts` 的 `wireArgs` 是同一条规则：命令对象没给的字段，wire 上补
+ * `null`；因此 UI 类型必须允许这些字段缺省，不能要求调用方先写一遍 `null`。
+ */
+type WireUiArgs<K extends GenericCommandType> = Omit<
+  WireArgs<(typeof COMMAND_SPECS)[K]['wire']>,
+  NullableKeys<K>
+> &
+  Partial<Pick<WireArgs<(typeof COMMAND_SPECS)[K]['wire']>, NullableKeys<K>>>
+
+/**
+ * 编译期闸门：每条通用命令的 `CommandInputs` 必须与生成物 `Command` 的入参**双向相等**。
+ *
+ * 单向 `UI extends Wire` 不够：wire 删掉一个字段时，UI 多出来的字段仍能通过结构检查。
+ * 双向检查会把“Rust 改了 wire 字段、Web 手写类型没跟”变成编译错误。
+ */
+type CommandInputContract = {
+  [K in GenericCommandType]: [CommandInputs[K]] extends [WireUiArgs<K>]
+    ? [WireUiArgs<K>] extends [CommandInputs[K]]
+      ? true
+      : never
+    : never
+}
+
+export const COMMAND_INPUTS_MATCH_WIRE: [CommandInputContract[keyof CommandInputContract]] extends [
+  true,
+]
+  ? true
+  : never = true
+
+/** 成功形状是 `data: null` 的命令。 */
+type VoidCommandType = {
+  [K in CommandType]: (typeof COMMAND_SPECS)[K]['mode'] extends 'void' ? K : never
+}[CommandType]
+
+type NonVoidCommandType = Exclude<CommandType, VoidCommandType>
+
+/**
+ * 编译期闸门：`void` 命令的出参必须是 `null`，其余命令不能是 `null`。
+ *
+ * 这条和 `plugin_uninstall` / `inspection_alert_set` 的假失败同源：把 `Response::ok()`
+ * 的成功形状登记错，运行时才会在真机上暴露。现在类型层先拦一次。
+ */
+type CommandOutputContract = {
+  [K in VoidCommandType]: CommandOutputs[K] extends null ? true : never
+} & {
+  [K in NonVoidCommandType]: CommandOutputs[K] extends null ? never : true
+}
+
+export const COMMAND_OUTPUTS_MATCH_WIRE: [CommandOutputContract[keyof CommandOutputContract]] extends [
+  true,
+]
+  ? true
+  : never = true

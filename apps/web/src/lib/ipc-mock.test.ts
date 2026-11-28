@@ -8,14 +8,23 @@
 
 import { describe, expect, it } from 'vitest'
 import type { DeviceSettings } from '../generated'
+import { COMMAND_SPECS } from './command-registry'
 import type { CoreEvent, FileNode } from './ipc'
 import {
+  MOCK_HANDLERS,
   MOCK_PROJECT_PATH,
   mockBreakpointsOf,
   mockDispatch,
   simulateMockPause,
   subscribeMockEvents,
 } from './ipc-mock'
+
+describe('MOCK_HANDLERS', () => {
+  it('72 条 UI 命令都有 handler，和 registry 的键完全一致', () => {
+    expect(Object.keys(MOCK_HANDLERS)).toHaveLength(72)
+    expect(Object.keys(MOCK_HANDLERS).sort()).toEqual(Object.keys(COMMAND_SPECS).sort())
+  })
+})
 
 describe('mockDispatch：project.open', () => {
   it('把用户输入归一成斜杠路径，并回 { path }（与核心的字符串 data 对齐）', async () => {
