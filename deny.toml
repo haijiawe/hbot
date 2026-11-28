@@ -7,8 +7,8 @@
 # - advisories 只拦「有修复版本」的漏洞；unmaintained / unsound 先记 warn，
 #   等有替换方案再升 deny（否则会把整条闸门变成噪声）。
 # - licenses 只允许常见宽松许可；新增 GPL/AGPL 依赖必须显式加 allow 并评审。
-# - 本项目自身改为 PolyForm Noncommercial（源码公开、禁止商用），因此也把自己的
-#   SPDX 标识加进 allow；这并不代表允许引入同样许可的第三方依赖。
+# - 本项目自身使用 Apache-2.0（OSI 开源、允许商用）；该 SPDX 已在 allow 列表。
+#   这并不代表可以引入 GPL/AGPL 等 copyleft 依赖。
 # - bans 拦 `*` 版本与 git 来源；多版本共存不拦（Tauri 生态常见，逐条压成本高）。
 
 [graph]
@@ -38,7 +38,6 @@ allow = [
     "OpenSSL",
     "CDLA-Permissive-2.0",
     "BSL-1.0",
-    "PolyForm-Noncommercial-1.0.0",
 ]
 
 [bans]

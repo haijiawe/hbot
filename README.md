@@ -203,12 +203,12 @@ node scripts/smoke-nsis-install.ps1                # 安装/卸载冒烟
 
 ## 许可
 
-**PolyForm Noncommercial License 1.0.0**（全文见 [`LICENSE`](LICENSE)）。
+**Apache License 2.0**（全文见 [`LICENSE`](LICENSE)）。
 
-- 允许：个人使用、学习、研究、实验、修改、分发（需保留许可与 Required Notice）。
-- 不允许：任何商业用途，包括把本软件或其修改版用于商业产品、商业服务、商业部署，或以此直接/间接获取商业利益。
-- 商业授权需单独联系作者；没有商业授权，不要商用。
-- 说明：禁止商用的许可证**不属于 OSI 定义的开源许可证**，准确说法是 **source-available（源码公开）**。本仓库选择源码公开 + 禁止商用，是为了方便自用、学习和交流，不是放弃著作权。
+- 允许：商用、修改、分发、私有部署；不需要联系作者或支付授权费。
+- 条件：保留版权与许可证声明；修改过的文件标注改动；如项目附带 `NOTICE`，分发时一并保留；不使用作者商标。
+- 专利：贡献者授予明确的专利许可；对项目发起专利诉讼会终止该授权。
+- 这是 OSI 认可的开源许可证。2026-11-29 起本仓库使用 Apache-2.0；此前按 PolyForm Noncommercial 发布的副本仍按当时条款。
 
-Required Notice: Copyright 2026 haijiawe (<https://github.com/haijiawe/hbot>)
+`SPDX-License-Identifier: Apache-2.0`
 
