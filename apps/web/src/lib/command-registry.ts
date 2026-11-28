@@ -73,7 +73,7 @@ type WireArgKeys<K extends CommandType> = keyof Omit<
   string
 
 /** 一条 UI 命令的 wire 落点。 */
-export interface CommandSpec<K extends CommandType = CommandType> {
+export interface CommandSpec<K extends CommandType> {
   /** 核心 `Command` 的判别字段。 */
   readonly wire: WireTypeFor<K>
   /** 成功时的返回形状；`custom` 由 `ipc-tauri.ts` 专门处理。 */
