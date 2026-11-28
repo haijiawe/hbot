@@ -33,8 +33,8 @@ use hbot_adapters::onebot::{OneBotConfig, probe_connection};
 use hbot_code::Limits;
 use hbot_core::{BotId, HbotError, ProjectId};
 use hbot_rpc::EventBus;
-use hbot_rpc::app::runtime::onebot::{OneBotAdapter, PLATFORM};
-use hbot_rpc::app::runtime::outbox_source::StorePendingOutbox;
+use hbot_rpc::test_support::runtime::onebot::{OneBotAdapter, PLATFORM};
+use hbot_rpc::test_support::runtime::outbox_source::StorePendingOutbox;
 use serde_json::{Value, json};
 use support::gateway::{
     Gateway, GatewayConfig, RETCODE_UNSUPPORTED_ACTION, at_segment, group_message, image_segment,

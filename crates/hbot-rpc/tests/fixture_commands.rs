@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use hbot_adapters::SystemClock;
 use hbot_core::{BotId, ConversationId, InboundId, OutboundId, ProjectId};
-use hbot_rpc::app::ids::UuidIds;
+use hbot_rpc::UuidIds;
 use hbot_rpc::{AppState, Command, Dispatcher, Response};
 use hbot_store::{Bot, Conversation, NewInbound, NewOutbound, OutboundTarget, Project};
 use serde_json::{Value, json};

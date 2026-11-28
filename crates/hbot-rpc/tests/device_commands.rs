@@ -17,8 +17,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hbot_core::{BotId, ProjectId, Timestamp};
-use hbot_rpc::app::ids::{ManualClock, UuidIds};
+use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{ApiError, Command, DeviceSettings, Event};
+use hbot_rpc::test_support::ManualClock;
 use hbot_rpc::{AppState, Dispatcher};
 use hbot_store::{Bot, Project};
 use serde_json::{Value, json};

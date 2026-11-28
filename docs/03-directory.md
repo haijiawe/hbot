@@ -67,7 +67,7 @@ hbot-cli / hbot-desktop        （宿主/二进制：装配与传输）
         hbot-core              （实体 + 端口 + 错误）
 ```
 
-精确的允许边只有一份：`xtask/src/deps.rs` 的 `ALLOWED`；`cargo xtask deps` 会拒绝任何不在表里的依赖。
+精确的允许边只有一份：`xtask/src/deps.rs` 的 `ALLOWED`；`cargo xtask deps` 会拒绝任何不在表里的依赖。自引用 dev-dependency（如 `hbot-rpc` 给自测打开 `test-support`）不是跨 crate 边，闸门会跳过；普通自依赖本来就会被 Cargo 拒绝。
 
 1. `hbot-core` 只依赖通用库（serde、thiserror、uuid 等），**不依赖 workspace 内其他 crate**。
 1.1 `hbot-contract` 只依赖 `hbot-core`：Command/Event DTO 与 TS 生成器不依赖任何实现 crate；`hbot-rpc` re-export 它，反向禁止。
@@ -141,8 +141,8 @@ hbot-adapters/src/
   platforms/        onebot/ qq/ local/
 
 hbot-rpc/src/
-  lib.rs dispatch.rs ws.rs webhook.rs
-  app/               应用层：AppState、命令处理与业务服务
+  lib.rs dispatch.rs ws.rs webhook.rs test_support.rs（仅 test-support feature）
+  app/               应用层：AppState、命令处理与业务服务；**app 模块本身 `pub(crate)`，根只导出 AppState/EventBus/UuidIds**
     handlers/        Command → 参数校验 → service 调用（不写业务规则）
     runtime/         bot 沙箱装配、消息与生命周期
     runtime/config/  `bots.json` 解析（mod/reader/declared/schema/warnings/tests）

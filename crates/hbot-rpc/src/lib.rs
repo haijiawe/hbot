@@ -13,12 +13,16 @@
 
 #![warn(missing_docs)]
 
-pub mod app;
+pub(crate) mod app;
 pub mod dispatch;
 pub use hbot_contract::{dto, ts};
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod test_support;
 pub mod webhook;
 pub mod ws;
 
+pub use app::ids::UuidIds;
 pub use app::{AppState, EventBus};
 pub use dispatch::Dispatcher;
 pub use dto::{

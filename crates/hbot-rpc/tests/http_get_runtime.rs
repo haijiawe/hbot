@@ -34,11 +34,11 @@ use std::time::Duration;
 use hbot_adapters::SystemClock;
 use hbot_code::{Limits, Sandbox, compile_project, manifest};
 use hbot_core::domain::SandboxMode;
+use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
-use hbot_rpc::app::AppState;
-use hbot_rpc::app::ids::UuidIds;
-use hbot_rpc::app::runtime::net::{AdaptersHttpTransport, http_config_with};
+use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{Command, Response};
+use hbot_rpc::test_support::runtime::net::{AdaptersHttpTransport, http_config_with};
 use serde_json::json;
 
 const BOT_UUID: &str = "22222222-2222-4222-8222-222222222222";

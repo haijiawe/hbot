@@ -126,6 +126,7 @@ impl FingerprintCache {
     }
 
     /// 项目根。
+    #[cfg(test)]
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -138,6 +139,7 @@ impl FingerprintCache {
     }
 
     /// 指纹最近一次实际变化的时刻（`None` = 自创建以来没变过）。
+    #[cfg(test)]
     pub fn changed_at(&self) -> Option<Instant> {
         self.lock().changed_at
     }
@@ -251,6 +253,7 @@ impl FingerprintCache {
 /// 一次性计算项目内容指纹（**每次调用都读全部内容**，只给测试与冷启动用）。
 ///
 /// 热路径请用 [`FingerprintCache`]：这个函数的成本是 O(文件数 × 文件大小)。
+#[cfg(test)]
 pub fn project_fingerprint(root: &Path) -> Result<String, HbotError> {
     let counter = AtomicU64::new(0);
     let files = source_files(root)?;

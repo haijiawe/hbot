@@ -82,6 +82,7 @@ impl AdaptersHttpTransport {
     /// 端到端测试必须打本机的 loopback server；这里仍然显式点名"这一个主机"，
     /// 不依赖生产构造的 `allow_private`，免得测试掩盖"点名名单"那条路走不通。
     #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_allowed_hosts(hosts: Vec<String>) -> Self {
         Self {
             allowed_hosts: hosts,

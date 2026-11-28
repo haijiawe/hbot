@@ -265,7 +265,7 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
     let state = hbot_rpc::AppState::open(
         &data_dir,
         Arc::new(hbot_adapters::SystemClock),
-        Arc::new(hbot_rpc::app::ids::UuidIds),
+        Arc::new(hbot_rpc::UuidIds),
     )
     .context("打开应用状态失败")?;
 

@@ -20,15 +20,15 @@ use async_trait::async_trait;
 use hbot_adapters::SystemClock;
 use hbot_bot::{AdapterSubscription, BotAdapter, ConversationRef, OutboundEnvelope, PlatformEvent};
 use hbot_core::{BotId, BotStatus, ConversationId, ConversationKind, HbotError, ProjectId};
+use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
-use hbot_rpc::app::AppState;
-use hbot_rpc::app::ids::UuidIds;
-use hbot_rpc::app::runtime::AdapterFactory;
-use hbot_rpc::app::runtime::config::BotConfig;
+use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{
     AdapterView, BotPersona, BotProfileView, BotRuntimeView, Command, Event, HostProcessView,
     Response,
 };
+use hbot_rpc::test_support::runtime::AdapterFactory;
+use hbot_rpc::test_support::runtime::config::BotConfig;
 use tokio::sync::mpsc;
 
 const BOT_UUID: &str = "22222222-2222-4222-8222-222222222222";
@@ -631,7 +631,7 @@ async fn stop_is_idempotent() {
             move || {
                 store
                     .get_bot_status(&bot)
-                    .map_err(hbot_rpc::app::store_failed)
+                    .map_err(hbot_rpc::test_support::store_failed)
             }
         })
         .await
@@ -909,12 +909,12 @@ async fn compile_error_before_start_is_reported_and_bot_is_not_running() {
 
 #[tokio::test]
 async fn wss_is_supported_by_the_onebot_adapter() {
-    let factory = hbot_rpc::app::runtime::onebot::OneBotAdapterFactory;
+    let factory = hbot_rpc::test_support::runtime::onebot::OneBotAdapterFactory;
     let bot = hbot_store::Bot {
         id: bot_id(),
         project_id: project_id(),
         name: "测试".to_owned(),
-        platform: hbot_rpc::app::runtime::onebot::PLATFORM.to_owned(),
+        platform: hbot_rpc::test_support::runtime::onebot::PLATFORM.to_owned(),
         config_json: "{}".to_owned(),
         enabled: true,
         created_at: 0,
@@ -1075,7 +1075,7 @@ async fn logs_tail_is_newest_limit_in_chronological_order() {
                         line: (*line).to_owned(),
                         at: 1_700_000_000_000 + index as i64,
                     })
-                    .map_err(hbot_rpc::app::store_failed)?;
+                    .map_err(hbot_rpc::test_support::store_failed)?;
             }
             Ok(())
         })

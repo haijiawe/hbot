@@ -8,7 +8,7 @@
 //!
 //! **不测**插桩本体（`hbot-code` 的 `__hbot_trace` / `dispatch_with_debug` 的真实实现，
 //! 由另一个并行单元负责）。所以这里没有编译 TypeScript、也没有真的跑 QuickJS：
-//! "isolate 停在断点上"用 [`hbot_rpc::app::debug::DebugRegistry::register_pause`] 直接
+//! "isolate 停在断点上"用 [`hbot_rpc::test_support::debug::DebugRegistry::register_pause`] 直接
 //! 模拟——它正是 sink 在真实插桩里做的第一件事。这样本文件在插桩未落地时也能全绿。
 //!
 //! 事件形状（`debug.paused` / `debug.resumed` 的 JSON）由 `tests/events.rs` 的契约测试
@@ -33,9 +33,9 @@ use hbot_bot::{
 };
 use hbot_core::debug::{Breakpoints, DebugAction, DebugSink, LoggedAt};
 use hbot_core::{BotId, HbotError, ProjectId, Timestamp};
-use hbot_rpc::app::bots::running_bot;
-use hbot_rpc::app::debug::{BotDebugSink, BreakpointTarget, PauseTicket};
-use hbot_rpc::app::ids::UuidIds;
+use hbot_rpc::UuidIds;
+use hbot_rpc::test_support::debug::{BotDebugSink, BreakpointTarget, PauseTicket};
+use hbot_rpc::test_support::running_bot;
 use hbot_rpc::{AppState, Command, DebugBreakpoint, Dispatcher, Event, Response, StepKind};
 use serde_json::{Value, json};
 
@@ -773,7 +773,7 @@ async fn an_over_long_log_template_is_invalid_and_changes_nothing() {
     harness.mark_running(bot_id, project_id);
 
     // 上限是 500 个字符，501 就是参数错误（-32002，与超长条件同一个码）。
-    let long = "a".repeat(hbot_rpc::app::handlers::debug::MAX_LOG_CHARS + 1);
+    let long = "a".repeat(hbot_rpc::test_support::MAX_LOG_CHARS + 1);
     let response = harness
         .call(set_logpoints(bot_id, "src/main.ts", &[(4, &long)]))
         .await;
@@ -788,7 +788,7 @@ async fn an_over_long_log_template_is_invalid_and_changes_nothing() {
 async fn the_log_template_limit_is_checked_before_the_bot_state() {
     // 与超长条件同一条顺序：参数不合法先报 -32002，不该被"bot 不存在"（-32001）掩盖。
     let harness = Harness::new("long-log-unknown-bot");
-    let long = "a".repeat(hbot_rpc::app::handlers::debug::MAX_LOG_CHARS + 1);
+    let long = "a".repeat(hbot_rpc::test_support::MAX_LOG_CHARS + 1);
     let response = harness
         .call(set_logpoints(bot(), "src/main.ts", &[(4, &long)]))
         .await;

@@ -22,12 +22,12 @@ use async_trait::async_trait;
 use hbot_adapters::SystemClock;
 use hbot_bot::{AdapterSubscription, BotAdapter, OutboundEnvelope, PlatformEvent};
 use hbot_core::{BotId, HbotError};
+use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
-use hbot_rpc::app::AppState;
-use hbot_rpc::app::ids::UuidIds;
-use hbot_rpc::app::runtime::AdapterFactory;
-use hbot_rpc::app::runtime::config::BotConfig;
+use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{Command, Response};
+use hbot_rpc::test_support::runtime::AdapterFactory;
+use hbot_rpc::test_support::runtime::config::BotConfig;
 use hbot_store::Bot;
 use tokio::sync::mpsc;
 

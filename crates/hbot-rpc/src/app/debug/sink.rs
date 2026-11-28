@@ -31,7 +31,6 @@
 //! 放在唯一的收尾点上才不会漏。
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use hbot_core::BotId;
 use hbot_core::debug::{DebugAction, DebugSink, LoggedAt, PausedAt};
@@ -143,9 +142,6 @@ impl std::fmt::Debug for BotDebugSink {
     }
 }
 
-/// 默认的暂停上限（与 [`crate::app::debug::PAUSE_TIMEOUT`] 同一个值，测试要能直接读）。
-pub const PAUSE_TIMEOUT: Duration = super::PAUSE_TIMEOUT;
-
 /// `hbot-core` 的作用域 → wire 形状（字段一一对应，冻结在 `dto/common.rs`）。
 fn scope_of(scope: &hbot_core::debug::DebugScope) -> DebugScope {
     DebugScope {
@@ -168,7 +164,7 @@ fn frame_of(frame: &hbot_core::debug::DebugFrame) -> StackFrame {
 mod tests {
     use std::collections::BTreeMap;
     use std::thread;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use hbot_core::debug::{DebugFrame, DebugScope as CoreScope, PausedAt};
     use serde_json::json;

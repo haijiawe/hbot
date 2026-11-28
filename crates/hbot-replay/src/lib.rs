@@ -26,7 +26,7 @@
 //! 2. 按 `(received_at, rowid)` 升序读该 bot 的历史入站，**含已处理**——已处理的行才是
 //!    "当时真的跑过"的历史证据；
 //! 3. 按 `outbound.reply_to = inbound.external_id` 取每条入站对应的历史出站。被动回复的
-//!    `reply_to` 就是入站 `external_id`（`hbot_rpc::app::runtime::sandbox_handler` 的
+//!    `reply_to` 就是入站 `external_id`（`crates/hbot-rpc/src/app/runtime/sandbox_handler/` 的
 //!    `passive_reply_id`），这是库里唯一可靠的"这条回复来自哪条消息"的外键；用时间窗口
 //!    做不到（同一毫秒可能多条入站，`ctx.sleep` 也能跨事件延迟回复）；
 //! 4. 用**与生产同一条路径**在新 isolate 里重跑：`manifest::load` → `compile_project_with_entry`

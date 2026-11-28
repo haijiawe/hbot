@@ -49,7 +49,7 @@ pub mod services;
 pub mod state;
 pub mod studio_state;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
 use std::path::{Path, PathBuf};
@@ -274,7 +274,7 @@ impl AppState {
 
     /// 换掉适配器工厂。
     ///
-    /// 生产装配不调用它（缺省就是 [`runtime::PlatformRouter`]，按平台选 OneBot / QQ 官方）；
+    /// 生产装配不调用它（缺省就是 `runtime::PlatformRouter`，按平台选 OneBot / QQ 官方）；
     /// 测试用它注入假适配器，从而在不连真 socket
     /// 的前提下跑通 store → 队列 → 沙箱 → outbox 的**同一条**链路。
     pub fn with_adapter_factory(mut self, factory: Arc<dyn runtime::AdapterFactory>) -> Self {
@@ -432,9 +432,9 @@ impl AppState {
         &self.agent
     }
 
-    /// 调试登记表（断点 + 暂停中的等待者，见 [`debug::DebugRegistry`]）。
+    /// 调试登记表（断点 + 暂停中的等待者，见 `debug::DebugRegistry`）。
     ///
-    /// 返回 `Arc` 而不是 `&`：它现在是进程级单例（[`debug::registry`] 里有原因说明——
+    /// 返回 `Arc` 而不是 `&`：它现在是进程级单例（`debug::registry` 里有原因说明——
     /// `SandboxHandlerConfig` 那条装配缝由别的单元持有，本单元塞不进字段）。
     /// 等那条缝能改之后，这里改成 `&Arc<debug::DebugRegistry>`（`AppState` 自己持有），
     /// 调用方一行都不用动。
@@ -444,7 +444,7 @@ impl AppState {
 
     /// 设备能力登记表（宿主设置 + live 会话 + 闸门 + 到期结算）。
     ///
-    /// 设备闸门的消费方（`runtime::sandbox_handler`）用 [`device::DeviceRegistry::gate`] 拿
+    /// 设备闸门的消费方（`runtime::sandbox_handler`）用 `device::DeviceRegistry::gate` 拿
     /// `Arc<dyn DeviceGate>` 注入沙箱 —— 它持 `Weak`，不会延长登记表的寿命。
     pub fn device(&self) -> &Arc<device::DeviceRegistry> {
         &self.device

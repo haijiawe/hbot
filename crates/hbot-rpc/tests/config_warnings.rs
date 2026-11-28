@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hbot_core::BotId;
-use hbot_rpc::app::agent::config::{ENV_ALLOW_SHELL, ProviderConfig, SandboxConfig};
-use hbot_rpc::app::runtime::config::read_bot_config;
+use hbot_rpc::test_support::agent::config::{ENV_ALLOW_SHELL, ProviderConfig, SandboxConfig};
+use hbot_rpc::test_support::runtime::config::read_bot_config;
 
 /// 固定的 bot id（与 `tests/support/mod.rs` 的 `BOT_UUID` 同一个值）。
 const BOT_UUID: &str = "22222222-2222-4222-8222-222222222222";

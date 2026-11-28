@@ -24,10 +24,11 @@
 | `crates/hbot-contract/src/dto/` | 契约真源：命令、事件、按域拆开的公共类型；本 crate re-export |
 | `src/dispatch.rs` | 唯一入口：鉴权后的命令分发与错误映射 |
 | `src/ws.rs` | 后台模式：auth、限流、背压、`event_sink` |
-| `src/app/mod.rs` | `AppState::open`：数据目录、`Store`、`EventBus`、bot 注册表、shutdown |
+| `src/app/mod.rs` | `AppState::open`：数据目录、`Store`、`EventBus`、bot 注册表、shutdown。**`app` 模块本身 `pub(crate)`**；根只 re-export `AppState` / `EventBus` / `UuidIds` |
+| `src/test_support.rs` | **只在 `test-support` feature 下存在**的测试入口：显式放行 `runtime` / `agent::config` / `debug` / `ids` / `bots::running_bot` 与临时目录夹具；生产依赖拿不到 |
 | `src/app/handlers/` | 每组命令一个文件：`bots` / `files` / `agent` / `debug` / `device` / `replay` / `system` |
-| `src/app/agent/` | Agent 装配：公开面只有 `AppState` 的只读查询（如 `agent_is_busy`）与 `config.rs`（`FileConfig` 加载门面；`config/provider.rs` provider 环境变量与 `agent.json` 合并/校验、`config/sandbox.rs` 沙箱档/命令白名单/RT-05 解释器判据、`config/retention.rs` 会话保留）。`AgentManager` 以及 `approvals` / `edits` / `ledger` / `session` / `prompt` / `sink` / `turn` / `log` 都是 crate 私有：`log/format.rs`（参数/输出/失败行格式与截断）、`log/sink.rs`（`RunLogSink` 与 `Store`/测试用 `Null` 落点；脱敏直接调用 `hbot-core::redact`，不对外 re-export）；`session/` 拆成 `mod.rs`（状态）/ `writer.rs`（异步落盘）/ `registry.rs`（进程级表）/ `tests.rs` |
-| `src/app/runtime/sandbox_handler.rs` | 最大的一处：把消息 / 定时器 / 作业 / 等待恢复派发进 isolate，并回收回复与日志 |
+| `src/app/agent/` | Agent 装配：生产公开面只有 `AppState` 的只读查询（如 `agent_is_busy`）；`AgentManager` 以及 `approvals` / `edits` / `ledger` / `session` / `prompt` / `sink` / `turn` / `log` 都是 crate 私有，`config`（`FileConfig` 加载门面；provider 环境变量与 `agent.json` 合并/校验、沙箱档/命令白名单/RT-05 解释器判据、会话保留）只经 `test_support` 对测试放行；`log/format.rs`（参数/输出/失败行格式与截断）、`log/sink.rs`（`RunLogSink` 与 `Store`/测试用 `Null` 落点；脱敏直接调用 `hbot-core::redact`，不对外 re-export）；`session/` 拆成 `mod.rs`（状态）/ `writer.rs`（异步落盘）/ `registry.rs`（进程级表）/ `tests.rs` |
+| `src/app/runtime/sandbox_handler/` | 最大的一处：把消息 / 定时器 / 作业 / 等待恢复派发进 isolate，并回收回复与日志 |
 | `src/app/runtime/{send,state,ai,jobs,waits,sql,net}.rs` | 每个能力的宿主端口实现（相对路径 → 项目根内 → 落库 / 入队） |
 | `src/app/runtime/config/` | `bots.json` 解析：`mod.rs`（`BotConfig`/`DeclaredBot`）、`reader.rs`（启动严格读取）、`declared.rs`（列表展示）、`schema.rs`（serde）、`warnings.rs`（未知字段告警） |
 | `src/app/runtime/files/` | 文件后端：`mod.rs`（`ProjectFiles`/`FileStore`）、`quota.rs`（配额账本）、`paths.rs`（根内解析）、`lines.rs`（行范围读写） |
@@ -54,6 +55,7 @@
 ## 测试
 
 39 个 test target，是本仓最多的一处：`tests/*_capability.rs` 按能力分文件（`send` / `jobs` / `session` / `timer` / `state` / `crash`…），每个文件自带一套 TempDir + `AppState::open` + `Dispatcher` 夹具。
+测试不再直接摸 `hbot_rpc::app`：`AppState` / `UuidIds` 走根导出，内部类型走 `hbot_rpc::test_support`。该模块由 `test-support` feature 控制；本 crate 的 dev-dependency 自引用与 `hbot-parity` / `hbot-redteam` 的 dev feature 只在测试构建打开，生产 lib 看不到。
 端到端测试要断言"真的派发到了 isolate"，所以失败往往先表现为超时而不是断言失败；`wait_for` 的轮询上限要留够。
 
 ## 扩展点

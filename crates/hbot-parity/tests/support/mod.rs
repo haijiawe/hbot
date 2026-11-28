@@ -20,10 +20,10 @@ use hbot_bot::{
     OutboundEnvelope, OutboundRequest, PlatformEvent, Supervisor, SupervisorDeps,
 };
 use hbot_core::{BotId, ConversationKind, HbotError, ProjectId, SystemClock};
-use hbot_rpc::app::ids::UuidIds;
-use hbot_rpc::app::runtime::AdapterFactory;
-use hbot_rpc::app::runtime::config::BotConfig;
-use hbot_rpc::app::runtime::sandbox_handler::{
+use hbot_rpc::UuidIds;
+use hbot_rpc::test_support::runtime::AdapterFactory;
+use hbot_rpc::test_support::runtime::config::BotConfig;
+use hbot_rpc::test_support::runtime::sandbox_handler::{
     REPLY_CAPACITY, SandboxCapabilities, SandboxHandler, SandboxHandlerConfig,
 };
 use hbot_rpc::{Event, EventBus, LogLevel};

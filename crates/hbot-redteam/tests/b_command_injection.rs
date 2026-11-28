@@ -32,7 +32,7 @@ use hbot_agent::{CancellationToken, Tool, ToolCtx};
 use hbot_command::PlatformRunner;
 use hbot_core::{CommandDenied, CommandRunner, CommandSpec, CommandStatus, SandboxMode, SessionId};
 use hbot_redteam::{TempTree, parse_pid, wait_for_file, wait_gone};
-use hbot_rpc::app::agent::config::SandboxConfig;
+use hbot_rpc::test_support::agent::config::SandboxConfig;
 use hbot_workspace::Workspace;
 
 // ── helper（被 ignore，只有测试自己会按名字把它拉起来）────────────────────────

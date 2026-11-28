@@ -41,7 +41,7 @@ use std::time::Duration;
 use hbot_agent::provider::NullSink;
 use hbot_agent::{CancellationToken, ChatMessage, CompletionRequest, LlmProvider, Provider};
 use hbot_core::BotId;
-use hbot_core::bot_ai::{self, AiClient, AiError, AiRequest, AiText, AiUsage};
+use hbot_core::bot_ai::{AiClient, AiError, AiRequest, AiText, AiUsage};
 use hbot_core::redact::redact_text;
 
 use crate::app::agent::config::ProviderConfig;
@@ -345,17 +345,6 @@ impl AiClient for ProviderAiClient {
             })
         })
     }
-}
-
-/// 参数闸的一次性包装（给集成测试用：断言"坏参数由 `hbot-code` 挡下"）。
-///
-/// 生产路径不会调用它；放在这里是为了让测试不必重建 `hbot_core` 的那四条判据。
-// 不加 `#[must_use]`：`Result` 本身已经是 `#[must_use]`，再叠一层会被
-// `clippy::double_must_use` 判红（本仓 clippy 开 `-D warnings`）。
-pub fn validate_request(request: &AiRequest) -> Result<(), AiError> {
-    bot_ai::validate_prompt(&request.prompt)?;
-    bot_ai::validate_system(request.system.as_deref())?;
-    Ok(())
 }
 
 #[cfg(test)]

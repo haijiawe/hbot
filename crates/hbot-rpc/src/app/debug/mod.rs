@@ -45,6 +45,7 @@ use std::time::Duration;
 use hbot_core::debug::{Breakpoints, DebugAction};
 use hbot_core::{BotId, HbotError};
 
+#[cfg(any(test, feature = "test-support"))]
 pub use sink::BotDebugSink;
 
 /// sink 等 `debug_resume` / `debug_step` 的默认上限：5 分钟（§6.5.1 的"去泡杯咖啡"）。

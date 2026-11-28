@@ -4,6 +4,10 @@
 //! 没登记的边就是违规，不区分“看起来合理”。新增依赖必须同时改这里和
 //! `docs/03-directory.md` §4，让架构约束变成一次显式决定。
 //!
+//! 自引用（`from == to`）只可能来自 dev-dependency，用它给自己的 test 构建
+//! 打开 `test-support` feature；它不是跨 crate 的架构边，跳过（普通自依赖
+//! 本来就会被 Cargo 的循环检查拒绝）。
+//!
 //! 为什么不按“禁止反向边”写：反向边只覆盖已知的坏方向，新 crate 一加进来
 //! 就成了默认放行。白名单反过来——默认拒绝。
 
@@ -142,9 +146,15 @@ struct Edge {
     manifest: PathBuf,
 }
 
+/// 自引用 dev-dependency 只是测试 feature 开关，不是跨 crate 的架构边。
+fn cross_crate(edge: &Edge) -> bool {
+    edge.from != edge.to
+}
+
 pub fn run() -> Result<()> {
     let root = super::workspace_root();
     let edges = collect(&root).context("读取 crate 依赖失败")?;
+    let edges: Vec<Edge> = edges.into_iter().filter(cross_crate).collect();
 
     let allow: BTreeMap<&str, &[&str]> = ALLOWED.iter().copied().collect();
     let mut violations = Vec::new();
@@ -297,6 +307,23 @@ default = []
             internal_deps(text),
             vec!["hbot-core".to_string(), "hbot-workspace".to_string()]
         );
+    }
+
+    #[test]
+    fn self_dev_dependency_is_not_a_cross_crate_edge() {
+        let edge = Edge {
+            from: "hbot-rpc".to_string(),
+            to: "hbot-rpc".to_string(),
+            manifest: PathBuf::from("crates/hbot-rpc/Cargo.toml"),
+        };
+        assert!(!cross_crate(&edge));
+
+        let edge = Edge {
+            from: "hbot-rpc".to_string(),
+            to: "hbot-core".to_string(),
+            manifest: PathBuf::from("crates/hbot-rpc/Cargo.toml"),
+        };
+        assert!(cross_crate(&edge));
     }
 
     #[test]

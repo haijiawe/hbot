@@ -17,7 +17,7 @@ hbot-bot = { path = "../hbot-bot" }
 hbot-agent = { path = "../hbot-agent" }
 hbot-workspace = { path = "../hbot-workspace" }
 hbot-adapters = { path = "../hbot-adapters" }
-hbot-rpc = { path = "../hbot-rpc" }
+hbot-rpc = { path = "../hbot-rpc", features = ["test-support"] }
 async-trait.workspace = true
 serde_json.workspace = true
 # `net`：`tests/support/gateway.rs` 要自己 bind 一个 `TcpListener`（workspace 的

@@ -6,6 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# 只给本 crate 与跨 crate 集成测试用：打开后额外导出 `hbot_rpc::test_support`。
+# 生产构建不会打开（由本 crate 的 dev-dependencies 自引用打开）。
+test-support = []
+
 [dependencies]
 hbot-core = { path = "../hbot-core" }
 hbot-contract = { workspace = true }
@@ -35,6 +40,8 @@ tracing.workspace = true
 sysinfo.workspace = true
 
 [dev-dependencies]
+# 自引用：只让 test 构建打开 `test-support`，生产 lib 仍看不到测试面。
+hbot-rpc = { path = ".", features = ["test-support"] }
 futures-util.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }

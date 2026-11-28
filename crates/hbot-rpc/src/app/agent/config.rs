@@ -32,9 +32,7 @@ pub use provider::{
     ENV_API_KEY, ENV_BASE_URL, ENV_MAX_STEPS, ENV_MODEL, ENV_PROVIDER, ProviderConfig,
 };
 pub use retention::SessionRetentionConfig;
-pub use sandbox::{
-    ENV_ALLOW_SHELL, ENV_ALLOWED_PROGRAMS, ENV_PLUGIN_NODE, ENV_SANDBOX, SandboxConfig,
-};
+pub use sandbox::{ENV_ALLOW_SHELL, ENV_ALLOWED_PROGRAMS, ENV_SANDBOX, SandboxConfig};
 pub(crate) use sandbox::{allow_shell, is_interpreter_program, parse_sandbox_mode};
 
 /// `<data_dir>` 下的配置文件名。

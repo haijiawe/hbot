@@ -29,9 +29,9 @@ use std::time::{Duration, Instant};
 
 use hbot_adapters::SystemClock;
 use hbot_core::{BotId, WEBHOOK_SECRET_HEADER};
+use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
-use hbot_rpc::app::AppState;
-use hbot_rpc::app::ids::UuidIds;
+use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{Command, Response};
 use hbot_rpc::webhook::{WebhookConfig, WebhookServer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

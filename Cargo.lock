@@ -2085,6 +2085,7 @@ dependencies = [
  "hbot-core",
  "hbot-device",
  "hbot-replay",
+ "hbot-rpc",
  "hbot-store",
  "hbot-workspace",
  "reqwest 0.12.28",

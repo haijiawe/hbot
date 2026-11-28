@@ -5,7 +5,7 @@
 //! 的结果写进 run log —— 否则 IDE 里"试跑"这个按钮只能是灰的。
 //!
 //! 这里**没有** fake 适配器、也**没有** mock：走的是生产路径
-//! （[`hbot_rpc::app::runtime::PlatformRouter`] → [`LocalAdapter`](hbot_rpc::app::runtime::local)
+//! （[`hbot_rpc::test_support::runtime::PlatformRouter`] → [`LocalAdapter`](hbot_rpc::test_support::runtime::local)
 //! → 真 `SandboxHandler`（QuickJS 编译 + 执行 `src/main.ts`）→ outbox → 适配器 `send`）。
 //! 唯一"假"的东西是项目目录：每个用例在自己的临时目录里造一个真项目。
 //!
@@ -26,9 +26,9 @@ use std::time::{Duration, Instant};
 
 use hbot_adapters::SystemClock;
 use hbot_core::{BotId, ConversationId};
+use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
-use hbot_rpc::app::AppState;
-use hbot_rpc::app::ids::UuidIds;
+use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{Command, Response};
 
 const BOT_UUID: &str = "22222222-2222-4222-8222-222222222222";

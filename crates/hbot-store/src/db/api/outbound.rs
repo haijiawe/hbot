@@ -96,7 +96,7 @@ impl Store {
     /// **为什么按 `reply_to` 而不是时间窗口**：一条出站行只靠时间无法可靠归属到某条入站 ——
     /// 同一毫秒可能有多条入站、handler 也可能跨事件延迟回复（`ctx.sleep`）。而被动回复的
     /// `outbound.reply_to` 就是入站行的 `external_id`（见
-    /// `hbot_rpc::app::runtime::sandbox_handler` 的 `passive_reply_id`），这是库里唯一可靠的
+    /// `crates/hbot-rpc/src/app/runtime/sandbox_handler/` 的 `passive_reply_id`），这是库里唯一可靠的
     /// "这条回复来自哪条消息"的外键。
     ///
     /// `reply_to` 为空时直接返回空表（`IN ()` 是 SQL 语法错）。

@@ -29,11 +29,11 @@ use hbot_adapters::SystemClock;
 use hbot_adapters::qq::QqConfig;
 use hbot_bot::{BotAdapter, ConversationRef, OutboundEnvelope};
 use hbot_core::{BotId, ConversationId, ConversationKind, HbotError, OutboundId, ProjectId};
-use hbot_rpc::app::AppState;
-use hbot_rpc::app::ids::UuidIds;
-use hbot_rpc::app::runtime::config::{BotConfig, read_bot_config};
-use hbot_rpc::app::runtime::qq::{self, PassiveReply, QqAdapter};
-use hbot_rpc::app::runtime::{AdapterFactory, onebot};
+use hbot_rpc::AppState;
+use hbot_rpc::UuidIds;
+use hbot_rpc::test_support::runtime::config::{BotConfig, read_bot_config};
+use hbot_rpc::test_support::runtime::qq::{self, PassiveReply, QqAdapter};
+use hbot_rpc::test_support::runtime::{AdapterFactory, onebot};
 
 const BOT_UUID: &str = "22222222-2222-4222-8222-222222222222";
 const PROJECT_UUID: &str = "11111111-1111-4111-8111-111111111111";

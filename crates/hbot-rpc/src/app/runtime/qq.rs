@@ -184,6 +184,7 @@ impl QqAdapter {
     /// 有了它，"`reply_to` 有没有作为 `msg_id` 传下去"与"`reply_to` 为 `None` 时是不是
     /// 返回 `Err`"都能在**不连真网络**的前提下验（`tests/qq_runtime.rs`）。
     #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_reply_port(
         config: QqConfig,
         reply: Arc<dyn PassiveReply>,

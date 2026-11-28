@@ -84,7 +84,8 @@ impl ManifestCapabilityGate {
         Self { root: root.into() }
     }
 
-    /// 这个闸读的是哪个项目根的清单。
+    /// 这个闸读的是哪个项目根的清单（只给同文件单测断言装配）。
+    #[cfg(test)]
     pub fn root(&self) -> &Path {
         &self.root
     }

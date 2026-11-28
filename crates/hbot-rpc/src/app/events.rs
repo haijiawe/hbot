@@ -12,8 +12,6 @@
 //!   并继续，对关键事件则断开重连（`docs/02-architecture.md` §9.2）。
 //! * 广播容量固定：不因为某个订阅者慢就把内存吃光。
 
-use std::sync::Arc;
-
 use hbot_core::EventSink;
 use tokio::sync::broadcast;
 
@@ -71,9 +69,6 @@ impl EventSink<Event> for EventBus {
         let _ = self.sender.send(event);
     }
 }
-
-/// 共享句柄别名：`AppState` 与各命令都按这个类型持有总线。
-pub type SharedBus = Arc<EventBus>;
 
 #[cfg(test)]
 mod tests {

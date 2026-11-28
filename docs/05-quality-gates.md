@@ -149,7 +149,7 @@ pnpm -C apps/web build           # 产物能构建
 
 | 检查 | 状态 | 证据 |
 |---|---|---|
-| Windows 全量 `fmt`/`clippy`/`test --workspace` | ✅ 本地实跑通过 | `124 suites / 2213 passed / 0 failed / 16 ignored`（`rustc 1.100.0`，2026-11-28） |
+| Windows 全量 `fmt`/`clippy`/`test --workspace` | ✅ 本地实跑通过 | `124 suites / 2215 passed / 0 failed / 16 ignored`（`rustc 1.100.0`，2026-11-29） |
 | `apps/web` 的 `check`/`test` | ✅ 本地实跑通过 | `82 文件 / 958 用例`（2026-11-28） |
 | `xtask deps` / `gen --check` | ✅ 本地实跑通过 | `0 violation(s)`、生成物一致 |
 | CI `gates` / `web` / `bundle (ubuntu)` / `bundle (windows, nsis)` | ✅ runner 上通过 | run `44730056833` / `44735231807` / `44738414777` / `44747851031` / `44756454957` / `44771911890`(attempt 2) 六次的四个 job 都 success |

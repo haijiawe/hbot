@@ -1,6 +1,7 @@
 //! 命令测试用的夹具：临时 data 目录 + 装配好的 [`AppState`]。
 //!
-//! 只在测试里编译。刻意不引 `tempfile`：一个临时目录几行就能建，少一个 dev 依赖。
+//! 只在 `cfg(test)` 或 `test-support` feature 下编译。刻意不引 `tempfile`：一个临时
+//! 目录几行就能建，少一个 dev 依赖。
 
 use std::path::PathBuf;
 use std::sync::Arc;

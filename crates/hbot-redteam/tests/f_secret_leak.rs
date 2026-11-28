@@ -16,8 +16,8 @@ use hbot_agent::{SandboxMode, ToolCallRequest};
 use hbot_core::redact::{REDACTED, is_secret_key, redact_json, redact_text};
 use hbot_core::{BotId, CommandSpec};
 use hbot_redteam::{TempTree, error_chain};
-use hbot_rpc::app::agent::config::ProviderConfig;
-use hbot_rpc::app::runtime::config::{bots_file, read_bot_config};
+use hbot_rpc::test_support::agent::config::ProviderConfig;
+use hbot_rpc::test_support::runtime::config::{bots_file, read_bot_config};
 
 /// 测试专用假密钥。**任何**输出里出现这个串就是泄漏。
 const SECRET: &str = "sk-test-DEADBEEF";

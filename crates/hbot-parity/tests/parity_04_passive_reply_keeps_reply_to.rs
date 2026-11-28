@@ -20,7 +20,7 @@ use hbot_bot::{ConversationRef, PendingOutboxSource};
 use hbot_code::Limits;
 use hbot_core::{BotId, ConversationKind, HbotError, ProjectId};
 use hbot_rpc::EventBus;
-use hbot_rpc::app::runtime::outbox_source::StorePendingOutbox;
+use hbot_rpc::test_support::runtime::outbox_source::StorePendingOutbox;
 use support::{
     DEADLINE, FakeAdapter, ReplyRelay, TempDir, blocking, bot_spec, group_event, logs_of,
     open_store, reopen_store, sandbox_executor, seed_project, wait_until, wait_until_async,

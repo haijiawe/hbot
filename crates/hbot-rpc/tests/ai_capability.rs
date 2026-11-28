@@ -39,9 +39,9 @@ use std::time::Duration;
 
 use hbot_adapters::SystemClock;
 use hbot_core::{BotId, ConversationId};
+use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
-use hbot_rpc::app::AppState;
-use hbot_rpc::app::ids::UuidIds;
+use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{Command, Response};
 
 const BOT_UUID: &str = "55555555-5555-4555-8555-555555555555";

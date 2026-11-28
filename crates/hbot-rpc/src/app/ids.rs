@@ -8,9 +8,12 @@
 //! 方法返回具体 newtype**，泛型收窄一次，`BotId` 塞进 `ProjectId` 就会重新变成可能。
 
 use hbot_core::{
-    ApprovalId, BotId, Clock, ConversationId, EditId, IdGenerator, InboundId, JobId, MessageId,
-    OutboundId, ProjectId, SearchId, SessionId, Timestamp, WaitId,
+    ApprovalId, BotId, ConversationId, EditId, IdGenerator, InboundId, JobId, MessageId,
+    OutboundId, ProjectId, SearchId, SessionId, WaitId,
 };
+
+#[cfg(any(test, feature = "test-support"))]
+use hbot_core::{Clock, Timestamp};
 
 /// UUID v4 生成器。
 #[derive(Debug, Clone, Copy, Default)]
@@ -70,11 +73,13 @@ impl IdGenerator for UuidIds {
 ///
 /// 生产用 `hbot_adapters::SystemClock`；这个是给命令测试用的——否则
 /// "超时"和"顺序"类断言只能靠 sleep。
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug)]
 pub struct ManualClock {
     now: std::sync::Mutex<Timestamp>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl ManualClock {
     /// 从 `now` 开始。
     pub fn new(now: Timestamp) -> Self {
@@ -101,6 +106,7 @@ impl ManualClock {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl Clock for ManualClock {
     fn now(&self) -> Timestamp {
         *self

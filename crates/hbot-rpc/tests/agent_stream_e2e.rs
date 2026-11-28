@@ -24,9 +24,9 @@ use std::time::Duration;
 
 use hbot_adapters::SystemClock;
 use hbot_core::{ApprovalDecision, SessionId};
+use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
-use hbot_rpc::app::AppState;
-use hbot_rpc::app::ids::UuidIds;
+use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{AgentTurnState, Command, Event, Response};
 use serde_json::json;
 use tokio::time::{Instant, sleep, timeout_at};

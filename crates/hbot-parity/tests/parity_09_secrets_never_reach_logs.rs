@@ -25,8 +25,8 @@ use hbot_bot::ConversationRef;
 use hbot_code::Limits;
 use hbot_core::{BotId, ConversationKind, ProjectId};
 use hbot_rpc::EventBus;
-use hbot_rpc::app::agent::config::{ENV_API_KEY, ENV_BASE_URL, ENV_MODEL, ProviderConfig};
-use hbot_rpc::app::runtime::config::{BotConfig, read_bot_config};
+use hbot_rpc::test_support::agent::config::{ENV_API_KEY, ENV_BASE_URL, ENV_MODEL, ProviderConfig};
+use hbot_rpc::test_support::runtime::config::{BotConfig, read_bot_config};
 use hbot_store::Bot;
 use support::{
     DEADLINE, FakeAdapter, FakeFactory, LogCapture, ReplyRelay, TempDir, blocking, bot_spec,
@@ -107,7 +107,8 @@ async fn case() {
         enabled: true,
         created_at: 1_700_000_000_000,
     };
-    hbot_rpc::app::runtime::AdapterFactory::create(&factory, &bot_row, &config).expect("建适配器");
+    hbot_rpc::test_support::runtime::AdapterFactory::create(&factory, &bot_row, &config)
+        .expect("建适配器");
     assert_eq!(
         factory.seen_access_token().as_deref(),
         Some(SECRET),

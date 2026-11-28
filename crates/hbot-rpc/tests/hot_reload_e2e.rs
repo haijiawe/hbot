@@ -53,12 +53,14 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use hbot_adapters::SystemClock;
 use hbot_core::{BotId, ConversationId};
+use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
-use hbot_rpc::app::AppState;
-use hbot_rpc::app::ids::UuidIds;
-use hbot_rpc::app::runtime::fingerprint_cache::{DEFAULT_CONTENT_FLOOR, DEFAULT_METADATA_TTL};
-use hbot_rpc::app::runtime::sandbox_handler::HOT_RELOAD_DEBOUNCE;
+use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{Command, Response};
+use hbot_rpc::test_support::runtime::fingerprint_cache::{
+    DEFAULT_CONTENT_FLOOR, DEFAULT_METADATA_TTL,
+};
+use hbot_rpc::test_support::runtime::sandbox_handler::HOT_RELOAD_DEBOUNCE;
 
 /// 本文件专用的 bot uuid（与 `local_runtime.rs` 的 `2222…` 区分开，便于看日志归属）。
 const BOT_UUID: &str = "44444444-4444-4444-8444-444444444444";

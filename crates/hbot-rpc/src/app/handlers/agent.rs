@@ -357,9 +357,8 @@ pub async fn handle(state: &AppState, command: Command) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::agent::{
-        AgentManager, MISSING_CONFIG_MESSAGE, ProviderConfig, ProviderFactory,
-    };
+    use crate::app::agent::config::MISSING_CONFIG_MESSAGE;
+    use crate::app::agent::{AgentManager, ProviderConfig, ProviderFactory};
     use crate::app::test_support::async_temp_state_with_project;
     use hbot_agent::{
         Completion, CompletionRequest, FinishReason, Provider, StreamSink, ToolCallRequest,

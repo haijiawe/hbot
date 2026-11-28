@@ -52,14 +52,12 @@ mod sink;
 mod turn;
 
 pub(crate) use approvals::ApprovalInbox;
-pub use config::{
-    CONFIG_FILE, MISSING_CONFIG_MESSAGE, ProviderConfig, SandboxConfig, SessionRetentionConfig,
-};
+pub use config::{ProviderConfig, SandboxConfig};
 pub(crate) use edits::EditRegistry;
 #[cfg(test)]
 pub(crate) use log::NullRunLogSink;
 pub(crate) use log::{RunLogSink, StoreRunLogSink};
-pub use manager::{ProviderFactory, TracingAudit, default_provider_factory};
+pub use manager::{ProviderFactory, default_provider_factory};
 pub(crate) use prompt::read_project_rules;
 #[cfg(test)]
 pub(crate) use prompt::{MAX_PROJECT_RULES_CHARS, PROJECT_RULES_FILE};
