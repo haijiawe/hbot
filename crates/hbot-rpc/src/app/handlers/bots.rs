@@ -24,7 +24,7 @@
 //! * 启动成功：库里 `bots.status = running`，并推 [`Event::BotStatus`]。
 //! * 启动失败：库里 `bots.status = error`，推 `BotStatus::Stopped` + `error` 文本
 //!   （wire DTO 的 `BotStatus` 只有 5 个状态、没有 `Error`，见
-//!   `crates/hbot-rpc/src/dto/event.rs`；`error` 字段就是给这个场景留的）。
+//!   `crates/hbot-contract/src/dto/event.rs`；`error` 字段就是给这个场景留的）。
 //! * 停止：幂等，总是返回 ok，库里 `stopped`，推 `BotStatus::Stopped`。
 
 use std::path::Path;

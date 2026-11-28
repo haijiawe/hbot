@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::Result;
-use crate::ids::OutboundId;
+use crate::ids::{BotId, OutboundId};
 use crate::mappers::{OUTBOUND_COLUMNS, row_to_outbound};
 use crate::models::{
     NewOutbound, OUTBOUND_KIND_ATTACHMENT, OUTBOUND_KIND_TEXT, OUTBOUND_STATE_FAILED,
@@ -152,4 +152,42 @@ pub(crate) fn count_pending(conn: &Connection) -> Result<u32> {
         |row| row.get(0),
     )?;
     Ok(u32::try_from(count).unwrap_or(u32::MAX))
+}
+
+/// 回放：取某个 bot 里 `reply_to` 落在给定集合中的历史出站，按 `(created_at, rowid)` 升序。
+///
+/// `reply_to` 为空时直接返回空表（`IN ()` 是 SQL 语法错）。
+pub(crate) fn list_by_reply_to(
+    conn: &Connection,
+    bot_id: &BotId,
+    reply_to: &[String],
+) -> Result<Vec<OutboundRow>> {
+    if reply_to.is_empty() {
+        return Ok(Vec::new());
+    }
+    // 占位符按集合大小动态生成（没开 rusqlite 的 `rarray` 特性，不能用
+    // `?1 IN rarray(...)`）。`?1` 固定是 bot_id，所以 reply_to 从 `?2` 起。
+    let placeholders = (0..reply_to.len())
+        .map(|index| format!("?{}", index + 2))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "SELECT {OUTBOUND_COLUMNS} FROM outbound
+         WHERE bot_id = ?1 AND reply_to IN ({placeholders})
+         ORDER BY created_at, rowid"
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let mut values = Vec::with_capacity(reply_to.len() + 1);
+    values.push(rusqlite::types::Value::Text(bot_id.to_string()));
+    values.extend(
+        reply_to
+            .iter()
+            .map(|text| rusqlite::types::Value::Text(text.clone())),
+    );
+    let rows = statement.query_map(rusqlite::params_from_iter(values), row_to_outbound)?;
+    let mut messages = Vec::new();
+    for row in rows {
+        messages.push(row?);
+    }
+    Ok(messages)
 }

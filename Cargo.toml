@@ -11,6 +11,7 @@ license = "PolyForm-Noncommercial-1.0.0"
 [workspace.dependencies]
 # 内部 crate：统一在这里写一次 path + version，子 crate 用 { workspace = true }。
 hbot-core = { path = "crates/hbot-core", version = "0.1.0" }
+hbot-contract = { path = "crates/hbot-contract", version = "0.1.0" }
 hbot-store = { path = "crates/hbot-store", version = "0.1.0" }
 hbot-code = { path = "crates/hbot-code", version = "0.1.0" }
 hbot-bot = { path = "crates/hbot-bot", version = "0.1.0" }

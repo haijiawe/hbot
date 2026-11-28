@@ -10,7 +10,7 @@
 //!   的调用约定）。搜索与整项目编译尤其要这样——它们是这条链路上最慢的两件事。
 //! * **错误只从 [`super::failed`] 出去**：`HbotError` → `ApiError` 的映射只在一处，
 //!   这样 `-32001/-32002/-32003` 的语义不会在命令层被改写成别的码。
-//! * **返回形状只按 `crate::dto` 的表**（`crates/hbot-rpc/src/dto/mod.rs` 顶部）：
+//! * **返回形状只按 `crate::dto` 的表**（`crates/hbot-contract/src/dto/mod.rs` 顶部）：
 //!   一次性快照类命令返回 `data`，流式结果走事件；不要给同一条信息造两条通道。
 
 use std::path::{Path, PathBuf};

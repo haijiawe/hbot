@@ -71,11 +71,13 @@ impl ApprovalInbox {
     }
 
     /// 正在等待答复的条数（诊断/测试用）。
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         lock(&self.entries).len()
     }
 
     /// 是否没有等待中的审批。
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

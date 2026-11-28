@@ -3,7 +3,7 @@
 /**
  * 一个 Diff 块。
  *
- * `index` 用于 [`super::Command::EditApply`] 的 `acceptHunks`；行号都是 1-based，
+ * `index` 用于 [`crate::dto::Command::EditApply`] 的 `acceptHunks`；行号都是 1-based，
  * 与 `docs/02-architecture.md` §5.3 的"逐块接受/拒绝"对应。
  */
 

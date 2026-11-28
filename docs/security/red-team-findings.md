@@ -372,13 +372,13 @@ cargo test -p hbot-redteam -- --ignored          # 只剩非安全的 b_helper�
   上一份实现（`hbot-rpc` 的 `contains` 判据）会把 `max_tokens` 判成密钥 —— 这是本轮的刻意分歧，见下。
 * **注意"递归"不等于"阉割"**：payload 只是把**命中的值**换成 `<redacted>`，键名、非敏感字段、数字、
   普通字符串全部原样保留；没有一处把整个 payload 打成 `<redacted>`（那样日志就没有排查价值了）。
-* **两份实现（应该合并）**：现在有**两份**脱敏实现 —— `crates/hbot-core/src/redact.rs`（本轮新增的通用版，
-  `Debug` / JSON 用）与 `crates/hbot-rpc/src/app/agent/log.rs`（原有的日志版，`describe_arguments` /
-  `redact_json` / `redact_text` 用）。**应该合并成一份（留 core 的），但 `crates/hbot-rpc/**` 不归本轮写域**，
-  所以没动它。已知差异（合并时以 core 版为准）：
-  ① rpc 版用 `contains` 判键名，会误抹 `max_tokens`；② rpc 版不认 `--token value` 分开写、也不认驼峰 `clientSecret`。
-  此外还有**第三份**临时实现：`crates/hbot-adapters/src/platforms/qq/normalize.rs` 的 `redact_auth_token`
-  （QQ 批自带，只抹 `auth_token=`），同样应合并过来。
+* **合并状态（2026-11-29）**：`hbot-rpc` 的 Agent 日志已改为直接调用 `hbot-core::redact`，
+  原来的 `crates/hbot-rpc/src/app/agent/log/redact.rs` 重复实现已删除；`log` 模块本身也收为
+  crate 私有，不再从 `hbot-rpc` 对外暴露任何脱敏/格式入口。`redact_json` 由
+  `hbot-core` 提供，日志与 `Debug` 共用同一套键名判据。历史差异（rpc 版用 `contains` 判键名，
+  会误抹 `max_tokens`；也不认 `--token value` 分开写与驼峰 `clientSecret`）已随合并消失。
+  另有一处轻量实现 `crates/hbot-adapters/src/platforms/qq/normalize.rs` 的 `sanitize_raw`
+  也已改走 `hbot_core::redact_value`（保留 32 位 openid，只按敏感键名脱敏），第三份实现删除。
 * **测试**（新增 11 条 + 红队 2 条转正）：
   * `crates/hbot-core/tests/debug_redaction.rs`：`debug_of_command_spec_never_prints_secrets`、
     `debug_of_inbound_redacts_authorization`、`ordinary_words_containing_key_are_not_redacted`、

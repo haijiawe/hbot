@@ -2,7 +2,7 @@
 
 > 日期：2026-11-26（第五批收口）。目的：BotDeck 每个页面上的字段，必须能指出 hbot 的哪条命令/事件/本地文件是来源；没有来源的写“缺”，不用假数据补位。
 >
-> 当前契约：`Command` 51 条、`Event` 点分事件、生成物 `apps/web/src/generated` 71 个文件；唯一真源 `crates/hbot-rpc/src/dto/`。改字段的顺序固定：`dto` → `cargo xtask gen` → `apps/web` 消费点。
+> 当前契约：`Command` 51 条、`Event` 点分事件、生成物 `apps/web/src/generated` 71 个文件；唯一真源 `crates/hbot-contract/src/dto/`。改字段的顺序固定：`dto` → `cargo xtask gen` → `apps/web` 消费点。
 
 ## 1. 启动台（hub）
 
@@ -113,6 +113,6 @@
 
 ## 10. 变更纪律
 
-- 新增字段：先改 `crates/hbot-rpc/src/dto/`，再 `cargo run -p xtask -- gen`，再改 `apps/web/src/lib/ipc*.ts` 与消费点；`docs/12` / 本表同步。
+- 新增字段：先改 `crates/hbot-contract/src/dto/`，再 `cargo run -p xtask -- gen`，再改 `apps/web/src/lib/ipc*.ts` 与消费点；`docs/12` / 本表同步。
 - 新增命令：`Command` 变体 + `as_str` + `dispatch` 路由 + 命令层 + `tests/commands.rs` 形状/数量 + 生成物。
 - 新增页面字段但没有后端来源时：先在本表写“缺”，再决定是否做读模型；不要先在 UI 里编。

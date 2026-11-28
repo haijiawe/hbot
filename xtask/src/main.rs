@@ -33,14 +33,14 @@ fn generate(check: bool) -> Result<()> {
     let dir = root.join("apps").join("web").join("src").join("generated");
 
     if check {
-        let count = hbot_rpc::ts::check_typescript(&dir)
+        let count = hbot_contract::ts::check_typescript(&dir)
             .context("生成的 TypeScript 契约与 Rust 契约不一致")?;
         println!("gen --check: {count} 个文件一致（{}）", dir.display());
         check_example_dts(&root)?;
         return Ok(());
     }
 
-    let count = hbot_rpc::ts::export_typescript(&dir)
+    let count = hbot_contract::ts::export_typescript(&dir)
         .with_context(|| format!("生成 TypeScript 契约到 {} 失败", dir.display()))?;
     println!("gen: 生成 {count} 个文件到 {}", dir.display());
     write_example_dts(&root)?;

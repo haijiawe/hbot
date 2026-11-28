@@ -66,7 +66,7 @@
 - Windows 后端已有绝对移动、按下/抬起、滚轮、单键按住/释放，见 `crates/hbot-device/src/windows.rs:480`、`:498`、`:513`、`:529`；截屏/窗口截图/输入入口在 `:709`、`:713`、`:721`。
 - Agent 侧 `operate_screen` 暴露 9 个 action，见 `crates/hbot-agent/src/tools/input.rs:114`。
 - bot 代码侧 `ctx.device` 暴露 14 个方法，键表在 `crates/hbot-code/src/runtime/device_api.rs:70`。
-- Agent 输入的目标进程/白名单/审计在 `crates/hbot-rpc/src/app/device/mod.rs:560`、`:568`、`:582`；会话后端在 `crates/hbot-rpc/src/app/device/agent_backend.rs:75`。
+- Agent 输入的目标进程/白名单/审计在 `crates/hbot-rpc/src/app/device/gate.rs` 的 `authorize` 与 `agent_auth.rs` 的 `authorize_tool` / `authorize_tool_impl`；会话后端在 `crates/hbot-rpc/src/app/device/agent_backend.rs` 的 `SessionScopedBackend`。
 
 ### 3.2 缺的（本设计要补）
 

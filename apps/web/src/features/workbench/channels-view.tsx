@@ -2,7 +2,7 @@
  * 渠道面：`bots.json` 里声明的平台入口（不含任何凭据）。
  *
  * 为什么读原文而不是新加命令：`bots.json` 是项目文件，`fs.read` 已经能读。
- * 但**判据必须与核心同口径**（`crates/hbot-rpc/src/app/runtime/config.rs` 的启动路径）：
+ * 但**判据必须与核心同口径**（`crates/hbot-rpc/src/app/runtime/config/` 的启动路径）：
  *
  * - 缺 `url` 的 onebot11、平台拼错、缺 `appId`/`clientSecret` 的 qq_official
  *   —— 核心报 -32002，这个 bot 根本起不来。面板原来只显示平台名并打对勾，是假绿灯。

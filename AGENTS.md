@@ -2,7 +2,7 @@
 
 给进入这个仓库的 Agent / 新人。**只写“在哪改、什么不能做、踩过什么坑”**，不重复 README 的产品介绍。
 
-当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地；执行面已改 A 路线：一个项目文件夹 = 一个 `<project>/.hbot/hbot.db` + 一个 `hbot serve` runtime 进程，桌面壳只做 `ProjectSupervisor`/UI/汇总，不持有业务库；BotDeck 单壳迁移 32 个任务闭环、0 按口径不适用（390×844 桌面小窗与浏览器预览均实测，桌面 `minWidth=390`）。当前基线：Rust **2183 条测试 / 119 个测试二进制**（全量 `cargo test --workspace --tests` 2183 passed / 15 ignored / 0 failed；豆包 Agent 的受限父令牌里，写隔离用例显式跳过或断言 fail-closed，不再产生假红）、web **79 文件 944 用例** / 其余闸门（fmt / clippy / deps / gen / build）全绿。Agent 前端回合生命周期、停止、工具卡历史、项目级只写 API key、会话落盘/恢复/删除与真实 Tauri UI 验收已收口；Windows 上 API key 会迁到 DPAPI 的 `agent.key`，会话 JSON 整体 DPAPI 密封（同日段见 HANDOFF）。** 最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
+当前阶段：**M0–M2 主体 + M3/M4/M5 绝大部分已落地，C6 设备能力窄版完成，M7 第 1–5.5 步（`kv`/`history`/`ai`/`onSchedule`（旧名 `onTimer`）/`jobs`/`session`/`sql`）、`C3.send`/`C3.notify`（含附件 `sendImage`/`sendFile`）、`C1.webhook`、`onStart`/`onStop` 与 `C3.file` 全部落地；执行面已改 A 路线：一个项目文件夹 = 一个 `<project>/.hbot/hbot.db` + 一个 `hbot serve` runtime 进程，桌面壳只做 `ProjectSupervisor`/UI/汇总，不持有业务库；BotDeck 单壳迁移 32 个任务闭环、0 按口径不适用（390×844 桌面小窗与浏览器预览均实测，桌面 `minWidth=390`）。当前基线：Rust **2213 条测试 / 124 个测试二进制**（全量 `cargo test --workspace --tests` 2213 passed / 16 ignored / 0 failed；豆包 Agent 的受限父令牌里，写隔离用例显式跳过或断言 fail-closed，不再产生假红）、web **82 文件 958 用例** / 其余闸门（fmt / clippy / deps / gen / build）全绿。Agent 前端回合生命周期、停止、工具卡历史、项目级只写 API key、会话落盘/恢复/删除与真实 Tauri UI 验收已收口；Windows 上 API key 会迁到 DPAPI 的 `agent.key`，会话 JSON 整体 DPAPI 密封（同日段见 HANDOFF）。** 最新位置与剩余清单见 [`docs/HANDOFF.md`](docs/HANDOFF.md)（它是快照；冲突以本文件与 `docs/04-implementation-plan.md` 为准）。
 
 ---
 
@@ -11,7 +11,7 @@
 1. **宿主不依赖 Node**：不把 Node 放进宿主、不加 `node_modules` 运行时依赖、不把 Agent 放回 V8。可选的外部 `node` 插件传输经 `CommandRunner` 启动用户环境里的 Node，必须是项目 `.hbot/agent.json` 的 `pluginNode`（或 `HBOT_PLUGIN_NODE`）显式授权；它不是 QuickJS 沙箱。Bot 代码默认仍是 QuickJS。
 2. **不做节点/流程引擎**：没有画布、没有触发器解释器、没有 `flows` 表。
 3. **只有一个 Agent 循环**：`crates/hbot-agent/src/loop.rs`；不要为子代理/工作流再写第二套骨架。
-4. **只有一份契约**：`crates/hbot-rpc/src/dto/`（`command.rs`/`event.rs`/`common.rs`）→ `ts-rs` 生成；不手写 TS DTO、不复制常量。
+4. **只有一份契约**：`crates/hbot-contract/src/dto/`（`command.rs`/`event.rs`/`common.rs`）→ `ts-rs` 生成；不手写 TS DTO、不复制常量。`hbot-rpc` 只 re-export，不另存一份。
 5. **先落库再处理**：入站消息先写 `inbound`，再入队；不允许“内存里先跑，失败再说”。
 6. **每会话串行**：同一 `(bot_id, conversation_id)` 不得并发执行；不同会话可并行。
 7. **审批按完整动作**：规则键 `(tool, 规范化参数/路径, sandbox_mode)`；禁止按大类放行。
@@ -48,6 +48,7 @@
 | 路径 | 放什么 | 不能放什么 | 说明书 |
 |---|---|---|---|
 | `crates/hbot-core` | 实体、端口 trait、错误、ID、能力判据 | 任何 IO、任何 workspace 依赖 | [README](crates/hbot-core/README.md) |
+| `crates/hbot-contract` | Command/Event DTO、TypeScript 契约生成 | 业务规则、任何实现 crate | [README](crates/hbot-contract/README.md) |
 | `crates/hbot-store` | SQLite、迁移、repository | 业务规则、Agent 逻辑 | [README](crates/hbot-store/README.md) |
 | `crates/hbot-agent` | 循环、上下文、工具、审批、provider | Bot 生命周期、UI DTO | [README](crates/hbot-agent/README.md) |
 | `crates/hbot-code` | manifest、SWC 编译、QuickJS、宿主 API | 平台协议、Agent 循环 | [README](crates/hbot-code/README.md) |
@@ -59,19 +60,17 @@
 | `crates/hbot-replay` | 历史重放与输出比对 | 自己开库、拉起 bot | [README](crates/hbot-replay/README.md) |
 | `crates/hbot-rpc` | Command/Event、dispatch、WS 服务、能力装配 | 业务实现 | [README](crates/hbot-rpc/README.md) |
 | `crates/hbot-cli` | `hbot` 二进制：serve / check / replay / fixture / token | 库逻辑 | [README](crates/hbot-cli/README.md) |
-| `crates/hbot-desktop` | Tauri 窗口、托盘、自启、事件泵 | 业务规则、命令分支 | [README](crates/hbot-desktop/README.md) |
+| `crates/hbot-desktop` | Tauri 宿主、项目进程管理、窗口、托盘、自启、事件泵 | 业务规则、业务命令分支 | [README](crates/hbot-desktop/README.md) |
 | `crates/hbot-bench` | 性能预算手测台 | 改实现或预算值 | [README](crates/hbot-bench/README.md) |
 | `crates/hbot-parity` | 跨 crate 行为回归（**只有 tests/**） | 任何实现 | [README](crates/hbot-parity/README.md) |
 | `crates/hbot-redteam` | 红队夹具（**只有 tests/** + 夹具库） | 任何实现 | [README](crates/hbot-redteam/README.md) |
 | `xtask` | 代码生成、依赖检查、基准（**在仓库根，不在 `crates/`**） | 运行时逻辑 | [README](xtask/README.md) |
 | `apps/web/src` | app / components / features / lib / stores / generated | 见各自的边界 | [README](apps/web/src/README.md) |
-| `apps/web/src/features/*` | 13 个功能面板（12 个 IDE 面板 + `workbench` 六面），一目录一份 README | 跨 feature 内部 import | 见各目录 README |
+| `apps/web/src/features/*` | 15 个 feature 目录（13 个 IDE/工作台面板 + `hub` / `studio`），一目录一份 README | 跨 feature 内部 import | 见各目录 README |
 | `apps/web/src/lib/layout.ts` | 布局唯一真源 | 组件写死宽度 | — |
 | `apps/web/src/lib/keybindings.ts` | 快捷键唯一真源 | 组件自己绑快捷键 | — |
 | `apps/web/src/stores` | workspace / agent / run 三个主 store（另有 debug/device/search/tryrun） | store 之间直接 setter | — |
 | `apps/web/src/generated` | Rust 生成的 TS | **手改** | — |
-| `tests/integration` | 真 SQLite + mock 平台 | 真实账号 | — |
-| `tests/parity` | 旧项目行为场景 | 逐条搬旧测试 | — |
 | `docs/` | 设计、ADR、体检、计划、spike | 运行日志、临时文件 | [README](docs/README.md)（入口是 [HANDOFF](docs/HANDOFF.md)） |
 
 ---
@@ -88,7 +87,7 @@ pnpm -C apps/web test
 ```
 
 - `check.sh` **没有 `--full`**：集成/桌面 E2E/打包各自是 `scripts/verify-*.ps1` 与 `scripts/build-desktop.mjs`，不进本地闸门（Linux 干净机缺 webkit2gtk 会红）。`check.sh` 的 `test` 只跑 `--workspace`，CI 跑 `--all-targets`。
-- `apps/web` 的 `check` = `tsc --noEmit && node scripts/check-ipc-no-any.mjs && vitest run && vite build && node scripts/check-budget.mjs`（**没有 biome**，别写「tsc + biome」）。`check-budget.mjs` 卡首屏 JS ≤430,000 B。
+- `apps/web` 的 `check` = `tsc --noEmit && node scripts/check-ipc-no-any.mjs && vitest run && vite build && node scripts/check-budget.mjs`（**没有 biome**，别写「tsc + biome」）。`check-budget.mjs` 卡首屏 JS ≤400,000 B、gzip ≤130,000 B、CSS ≤60,000 B。
 - 不要在核心 crate 里加 Node 工具链。
 - 生成物有 diff 就提交，别只改 Rust 不改 TS。
 
@@ -120,7 +119,7 @@ adapter → normalize → INSERT inbound (UNIQUE bot_id, external_id)
 
 ### 4.3 契约
 
-- `Command`/`Event` 只在 `hbot-rpc/src/dto/` 定义（`command.rs`/`event.rs`），别在 `common.rs` 或别处加第二个枚举。
+- `Command`/`Event` 只在 `crates/hbot-contract/src/dto/` 定义（`command.rs`/`event.rs`），别在 `common.rs` 或别处加第二个枚举。
 - 加字段要兼容旧 UI（serde default / Option）；删字段走版本化。
 - `apps/web/src/generated/` 由 `xtask gen` 产出，review 但不要手改。
 
@@ -167,12 +166,12 @@ adapter → normalize → INSERT inbound (UNIQUE bot_id, external_id)
 
 | # | 一句话判据 |
 |---|---|
-| 19 | `Drop` 里的等待必须有超时，否则宿主假死（`crates/hbot-code/src/runtime/isolate.rs`） |
+| 19 | `Drop` 里的等待必须有超时，否则宿主假死（`crates/hbot-code/src/runtime/isolate/mod.rs`） |
 | 20 | 队列每处理完一条就按会话通知；只在总数为 0 时通知会假死（`crates/hbot-bot/src/queue.rs`） |
 | 21 | 待处理队列一律 `ORDER BY created_at, rowid`，UUID 主键不是顺序 |
 | 22 | 「会重放 / 会恢复」必须有测试证明，否则它就是一句谎 |
 | 23 | 每消息热路径只准 O(1) 判断；全项目指纹不许出现在消息路径上 |
-| 30 | 契约三处同批改：`dto` → `cargo xtask gen` → `apps/web` 消费点 |
+| 30 | 契约三处同批改：`hbot-contract/src/dto` → `cargo xtask gen` → `apps/web` 消费点 |
 | 42 | 面向用户代码的类型声明，必须有「运行时真的给出这个类型」的测试 |
 | 53 | `Ctx<'js>` 不许存进 `Async` 闭包（进程退出时 GC 断言崩，`0xc0000409`） |
 | 59 | `HBOT_*_NOT_DECLARED`（清单没写）与 `HBOT_*_UNAVAILABLE`（宿主没装配）不许混用 |
@@ -207,7 +206,7 @@ adapter → normalize → INSERT inbound (UNIQUE bot_id, external_id)
 4. 测试：无权限拒绝、超限中断、序列化往返。
 5. **四处必须同批改，少一处就红在别处**（`crates/hbot-code/src/dts.rs` 的漂移测试会逐处对上）：
    `host_api.rs` 的 `HOST_BINDING_KEYS` → `install()` 里的 `host.set(...)` → `HOST_MODULE_SOURCE` 的 `export const X` + 末尾 `export default { …, X }`（**测试按逗号切这一行**，不许换行、不许在中间插注释）→ `HOST_DTS` 的 `MessageCtx` 属性与 `declare module 'hbot'` 里的模块级声明。
-   新绑定还要同时进 `crates/hbot-code/src/runtime/isolate.rs` 的 `build_event`（`event.set("X", …)`），否则 JS 侧拿不到。
+   新绑定还要同时进 `crates/hbot-code/src/runtime/isolate/event.rs` 的 `build_event`（`event.set("X", …)`），否则 JS 侧拿不到。
 6. **给 `MessageCtx` 加对象属性时，名字必须含空格**（`readonly kv: KvApi;`、`readonly device: DeviceApi;`）。
    两个扫描器（`dts.rs` 的 `message_ctx_properties` 与 `hbot-rpc/tests/event_shape_dts.rs`）靠"名字不是纯 alnum"把它跳过；
    规范化成 `kv: KvApi;` 会被当成**入站字段**，两个 crate 同时红、而报错完全看不出是这个原因。

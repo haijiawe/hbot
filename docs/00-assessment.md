@@ -298,7 +298,7 @@ server 端确实有路径守卫与轮次日志（`server.ts:341-351`、`:357-370
 
 **定级**：P1（可维护性 + 输入安全面）。不是“没有守卫”，而是“守卫强度取决于每个作者有没有记得传 schema”。
 
-**新项目要求**：契约只在 `crates/hbot-rpc/src/dto.rs` 定义，serde 负责解码/校验；`dispatch` 是唯一入口；UI 类型由 `ts-rs` 生成，不手写第二份；新增通道不需要改 preload/类型/文档三处。
+**新项目要求**：契约只在 `crates/hbot-contract/src/dto.rs` 定义，serde 负责解码/校验；`dispatch` 是唯一入口；UI 类型由 `ts-rs` 生成，不手写第二份；新增通道不需要改 preload/类型/文档三处。
 
 ### P1-11 `node:vm` 被明确承认不是安全边界
 

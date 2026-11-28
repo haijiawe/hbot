@@ -19,6 +19,9 @@ Thumbs.db
 # 新用户的项目默认建在仓库外的任意目录，这里的 `projects/` 只作本机开发夹具。
 /projects/
 
+# 本机审查/评估产物：不是仓库内容，别用 `git add .` 带进来。
+/audit/
+
 # Tauri externalBin：打包前由 scripts/build-desktop.mjs 从 target/release 复制，
 # 产物是机器相关的二进制，不入库。
 /crates/hbot-desktop/binaries/

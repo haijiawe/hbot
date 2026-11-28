@@ -48,7 +48,7 @@ pwsh -File scripts/mem-probe.ps1 -Name s1_bench -Seconds 3 -Json     # 全部 dr
 
 **根因（实测，不是推测）**：`Sandbox::spawn` 挂死与 ES module loader、解析器、tokio/rquickjs 的 job pump 全都无关。`serve()` 返回 `Err` 后，`worker()` 进入「把队列里剩下的命令一律拒绝，直到收到 Shutdown」的循环，而 `reject()` 对 `Command::Shutdown` 只做了空操作、**循环没有 break**；另一头 `impl Drop for Sandbox` 是 `send(Command::Shutdown)` + `worker.join()` —— 发送端就在 `drop` 自己手里，通道永远不会 disconnected，Shutdown 被当空操作吞掉后 worker 回到 `recv` 阻塞，`join()` 永不返回。于是**任何 bootstrap 失败的项目都会把宿主永久挂住**（CPU 空闲、无输出）；`spawn` 里的 `recv_timeout(backstop)` 也救不了，因为它的超时错误路径正是 `drop(Sandbox)`。
 
-**必须改的行**：`crates/hbot-code/src/runtime/isolate.rs:318`（drain 循环改成 `Command::Shutdown => break`）、`crates/hbot-code/src/runtime/isolate.rs:325`（线程结束前 `finished.send(())`）、`crates/hbot-code/src/runtime/isolate.rs:235`（`Drop` 改为有界等待：`shutdown_budget()` = `handler_timeout + 1s`，超时 `tracing::error!` 后 detach 线程，不再无条件 join）。
+**必须改的行**：`crates/hbot-code/src/runtime/isolate/worker.rs`（drain 循环改成 `Command::Shutdown => break`）、`crates/hbot-code/src/runtime/isolate/worker.rs`（线程结束前 `finished.send(())`）、`crates/hbot-code/src/runtime/isolate/mod.rs`（`Drop` 改为有界等待：`shutdown_budget()` = `handler_timeout + 1s`，超时 `tracing::error!` 后 detach 线程，不再无条件 join）。
 
 **为什么之前的 fixtures 必挂、11 个测试却全过**：`host_api::install` 只往 `globalThis` 装 `__hbot`，并没有全局 `defineBot` / `reply`；`examples/s1_probe.rs`、`examples/s1_bench.rs`、`tests/repro_bench.rs` 用的是裸 `defineBot`/`reply`，入口模块必然抛 `ReferenceError`，必然走失败路径，必然踩上面那个死锁。`tests/s1_quickjs.rs` 的 11 个测试都 `import { defineBot } from 'hbot'`，bootstrap 成功，所以从没踩到。
 

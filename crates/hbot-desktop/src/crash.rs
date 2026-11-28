@@ -13,14 +13,14 @@
 //! 三条硬约束（来自任务书）：
 //!
 //! - **不联网**：这里没有任何 HTTP 客户端，也没有引入遥测 SDK。文件只留在本机。
-//! - **脱敏**：报告正文过一遍 [`redact_text`]（复用 agent 日志那条脱敏链路），
+//! - **脱敏**：报告正文过一遍 [`redact_text`]（复用 `hbot-core` 的共享脱敏链路），
 //!   而且**不 dump 环境变量** —— 环境变量是最容易夹带 `HBOT_TOKEN` 的地方。
 //! - **不覆盖用户数据**：报告写 `logs/` 子目录，文件名固定形状，不碰任何数据库。
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use hbot_rpc::app::agent::log::redact_text;
+use hbot_core::redact_text;
 
 /// 崩溃报告落在这个子目录下（宿主 data_dir 下；这里没有业务库）。
 pub const LOGS_DIR: &str = "logs";

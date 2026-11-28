@@ -21,8 +21,13 @@
 
 | 文件 | 做什么 |
 |---|---|
-| `src/runtime/isolate.rs` | 最大的一个文件（约 3200 行）：isolate 生命周期、`Command` / `EventOutcome`、`build_event` 与每种事件各自的 ctx |
+| `src/runtime/isolate/mod.rs` | `Sandbox` 句柄、dispatch / debug / `Drop`、模块门面 |
+| `src/runtime/isolate/worker.rs` | `Command`、worker 线程、`serve` 主循环 |
+| `src/runtime/isolate/hooks.rs` | `bootstrap`、`Hooks` 与 `run_*` 钩子调用 |
+| `src/runtime/isolate/event.rs` | `build_event`、每种事件各自的 ctx、错误分类 |
+| `src/runtime/isolate/loader.rs` | `ProjectResolver` / `ProjectLoader`（ES module 加载） |
 | `src/manifest.rs` | `hbot.json` 的解析、校验（`deny_unknown_fields`）与新项目脚手架 |
+| `templates/` | 11 个模板的源码资源；`manifest.rs` 用 `include_str!` 引入，改模板不用改解析器 |
 | `src/compile.rs` | SWC 编译、行映射、按内容哈希缓存 |
 | `src/dts.rs` | 生成 `hbot.d.ts`；含"声明与运行时必须一致"的漂移测试 |
 | `src/runtime/host_api.rs` | 宿主绑定表（`HOST_BINDING_KEYS`）与 `hbot` 模块的 JS 源码 |
@@ -42,7 +47,7 @@
 ## 边界：能放什么 / 不能放什么
 
 - **能放**：编译、清单、QuickJS 运行时、宿主 API 桥、能力槽位。
-- **不能放**：平台协议（`hbot-adapters`）、DB（`hbot-store`）、Agent 循环（`hbot-agent`）、UI 契约（`hbot-rpc/src/dto`）。
+- **不能放**：平台协议（`hbot-adapters`）、DB（`hbot-store`）、Agent 循环（`hbot-agent`）、UI 契约（`hbot-contract/src/dto`）。
 - 生成代码没有 `fs` / `net` / `process` / `require`，只有 `hbot.*` 白名单；不要为了"方便"开一个通用桥。
 
 ## 上游与下游

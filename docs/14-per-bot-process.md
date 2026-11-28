@@ -34,7 +34,7 @@ B 路线（每 Bot 一个 sandbox 子进程 + 16 个 host API 代理回宿主）
 | CLI 回放读 `<project>/.hbot/hbot.db`，与桌面/无头不是同一个文件 | `docs/03-directory.md` §3 |
 | `AppState` 只有一个 `project_root`；`open_project` 会先 `shutdown()` 旧项目 | `crates/hbot-rpc/src/app/mod.rs:359-390` |
 | `bot_list` 只列当前项目 | `crates/hbot-rpc/src/app/handlers/bots.rs:793-797` |
-| `bots.json` 是数组，一个项目可登记多个 Bot | `crates/hbot-rpc/src/app/runtime/config.rs:678` |
+| `bots.json` 是数组，一个项目可登记多个 Bot | `crates/hbot-rpc/src/app/runtime/config/schema.rs` |
 
 P2 之后前四行已经不再是事实：桌面壳不打开业务库，项目 runtime 由 `hbot serve --project` 拉起，切项目不 `shutdown()` 旧进程。剩下的差异只有“项目可登记多个 Bot”（这是项目内多 isolate，不是多项目共库）。
 

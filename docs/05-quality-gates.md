@@ -64,12 +64,12 @@ pnpm -C apps/web build           # 产物能构建
 | 层 | 位置 | 内容 | 何时跑 |
 |---|---|---|---|
 | 单元 | crate 内 | 纯函数、解析、队列、审批键 | 每次 |
-| 契约 | `hbot-rpc` / `hbot-code` | DTO 往返、`hbot.d.ts` 与宿主 API 一致 | 每次 |
-| 集成 | `tests/integration` | 真 SQLite（临时目录）、mock 平台、起停 bot | 每次 |
-| E2E | `tests/e2e` | Playwright：建项目 → 编辑/保存 → Agent Diff → 搜索 → 运行 → 日志 → 调试 | PR / nightly |
-| 性能 | `tests/perf` | RSS、启动、调度延迟、沙箱开销 | nightly |
-| parity | `tests/parity` | 旧项目行为场景（见 04 §4） | M2 起每次 |
-| 红队 | `tests/security` | 路径逃逸、命令注入、提示注入、资源耗尽 | 每次（快用例） |
+| 契约 | `hbot-contract` / `hbot-rpc` / `hbot-code` | DTO 往返、生成器确定性、`hbot.d.ts` 与宿主 API 一致 | 每次 |
+| 集成 | 各 crate 的 `tests/`；跨 crate 在 `crates/hbot-parity` / `crates/hbot-redteam` | 真 SQLite（临时目录）、mock 平台、起停 bot | 每次 |
+| E2E | `scripts/verify-*.ps1` + `scripts/build-desktop.mjs` | 桌面壳启动/单实例/崩溃/自启；浏览器页面由 vitest 覆盖 | PR / 手动 |
+| 性能 | `hbot-bench` + `scripts/mem-probe.ps1` / `scripts/startup-probe.ps1` | RSS、启动、调度延迟、沙箱开销 | nightly / 手动 |
+| parity | `crates/hbot-parity/tests` | 旧项目行为场景（见 04 §4） | M2 起每次 |
+| 红队 | `crates/hbot-redteam/tests` | 路径逃逸、命令注入、提示注入、资源耗尽 | 每次（快用例） |
 
 规则：
 
@@ -149,8 +149,8 @@ pnpm -C apps/web build           # 产物能构建
 
 | 检查 | 状态 | 证据 |
 |---|---|---|
-| Windows 全量 `fmt`/`clippy`/`test --workspace` | ✅ 本地实跑通过 | `128 suites / 2053 passed / 0 failed / 14 ignored`（`rustc 1.100.0`） |
-| `apps/web` 的 `check`/`test` | ✅ 本地实跑通过 | `47 文件 / 427 用例` |
+| Windows 全量 `fmt`/`clippy`/`test --workspace` | ✅ 本地实跑通过 | `124 suites / 2213 passed / 0 failed / 16 ignored`（`rustc 1.100.0`，2026-11-28） |
+| `apps/web` 的 `check`/`test` | ✅ 本地实跑通过 | `82 文件 / 958 用例`（2026-11-28） |
 | `xtask deps` / `gen --check` | ✅ 本地实跑通过 | `0 violation(s)`、生成物一致 |
 | CI `gates` / `web` / `bundle (ubuntu)` / `bundle (windows, nsis)` | ✅ runner 上通过 | run `44730056833` / `44735231807` / `44738414777` / `44747851031` / `44756454957` / `44771911890`(attempt 2) 六次的四个 job 都 success |
 | CI `rust` 的 `fmt` / `clippy` 两平台 | ✅ runner 上通过 | run `44730056833`：`rust (ubuntu-latest)` 的 `fmt` 与 `clippy`、`rust (windows-latest)` 的 `clippy` 都是 success。此前红过的两处（`clippy::result_large_err`、Linux-only `unused import`）已修，见 `docs/pitfalls.md` 坑 115 |
@@ -189,7 +189,7 @@ pnpm -C apps/web build           # 产物能构建
 - 闸门只能变严；放宽必须写 ADR 或在 PR 说明“为什么这条判据不适用”。
 - 基线（豁免清单）只准变短；每条豁免写原因与到期日。
 - 依赖新增：说明用途、许可证、体积/内存影响、替代方案。
-- 协议变更：先改 `hbot-rpc/dto.rs`，生成物与 UI 同步；破坏性变更升主版本并写迁移说明。
+- 协议变更：先改 `hbot-contract/src/dto/`，生成物与 UI 同步；破坏性变更升主版本并写迁移说明。
 - 数据迁移：只增不改；已发布迁移永不编辑；回滚靠备份，不靠 down migration。
 
 ---

@@ -30,7 +30,7 @@
 | `src/command.rs` | 命令执行的能力矩阵、沙箱档、参数与结果类型 |
 | `src/device.rs` | 设备能力的授权判据（`DeviceGate`）、能力表、参数闸 |
 | `src/debug.rs` | 断点 / 日志点两张表（`Breakpoints`）与 `DebugSink` |
-| `src/redact.rs` | 日志与错误里的脱敏（密钥、token、URL 凭据） |
+| `src/redact.rs` | 全仓唯一脱敏判据：`Debug` / 日志文本 / 日志 JSON 三档；`hbot-rpc` Agent 日志与桌面崩溃报告共用 |
 | `src/paths.rs` | 数据目录、项目内 `.hbot/` 的唯一算法（`data_dir()`） |
 | `src/bot_state.rs` | `C1.kv`：键值、TTL、批量写与上限 |
 | `src/bot_ai.rs` | `C2.ai`：一次补全请求的契约与预算 |
@@ -48,7 +48,7 @@
 ## 边界：能放什么 / 不能放什么
 
 - **能放**：实体、值类型、端口 trait、错误、纯函数判据、默认实现 `SystemClock`（只读系统时钟）。
-- **不能放**：任何文件 / 网络 / SDK 访问；任何对 workspace 内其它 crate 的依赖；任何 UI 契约（那是 `hbot-rpc/src/dto/`）。
+- **不能放**：任何文件 / 网络 / SDK 访问；任何对 workspace 内其它 crate 的依赖；任何 UI 契约（那是 `hbot-contract/src/dto/`）。
 - 新增一个能力时，**规则与参数闸必须先落在这里**（带单测），下游只调用不重写（`AGENTS.md` §8）。
 
 ## 上游与下游

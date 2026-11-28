@@ -1,19 +1,22 @@
-//! Tauri 桌面壳：一个进程里同时跑窗口与核心。
+//! Tauri 桌面宿主：窗口、托盘、单实例、自启与项目 runtime 进程管理。
 //!
-//! 职责边界（`docs/02-architecture.md` §2）：本 crate 只做**窗口、启动装配与传输**。
-//! 命令逻辑一律在 [`hbot_rpc::Dispatcher`] 后面，壳层**不实现任何命令分支**：桌面
-//! 与后台（JSON-RPC / `hbot serve`）进的是同一个 `dispatch`，所以不存在"桌面能做
-//! 的事后台做不了"。
+//! 职责边界（`docs/02-architecture.md` §2）：本 crate 只做**窗口、启动装配、传输
+//! 与项目进程管理**。业务命令一律在 [`hbot_rpc::Dispatcher`] 后面：壳层只本地处理
+//! `app_info` / `project_open` / `project_create`，其余命令转发到 active 项目的
+//! `hbot serve --project` 子进程。
 //!
-//! # 启动顺序（§2.1 的 M0 子集）
+//! 每个项目由一个 [`project_runtime::ProjectSupervisor`] 拉起的子进程承载；宿主不
+//! 打开任何 `hbot.db`，也不跑 adapter/sandbox。
+//!
+//! # 启动顺序
 //!
 //! 1. Tauri 按 `tauri.conf.json` 建窗口（`frontendDist` 指向 `apps/web/dist`）；
-//! 2. `setup` 里确定数据目录（[`tauri::Manager::path`] → `app_data_dir()`），把
-//!    [`DesktopHost`] 交给 Tauri 管理；
-//! 3. 后台任务打开 [`AppState`]：SQLite 走 `spawn_blocking`，不占 UI 线程；失败则
-//!    弹系统错误对话框并以退出码 1 结束，**绝不 panic**（库代码禁用 `unwrap`/`expect`）；
-//! 4. 打开成功后给每个窗口起一条事件泵：订阅 `AppState` 的 [`EventBus`]，把事件原样
-//!    `emit` 到 [`EVENT_CHANNEL`]。
+//! 2. `setup` 里确定应用级数据目录（[`tauri::Manager::path`] → `app_data_dir()`），
+//!    创建 [`DesktopHost`] / [`ProjectSupervisor`] 并交给 Tauri 管理；
+//! 3. `project_open` 按需拉起 `hbot serve --project`，成功后切 active；切项目不杀
+//!    旧项目；
+//! 4. 每个窗口一条事件泵：订阅 supervisor 的项目事件，按 active 过滤后 `emit`
+//!    到 [`EVENT_CHANNEL`]。
 //!
 //! # 事件通道
 //!
@@ -582,7 +585,7 @@ fn init_tracing() {
 ///
 /// panic 消息里故意带 `api_key=sk-live-test-s6-crash-e2e-7f3a9b2c`，让
 /// `scripts/verify-crash-report.ps1` 能断言报告经过了
-/// `hbot_rpc::app::agent::log::redact_text`（见 `crash.rs` 的 `render`）。
+/// `hbot_core::redact_text`（见 `crash.rs` 的 `render`）。
 /// `marker=S6-CRASH-E2E` 是脚本定位这一次 panic 的稳定标记。
 fn maybe_trigger_test_panic() {
     #[cfg(debug_assertions)]

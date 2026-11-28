@@ -3,7 +3,7 @@
 /**
  * `FileRead` / `FileWrite` / `FileCreate` 命令的 data：文件内容与内容哈希。
  *
- * `hash` 是 [`super::Command::FileWrite`] 的 `baseHash` 来源：UI 读文件拿到
+ * `hash` 是 [`crate::dto::Command::FileWrite`] 的 `baseHash` 来源：UI 读文件拿到
  * hash，写回时带上；不匹配则拒绝覆盖（`AGENTS.md` §0.10，禁止静默覆盖）。
  */
 

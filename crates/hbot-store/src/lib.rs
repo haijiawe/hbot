@@ -3,8 +3,8 @@
 //! ## 边界
 //!
 //! 只做存储（`docs/03-directory.md` §2.2、§5）：SQL schema 的唯一真源是
-//! [`migrations`]（`src/migrations/*.sql`），SQL 语句只出现在 `repositories/`。这里不放
-//! 业务规则（去重策略、重试节奏、审批）也不放 Agent 逻辑。
+//! [`migrations`]（`src/migrations/*.sql`），**业务表 SQL 只出现在 `repositories/`**；
+//! 连接级 PRAGMA 只在 `db/`。这里不放业务规则（去重策略、重试节奏、审批），也不放 Agent 逻辑。
 //!
 //! ID 类型不在本 crate 定义：[`ids`] 只是 `hbot_core::ids` 的重导出（`AGENTS.md` §0.4
 //! 「只有一份契约」）。行主键用 `InboundId` / `OutboundId`，**不用** `MessageId`——后者是

@@ -1,0 +1,95 @@
+use hbot_core::*;
+use serde::{Deserialize, Serialize};
+
+/// 宿主进程指标（`host_process` 的 `data`）。
+///
+/// Bot 与桌面壳在同一个进程里，所以这里给的是**宿主进程**的指标，不是每个 Bot
+/// 各自一个 PID。端口 / 网络延迟没有通用来源，不在这个视图里伪造。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HostProcessView {
+    /// 宿主进程 PID。
+    pub pid: u32,
+    /// 进程名。
+    pub name: String,
+    /// CPU 占用百分比（首次采样可能为 0，下一次刷新才有区间值）。
+    pub cpu_percent: f32,
+    /// 常驻内存字节数。
+    pub memory_bytes: u64,
+    /// 虚拟内存字节数。
+    pub virtual_memory_bytes: u64,
+    /// 进程已运行秒数。
+    pub uptime_sec: u64,
+}
+
+/// 一个 bot 的运行态读模型（`bot_runtime` 的 `data`，也随 `bot.runtime` 事件推送）。
+///
+/// 只放当前核心**真的能给出**的字段：`BotSnapshot` 的启动步骤、队列深度、连续失败、
+/// 降级标记、outbox 计数，加 `BotRegistry` 的启动时刻、QuickJS isolate 堆占用与
+/// isolate 线程 CPU。PID 是宿主进程 PID；CPU 是每个 isolate 自己的 OS 线程 CPU
+/// 之和（按 Bot 拆分，不包含宿主 UI / 编译 / DB），不是宿主进程总量。端口由平台
+/// 端点表达；**不要用 0 或假值补位**。UI 对 `null` 显示 `—`，表示"核心没有这份
+/// 数据"，不是"值就是零"。
+///
+/// `name` / `platform` 是运行态快照的一部分，避免 UI 为了一张卡再查一次 `bot_list`。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotRuntimeView {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 展示名（`bots.name`；`bots.json` 声明但未落库时用声明值）。
+    pub name: String,
+    /// 平台（`bots.platform`；缺省按 `onebot11` 补）。
+    pub platform: String,
+    /// 当前状态（本进程活跃态优先，与 `BotSummary` 同源）。
+    pub status: BotStatus,
+    /// 本轮启动时刻；未运行时为 `null`。
+    pub started_at: Option<Timestamp>,
+    /// 已运行秒数；未运行时为 `null`。
+    pub uptime_sec: Option<u64>,
+    /// 承载这个 Bot 的宿主进程 PID；未运行时为 `null`。
+    ///
+    /// **不是每 Bot 独立进程**：所有 Bot 都在同一个 hbot 宿主里跑（QuickJS isolate
+    /// 隔离，不是进程隔离），所以同时运行的多个 Bot 会看到同一个 PID。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub host_pid: Option<u32>,
+    /// 这个 Bot 所有活 isolate 的 QuickJS 堆字节数（`malloc_size` 求和）。
+    ///
+    /// 未运行时为 `null`；运行中但还没起 isolate（例如刚启动、还没收到消息）为 `0`，
+    /// 这是"确实没有活 isolate"，不是缺数据。不含宿主进程本身、WebView、Rust 堆等
+    /// 共用内存，所以不能当成整机或整进程的 RSS。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub isolate_memory_bytes: Option<u64>,
+    /// 这个 Bot 当前活 isolate 数（0..=2）；未运行时为 `null`。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub isolate_count: Option<u32>,
+    /// 这个 Bot 自启动以来的平均 CPU 占用（单核百分比）。
+    ///
+    /// 分子是各 isolate 的 OS 线程 CPU 之和（只统计命令执行），分母是本轮
+    /// `uptime_sec`；所以它是**平均**占用，不是瞬时值。单个 isolate 上限
+    /// 100%，两个并发 isolate 可以到 200%，不 clamp。
+    ///
+    /// 未运行、没有活 isolate、非 Windows 平台为 `null`；不要补 0。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub cpu_percent: Option<f32>,
+    /// 会话队列当前深度；未运行时为 `null`（0 是"在跑但队列空"，不是"没跑"）。
+    pub queue_depth: Option<u64>,
+    /// 最近一次启动的步骤名（供启动台显示进度）；未运行时为空数组。
+    pub startup_steps: Vec<String>,
+    /// 连续失败次数；未运行时为 `null`。
+    pub consecutive_failures: Option<u32>,
+    /// supervisor 是否处于降级态；未运行时为 `null`。
+    pub degraded: Option<bool>,
+    /// 本次启动恢复的 outbound 行数；未运行时为 `null`。
+    pub restored_outbound: Option<u64>,
+    /// outbox 已发送条数；未运行时为 `null`。
+    pub outbox_sent: Option<u64>,
+    /// outbox 重试条数；未运行时为 `null`。
+    pub outbox_retried: Option<u64>,
+    /// outbox 失败条数；未运行时为 `null`。
+    pub outbox_failed: Option<u64>,
+}

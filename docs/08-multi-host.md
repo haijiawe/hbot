@@ -35,7 +35,7 @@
 
 ## 2. 一份契约（三端唯一的缝）
 
-- **命令**：`crates/hbot-rpc/src/dto/command.rs`，24 条，`type` 值 snake_case、字段 camelCase。
+- **命令**：`crates/hbot-contract/src/dto/command.rs`，24 条，`type` 值 snake_case、字段 camelCase。
 - **事件**：`dto/event.rs`，12 条。
 - **生成物**：`cargo run -p xtask -- gen` → `apps/web/src/generated/`（42 文件，入库，`gen --check` 防漂移）。
 - **项目格式**：`hbot.json` + `bot.ts` 多文件 + `.hbot/hbot.db`。

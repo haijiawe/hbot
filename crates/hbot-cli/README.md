@@ -5,7 +5,7 @@
 ## 概述
 
 只做参数解析、进程生命周期与输出；协议与传输在 `hbot-rpc`。
-依赖面刻意收窄：**不**依赖 `hbot-bot` / `hbot-agent`（那些由 `AppState` 装配，CLI 只拿到装好的 `Dispatcher`）。两个例外是 `hbot-code`（`check` 要真编译、`replay` 要真起 isolate）与 `hbot-store`（`replay` 只读查历史）。
+依赖面按 `xtask` 白名单收窄：`hbot-agent` 不在这条链上，由 `hbot-rpc` 的 `AppState` 装配；CLI 只拿到装好的 `Dispatcher`。当前直接依赖 `hbot-adapters`、`hbot-bot`、`hbot-code`、`hbot-core`、`hbot-replay`、`hbot-rpc`、`hbot-store`：`hbot-bot` 只为 `replay` 的事件 JSON 与生产共用，`hbot-code` / `hbot-replay` / `hbot-store` 只为 `check` / `replay` 的真实执行与只读历史。
 
 ## 目录
 
@@ -40,7 +40,7 @@ stdout **只写数据**（`version` 文本、`serve` 的 ready JSON、`check` �
 
 ## 上游与下游
 
-- 上游：`hbot-rpc`、`hbot-adapters`、`hbot-code`、`hbot-replay`、`hbot-store`、`hbot-core`。
+- 上游：`hbot-rpc`、`hbot-adapters`、`hbot-bot`、`hbot-code`、`hbot-replay`、`hbot-store`、`hbot-core`。
 - 下游：无（它是二进制）。
 
 ## 测试

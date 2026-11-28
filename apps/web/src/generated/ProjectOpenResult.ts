@@ -4,7 +4,7 @@
  * `ProjectOpen` 命令的 data：核心规范化后的项目根路径。
  *
  * **只有路径**：打开一个已有目录不要求它已经有 `hbot.json`（脚手架是
- * [`super::Command::ProjectCreate`] 的事），所以这里不回 `name` / `entry`。
+ * [`crate::dto::Command::ProjectCreate`] 的事），所以这里不回 `name` / `entry`。
  * 需要项目摘要的调用方应当用 `project_create` 的 [`ProjectSummary`]。
  *
  * 字段是**绝对路径**，Windows 上可能是带 `\\?\` 前缀的 verbatim 路径；它只用来

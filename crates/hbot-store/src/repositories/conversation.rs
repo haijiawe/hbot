@@ -72,3 +72,17 @@ pub(crate) fn get_by_external(
         )
         .optional()?)
 }
+
+/// 列出某个 bot 的会话，按 `(kind, external_id)` 稳定排序。
+pub(crate) fn list_for_bot(conn: &Connection, bot_id: &BotId) -> Result<Vec<Conversation>> {
+    let sql = format!(
+        "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE bot_id = ?1 ORDER BY kind, external_id"
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map([bot_id.to_string()], row_to_conversation)?;
+    let mut conversations = Vec::new();
+    for row in rows {
+        conversations.push(row?);
+    }
+    Ok(conversations)
+}

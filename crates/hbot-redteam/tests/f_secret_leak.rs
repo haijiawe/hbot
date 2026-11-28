@@ -13,12 +13,10 @@
 use std::path::Path;
 
 use hbot_agent::{SandboxMode, ToolCallRequest};
+use hbot_core::redact::{REDACTED, is_secret_key, redact_json, redact_text};
 use hbot_core::{BotId, CommandSpec};
 use hbot_redteam::{TempTree, error_chain};
 use hbot_rpc::app::agent::config::ProviderConfig;
-use hbot_rpc::app::agent::log::{
-    REDACTED, describe_arguments, is_secret_key, redact_json, redact_text,
-};
 use hbot_rpc::app::runtime::config::{bots_file, read_bot_config};
 
 /// 测试专用假密钥。**任何**输出里出现这个串就是泄漏。
@@ -237,8 +235,8 @@ fn f07_工具参数进日志必须脱敏() {
         "args": ["-H", format!("Authorization: Bearer {SECRET}"), "-d", format!("token={SECRET}")],
         "env": { "OPENAI_API_KEY": SECRET },
     });
-    let described = describe_arguments(&arguments);
-    assert_no_secret("describe_arguments", &described);
+    let described = redact_json(&arguments).to_string();
+    assert_no_secret("redact_json", &described);
     assert!(
         described.contains("curl"),
         "脱敏不能把非敏感内容也抹掉（否则日志没用）：{described}"

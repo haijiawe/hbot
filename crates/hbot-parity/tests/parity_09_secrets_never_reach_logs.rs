@@ -226,7 +226,7 @@ async fn case() {
         .await
         .expect("入队失败那条");
     // 现状记录（2026-11-16 05:56 前后，`crates/hbot-code` 正被另一个并行单元改动：
-    // `runtime/host_api.rs` / `runtime/isolate.rs`）：在那种中间态下曾经观察到
+    // `runtime/host_api.rs` / `runtime/isolate/event.rs`）：在那种中间态下曾经观察到
     // `capture.lines()` 拿不到两条（ctx.log 的 info 行 与 throw 的 error 行只来了一条），
     // 断言在这里超时。**断言本身不下调**——D2 的验收口径就是"失败必须留痕、成功必须留痕"，
     // 待集成阶段（hbot-code 改动落定后）复验这一条。

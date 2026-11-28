@@ -7,27 +7,23 @@
 //! 入站事件带着 `Authorization` / `auth_token`，那份密钥就永久留在库里。所以这几个
 //! 类型**手写 `Debug`**，每个字段都过一遍本模块。
 //!
-//! 判据只有一份（本文件）：`hbot-agent` / `hbot-adapters` 直接 `use hbot_core::…`，
-//! 谁也不许再写第二套白名单。对外两个入口，按"要不要保留调试价值"分档：
+//! 判据只有一份（本文件）：`hbot-agent` / `hbot-adapters` / `hbot-rpc` 直接
+//! `use hbot_core::…`，谁也不许再写第二套白名单。对外四个入口，按用途分档：
 //!
-//! - [`redact_arg`]：**`Debug` 用**。只认两种证据 —— 敏感**键名**后面的值
+//! - [`redact_arg`]：**`Debug` 文本用**。只认两种证据 —— 敏感**键名**后面的值
 //!   （`token=…` / `"api_key": "…"` / `--token=…`）和 `Bearer <token>`。
 //!   不做十六进制串猜测：`Debug` 是要给人看的，40 位 commit SHA 不该凭空消失。
-//! - [`redact_text`]：**日志正文用**。[`redact_arg`] 之外再抹长十六进制串（与
-//!   `hbot-rpc` 的 `app::agent::log` 对齐），用于"整行文本"这种没有键名可依的场景。
+//! - [`redact_text`]：**日志正文用**。[`redact_arg`] 之外再抹长十六进制串，用于
+//!   "整行文本"这种没有键名可依的场景。
+//! - [`redact_value`]：**`Debug` JSON 用**。敏感键名整段替换，其余字符串走
+//!   [`redact_arg`]。
+//! - [`redact_json`]：**日志 JSON 用**。敏感键名整段替换，其余字符串走
+//!   [`redact_text`]；工具参数这类可能夹带裸 hex 的 payload 走这里。
 //!
-//! # 两份实现（该合并，但本轮不合并）
+//! # 唯一真源
 //!
-//! `crates/hbot-rpc/src/app/agent/log.rs` 里还有一份**日志专用**脱敏
-//! （`is_secret_key` / `redact_text` / `redact_json`），判据是"键名 `contains` 关键词"。
-//! 两份应该合并成一份，但 `hbot-rpc` 不在 RT-06 的写域内（另一个单元在改它），
-//! 所以本轮只新增本文件，并在 rpc 侧留待合并。两者**行为差异**有两处，都是本文件
-//! 刻意的：
-//!
-//! | 键名 | rpc 日志版（`contains`） | 本文件（切词 + 精确匹配） |
-//! |---|---|---|
-//! | `max_tokens` | 误抹（含 `token`） | **不抹**（`max` 是计量词） |
-//! | `tokenizer` | 不抹（硬编码例外） | 不抹（切词后是 `tokenizer` 一个词） |
+//! `hbot-rpc` 的 Agent 日志不再维护第二套扫描器：`app::agent::log` 只保留日志行格式，
+//! 脱敏直接 re-export 本模块。键名判据按切词 + 精确匹配，`max_tokens` 等计量词不误抹。
 //!
 //! # 为什么 `max_tokens` 不能抹
 //!
@@ -43,7 +39,7 @@ use serde_json::{Map, Value};
 
 /// 脱敏占位符。
 ///
-/// 全仓库只此一份字面量：`hbot-rpc` 的日志版有一份同名常量，合并时以本处为准。
+/// 全仓库只此一份字面量：`hbot-rpc` 的 Agent 日志直接 re-export 本常量。
 pub const REDACTED: &str = "<redacted>";
 
 /// 敏感**词**（键名先按 [`is_secret_key`] 的规则切词，再与这里精确比较）。
@@ -96,13 +92,13 @@ const COUNT_WORDS: &[&str] = &[
 ];
 
 /// `Bearer <token>` 里 token 的最短长度（更短的多半是占位符或方案名）。
-const MIN_BEARER_TOKEN_CHARS: usize = 8;
+pub const MIN_BEARER_TOKEN_CHARS: usize = 8;
 
 /// 连续十六进制串的最短长度（只 [`redact_text`] 用）。
 ///
 /// 32 位起：`sk-…` 这类前缀会先被键名/Bearer 判据处理，这里兜的是"裸 hex 令牌"
 /// （32 位 = MD5 长度，真实密钥几乎不会更短）；同时 ≤32 位的数字/短哈希不受影响。
-const MIN_SECRET_HEX_CHARS: usize = 32;
+pub const MIN_SECRET_HEX_CHARS: usize = 32;
 
 // ---------------------------------------------------------------------------
 // 键名判据
@@ -197,7 +193,7 @@ fn push_word(words: &mut Vec<String>, current: &mut String) {
 /// ```
 /// # use hbot_core::redact::{redact_arg, REDACTED};
 /// assert_eq!(redact_arg("--token=sk-live-1234"), format!("--token={REDACTED}"));
-/// assert_eq!(redact_arg("Authorization: Bearer sk-live-1234"), format!("Authorization: {REDACTED}"));
+/// assert_eq!(redact_arg("Authorization: Bearer sk-live-1234"), format!("Authorization: Bearer {REDACTED}"));
 /// assert_eq!(redact_arg("max_tokens=4096"), "max_tokens=4096");
 /// assert_eq!(redact_arg("tokenizer=cl100k"), "tokenizer=cl100k");
 /// ```
@@ -207,10 +203,10 @@ pub fn redact_arg(text: &str) -> String {
 
 /// 日志正文用的脱敏：[`redact_arg`] 之外再抹长十六进制串。
 ///
-/// 这是与 `hbot-rpc` 的 `app::agent::log::redact_text` 对应的行为（那份实现应该
-/// 合并到本函数，见模块文档）。日志行没有字段名可依，所以额外兜"裸 hex 令牌"；
-/// 代价是 32 位以上的十六进制哈希（如完整的 git object id）也会被抹掉 ——
-/// 日志可以接受，`Debug` 不接受，所以两者分成两个入口。
+/// 这是日志行的共享入口：`hbot-rpc` 的 Agent 日志直接 re-export 本函数，不再维护
+/// 副本。日志行没有字段名可依，所以额外兜"裸 hex 令牌"；代价是 32 位以上的
+/// 十六进制哈希（如完整的 git object id）也会被抹掉 —— 日志可以接受，`Debug`
+/// 不接受，所以两者分成两个入口。
 pub fn redact_text(text: &str) -> String {
     redact(text, true)
 }
@@ -304,13 +300,23 @@ fn collect_delimited_value(
     let Some((start, end)) = value_span(text, value_start) else {
         return;
     };
-    if text[start..end].eq_ignore_ascii_case("bearer") {
-        // 方案名本身不是秘密：连它后面的 token 一起抹，免得短 token 漏网。
-        let next_start = skip_blanks(text, end);
-        if let Some((_, next_end)) = value_span(text, next_start) {
-            ranges.push((start, next_end));
+    let value_text = &text[start..end];
+    if value_text
+        .get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("bearer"))
+    {
+        // 方案名本身不是秘密，也不该被抹掉：日志里保留 `Bearer` 才能看出认证方式。
+        // 真正的凭据在它后面的 token 里；短 token 也一并兜住。带引号的
+        // `"Authorization":"Bearer sk-…"` 与不带引号的 `Authorization: Bearer sk-…`
+        // 都走这一条路径。
+        let after = start + 6;
+        let token_start = skip_blanks(text, after);
+        if token_start > after
+            && let Some((_, token_end)) = value_span(text, token_start)
+        {
+            ranges.push((token_start, token_end));
+            return;
         }
-        return;
     }
     ranges.push((start, end));
 }
@@ -438,21 +444,38 @@ fn skip_blanks(text: &str, from: usize) -> usize {
 /// assert_eq!(safe["nested"]["Authorization"], json!(REDACTED));
 /// ```
 pub fn redact_value(value: &Value) -> Value {
+    redact_value_with(value, redact_arg)
+}
+
+/// 日志 JSON 用的递归脱敏：敏感键名整段替换，其余字符串走 [`redact_text`]。
+///
+/// 与 [`redact_value`] 的唯一差别是字符串值是否额外抹裸十六进制串：`Debug` 输出要
+/// 能读 commit SHA，而日志正文没有字段名可依，宁可多抹一段疑似令牌。
+pub fn redact_json(value: &Value) -> Value {
+    redact_value_with(value, redact_text)
+}
+
+fn redact_value_with(value: &Value, string_redactor: fn(&str) -> String) -> Value {
     match value {
-        Value::Object(map) => redact_map(map),
-        Value::Array(items) => Value::Array(items.iter().map(redact_value).collect()),
-        Value::String(text) => Value::String(redact_arg(text)),
+        Value::Object(map) => redact_map(map, string_redactor),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| redact_value_with(item, string_redactor))
+                .collect(),
+        ),
+        Value::String(text) => Value::String(string_redactor(text)),
         other => other.clone(),
     }
 }
 
-fn redact_map(map: &Map<String, Value>) -> Value {
+fn redact_map(map: &Map<String, Value>, string_redactor: fn(&str) -> String) -> Value {
     let mut out = Map::with_capacity(map.len());
     for (key, value) in map {
         let safe = if is_secret_key(key) {
             Value::String(REDACTED.to_owned())
         } else {
-            redact_value(value)
+            redact_value_with(value, string_redactor)
         };
         out.insert(key.clone(), safe);
     }
@@ -638,7 +661,7 @@ mod tests {
         );
         assert_eq!(
             redact_arg(r#""Authorization":"Bearer sk-live-1234""#),
-            format!(r#""Authorization":"{REDACTED}""#)
+            format!(r#""Authorization":"Bearer {REDACTED}""#)
         );
         // 值里带空格时只抹到第一个分隔词（`abc` 留在后面是文本脱敏的已知边界；
         // JSON 形态走 `redact_value`，整个值都会被抹掉）。
@@ -671,6 +694,24 @@ mod tests {
         assert_eq!(safe["max_tokens"], json!(4096));
         assert_eq!(safe["nested"]["headers"]["Authorization"], json!(REDACTED));
         assert_eq!(safe["nested"]["list"][0]["token"], json!(REDACTED));
+    }
+
+    #[test]
+    fn redact_json_uses_log_policy_and_keeps_metadata() {
+        let token = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+        let payload = json!({
+            "text": format!("bare {token}"),
+            "max_tokens": 4096,
+            "path": "src/main.ts",
+        });
+        let safe = redact_json(&payload);
+        assert!(
+            !safe["text"].as_str().unwrap_or_default().contains(token),
+            "日志 JSON 的字符串值要抹裸 hex：{}",
+            safe["text"]
+        );
+        assert_eq!(safe["max_tokens"], json!(4096));
+        assert_eq!(safe["path"], json!("src/main.ts"));
     }
 
     #[test]

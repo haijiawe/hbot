@@ -340,48 +340,13 @@ fn mention_end(text: &str, start: usize) -> Option<usize> {
     (is_openid || is_numeric).then_some(cursor + 1)
 }
 
-/// 递归脱敏：`auth_token=…` 的值与 `auth_token` 字段都替换成 `<redacted>`。
+/// 递归脱敏：走 `hbot-core` 的共享判据，`auth_token` 字段与 `auth_token=…` 文本都换成
+/// `<redacted>`。
+///
+/// 这里用 [`hbot_core::redact_value`] 而不是 `redact_json`：QQ 的 openid 是 32 位
+/// 十六进制，日志版会把它们当成裸令牌；`raw` 是排查用的结构化副本，必须保留 openid。
 fn sanitize_raw(raw: &Value) -> Value {
-    match raw {
-        Value::String(text) => Value::String(redact_auth_token(text)),
-        Value::Array(items) => Value::Array(items.iter().map(sanitize_raw).collect()),
-        Value::Object(map) => Value::Object(
-            map.iter()
-                .map(|(key, value)| {
-                    if key.eq_ignore_ascii_case("auth_token") {
-                        (key.clone(), Value::String("<redacted>".to_owned()))
-                    } else {
-                        (key.clone(), sanitize_raw(value))
-                    }
-                })
-                .collect(),
-        ),
-        other => other.clone(),
-    }
-}
-
-/// 把一行 `…auth_token=<secret>` 里的值换成 `<redacted>`（可能一行里有多段）。
-fn redact_auth_token(text: &str) -> String {
-    const MARKER: &str = "auth_token=";
-    if !text.contains(MARKER) {
-        return text.to_owned();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(index) = rest.find(MARKER) {
-        let (before, after) = rest.split_at(index + MARKER.len());
-        out.push_str(before);
-        // 值的边界：空白、`&`、`;`、`,`、`]`、`"`、`}` 都算结束。
-        let end = after
-            .find(|ch: char| {
-                ch.is_whitespace() || matches!(ch, '&' | ';' | ',' | ']' | '"' | '}' | '\'')
-            })
-            .unwrap_or(after.len());
-        out.push_str("<redacted>");
-        rest = &after[end..];
-    }
-    out.push_str(rest);
-    out
+    hbot_core::redact_value(raw)
 }
 
 /// 解析 ISO8601 → Unix 毫秒。

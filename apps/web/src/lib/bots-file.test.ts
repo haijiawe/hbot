@@ -1,5 +1,5 @@
 /**
- * bots.json 渠道判据的回归测试。**口径是启动路径**（crates/hbot-rpc/src/app/runtime/config.rs
+ * bots.json 渠道判据的回归测试。**口径是启动路径**（crates/hbot-rpc/src/app/runtime/config/reader.rs
  * 的 read_bot_config），不是展示路径 declared_bots —— 后者容错，用它判会让"界面 ✓、点启动
  * 报 -32002"重现。
  *
@@ -99,7 +99,7 @@ describe('平台：只有三个值，缺省是 onebot11', function () {
   })
 
   it('不认识的平台名被拒并列出允许值', function () {
-    // config.rs:327-348：other => -32002 并列 platform_list()。
+    // config/reader.rs：other => -32002 并列 platform_list()。
     const row = rowOf({ id: ID, platform: 'telegram', url: 'ws://127.0.0.1:3001' })
     expect(row.state).toBe('problem')
     expect(row.issue).toContain('telegram')

@@ -300,7 +300,7 @@ export default defineBot({
 
 清单只在**启动/保存**时解析，不在每条消息上解析。
 
-`bots.json`（项目根，`crates/hbot-rpc/src/app/runtime/config.rs`）——**连接凭据在这里，不在 `hbot.json`**：
+`bots.json`（项目根，`crates/hbot-rpc/src/app/runtime/config/`）——**连接凭据在这里，不在 `hbot.json`**：
 
 | 字段（JSON 名） | 类型 | 默认 | 约束 / 说明 |
 |---|---|---|---|
@@ -356,7 +356,7 @@ export default defineBot({
 - 宿主 API 通过 `rquickjs` 注入，参数/返回值走 JSON；不暴露宿主对象、不暴露 `Function` 构造器（QuickJS 里可冻结）。
 - 生成代码没有：`fs`、`net`、`process`、`require`、`eval`、动态 `import()`、`Deno`、定时器直接访问；静态 `import` 只由模块加载器解析相对路径。
 - **模块加载器**：在 isolate 线程内实现 `Resolver`/`Loader`；只读项目根内文件，规范化路径后拒绝越界；模块编译结果按内容哈希缓存；加载失败回 UI 并保留旧版本运行。
-- **宿主 API 的已实现面（M1，2026-11-16 按代码核实）**。真相在 `crates/hbot-code/src/runtime/host_api.rs` 的 `HOST_MODULE_SOURCE` 与 `isolate.rs` 的 `build_event`；`hbot.d.ts` 由 `crates/hbot-code/src/dts.rs` 生成，并有防漂移测试钉住这三处一致：
+- **宿主 API 的已实现面（M1，2026-11-16 按代码核实）**。真相在 `crates/hbot-code/src/runtime/host_api.rs` 的 `HOST_MODULE_SOURCE` 与 `isolate/event.rs` 的 `build_event`；`hbot.d.ts` 由 `crates/hbot-code/src/dts.rs` 生成，并有防漂移测试钉住这三处一致：
 
   | API | 状态 | 说明 |
   |---|---|---|
@@ -372,10 +372,10 @@ export default defineBot({
   | `onSchedule(ctx, name)`（旧名 `onTimer`） | 已实现（2026-11-18；2026-11-20 起两个名字合并成一条派发路径） | 计划写在清单 `capabilities.timer`（`every` / `daily` + 固定 UTC 偏移），tick 周期 1 秒、休眠后只补触发一次。**计划钩子的 `ctx` 比消息上下文窄**：只有 `name` / `reply` / `log` / `sleep` / `ai`，不挂 `kv` / `history` / `device`。回复目标必须在计划里显式声明 `conversation`，否则 `ctx.reply` 抛 `HBOT_TIMER_NO_TARGET`；会话类型从 `conversations` 表取，不猜。两个名字都写会**启动失败**（不静默挑一个）。细节见 `docs/07` §4.4 / §4.4.1 |
   | `ctx.send` / `ctx.notify` | 已实现（2026-11-19） | 主动出站：`reply_to` 恒为空，目标必须由调用点或清单给出（不猜 `kind`）。细节见 `docs/07` §3.4 |
   | `ctx.files.*` / `ctx.sql.*` / `ctx.jobs.*` / `ctx.session.*` | 已实现（2026-11-19/20） | 分别见 `docs/07` §3.6 / §5.3 / §4.5 / §5.2 |
-  | `onStart` / `onStop` / `onWebhook` / `onResume` / `onJob` | 已实现（2026-11-19/20） | 入口由 `isolate.rs` 的 `bootstrap` 逐个取；缺 `onStart`/`onStop` 静默跳过，缺 `onJob`/`onWebhook`/`onResume` 在第一次派发时点名。细节见 `docs/07` §4.6 / §3.5 / §5.2 / §4.5 |
+  | `onStart` / `onStop` / `onWebhook` / `onResume` / `onJob` | 已实现（2026-11-19/20） | 入口由 `isolate/hooks.rs` 的 `bootstrap` 逐个取；缺 `onStart`/`onStop` 静默跳过，缺 `onJob`/`onWebhook`/`onResume` 在第一次派发时点名。细节见 `docs/07` §4.6 / §3.5 / §5.2 / §4.5 |
   | 附件型与插件型出口（`ctx.sendFile` / `ctx.wasm`） | **未实现** | 不得出现在 `hbot.d.ts` 或模板里；Agent 会照着写，然后在运行时报「不是函数」 |
 
-- **`onMessage(ctx)` 的 `ctx` 真实形状**（由 `hbot-bot/src/event_json.rs` 的 `EventSource` / `event_json` **唯一拼装**，生产 `sandbox_handler` 与 `hbot replay` 共用这一份实现；`isolate.rs:924-942` 只追加宿主函数）：入站字段**平铺**在 ctx 上，不是嵌套在 `ctx.message` 里。
+- **`onMessage(ctx)` 的 `ctx` 真实形状**（由 `hbot-bot/src/event_json.rs` 的 `EventSource` / `event_json` **唯一拼装**，生产 `sandbox_handler` 与 `hbot replay` 共用这一份实现；`isolate/event.rs` 的 `build_event` 只追加宿主函数）：入站字段**平铺**在 ctx 上，不是嵌套在 `ctx.message` 里。
 
   | 字段 | 类型 | 来源 |
   |---|---|---|
@@ -649,9 +649,9 @@ pub enum Command {
 }
 ```
 
-> Rust 源码里字段仍是 snake_case（`session_id`），**线上 JSON 是 camelCase**（`sessionId`），由 `rename_all_fields = "camelCase"` 保证。上面片段是按线上形状写的，便于 UI 侧读；实现以 `crates/hbot-rpc/src/dto/command.rs` 为准。
+> Rust 源码里字段仍是 snake_case（`session_id`），**线上 JSON 是 camelCase**（`sessionId`），由 `rename_all_fields = "camelCase"` 保证。上面片段是按线上形状写的，便于 UI 侧读；实现以 `crates/hbot-contract/src/dto/command.rs` 为准。
 
-**已落地命令的返回形状**（`data` 字段，UI 直接消费；完整表在 `crates/hbot-rpc/src/dto/mod.rs` 顶部）：
+**已落地命令的返回形状**（`data` 字段，UI 直接消费；完整表在 `crates/hbot-contract/src/dto/mod.rs` 顶部）：
 
 | 命令 | `data` | 备注 |
 |---|---|---|
@@ -672,7 +672,7 @@ pub enum Command {
 - **唯一错误通道是 `Response` 的 `error` 变体**（`Response::into_result()` 供 Rust 侧使用）；不要在外面再包一层 `Result<Response, ApiError>`，否则 UI 要解析两种错误形状。
 - **字段风格**：`type` 值用 snake_case（`app_info`），**所有载荷字段用 camelCase**（`sessionId`、`baseHash`、`acceptHunks`）。Rust 侧靠 `#[serde(rename_all_fields = "camelCase")]` 保证，类型仍是 snake_case 字段名。
 - 类型由 Rust `ts-rs` 生成到 `apps/web/src/generated/`，UI 不手写 DTO。
-- 命令返回的 `data` 形状表在 `crates/hbot-rpc/src/dto/mod.rs` 顶部（`AppInfo`/`FileContent`/`DirEntry`/`RunLog` 等），加命令必须同时加一行。
+- 命令返回的 `data` 形状表在 `crates/hbot-contract/src/dto/mod.rs` 顶部（`AppInfo`/`FileContent`/`DirEntry`/`RunLog` 等），加命令必须同时加一行。
 
 ### 9.1.1 命令分发层（已落地）
 
@@ -771,7 +771,7 @@ device.settings    { settings }                      // 宿主设置被改写/�
 
 ### 9.5 M0 契约收敛（2026-11-16，实现后的裁决）
 
-落地时发现几处文档没写死、但两侧都在用的形状。以下是**最终裁决**，实现与测试都已按此钉住（改动需同步 `crates/hbot-rpc/src/dto/` 与 `apps/web/src/generated/`）：
+落地时发现几处文档没写死、但两侧都在用的形状。以下是**最终裁决**，实现与测试都已按此钉住（改动需同步 `crates/hbot-contract/src/dto/` 与 `apps/web/src/generated/`）：
 
 | 项 | 裁决 | 理由 |
 |---|---|---|
@@ -883,7 +883,7 @@ device.settings    { settings }                      // 宿主设置被改写/�
   - 确实要跑解释器时：显式设 `HBOT_ALLOW_SHELL=1`（只认 `1`/`true`/`yes`/`on`，其余值一律算关）。打开后**放行并保留清单原样**，同时 `tracing::warn!` 一条 —— **每进程每条清单只告警一次**（不是每回合一条）。这只是逃生阀，不是默认姿势：正确做法是把任务固化成具体程序/项目脚本，见 `docs/security/red-team-findings.md` RT-05「仍需人工决定」。
   - 判据**只在配置解析层**（`crates/hbot-rpc/src/app/agent/config.rs` 的 `SandboxConfig::resolve_with`）：`hbot-command` 仍然只回答"这份清单里有没有这个名字"，不判断哪些名字危险（ADR-0003 §5）。
   - 解析失败（档位拼错、`agent.json` 非法 JSON）= `agent_send` 直接失败，不起回合。
-  - **未知字段只告警、不失败**（`bots.json` 同一口径）：`agent.json` 里对不上任何字段的键（如把 `baseUrl` 写成 `baseURL`）会在解析时 `tracing::warn!` 出完整路径与近似建议，解析继续；`_` 开头的键视为备注，既不告警也不报错；字段**类型**写错仍然是 `-32002`。机制在 `crates/hbot-rpc/src/app/runtime/config.rs` 的 `deserialize_with_warnings`（`agent.json` 借用）。
+  - **未知字段只告警、不失败**（`bots.json` 同一口径）：`agent.json` 里对不上任何字段的键（如把 `baseUrl` 写成 `baseURL`）会在解析时 `tracing::warn!` 出完整路径与近似建议，解析继续；`_` 开头的键视为备注，既不告警也不报错；字段**类型**写错仍然是 `-32002`。机制在 `crates/hbot-rpc/src/app/runtime/config/warnings.rs` 的 `deserialize_with_warnings`（`agent.json` 借用）。
 - **尚未做到**（ADR-0003 有完整清单）：Windows 低完整性标签 / AppContainer、Linux 写隔离的**运行验证**（只编译过）、读与网络隔离、注册表 `HKCU` 写不限、临时目录不可写；Windows 上 `spawn → AssignProcessToJobObject` 之间仍有孙进程逃逸窗口。
 
 ### 11.3 密钥

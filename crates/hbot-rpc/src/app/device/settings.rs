@@ -86,8 +86,8 @@ pub struct DeviceSettings {
     /// 是全拒；应用是"在已经授权的那批里再收窄"，若空集也当全拒，用户就得在
     /// `device.json` 和授权对话框里各抄一遍同一份名单才能用一次输入——那只会让人把名单写宽。
     ///
-    /// 求交集在 [`DeviceRegistry::grant`] 里做（生效集合落库，`device_status` 报的就是它），
-    /// 闸门每次调用还会用 [`host_ceiling_allows`] 再查一遍——
+    /// 求交集在 [`super::DeviceRegistry::grant`] 里做（生效集合落库，`device_status` 报的就是它），
+    /// 闸门每次调用还会用 `host_ceiling_allows` 再查一遍——
     /// 因为设置可能在会话中途被改，那时旧会话必须跟着收紧。
     pub allowed_apps: Vec<String>,
     /// `device_grant` 没写 `minutes` 时开多久。
@@ -230,7 +230,7 @@ impl DeviceSettings {
         }
         // 归一化只允许有一份实现（`normalize_apps`：trim → 小写 → 去重，保序）。
         // 传克隆：DTO 是调用方的数据，别就地改。
-        let allowed_apps = super::normalize_apps(wire.allowed_apps.clone());
+        let allowed_apps = super::policy::normalize_apps(wire.allowed_apps.clone());
 
         if wire.max_minutes == 0 || wire.max_minutes > MAX_SESSION_MINUTES {
             return Err(HbotError::invalid(format!(

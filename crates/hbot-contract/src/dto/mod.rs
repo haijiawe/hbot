@@ -30,7 +30,7 @@
 //! # 命令 → `data` 形状
 //!
 //! [`Command`] 的返回值统一是 `Response::Ok { data }`；`data` 为空时是 `null`。
-//! [`crate::dispatch`] 必须按这张表实现，不要各自猜形状。65 条命令都已落地
+//! `hbot-rpc` 的 `dispatch` 必须按这张表实现，不要各自猜形状。65 条命令都已落地
 //! （`crates/hbot-rpc/src/app/handlers/`）；**加字段/改形状必须同时改这一行**，
 //! 否则 UI 侧看到的就只是生成物，而这份"唯一真源"会悄悄说谎。
 //!

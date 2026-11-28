@@ -117,7 +117,7 @@
 
 1. 生成临时项目（~hbot.json~ 声明 ~capabilities~ 的 ~timer~ / ~jobs~ / ~kv~ / ~send~ 与对应的 ~plans~ / ~jobs~）与 ~bots.json~（一个 ~local~ 平台 bot）；
 2. 起 serve 子进程，等 ready 行（**照 ~crates/hbot-cli/src/serve.rs~ 的 ready 输出格式**，不要猜）；
-3. 循环：每隔 ~-IntervalSec~ 通过 WS 发一条 ~BotInject~（协议见 ~crates/hbot-rpc/src/dto/command.rs~），记录「发出 → run log 出现回复」的延迟；
+3. 循环：每隔 ~-IntervalSec~ 通过 WS 发一条 ~BotInject~（协议见 ~crates/hbot-contract/src/dto/command.rs~），记录「发出 → run log 出现回复」的延迟；
 4. 每 ~-SampleSec~ 调 ~scripts/mem-probe.ps1 -Id <pid> -IncludeChildren -SplitChildren -Json~ 采一次，同时记 ~hbot.db~ 字节数、run log 里 error 计数、~BotSnapshot.queue_depth~（经 RPC 查）；
 5. 结束：正常停 serve，把全部采样写成 ~_recovery/soak/summary.json~ + 一张 markdown 表，并按 3.4 的阈值给出 **PASS/FAIL**。
 

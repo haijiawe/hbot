@@ -12,20 +12,21 @@
 
 ```text
 HBot-Next/
-  crates/                 Rust workspace（产品全部运行时）
+  crates/                 Rust workspace（产品运行时；17 个包）
   apps/
     web/                  React UI（只在这里写 TypeScript 业务代码）
-  tests/                  跨 crate 的集成 / E2E / 性能 / parity
+  examples/               可直接跑的示例项目（chat / game / support）
+  packaging/              systemd / logrotate 等部署物
   docs/                   设计与决策（本目录）
-  scripts/                一次性脚本与闸门入口（不含业务逻辑）
+  scripts/                验证、构建、打包入口（不含业务逻辑）
+  xtask/                  开发期工具（代码生成、依赖检查、基准）
   .github/workflows/      CI
   Cargo.toml              workspace 根
-  pnpm-workspace.yaml     只为 apps/web 服务
-  AGENTS.md                Agent 入口规则
+  AGENTS.md               Agent 入口规则
   README.md               人看的产品与文档地图
 ```
 
-**没有 `packages/`，没有 `src/` 大平层，没有第二个 `main`。** 包层只在需要独立发布时才建；当前不需要。
+**没有 `packages/`，没有 `src/` 大平层，没有第二个 `main`。** 包层只在需要独立发布时才建；当前不需要。跨 crate 测试放在 `crates/hbot-parity` / `crates/hbot-redteam`，不设根 `tests/`。
 
 ---
 
@@ -34,146 +35,149 @@ HBot-Next/
 ```text
 crates/
   hbot-core/             领域模型 + 端口 trait + 错误 + ID；不依赖任何其他 crate
+  hbot-contract/         UI 协议唯一真源：Command/Event DTO + TypeScript 生成器；只依赖 core
   hbot-store/            SQLite 实现、迁移、repository
-  hbot-agent/            Agent 循环、上下文、工具、审批、LLM provider
-  hbot-code/             生成代码：manifest、SWC 编译、QuickJS 运行时、宿主 API
+  hbot-agent/            Agent 循环、prompt、工具、审批、插件、LLM provider
+  hbot-code/             生成代码：manifest、SWC 编译、QuickJS 运行时、模板资源、宿主 API
   hbot-bot/              平台无关的 bot supervisor、会话队列、outbox、去重
-  hbot-workspace/        项目文件、文件监听、全局搜索、符号/源码映射、编辑事务
+  hbot-workspace/        项目文件、路径守卫、原子写、全局搜索
   hbot-command/          受控命令执行：进程树隔离、程序清单、cwd/env 守卫、输出上限（只依赖 hbot-core）
+  hbot-device/           设备执行端口：截图、输入、窗口、剪贴板、OCR（当前只有 Windows 实现）
   hbot-replay/           回放内核：按历史 inbound 重跑 handler 并比对出站（依赖 core/store/code/bot/workspace）
-  hbot-adapters/         OneBot/Webhook/Telegram…、keyring、HTTP 客户端、文件系统
-  hbot-rpc/              Command/Event DTO、dispatch、WS 服务
-  hbot-cli/              `hbot` 二进制：serve / check / run
-  hbot-desktop/          Tauri 命令、窗口、托盘、单实例、更新
+  hbot-adapters/         OneBot 11 / QQ 官方 / 本地试跑、消息归一化、受限 HTTP、TLS/心跳
+  hbot-rpc/              dispatch、WS 服务、应用层编排（DTO/TS re-export 自 hbot-contract）
+  hbot-cli/              `hbot` 二进制：serve / check / replay / fixture / token
+  hbot-desktop/          Tauri 宿主、项目进程管理、窗口、托盘、单实例、自启、崩溃报告
+  hbot-bench/            性能预算手测台
+  hbot-parity/           跨 crate 行为回归（只有 tests/）
+  hbot-redteam/          红队夹具（只有 tests/ + 夹具库）
   xtask/                 代码生成、依赖检查、基准入口（不属于产品）
 ```
 
 ### 2.1 依赖方向（硬规则）
 
 ```text
-hbot-cli / hbot-desktop        （唯一组合根 + 传输）
+hbot-cli / hbot-desktop        （宿主/二进制：装配与传输）
             │
-         hbot-rpc              （应用层：Command/Event → 调用服务）
+         hbot-rpc ───────── hbot-contract
             │
-   ┌────────┬─────────┬──────────┬────────────┐
-hbot-store hbot-code hbot-bot hbot-agent hbot-workspace
-   └────────┴─────────┴──────────┴────────────┘
+  hbot-store / hbot-code / hbot-bot / hbot-agent /
+  hbot-workspace / hbot-adapters / hbot-command / hbot-device / hbot-replay
             │
         hbot-core              （实体 + 端口 + 错误）
-
-hbot-adapters 只依赖 hbot-core（实现平台协议细节）；
-hbot-bot 只依赖 hbot-core + hbot-store（自己定义它需要的平台端口）。
 ```
 
-1. `hbot-core` 只依赖通用库（serde、thiserror、time、uuid），**不依赖 workspace 内其他 crate**。
-2. `hbot-agent` 不依赖 `hbot-bot`、`hbot-rpc`、`hbot-desktop`、`hbot-workspace`。
-3. `hbot-bot` 不依赖 `hbot-agent`；`hbot-code` 不依赖 `hbot-agent`。
-4. `hbot-workspace` 只依赖 `hbot-core`；负责文件/搜索/监听/编辑事务，不含 UI、不含 Agent 决策。
-5. `hbot-adapters` 只依赖 `hbot-core`；不得 import 具体服务 crate。
-5.1 `hbot-command` 只依赖 `hbot-core`：它实现 `hbot_core::ports::CommandRunner`，**不许**认识
-   `hbot-agent`（agent 依赖它，不是反过来）；平台差异用 `cfg` + 自写 FFI，不引入第三方 crate。
+精确的允许边只有一份：`xtask/src/deps.rs` 的 `ALLOWED`；`cargo xtask deps` 会拒绝任何不在表里的依赖。
+
+1. `hbot-core` 只依赖通用库（serde、thiserror、uuid 等），**不依赖 workspace 内其他 crate**。
+1.1 `hbot-contract` 只依赖 `hbot-core`：Command/Event DTO 与 TS 生成器不依赖任何实现 crate；`hbot-rpc` re-export 它，反向禁止。
+2. `hbot-agent` 允许依赖 `hbot-core` / `hbot-workspace` / `hbot-code` / `hbot-command`；不依赖 `hbot-bot` / `hbot-rpc` / `hbot-desktop`。
+3. `hbot-bot` 只依赖 `hbot-core` + `hbot-store`；`hbot-code` 只依赖 `hbot-core`。
+4. `hbot-workspace` 只依赖 `hbot-core`；当前只实现文件读取/写入与搜索，监听、符号大纲、WorkspaceEdit、sourcemap 仍是规划（见 §2.2 末尾），不要按现状引用。
+5. `hbot-adapters` 只依赖 `hbot-core`；`hbot-command` / `hbot-device` 也只依赖 `hbot-core`，不得 import 具体服务 crate。
+5.1 `hbot-command` 实现 `hbot_core::ports::CommandRunner`，**不许**认识 `hbot-agent`；平台差异用 `cfg` + 自写 FFI，不引入第三方 crate。
 5.2 `hbot-replay` 依赖 `hbot-core` + `hbot-store` + `hbot-code` + `hbot-bot` + `hbot-workspace`，
    **不许**依赖 `hbot-rpc`/`hbot-cli`/`hbot-desktop`。它接收**调用方给的 `&Store`** 而不是自己去猜库路径：
-   **所有调用方**（CLI 回放、桌面项目 runtime、无头项目 runtime）都读 `<project>/.hbot/hbot.db`：
-   项目文件夹就是运行/数据边界（A 路线，`docs/14-per-bot-process.md`）；`hbot-replay` 自己仍不猜库路径。
-   `hbot-workspace` 是 2026-11-17 加夹具（`fixture save` / `fixture run`）时显式加的：夹具文件的
-   "必须在项目内"判据与原子写复用 `Workspace`，**不**在回放层另造一份路径守卫。
-- **端口由消费方定义**：`hbot-bot` 里声明 `trait BotAdapter`（`crates/hbot-bot/src/adapter.rs`，`id/declared_conversations/subscribe/send`），`hbot-adapters` 只提供具体平台实现（`OneBotClient` 等）。两者之间的桥接（把 `OneBot` 的 `NormalizedInbound`/`OutboundSender` 适配成 `BotAdapter`）放在**组合根**（`hbot-rpc/src/bridge/` 或 `hbot-cli`），不放 bot、也不放 adapters —— 否则 bot 就得依赖 adapters，而 adapters 又可能想依赖 bot，形成双向。
-6. `hbot-rpc` 可以依赖六个实现 crate（store/code/bot/agent/workspace/replay），但只做参数校验、编排、错误映射；业务规则不下沉。
-7. `hbot-desktop` 不含业务规则；只做“Tauri ↔ core”的适配与窗口/托盘/更新。
+   所有调用方（CLI 回放、桌面项目 runtime、无头项目 runtime）都读 `<project>/.hbot/hbot.db`；
+   项目文件夹就是运行/数据边界（A 路线，`docs/14-per-bot-process.md`）。
+- **端口由消费方定义**：`hbot-bot` 声明 `trait BotAdapter`，`hbot-adapters` 只提供具体平台实现；桥接放在组合根 `hbot-rpc/src/app/runtime/`（onebot / qq / webhook 等）或 `hbot-cli`，不放 bot、也不放 adapters。
+6. `hbot-rpc` 允许依赖 `hbot-core` / `hbot-contract` / `hbot-store` / `hbot-code` / `hbot-workspace` / `hbot-adapters` / `hbot-bot` / `hbot-agent` / `hbot-command` / `hbot-device` / `hbot-replay`，但只做参数校验、编排、错误映射；业务规则不下沉。
+7. `hbot-desktop` 只依赖 `hbot-core` + `hbot-rpc`；业务库、adapter、sandbox 都在项目 runtime 子进程，不在宿主里。
 9. **ID 只有一份**：`hbot-core::ids`。`hbot-store` 重导出 core 的 ID 类型，不自己定义。
 10. **行级 DTO 与领域实体分层**：`hbot-store` 出的是行级 DTO（`config_json: String`、`enabled: bool` 这类落库形状），`hbot-core::domain` 是领域实体；两者之间的 `row_to_domain` 映射放在**使用方**（`hbot-bot`/`hbot-rpc`），不放 store、也不放 core（store 不认识领域规则，core 不认识 SQL）。
 11. **写 inbound 前必须有 bot 行与会话行**（外键开着，`PRAGMA foreign_keys=ON`）；适配器落地顺序固定 `bot → conversation → inbound → 入队`，顺序错了就是 `FOREIGN KEY constraint failed`。
-12. **`xtask` 是开发期工具**，只许依赖 `hbot-rpc` / `hbot-core` / `hbot-code`（代码生成要读 `dts.rs` 的同一份契约）；产品 crate 一律不许依赖它，也不许把它塞进运行时。
+12. **`xtask` 是开发期工具**，只许依赖 `hbot-contract` / `hbot-core` / `hbot-code`（代码生成要读契约与 `dts.rs`）；产品 crate 一律不许依赖它，也不许把它塞进运行时。
 
 ### 2.2 每个 crate 的内部结构
 
 ```text
 hbot-core/src/
   lib.rs
-  entities/        Project Bot Conversation Message Session Run
-  ports/           Store Platform Llm Executor Secrets Clock EventSink
-  services/        纯领域服务（无 IO）
-  errors.rs
-  ids.rs
+  domain.rs ports.rs errors.rs ids.rs paths.rs redact.rs
+  command.rs debug.rs device.rs
+  bot_*.rs            生成代码可用的领域类型与端口（ai/egress/file/jobs/lifecycle/session/sql/state/timer/webhook）
+
+hbot-contract/src/
+  lib.rs
+  dto/               mod.rs command.rs event.rs common.rs common/{agent,bot,event,project,runtime,settings,studio,transport}.rs
+  ts/                mod.rs + render.rs（TypeScript 契约生成）
 
 hbot-store/src/
   lib.rs
-  db.rs            连接、pragma、单 writer 任务
-  migrations/      0001_init.sql、0002_*.sql（只增不改）
-  repositories/    project.rs bot.rs message.rs session.rs ...
-  mappers.rs
+  db/                 连接、PRAGMA、单 writer 线程
+    mod.rs            句柄、通道、连接池、连接生命周期
+    ops.rs            StoreOp 枚举（写与有序读共用）
+    thread.rs         db 线程主循环
+    api/              按域拆的 impl Store（bot/conversation/device/files/history/inbound/inspection/jobs/kv/log/outbound/project/system/waits）
+  migrations/         0001..0011（include_str! 编译进二进制，只增不改）
+  repositories/       project bot conversation inbound outbound log device kv files_usage waits jobs history alerts
+  mappers.rs models.rs bot_sql.rs project_migration.rs startup_trace.rs error.rs ids.rs
 
 hbot-agent/src/
-  lib.rs
-  loop.rs          turn 骨架（唯一循环）
-  context/         assemble.rs compress.rs memory.rs
-  tools/           fs.rs shell.rs bot.rs logs.rs http.rs ask.rs plan.rs mod.rs
-  approvals.rs     规则键、持久化、超时
-  providers/       openai.rs anthropic.rs mod.rs
-  budget.rs
-  prompt.rs
+  lib.rs loop.rs prompt.rs gateway.rs approvals.rs edits.rs cancel.rs plugins.rs
+  provider/           openai.rs anthropic.rs reqwest.rs mod.rs
+  tools/              fs.rs shell.rs http.rs search.rs device.rs input.rs log.rs mod.rs
 
-hbot-code/src/
-  lib.rs
-  manifest.rs      hbot.json 解析与校验
-  compile.rs       SWC 去类型、source map
-  runtime/         isolate.rs host_api.rs limits.rs errors.rs
-  dts.rs           生成 hbot.d.ts
+hbot-code/
+  src/
+    lib.rs manifest.rs compile.rs dts.rs limits.rs modules.rs permissions.rs
+    ai.rs dispatch.rs file.rs http.rs instrument.rs jobs.rs send.rs session.rs sql.rs state.rs timer.rs base64.rs error.rs
+    runtime/          isolate/（mod/worker/hooks/event/loader）、host_api.rs、debug_host.rs、device_api.rs 以及 ai/file/jobs/send/session/sql/state 各宿主面
+    device/           gate.rs mod.rs
+  templates/          main/ chat/ community/ workflow/ project/ 资源（include_str!）
 
 hbot-bot/src/
-  lib.rs
-  supervisor.rs    bot 生命周期
-  session.rs       会话亲和、队列
-  queue.rs         有界队列与背压
-  outbox.rs        发送重试、死信
-  dedupe.rs        入站幂等
-  registry.rs       适配器注册表
+  lib.rs bot.rs adapter.rs handler.rs queue.rs outbox.rs dedupe.rs event.rs event_json.rs ids.rs store_ops.rs supervisor.rs
 
 hbot-workspace/src/
-  lib.rs
-  project.rs       项目根、hbot.json、路径守卫
-  files.rs         读/写/移动/删除（原子写）
-  watcher.rs       文件监听、去抖、外部变更分类
-  search.rs        ignore + grep-searcher 流式搜索
-  symbols.rs       符号大纲、定义位置（Monaco 结果落库/缓存）
-  edit.rs          WorkspaceEdit / Diff / 冲突检测
-  sourcemap.rs     运行时错误 → 文件:行
+  lib.rs project.rs files.rs search.rs
 
 hbot-command/src/
-  lib.rs           对外入口（PlatformRunner、CapabilityReport）
-  runner.rs        CommandRunner 实现：六道闸 + 超时/超限 + 杀树
-  probe.rs         能力探测（IsolationLevel / ProbeOutcome / IsolationProbe）
-  containment.rs   平台分派：containment_{win,linux,unsupported}.rs
-  program.rs       程序解析（PATH、.bat/.cmd 拒绝）+ 白名单比对
-  path.rs          cwd 必须在项目根内（canonicalize + 逐组件比较）
-  env.rs           环境变量白名单（默认清空、拒加载器注入变量）
-  output.rs        有界输出收集（超限即停读）
+  lib.rs runner.rs probe.rs program.rs path.rs env.rs output.rs limits.rs cache.rs child.rs sha256.rs
+  containment_*.rs confinement_*.rs landlock.rs
 
 hbot-adapters/src/
-  platforms/onebot.rs webhook.rs
-  secrets/keyring.rs env.rs
-  http.rs
-  fs.rs
+  lib.rs http.rs normalize.rs heartbeat.rs clock.rs error.rs tls.rs
+  platforms/        onebot/ qq/ local/
 
 hbot-rpc/src/
-  dto/mod.rs       重导出 + 序列化规则 + 命令→data 形状表
-  dto/command.rs   Command 枚举（唯一）
-  dto/event.rs     Event 枚举（唯一）
-  dto/common.rs    Response / ApiError / 载荷结构
-  dispatch.rs      唯一入口
-  ws.rs            后台模式（auth、限流、背压）
-  app/             应用层：AppState、命令处理与业务服务
-    handlers/      Command → 参数校验 → service 调用（不写业务规则）
-    services/      可注入端口：settings / knowledge / releases / deploy
-    runtime/       bot 沙箱装配、消息与生命周期
+  lib.rs dispatch.rs ws.rs webhook.rs
+  app/               应用层：AppState、命令处理与业务服务
+    handlers/        Command → 参数校验 → service 调用（不写业务规则）
+    runtime/         bot 沙箱装配、消息与生命周期
+    runtime/config/  `bots.json` 解析（mod/reader/declared/schema/warnings/tests）
+    runtime/files/   文件后端（mod/quota/paths/lines/tests，按配额/路径/行编辑拆开）
+    device/ services/ state/ ai/ debug/
+    agent/            Agent 装配（mod=门面/字段/re-export，manager=生命周期/会话/审批访问器，config=agent.json 加载与 provider/sandbox/retention 解析（config/ 子模块）；approvals/edits/ledger/session/prompt/sink/turn/log 均为 crate 私有装配细节，log/ 子模块：format 行格式/sink 落库；脱敏统一走 hbot-core::redact）
+    agent/session/   会话状态 + 持久化 + 进程级 registry（mod/registry/writer/tests）
+    device/          登记表与授权闸门（mod=字段/构造/访问器，session=grant/revoke/status/sweep，gate=DeviceGate，agent_auth=Agent 工具授权，agent_backend=会话后端包装，policy=清单与 effective 集合，settings_watch=tick/热载；另有 capabilities/grants/settings；授权用例在 tests.rs）
+  （dto/ts 已移到 hbot-contract；lib.rs 用 pub use 保持 hbot_rpc::dto / hbot_rpc::ts 路径）
+
+hbot-device/src/
+  lib.rs windows.rs unsupported.rs png.rs
+
+hbot-replay/src/
+  lib.rs fixture.rs
 
 hbot-cli/src/
-  main.rs serve.rs check.rs
+  main.rs lib.rs cli.rs serve.rs check.rs replay.rs fixture.rs token.rs project_lock.rs version.rs
 
 hbot-desktop/src/
-  main.rs commands.rs window.rs tray.rs updater.rs single_instance.rs
+  lib.rs             Tauri 入口、DesktopHost、dispatch、事件泵
+  project_runtime.rs ProjectSupervisor：拉起/停止 hbot serve --project
+  runtime_job.rs     宿主生命周期绑定与孤儿进程回收
+  shell.rs           托盘、单实例、窗口生命周期
+  autostart.rs crash.rs dpi.rs settings.rs cli.rs
+
+hbot-bench/src/       lib.rs main.rs harness.rs *_bench.rs
+hbot-parity/tests/   跨 crate 行为回归（无 src/）
+hbot-redteam/src/     lib.rs + tests/ 红队夹具
+xtask/src/            main.rs deps.rs
 ```
+
+这张树只列职责入口；完整文件清单以实际目录为准。以下能力**尚未实现**，不能按现状引用：`hbot-workspace` 的文件监听、符号大纲、WorkspaceEdit 冲突检测、sourcemap 映射。要补这些能力，先落 crate 模块、加测试，再更新本节。
+
+`hbot-adapters` 不存密钥、也不提供通用文件系统：secret 在 `hbot-rpc/src/app/services/secret.rs`，webhook 入口在 `hbot-rpc/src/webhook.rs`。
 
 新增文件先问：**它属于哪个 crate 的哪个职责？** 答不上来就不要建。
 
@@ -186,41 +190,33 @@ apps/web/
   index.html
   src/
     app/            botdeck-shell.tsx、botdeck-header/sidebar/status-bar、错误边界、视图分派
-    features/
-      explorer/     文件树、项目切换、文件操作菜单
-      editor/       Monaco、标签页、面包屑、Diff 编辑器、行内编辑
-      search/       全局搜索/替换（流式结果）
-      problems/     诊断列表、Fix 动作、跳转
-      agent/        对话、计划、工具卡、审批、Diff 审查
-      run/          bot 启停、mock 事件、状态、回放
-      debug/        断点、变量、调用栈、步进
-      logs/         运行日志、过滤、跳源码
-      settings/     模型、密钥、沙箱、快捷键、主题
-      command-palette/
+    features/       15 个目录，一目录一个 README
+      explorer/ editor/ search/ problems/ agent/ run/ debug/ replay/
+      device/ settings/ command-palette/
+      hub/          启动台（项目/模板/设置入口）
+      studio/       工坊（模板库、角色库、蓝图、评测等 surface；角色库在 role-library.tsx）
+      tryrun/       试跑与本地平台注入
+      workbench/    Bot 工作台六面
     components/     跨 feature 的通用组件（少而稳）
     lib/
-      api.ts        Api trait
-      transport-tauri.ts
-      transport-ws.ts
-      layout.ts     布局唯一真源（宽度/折叠/分隔条）
-      keybindings.ts 快捷键唯一真源
-      commands.ts   dispatch 封装
-      monaco/       初始化、worker、主题、TS 配置
-      format.ts
+      ipc.ts            唯一 UI IPC 入口（dispatch / 事件订阅）
+      ipc-tauri.ts      Tauri 适配：invoke + hbot://event
+      ipc-mock.ts       浏览器内存后端（仅 dev/无 Tauri）
+      layout.ts keybindings.ts log.ts focus-trap.ts
+      monaco/           初始化、worker、主题、TS 配置
     stores/
-      workspace-store.ts  项目/文件树/标签/脏状态/布局
-      agent-store.ts      会话/消息/工具卡/审批/Diff
-      run-store.ts        bot 状态/队列/日志/调试
+      workspace-store.ts agent-store.ts run-store.ts
+      debug-store.ts device-store.ts search-store.ts tryrun-store.ts
     generated/      由 Rust ts-rs 生成，禁止手改
     styles/
 ```
 
 规则：
 
-- **一个 feature 一个目录**；feature 内可以有自己的 components/hooks/types。
+- **一个 feature 一个目录**；feature 内可以有自己的 components/hooks/types；每个 feature 至少一份 README。
 - 跨 feature 复用先进 `components/` 或 `lib/`，禁止 feature 之间互相 import 内部文件。
-- **只有三个 store**（workspace/agent/run），各管各的；禁止一个 store 直接调另一个的 setter，跨域走命令或事件。
-- UI 不直接读写磁盘、不直接 `fetch` 后端；文件操作与 API 都经 `api.ts`。
+- `workspace` / `agent` / `run` 是主 store；`debug` / `device` / `search` / `tryrun` 是局部状态。禁止一个 store 直接调另一个的 setter，跨域走命令或事件。
+- UI 不直接读写磁盘、不直接 `fetch` 后端；文件操作与 API 都经 `ipc.ts`。
 - 全局搜索、文件监听、诊断计算在后端；UI 只渲染结果与发命令。
 - 新面板默认 `lazy`；Monaco、Diff、调试面板等重依赖必须动态 import。
 - `layout.ts` 与 `keybindings.ts` 是唯一真源；组件不得写死宽度或快捷键。
@@ -254,7 +250,7 @@ apps/web/
 
 | 事实 | 唯一位置 |
 |---|---|
-| Command / Event / 错误码 | `crates/hbot-rpc/src/dto/` → 生成 `apps/web/src/generated/` |
+| Command / Event / 错误码 | `crates/hbot-contract/src/dto/` → 生成 `apps/web/src/generated/` |
 | 宿主 API 类型 | `crates/hbot-code/src/dts.rs` → 生成 `hbot.d.ts` |
 | DB schema | `crates/hbot-store/src/migrations/*.sql` |
 | 平台协议 | `crates/hbot-adapters/src/platforms/*` |
@@ -264,7 +260,7 @@ apps/web/
 | 性能预算 | `docs/05-quality-gates.md` |
 | IDE 布局 | `apps/web/src/lib/layout.ts` |
 | 快捷键 | `apps/web/src/lib/keybindings.ts` |
-| IDE 命令清单 | `crates/hbot-rpc/src/dto/`（Command）+ `apps/web/src/lib/commands.ts` |
+| IDE 命令清单 | `crates/hbot-contract/src/dto/`（Command）+ `apps/web/src/lib/ipc.ts`、`ipc-tauri.ts`、`ipc-mock.ts` |
 | 平台能力矩阵 | `crates/hbot-adapters/src/platforms/capabilities.rs` |
 | 目录规则 | 本文件 |
 
@@ -285,12 +281,12 @@ apps/web/
 
 | 类型 | 位置 |
 |---|---|
-| Rust 单元 | 同文件 `#[cfg(test)]` 或 crate 内 `tests/` |
-| Rust 集成 | `tests/integration/*.rs`（临时目录 + 真 SQLite + mock 适配器） |
+| Rust 单元 | 同文件 `#[cfg(test)]`、同模块 `tests.rs`，或 crate 内 `tests/` |
+| Rust 集成 | 各 crate 的 `tests/`；跨 crate 场景在 `crates/hbot-parity` / `crates/hbot-redteam` |
 | UI 单元 | `apps/web/src/**/*.test.ts(x)` |
-| E2E | `tests/e2e/*.spec.ts`（Playwright + tauri-driver 或 WS 模式） |
-| 性能 | `tests/perf/*.rs` + `scripts/bench.*` |
-| parity | `tests/parity/*.rs`（旧项目行为场景） |
+| E2E | `scripts/verify-*.ps1` + `scripts/build-desktop.mjs`（当前没有根 `tests/e2e/`） |
+| 性能 | `hbot-bench` + `scripts/mem-probe.ps1` / `scripts/startup-probe.ps1` |
+| parity | `crates/hbot-parity/tests/` |
 
 规则：bug 先写失败测试；不长期 `skip`；测试不依赖真实平台账号；时间/随机数注入。
 
@@ -300,19 +296,20 @@ apps/web/
 
 | 需求 | 改哪里 | 不要动 |
 |---|---|---|
-| 新增平台（如飞书） | `hbot-adapters/src/platforms/` 新文件 + `registry.rs` 注册 | supervisor、队列 |
+| 新增平台（如飞书） | `hbot-adapters/src/platforms/<name>/` + `hbot-rpc/src/app/runtime/<name>.rs` + `runtime::PLATFORMS` / `PlatformRouter` 注册 | supervisor、队列 |
 | 新增 Agent 工具 | `hbot-agent/src/tools/` + 注册表 + 审批分类 + 测试 | 循环骨架 |
-| 新增宿主 API | `hbot-code/src/runtime/host_api.rs` + `dts.rs` + 权限校验 | UI |
-| 新增 DB 表 | 新迁移 + `repositories/` + 需要时加 DTO | 旧迁移 |
+| 新增宿主 API | `hbot-code/src/runtime/host_api.rs` + 对应的 `*_api.rs` + `dts.rs` + 权限校验 | UI |
+| 新增 DB 表 | 新迁移 + `repositories/` + `db/ops.rs` + `db/api/<domain>.rs` + 需要时加 DTO | 旧迁移 |
 | 新增 UI 页面 | `features/<name>/` + 路由 + 命令 | 其他 feature 内部 |
-| 新增 IDE 命令 | `hbot-rpc/src/dto/` 加 Command + `dispatch.rs` + `apps/web/src/lib/commands.ts` + 快捷键表 | 在各组件里自己写 IPC |
+| 新增 Bot 模板 | `crates/hbot-code/templates/<id>/` + `manifest.rs` 的 `TEMPLATE_IDS`/能力声明 + `apps/web/src/features/studio/studio-catalog.ts` + 模板测试 | 把模板源码塞回 `manifest.rs` |
+| 新增 IDE 命令 | `hbot-contract/src/dto/command.rs` 加 Command + `hbot-rpc/src/dispatch.rs` + `hbot-rpc/src/app/handlers/<domain>.rs` + `apps/web/src/lib/ipc.ts` + `ipc-tauri.ts` + `ipc-mock.ts` + 快捷键表 | 在各组件里自己写 IPC |
 | 新增编辑器能力 | `features/editor/` + `lib/monaco/`；文件操作走 `hbot-workspace` | 直接调 `fs`/`invoke` |
-| 新增调试能力 | `hbot-code/src/runtime/debug.rs` + `hbot-rpc` 事件 + `features/debug/` | 改动 release 构建 |
+| 新增调试能力 | `hbot-code/src/runtime/debug_host.rs` + `hbot-code/src/instrument.rs` + `hbot-rpc/src/app/debug/` + 事件 + `features/debug/` | 改动 release 构建 |
 | 新增平台模板 | `hbot-adapters/src/platforms/<name>/` + 能力矩阵 + 模板夹具 | 在 Agent 提示里硬编码平台分支 |
-| 改 Agent 上下文 | `hbot-agent/src/context/assemble.rs` + 评测集 | 在 UI 里拼上下文 |
-| 改协议 | `hbot-rpc/src/dto/` → `pnpm gen` → UI 修编译错误 | 手写 DTO |
-| 换 LLM 供应商 | `hbot-agent/src/providers/` + 预设 + 测试 | 工具层 |
-| 改沙箱限制 | `hbot-code/src/runtime/limits.rs` + 预算文档 | 宿主 API 白名单 |
+| 改 Agent 上下文 | `hbot-agent/src/prompt.rs` + `loop.rs` + `gateway.rs` + 评测集 | 在 UI 里拼上下文 |
+| 改协议 | `hbot-contract/src/dto/` → `cargo xtask gen` → UI 修编译错误 | 手写 DTO |
+| 换 LLM 供应商 | `hbot-agent/src/provider/` + 预设 + 测试 | 工具层 |
+| 改沙箱限制 | `hbot-code/src/limits.rs` + `hbot-code/src/runtime/isolate/mod.rs` + `runtime/isolate/event.rs` + 预算文档 | 宿主 API 白名单 |
 | 加命令 | `tools/shell.rs` + 审批 + OS 隔离测试 | 另起执行通道 |
 
 ---
@@ -340,7 +337,7 @@ examples/*/hbot.d.ts     生成但入库（每个示例一份，`cargo xtask gen
 2. `git status`；不动无关文件。
 3. 找到现有同类实现，优先复用；不新增“第二套”。
 4. 先写/改测试（失败），再实现。
-5. 跑最小闸门：`cargo fmt`、`cargo clippy -p <crate>`、`cargo test -p <crate>`；UI 改动跑 `pnpm check`。
+5. 跑最小闸门：`cargo fmt`、`cargo clippy -p <crate>`、`cargo test -p <crate>`；UI 改动跑 `npm --prefix apps/web run check`（有 pnpm 时等价于 `pnpm --dir apps/web run check`）。
 6. 涉及契约：`cargo xtask gen`，把生成物一起提交。
 7. 提交前跑 `./scripts/check.sh`（或 `just check`）。
 8. 更新受影响的文档与 ADR；不留“以后补”。
@@ -367,8 +364,8 @@ examples/*/hbot.d.ts     生成但入库（每个示例一份，`cargo xtask gen
 | `src/main/services/agent-core/` + `agent-engine/` | `crates/hbot-agent/`（只保留一个循环） |
 | `src/main/services/ai/tools/` | `crates/hbot-agent/src/tools/` |
 | `src/main/services/ai/tools/registry.ts`（1620 行） | 拆到各工具文件 + 一个注册表 |
-| `src/main/services/infra/`（SQLite/文件） | `crates/hbot-store/` + `hbot-adapters/fs.rs` |
-| `src/preload/index.ts` + `src/renderer/src/types/ipc.ts` | `hbot-rpc/src/dto/` + 生成 TS |
+| `src/main/services/infra/`（SQLite/文件） | `crates/hbot-store/` + `hbot-workspace/` |
+| `src/preload/index.ts` + `src/renderer/src/types/ipc.ts` | `hbot-contract/src/dto/` + 生成 TS |
 | `src/renderer/src/components/blocks/`（节点） | 删除 |
 | `src/renderer/src/stores/flow/`（19 个 slice） | 删除；编辑器只编辑文件 |
 | `src/main/vendor/dsh/` | 按需重写为 Rust（jobs/goal/lsp 不直接搬） |

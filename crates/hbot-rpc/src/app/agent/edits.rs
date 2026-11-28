@@ -92,6 +92,7 @@ impl EditRegistry {
     }
 
     /// 是否为空。
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

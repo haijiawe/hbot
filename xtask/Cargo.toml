@@ -9,5 +9,5 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
-hbot-rpc = { path = "../crates/hbot-rpc" }
+hbot-contract = { workspace = true }
 hbot-code = { path = "../crates/hbot-code" }

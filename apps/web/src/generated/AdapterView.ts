@@ -3,7 +3,7 @@
 /**
  * 一个 Bot 的平台适配器读模型（`adapter_list` 的 `data` 元素）。
  *
- * `connected` 来自适配器自报的 [`hbot_bot::AdapterHealth`]：`true` 已连上、`false`
+ * `connected` 来自适配器自报的 `hbot_bot::AdapterHealth`：`true` 已连上、`false`
  * 明确断开、`null` 表示这个平台没有连接概念。`detail` 是一行脱敏说明。
  *
  * 可观测字段按适配器能力出现：OneBot 能报端点、连接数、握手耗时与主动 WS ping/pong

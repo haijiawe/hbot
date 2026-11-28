@@ -5,7 +5,7 @@
 //!
 //! 1. [`crate::runtime::host_api::HOST_MODULE_SOURCE`] — what the virtual `hbot`
 //!    module actually exports at runtime;
-//! 2. `build_event` in `src/runtime/isolate.rs` — which host functions the
+//! 2. `build_event` in `src/runtime/isolate/event.rs` — which host functions the
 //!    `ctx` object carries;
 //! 3. [`HOST_DTS`] here — what the editor promises.
 //!
@@ -36,7 +36,7 @@ pub const HOST_DTS: &str = r#"// hbot.d.ts —— 由 hbot 生成，请勿手改
 //
 // 生成源：crates/hbot-code/src/dts.rs（类型）
 //         crates/hbot-code/src/runtime/host_api.rs 的 HOST_MODULE_SOURCE（运行时实现）
-//         crates/hbot-code/src/runtime/isolate.rs 的 build_event（ctx 形状）
+//         crates/hbot-code/src/runtime/isolate/event.rs 的 build_event（ctx 形状）
 // 三者不一致时 crates/hbot-code 的单元测试会红；`hbot check` 也会报不一致。
 //
 // 项目里只有 'hbot' 一个裸模块名是合法的；其余依赖只能是相对 import（'./x'、'../lib/y'）。
@@ -1023,7 +1023,7 @@ mod drift {
     /// The keys `build_event` copies onto the `ctx` object, read from the real
     /// source so a new host function cannot be added in only one place.
     fn ctx_function_keys() -> BTreeSet<String> {
-        let source = include_str!("runtime/isolate.rs");
+        let source = include_str!("runtime/isolate/event.rs");
         source
             .lines()
             .map(str::trim)
@@ -1355,7 +1355,7 @@ mod drift {
 
         assert!(
             !ctx.is_empty(),
-            "isolate.rs 里没解析到 `event.set(\"...\")`，扫描逻辑失效了"
+            "isolate/event.rs 里没解析到 `event.set(\"...\")`，扫描逻辑失效了"
         );
         assert_eq!(
             ctx, declared,

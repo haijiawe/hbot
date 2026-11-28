@@ -42,8 +42,11 @@
 | [10-plugin-model.md](10-plugin-model.md) | 插件模型：编译期 seam + 沙箱槽位，与 DSH-Cordis 的对照，为什么不做运行时 dlopen |
 | [11-ui-language-bot-workbench.md](11-ui-language-bot-workbench.md) | 现有 bot 工作台的 UI 语言、判据与不可借用项 |
 | [12-hub-ui-migration.md](12-hub-ui-migration.md) | BotDeck 单壳迁移执行计划与 P0 落地状态：启动台 + Bot 工坊 + 代码编辑面，保留「启动/开发」切换，代码编辑是工坊子工作区 |
+| [13-botdeck-gap-audit.md](13-botdeck-gap-audit.md) | BotDeck 功能面对照审计：迁移任务闭环 ≠ 功能 1:1 |
 | [14-per-bot-process.md](14-per-bot-process.md) | A 路线：一个项目一个文件夹/一个 `.hbot/hbot.db`/一个 runtime 进程；P0 已落地 `hbot serve --project`，B 路线（host API 代理）不再作为主线 |
 | [15-botdeck-parity-audit.md](15-botdeck-parity-audit.md) | BotDeck 功能面对照审计：迁移任务闭环 ≠ 功能 1:1；前端/后端缺口、参考演示桩、用户拍板的对齐里程碑 |
+| [16-runtime-plugins-process-and-deploy.md](16-runtime-plugins-process-and-deploy.md) | 运行时插件、进程模式与 `hbot.deploy/v1` 部署边界 |
+| [17-mvp-acceptance-evidence.md](17-mvp-acceptance-evidence.md) | MVP 验收证据与当前通过/未通过项 |
 | [18-game-runtime-shared-layer.md](18-game-runtime-shared-layer.md) | 游戏运行时共享层设计（**未实现**）：帧流、相对鼠标、动作调度、本地 IPC、GameProfile、adapter 边界；行为树不做主循环；只狼 P0 |
 | [plans/2026-11-28-game-runtime-execution.md](plans/2026-11-28-game-runtime-execution.md) | 共享层执行计划（**未开工**）：M0–M8、验收指标、停工条件、只狼/蔚蓝/鬼泣 5/街霸 6 训练模式测试矩阵 |
 | [previews/botdeck-single-shell.html](previews/botdeck-single-shell.html) | 单壳静态预览：`?view=studio` 看工坊，`?view=project` 看工坊项目，`?view=code` 看代码编辑面，`?view=hub` 看启动台；`?studio=templates\|roles` 看只读目录；不接后端 |

@@ -18,6 +18,8 @@ use anyhow::{Context, Result};
 const ALLOWED: &[(&str, &[&str])] = &[
     // 最底层：领域类型与端口。它不认识任何其它 crate。
     ("hbot-core", &[]),
+    // UI 协议契约：只认 core 的类型，不参与实现。
+    ("hbot-contract", &["hbot-core"]),
     // 纯存储：只懂 core 的类型与行级 DTO。
     ("hbot-store", &["hbot-core"]),
     // 生成代码编译与 QuickJS 执行。
@@ -58,6 +60,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
         "hbot-rpc",
         &[
             "hbot-core",
+            "hbot-contract",
             "hbot-store",
             "hbot-code",
             "hbot-workspace",
@@ -127,9 +130,9 @@ const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     // 开发期工具。
-    // 代码生成要读 `hbot_code::dts`（示例项目的 `hbot.d.ts` 与核心契约同源），
-    // 依赖方向与 hbot-cli 一致：开发期工具可以看见所有实现 crate，产品 crate 看不见它。
-    ("xtask", &["hbot-rpc", "hbot-core", "hbot-code"]),
+    // 代码生成要读 `hbot_contract` 的 DTO 与 TS 生成器，以及 `hbot_code::dts`；
+    // 依赖方向与 hbot-cli 一致：开发期工具可以看见实现 crate，产品 crate 看不见它。
+    ("xtask", &["hbot-contract", "hbot-core", "hbot-code"]),
 ];
 
 /// 一条内部依赖边。

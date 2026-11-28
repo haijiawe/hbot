@@ -129,5 +129,5 @@ pub use paths::{APP_DIR, data_dir, data_dir_for};
 pub use ports::{Clock, CommandRunner, EventSink, IdGenerator, SystemClock};
 pub use redact::{
     REDACTED, RedactedArgs, RedactedEnv, RedactedJson, is_secret_key, redact_arg, redact_args,
-    redact_text, redact_value,
+    redact_json, redact_text, redact_value,
 };

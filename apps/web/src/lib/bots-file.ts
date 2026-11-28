@@ -4,17 +4,17 @@
  * 为什么在 Web 侧解析：`bots.json` 是项目文件，`fs.read` 能读到；核心没有一条命令
  * 返回它（bot.list 只给已登记与已声明的 id / name / platform，**没有 url**）。
  *
- * 判据对着 `crates/hbot-rpc/src/app/runtime/config.rs` 写：
+ * 判据对着 `crates/hbot-rpc/src/app/runtime/config/` 写：
  *
- * - 启动路径是严格的（`read_bot_config`，config.rs:278-407）：缺 `id`、平台拼错、
+ * - 启动路径是严格的（`reader.rs` 的 `read_bot_config`）：缺 `id`、平台拼错、
  *   `onebot11` 缺 `url`、`qq_official` 缺 `appId`/`clientSecret` —— 一律 -32002，
  *   这个 bot **起不来**。面板必须照这个口径报，否则就是"界面 ✓、点启动就红"。
- * - 未知字段只**告警不失败**（`deserialize_with_warnings`，config.rs:496-546）：
+ * - 未知字段只**告警不失败**（`warnings.rs` 的 `deserialize_with_warnings`）：
  *   `_` 开头的备注键静默放过，其它未知键 `tracing::warn` 后继续解析。
  *   所以未知键这里只当备注（`notes`），**不**判成问题 —— 那会是假红灯。
- * - `bots` 字段本身有 `#[serde(default)]`（config.rs:668-669）：不写等于空数组，不是错误。
- * - `id` 必填（config.rs:678，没有 default）。查找是**字符串比较**
- *   （`entry.id.trim() == bot_id.to_string()`，config.rs:301-310），而
+ * - `bots` 字段本身有 `#[serde(default)]`（`schema.rs` 的 `BotsFile`）：不写等于空数组，不是错误。
+ * - `id` 必填（`schema.rs` 的 `BotEntry`，没有 default）。查找是**字符串比较**
+ *   （`reader.rs`：`entry.id.trim() == bot_id.to_string()`），而
  *   `BotId::to_string()` 是小写带连字符的规范形式 —— 写成大写或 32 位裸 hex
  *   虽然能被 `Uuid::parse_str` 解析，却**匹配不上任何 bot**，这条要报出来。
  *
@@ -22,10 +22,10 @@
  * 不带进界面（它们只在核心与 keyring 之间流动）。
  */
 
-/** 核心认的三个平台标识（`platform_list()`，config.rs:327-348）。拼错一律 -32002。 */
+/** 核心认的三个平台标识（`runtime/mod.rs` 的 `platform_list()`）。拼错一律 -32002。 */
 export const BOT_PLATFORMS = ['onebot11', 'qq_official', 'local'] as const
 
-/** 缺省平台：不写 `platform` 等价于 `onebot11`（config.rs:324-326 的唯一判定点）。 */
+/** 缺省平台：不写 `platform` 等价于 `onebot11`（`config/mod.rs` 与 `reader.rs` 的唯一判定点）。 */
 export const DEFAULT_PLATFORM = 'onebot11'
 
 /** 一条渠道在界面上的三态。 */
@@ -63,10 +63,10 @@ export type ChannelsParse =
   | { ok: true; rows: ChannelRow[] }
   | { ok: false; reason: string }
 
-/** `bots[]` 里已知的字段（config.rs:447-457）；只用来识别"未知键"，不参与解析。 */
+/** `bots[]` 里已知的字段（`schema.rs` 的 `BOT_ENTRY_FIELDS`）；只用来识别"未知键"，不参与解析。 */
 const ENTRY_FIELDS = ['id', 'url', 'token', 'appId', 'clientSecret', 'selfId', 'name', 'platform', 'limits']
 
-/** `bots[].limits` 里已知的字段（config.rs:460）。 */
+/** `bots[].limits` 里已知的字段（`schema.rs` 的 `BOT_LIMITS_FIELDS`）。 */
 const LIMITS_FIELDS = ['memoryMb', 'handlerTimeoutMs', 'jobBudgetMs']
 
 /** 规范 UUID 形态（小写、带连字符）：这正是 `BotId::to_string()` 的输出。 */

@@ -5,7 +5,7 @@
 - 不是低代码画布，也不是通用 IDE：它只服务 bot 项目。
 - 代码是唯一真源；Agent 的每次写入都是可审查的 Diff。
 - 产品运行时**不含 Node**；生成代码是 TypeScript（多文件、相对 import），在 QuickJS 隔离区执行。
-- 桌面 Tauri 2（Rust 直接链接核心，无 sidecar），Linux 后台复用同一个核心。
+- 桌面 Tauri 2 宿主（窗口/托盘/项目进程管理），每个项目由 `hbot serve --project` sidecar 承载；Linux 后台复用同一个 runtime。
 
 ---
 
@@ -28,7 +28,7 @@
 | 层 | 选择 |
 |---|---|
 | 核心 | Rust（stable，2024 edition），tokio |
-| 桌面 | Tauri 2（同进程链接核心） |
+| 桌面 | Tauri 2 宿主 + 项目 runtime sidecar（`hbot serve --project`） |
 | UI | React 19 + TypeScript 7 + Vite 8 + Monaco + Zustand 5；CSS 变量主题（无 Tailwind） |
 | 契约 | Rust DTO → `ts-rs` 生成 TS |
 | Agent | Rust：循环、工具、审批、上下文、预算；可选设备工具 `read_screen`（OCR）、`operate_screen`（带目标进程的点击/移动/按下抬起/滚轮/输入/组合键/单键按住释放）、`read_log_tail`（日志尾部）；bot 代码侧同一套低层动作在 `ctx.device` |
@@ -48,11 +48,12 @@
 ## 架构一句话
 
 ```text
-Tauri 2 (Rust)
-  ├─ hbot-core：Agent / Bot / 代码沙箱 / SQLite / 调度
+Tauri 2 桌面宿主
+  ├─ ProjectSupervisor：项目列表 / 进程启停 / 事件汇聚
   └─ WebView：React IDE（文件树、Monaco、搜索、问题、Diff、运行/调试、日志）
 
-Linux：hbot serve（同一核心，本机 WS RPC，systemd）
+每个项目：hbot serve --project <root>（独立进程，<project>/.hbot/hbot.db）
+Linux：hbot serve --project（同一 runtime，本机 WS RPC，systemd）
 ```
 
 消息主链路：**适配器 → 幂等落库 → 每会话有界队列 → QuickJS handler → 持久化 outbox → 发送**。
@@ -70,9 +71,9 @@ Linux：hbot serve（同一核心，本机 WS RPC，systemd）
 | 旧项目代码体检 | 完成（`docs/00-assessment.md`） |
 | 技术栈 ADR | Proposed（`0002`；转 Accepted 还差 QuickJS 长跑、真 OneBot 网关、macOS 隔离） |
 | 架构 / 目录 / 计划 / 闸门 / IDE | Draft，已按实现回填实测口径（`02`–`06`） |
-| 代码 | **已落地 M0–M2 主体 + M3/M4/M5 绝大部分 + C6 设备能力窄版（Windows）+ M7 第 1–5.5 步全部（`ctx.kv` / `ctx.history` / `ctx.ai` / `onSchedule`（旧名 `onTimer`）/ `ctx.jobs` / `ctx.session` / `ctx.sql`）+ `ctx.send` / `ctx.notify` / `ctx.webhook`（`onWebhook`）+ `onStart` / `onStop` + `ctx.files` + `ctx.device.screen({ window })`（按窗口截图）**（`crates/` 下 16 个 crate + `xtask`，`apps/web` 可构建） |
-| 前端 | **参考项目单壳迁移任务已闭环**：BotDeck 单壳四视图 + 10 个启动页 + 8 个工坊 surface + Agent / 设置 / 会话历史；`apps/web` 81 文件 955 用例，真实 Tauri 桌面已验收。功能 1:1 对齐见 `docs/15-botdeck-parity-audit.md`；后端不由参考项目提供，留在 Rust 运行时（含声明式运行时插件与可选外部 Node 传输、进程模式与 `hbot.deploy/v1` 远端部署，见 `docs/16`） |
-| 测试 | 最近一次本地全量 `cargo test --workspace --tests` 全绿（119 个测试二进制 / 15 ignored / 0 failed，`rustc 1.100.0`）；CI 的 `rust` 两平台 `test` 也已通过（run `46066411950`）。`apps/web`：81 文件 955 用例；详细计数见 `docs/05` 与报告附录 E |
+| 代码 | **已落地 M0–M2 主体 + M3/M4/M5 绝大部分 + C6 设备能力窄版（Windows）+ M7 第 1–5.5 步全部（`ctx.kv` / `ctx.history` / `ctx.ai` / `onSchedule`（旧名 `onTimer`）/ `ctx.jobs` / `ctx.session` / `ctx.sql`）+ `ctx.send` / `ctx.notify` / `ctx.webhook`（`onWebhook`）+ `onStart` / `onStop` + `ctx.files` + `ctx.device.screen({ window })`（按窗口截图）**（`crates/` 下 17 个 crate + `xtask`，`apps/web` 可构建） |
+| 前端 | **参考项目单壳迁移任务已闭环**：BotDeck 单壳四视图 + 10 个启动页 + 8 个工坊 surface + Agent / 设置 / 会话历史；`apps/web` 82 文件 958 用例，真实 Tauri 桌面已验收。功能 1:1 对齐见 `docs/15-botdeck-parity-audit.md`；后端不由参考项目提供，留在 Rust 运行时（含声明式运行时插件与可选外部 Node 传输、进程模式与 `hbot.deploy/v1` 远端部署，见 `docs/16`） |
+| 测试 | 最近一次本地全量 `cargo test --workspace --tests` 全绿（124 个测试目标 / 2213 passed / 16 ignored / 0 failed，`rustc 1.100.0`）；CI 的 `rust` 两平台 `test` 也已通过（run `46066411950`）。`apps/web`：82 文件 958 用例；详细计数见 `docs/05` 与报告附录 E |
 | CI | GitHub Actions 全绿（`haijiawe/hbot`，2026-11-21 起 public）：许可证+README 提交 `1c2c9e4` 的 run `46068448290` 全部 success；此前 H-04 记录提交 `3e4587b` 的 run `46066411950` 也全绿。两轮都覆盖 `rust` 两平台、`web`、`gates`、`bundle (ubuntu)`、`bundle (windows, nsis)` 与 **`desktop verify (windows, headless)`**；`desktop-verify` 三条 `autostart` / `crash-report` / `single-instance` 全 PASS。`bundle (macos, dmg)` 默认 `skipped`（≠ 通过），需要 `workflow_dispatch` + `ENABLE_MACOS_BUNDLE=true` 且账号有 macOS runner 容量 |
 | 真机验证 | QQ 官方群/私聊被动回复已端到端跑通（`docs/spikes/S9-e2e-qq-official.md`）；Windows NSIS 安装包 9.14 MiB、安装冒烟 11/11；Windows 设备能力（截屏/原生 OCR/输入/多显示器）真机验证；DPI 声明 `unaware → per-monitor-v2` 实测；真实 NapCat 4.18.41 + Linux QQ 3.2.28 已登录，测试群完成 6 条真实入站冒烟 |
 | 未完成 | M6 迁移/影子（缺测试账号）、云端执行宿主（`M9` 只剩真机那一半：`wss`/多客户端 token/备份/24h 验收）、Linux 裸机与 macOS 运行未跑（Linux systemd 已用 Docker Ubuntu 24.04 容器通过）、设备混合 DPI 跨屏拼图/中文以外的 OCR 语言包与手机宿主；H-05 第 4 项仍只完成 6 条真实冒烟，100 条/断网 30s/重投未做 |
@@ -101,6 +102,9 @@ Linux：hbot serve（同一核心，本机 WS RPC，systemd）
 | [`docs/07-bot-runtime-blueprint.md`](docs/07-bot-runtime-blueprint.md) | **起 bot 的架构蓝图**：三层分离、6 组能力、四类 bot 缺什么、状态/定时/作业、设备能力（C6）三道闸、网关顺序 |
 | [`docs/08-multi-host.md`](docs/08-multi-host.md) | **多宿主与运行位置**：桌面/无头/手机能力矩阵、iOS/Android 后台真相、本机/局域网/云端四档、npm 打包、移动端风险 |
 | [`docs/09-device-capability.md`](docs/09-device-capability.md) | **设备能力实现设计**（Draft）：两个消费者一份闸、库表、三层闸落点、`DeviceBackend`、Windows 抓屏/注入选型、会话状态机、契约增量、窄版 vs 完整版 |
+| [`docs/14-per-bot-process.md`](docs/14-per-bot-process.md) | **A 路线**：一个项目一个文件夹、一个 `.hbot/hbot.db`、一个 `hbot serve --project` runtime 进程；桌面宿主不打开业务库 |
+| [`docs/16-runtime-plugins-process-and-deploy.md`](docs/16-runtime-plugins-process-and-deploy.md) | 运行时插件、进程模式与 `hbot.deploy/v1` 部署边界 |
+| [`docs/17-mvp-acceptance-evidence.md`](docs/17-mvp-acceptance-evidence.md) | MVP 验收证据与当前通过/未通过项 |
 | [`docs/18-game-runtime-shared-layer.md`](docs/18-game-runtime-shared-layer.md) | **游戏运行时共享层设计**（未实现）：帧流、相对鼠标、动作调度、本地 IPC、`GameProfile`、adapter 边界；行为树不做主循环；只狼 P0 |
 | [`docs/plans/2026-11-28-game-runtime-execution.md`](docs/plans/2026-11-28-game-runtime-execution.md) | **共享层执行计划**（未开工）：M0–M8、验收指标、停工条件、只狼/蔚蓝/鬼泣 5/街霸 6 训练模式测试矩阵 |
 | [`docs/pitfalls.md`](docs/pitfalls.md) | **踩过的坑全表（176 条，编号稳定）**：旧项目的证据 + 新仓库自己实测的坑，AGENTS.md §7 只留摘要 |
@@ -117,8 +121,9 @@ Linux：hbot serve（同一核心，本机 WS RPC，systemd）
 ## 目录
 
 ```text
-crates/            Rust workspace：core / store / agent / code / bot / workspace / adapters /
-                   rpc / cli / desktop / command / parity / redteam / bench（+ xtask）
+crates/            Rust workspace：core / contract / store / agent / code / bot / workspace /
+                   adapters / rpc / cli / desktop / command / device / replay / bench / parity / redteam
+                   （+ xtask）
 apps/web/          React IDE（generated/ 由 Rust 生成）
 docs/              设计与决策（00 体检、01 需求、ADR、02 架构、03 目录、04 计划、05 闸门、
                    06 IDE、07 bot 能力蓝图、08 多宿主与运行位置、spikes 实测、security 红队）
@@ -160,7 +165,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -q -p xtask -- gen --check   # 契约生成物是否漂移（51 个文件 + 3 个示例的 hbot.d.ts）
-cargo run -q -p xtask -- deps          # 依赖方向（17 个 crate，57 条内部边；含 xtask）
+cargo run -q -p xtask -- deps          # 依赖方向（18 个 crate，59 条内部边；含 xtask）
 pnpm --dir apps/web run check          # tsc + IPC 无 any + vitest + vite build
 
 # 运行

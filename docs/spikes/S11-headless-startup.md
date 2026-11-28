@@ -41,8 +41,8 @@
 | 运行时 | `rt_built` | tokio runtime `build()` 成功后 |
 | 命令 | `run_enter` / `serve_enter` / `plan_ready` | `lib.rs::run`、`serve.rs::run` |
 | 装配 | `appstate_open_total` / `app_create_data_dir` / `app_store_open` / `app_agent_manager` | `crates/hbot-rpc/src/app/mod.rs`（既有） |
-| 库 | `store_open_total` / `store_migrations` / `store_writer_thread` | `crates/hbot-store/src/db.rs`（既有） |
-| 连接 | `store_conn_open` / `store_conn_wal` / `store_conn_pragmas`（按 `role=writer/read0/read1` 分行） | `crates/hbot-store/src/db.rs`（既有） |
+| 库 | `store_open_total` / `store_migrations` / `store_writer_thread` | `crates/hbot-store/src/db/mod.rs`（既有） |
+| 连接 | `store_conn_open` / `store_conn_wal` / `store_conn_pragmas`（按 `role=writer/read0/read1` 分行） | `crates/hbot-store/src/db/mod.rs`（既有） |
 | 迁移 | `mig_schema_table` / `mig_read_applied` / `mig_user_version` / `mig_apply_one` / `mig_user_version_fixup` | `crates/hbot-store/src/migrations.rs`（既有） |
 | 监听 | `serve_dispatcher` / `serve_ws_bind` | `serve.rs` |
 | 就绪 | `serve_log_ready` / `serve_ready_write` / `ready_written` | `serve.rs` |
@@ -156,7 +156,7 @@
   再 `SELECT version,name FROM schema_migrations`，只对**不在表里**的版本各开一个事务执行；
   最后 `PRAGMA user_version` 只用来做「老库补水位」和 `SchemaTooNew` 校验。
 - 常规启动实测 **0.1 ms**（只读一次表）。
-- **启动路径里没有 `integrity_check`、没有 `quick_check`、没有 `VACUUM`**（`crates/hbot-store/src/db.rs`
+- **启动路径里没有 `integrity_check`、没有 `quick_check`、没有 `VACUUM`**（`crates/hbot-store/src/db/mod.rs`
   与 `migrations.rs` 全文检索为空）。所以「全库扫描拖慢启动」这个假设在本仓不成立——
   现在没有这条债，本次也没有引入。
 
@@ -175,7 +175,7 @@
      `(version, name, applied_at)` 必须逐行不变。比既有的 `migrations_are_idempotent_across_restarts`
      更强：那条只看行数，而「每次启动重放 + `INSERT OR REPLACE`」同样能保持行数。这里先把
      `applied_at` 改成哨兵值 42 再重开，重放一次就会变。
-   - `startup_path_has_no_full_database_scan`：`include_str!` 读 `db.rs` / `migrations.rs`，
+   - `startup_path_has_no_full_database_scan`：`include_str!` 读 `db/` 下各模块 / `migrations.rs`，
      断言启动路径里不出现 `integrity_check` / `quick_check` / `vacuum`（这三样都是 O(库大小)，
      会随用户数据增长拖慢 ready）。
    **闸门验证过会红**：临时在 `Store::open` 里多开一条连接，测试立刻 `left: 4 right: 3` 失败；
@@ -203,7 +203,7 @@
 - 本次**没有改动任何迁移或校验行为**（一个字节都没动 `migrations.rs` 的逻辑），所以不存在
   「迁移被跳过 / 错误被吞」的风险面。上述「不改完整性检查」的结论来自检索：现在没有，
   于是也不存在漏检。
-- 新闸门的边界：`startup_path_has_no_full_database_scan` 只扫 `db.rs` 与 `migrations.rs` 两个
+- 新闸门的边界：`startup_path_has_no_full_database_scan` 只扫 `db/` 下各模块与 `migrations.rs` 两个
   文件的源码文本。若有人把全库扫描挪进**新的**启动模块（例如在 `AppState::open` 里另开一个
   `verify.rs`），这条会漏检——那类改动必须靠 review。它的价值在于把「在现有启动文件里顺手加一句
   `PRAGMA integrity_check`」这条路堵死。

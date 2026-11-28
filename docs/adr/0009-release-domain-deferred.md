@@ -60,5 +60,5 @@ BotDeck 的 StudioProject 有「发布」面，原版包含发布、回滚、版
 ## 6. 验收锚点
 
 - `apps/web/src/features/studio/studio-pages.tsx` 的 `ReleaseSurface` 只渲染自检项，没有发布/回滚按钮；
-- `crates/hbot-rpc/src/dto/command.rs` 没有发布相关命令；
+- `crates/hbot-contract/src/dto/command.rs` 没有发布相关命令；
 - `docs/12-hub-ui-migration.md` 的 P4-04 标记为“明确不做（ADR-0009）”。

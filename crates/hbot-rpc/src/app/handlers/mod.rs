@@ -1,7 +1,7 @@
 //! 命令实现，按域分组。
 //!
 //! [`crate::Dispatcher::dispatch`] 只做一件事：把命令**路由**到这里的某一组。
-//! 分组与 `crates/hbot-rpc/src/dto/command.rs` 的变体顺序一致（system → files →
+//! 分组与 `crates/hbot-contract/src/dto/command.rs` 的变体顺序一致（system → files →
 //! agent → bots → debug），新增命令时两边一起改。
 //!
 //! 为什么分组而不写一个大 `match`：M0 之后每组还要接各自的服务（workspace /

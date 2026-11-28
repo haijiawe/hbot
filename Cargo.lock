@@ -1962,6 +1962,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbot-contract"
+version = "0.1.0"
+dependencies = [
+ "hbot-core",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
 name = "hbot-core"
 version = "0.1.0"
 dependencies = [
@@ -2071,6 +2081,7 @@ dependencies = [
  "hbot-bot",
  "hbot-code",
  "hbot-command",
+ "hbot-contract",
  "hbot-core",
  "hbot-device",
  "hbot-replay",
@@ -2085,7 +2096,6 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
- "ts-rs",
  "uuid",
  "windows-sys 0.59.0",
 ]
@@ -6711,7 +6721,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "hbot-code",
- "hbot-rpc",
+ "hbot-contract",
 ]
 
 [[package]]

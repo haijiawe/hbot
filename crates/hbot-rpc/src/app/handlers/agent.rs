@@ -254,7 +254,7 @@ pub async fn sessions(state: &AppState) -> Response {
 }
 
 /// `agent_sessions_page`：按游标翻页；游标来自上一页最后一行的 `updatedAt` +
-/// `sessionId`。`limit` 缺省取 [`agent::SESSION_LIST_LIMIT`]，超过也会被截到这个
+/// `sessionId`。`limit` 缺省取 `agent::SESSION_LIST_LIMIT`，超过也会被截到这个
 /// 上限，避免一个请求把整段历史拉回前端。
 pub async fn sessions_page(
     state: &AppState,

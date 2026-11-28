@@ -49,7 +49,7 @@
 
 ### 0.1 P0-07 已闭环（2026-11-26）
 
-- `BotRuntimeView`：`crates/hbot-rpc/src/dto/common.rs`，字段只取核心真能给出的 `BotSnapshot` / `BotRegistry.started_at` / `OutboxStats`；未运行时指标是 `null`，UI 显示 `—`。
+- `BotRuntimeView`：`crates/hbot-contract/src/dto/common/runtime.rs`，字段只取核心真能给出的 `BotSnapshot` / `BotRegistry.started_at` / `OutboxStats`；未运行时指标是 `null`，UI 显示 `—`。
 - `bot_runtime` 命令：`crates/hbot-rpc/src/app/handlers/bots.rs`，声明未落库的 bot 也能读（返回“停着”的对象），既不在库也不在 `bots.json` 才 `-32001`。
 - `bot.runtime` 事件：启动成功后随 `bot.status` 推一条；`runStore` 在 5s 轮询里刷新 `runtimes`，`bot.status=stopped` 清掉旧指标。
 - 启动台 Bot 卡改为真实 `运行时长 / 队列 / 已发`；PID / 端口 / 延迟 / CPU / 内存仍没有来源，不显示假数字。
@@ -188,7 +188,7 @@
 - [x] 生产运行时进程树里没有 `node.exe` / Electron；没有 Node sidecar（子进程树只有 `msedgewebview2.exe` / `conhost.exe`）。
 - [x] 同一份 `apps/web` 工程、同一份 `package.json`、同一份锁文件、同一套 Vite 配置。
 - [x] 所有 IPC 只走 `lib/ipc.ts` 的 `dispatch`；界面代码里没有 `fetch` / `WebSocket`。
-- [x] 所有新增 DTO 从 `crates/hbot-rpc/src/dto` 生成到 `apps/web/src/generated`；没有手写副本（`cargo run -p xtask -- gen --check` 通过，67 个文件）。
+- [x] 所有新增 DTO 从 `crates/hbot-contract/src/dto` 生成到 `apps/web/src/generated`；没有手写副本（`cargo run -p xtask -- gen --check` 通过，67 个文件）。
 - [x] `pnpm --dir apps/web run check`、`cargo xtask gen --check`、`cargo test -p hbot-rpc`、`cargo clippy -p hbot-rpc -- -D warnings` 全绿（本机无 `pnpm`，用等价的 `tsc --noEmit` + IPC no-any + `vitest run` **915** 用例 + `vite build` 执行；Rust 侧已扩到 workspace clippy/tests，见 §0.9）。
 - [x] Tauri 真机走通：启动台 → 开发工坊 → 打开项目 → 代码编辑器 → 编辑/保存 → 运行 → 返回启动台；Agent Diff 的真实模型发送待配置密钥。
 - [x] 1440×900、1024×768、960×720 三档截图通过；明暗两套主题都检查。`390×844` 在桌面 Tauri 小窗与浏览器预览均走通启动台 / 导航抽屉 / Agent 底浮层 / 巡检表格卡片；桌面 `tauri.conf.json` 的 `minWidth=390`。
@@ -204,7 +204,7 @@
 | D3 | IDE 是工坊里的代码编辑面 | 从项目进入，只做代码编辑；顶部模式仍是「开发」，不是第三个顶层模式 |
 | D4 | 一个前端工程 | 全部代码进 `apps/web`；不建 `apps/hub`、不引第二套 Vite |
 | D5 | 一个宿主 | Tauri 2 同进程；不引 Electron、不 spawn Node |
-| D6 | 一套契约 | `crates/hbot-rpc/src/dto` → `cargo xtask gen` → `apps/web/src/generated` |
+| D6 | 一套契约 | `crates/hbot-contract/src/dto` → `cargo xtask gen` → `apps/web/src/generated` |
 | D7 | 一个 Agent 循环 | 用 `crates/hbot-agent/src/loop.rs`；BotDeck 的 `agent-runtime.mjs` 只作行为参考，不搬 |
 | D8 | 一套状态边界 | `workspace` / `agent` / `run` 三个主 store；工坊与代码视图只放本地 UI 状态 |
 | D9 | 一套视觉系统 | 保留 BotDeck 的观感，但颜色/字号/圆角落到 hbot 令牌；`styles/hub.css` 全部 scope 到 `[data-shell='botdeck']` |
@@ -230,7 +230,7 @@
 - 所有读写只经 `apps/web/src/lib/ipc.ts` 的 `dispatch` / 事件订阅。
 - 禁止在界面代码里出现 `fetch(`、`new WebSocket`、`axios`、`EventSource`。
 - 禁止手写与 `apps/web/src/generated` 重复的类型；页面 props 只能用生成类型或本地视图类型。
-- 新增 Command/Event 必须同批改：`dto/command.rs` / `dto/event.rs` / `dto/common.rs` / `dto/mod.rs` → `cargo xtask gen` → 生成物入库 → `apps/web` 消费点。
+- 新增 Command/Event 必须同批改：`dto/command.rs` / `dto/event.rs` / `dto/common/` / `dto/mod.rs` → `cargo xtask gen` → 生成物入库 → `apps/web` 消费点。
 - 生成的 TS 文件不手改；`cargo xtask gen --check` 必须干净。
 
 ### 3.3 状态边界
@@ -347,10 +347,10 @@ profile?, manifest?
 
 ### 5.2 契约改动位置
 
-- `crates/hbot-rpc/src/dto/common.rs`：新增 `BotRuntimeView`、`AdapterView`、`InspectionSnapshot`、`HostSettingsView/Patch`、`BotProfileView`、`HostProcessView`。
-- `crates/hbot-rpc/src/dto/command.rs`：新增 `BotRuntime`、`AdapterList`、`InspectionSnapshot`、`InspectionAlertSet`、`BotProfile`、`BotPersonaSet`、`HostProcess`；`ProjectCreate` 增加可选 `template`。
-- `crates/hbot-rpc/src/dto/event.rs`：新增 `bot.runtime`；`adapter.status` / `inspection.alert` 未做，不假装有事件。
-- `crates/hbot-rpc/src/dto/mod.rs`：更新导出/计数表（51 条）。
+- `crates/hbot-contract/src/dto/common/`：`runtime.rs` 新增 `BotRuntimeView` / `HostProcessView`；`bot.rs` 新增 `AdapterView` / `BotProfileView`；`settings.rs` 新增 `InspectionSnapshot` / `HostSettingsView/Patch`。
+- `crates/hbot-contract/src/dto/command.rs`：新增 `BotRuntime`、`AdapterList`、`InspectionSnapshot`、`InspectionAlertSet`、`BotProfile`、`BotPersonaSet`、`HostProcess`；`ProjectCreate` 增加可选 `template`。
+- `crates/hbot-contract/src/dto/event.rs`：新增 `bot.runtime`；`adapter.status` / `inspection.alert` 未做，不假装有事件。
+- `crates/hbot-contract/src/dto/mod.rs`：更新导出/计数表（51 条）。
 - `crates/hbot-rpc/src/dispatch.rs`：加路由。
 - `crates/hbot-rpc/src/app/handlers/`：`BotRuntime` 在 `bots.rs`；`AdapterList` / `InspectionSnapshot` 在 `commands/inspection.rs` 与 `bots.rs`；`BotProfile` / `BotPersonaSet` 在 `bots.rs`；`HostProcess` 在 `app/metrics.rs`。
 - `crates/hbot-code/src/manifest.rs`：`Persona`、`TEMPLATE_IDS`、`scaffold_template`。

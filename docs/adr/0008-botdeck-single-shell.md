@@ -47,7 +47,7 @@ hbot 现有 `apps/web` 是 IDE 形态：活动栏、Bot 工作台、Agent 栏、
 ### D5 一套技术栈、一套契约、一套状态边界
 
 - Rust + Tauri 2 + React 19/TS + Vite 8 + Zustand 5；
-- 所有 IPC 仍走 `lib/ipc.ts` 的 `dispatch`，底层是 `crates/hbot-rpc/src/dto` 生成的 51 条命令 / 71 个生成文件；
+- 所有 IPC 仍走 `lib/ipc.ts` 的 `dispatch`，底层是 `crates/hbot-contract/src/dto` 生成的 51 条命令 / 71 个生成文件；
 - 三个主 store 仍是 `workspace` / `agent` / `run`，工坊与代码视图只放本地 UI 状态；
 - 视觉令牌集中在 `styles/theme.css` 与 `styles/hub.css`（后者 scope 到 `[data-shell='botdeck']`），组件样式不写死十六进制色值。
 

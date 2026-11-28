@@ -31,7 +31,7 @@
 |---|---|
 | `xtask/src/main.rs` | 子命令分发（`deps` / `gen [--check]`）、`workspace_root()`、示例目录发现与 `hbot.d.ts` 读写 |
 | `xtask/src/deps.rs` | `ALLOWED` 白名单（每个 crate 允许依赖谁）、扫描 `crates/*/Cargo.toml` 与 `xtask/Cargo.toml`、违规报告 |
-| `Cargo.toml` | 只依赖 `hbot-rpc` / `hbot-core` / `hbot-code`（生成器要读契约与 dts 生成器） |
+| `Cargo.toml` | 只依赖 `hbot-contract` / `hbot-core` / `hbot-code`（生成器要读契约与 dts 生成器） |
 
 ### gen：生成 TS 契约与示例 hbot.d.ts
 
@@ -58,7 +58,7 @@ cargo xtask gen --check    # 只比对，退出码非零即不一致（CI 用这
 
 **不能放**：任何产品运行时逻辑。`hbot` 二进制（`crates/hbot-cli`）、桌面壳（`crates/hbot-desktop`）、托盘、自动更新都不许调用这里的东西 —— 它的依赖方向是"开发工具看见所有实现 crate"，一旦被产品代码引用，这条方向就反了（`deps` 会红）。
 
-**也不能放**：第二套契约定义。`gen` 只搬运 `hbot-rpc::ts` 与 `hbot-code::dts` 的产物，不自己拼 TS。
+**也不能放**：第二套契约定义。`gen` 只搬运 `hbot_contract::ts` 与 `hbot_code::dts` 的产物，不自己拼 TS。
 
 ## 为什么放在仓库根而不是 crates/
 

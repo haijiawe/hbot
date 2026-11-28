@@ -1,0 +1,267 @@
+use hbot_core::*;
+use serde::{Deserialize, Serialize};
+
+/// 一条 bot 摘要（`bot_list` 的 `data` 元素）。
+///
+/// 字段只取库里真的有的列：`bots` 表提供 `id` / `name` / `platform`，
+/// `bot_status` 表提供 `status` / `updated_at`（从未变更为 0）。`status` 是
+/// **本进程的活跃态优先**：supervisor 在跑就是 `running`，占位中就是 `starting`；
+/// 否则回落库里最后一次落盘的状态——崩溃残留的 `running` 行不会让 UI 以为它活着。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotSummary {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 展示名（`bots.name`）。
+    pub name: String,
+    /// 平台（`bots.platform`，如 `onebot11`）。
+    pub platform: String,
+    /// 当前状态。
+    pub status: BotStatus,
+    /// 状态最后一次变更的时间（毫秒时间戳）；从未变更为 0。
+    pub updated_at: Timestamp,
+}
+
+/// 一个 Bot 的平台适配器读模型（`adapter_list` 的 `data` 元素）。
+///
+/// `connected` 来自适配器自报的 `hbot_bot::AdapterHealth`：`true` 已连上、`false`
+/// 明确断开、`null` 表示这个平台没有连接概念。`detail` 是一行脱敏说明。
+///
+/// 可观测字段按适配器能力出现：OneBot 能报端点、连接数、握手耗时与主动 WS ping/pong
+/// 往返，QQ 只能报端点、握手耗时与 `op:1`/`op:11` ACK 往返，local 一个都没有。
+/// `null` 是“不适用/没读到”，不是 0，也不是凭据；任何端点进这里之前都先脱敏。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AdapterView {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// Bot 展示名。
+    pub name: String,
+    /// 平台（`bots.platform`，如 `onebot11`）。
+    pub platform: String,
+    /// `true` 已连接、`false` 明确断开、`null` 该平台没有连接概念。
+    pub connected: Option<bool>,
+    /// 脱敏的诊断说明。
+    pub detail: Option<String>,
+    /// 脱敏后的平台端点（不含 userinfo / query / token）；没有端点概念时为 `null`。
+    #[serde(default)]
+    pub endpoint: Option<String>,
+    /// 当前活连接数；`null` 表示该平台没有这个读数，不是 0。
+    #[serde(default)]
+    pub connections: Option<u32>,
+    /// 距离最近一次入站或成功出站的秒数；启动后还没活动过就是 `null`。
+    #[serde(default)]
+    pub last_activity_age_sec: Option<u64>,
+    /// 最近一次连接/探测耗时（毫秒）；不是实时网络 RTT。
+    #[serde(default)]
+    pub connect_latency_ms: Option<u64>,
+    /// 最近一次协议心跳往返（毫秒）；`null` 表示还没测到或该平台不适用。
+    ///
+    /// OneBot = 主动 WS `Ping`→`Pong`；QQ 官方 = `op:1`→`op:11` ACK。不是启动握手耗时。
+    #[serde(default)]
+    pub heartbeat_rtt_ms: Option<u64>,
+}
+
+/// 每 Bot 的模型覆盖项。`None` = 跟随宿主 `agent.json` 的模型设置。
+///
+/// 这不是密钥存储：provider / model 只做选择，API key 仍在系统密钥库。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotModelConfig {
+    /// provider 名称；`None` = 跟随宿主。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// 模型名；`None` = 跟随宿主。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// 采样温度；`None` = 跟随宿主。有效范围 0.0..=2.0。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
+}
+
+/// 一条知识源引用。`path` 是项目内相对路径，不允许绝对路径或 `..`。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotKnowledgeRef {
+    /// 稳定 id（同一 Bot 内唯一）。
+    pub id: String,
+    /// 项目内相对路径。
+    pub path: String,
+    /// 展示说明。
+    #[serde(default)]
+    pub description: String,
+}
+
+/// 每 Bot 的工具允许/拒绝清单（名字层面的策略；具体能力仍由 `hbot.json` 的
+/// `capabilities` / `permissions` 决定，二者都要过）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotToolPolicy {
+    /// 显式允许的工具名；空 = 不额外限制。
+    #[serde(default)]
+    pub allow: Vec<String>,
+    /// 显式拒绝的工具名；优先于 `allow`。
+    #[serde(default)]
+    pub deny: Vec<String>,
+}
+
+/// 每 Bot 的配置档（`bots.json` 的 `profile` 块）。
+///
+/// 这些字段描述“这个 Bot 是谁、用什么模型、能碰哪些知识/工具”，
+/// **不授予沙箱能力**；能力仍由项目的 `hbot.json` 与审批闸决定。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotProfileConfig {
+    /// 人设；`None` = 没有配置。旧项目会回落到项目级 `persona`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<BotPersona>,
+    /// 系统提示词；空串 = 没有额外提示。
+    #[serde(default)]
+    pub system_prompt: String,
+    /// 模型覆盖项。
+    #[serde(default)]
+    pub model: BotModelConfig,
+    /// 知识源引用。
+    #[serde(default)]
+    pub knowledge: Vec<BotKnowledgeRef>,
+    /// 工具名清单（展示 + 策略）。
+    #[serde(default)]
+    pub tools: Vec<String>,
+    /// 工具允许/拒绝策略。
+    #[serde(default)]
+    pub permissions: BotToolPolicy,
+}
+
+/// 新建 / 更新时的连接参数。密钥只进输入，不出现在任何读模型。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotConnectionInput {
+    /// OneBot 11 正向 WebSocket 地址。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// OneBot access token（只写）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// QQ 官方 AppID。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// QQ 官方 AppSecret（只写）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    /// 平台侧自身 id（QQ 号）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_id: Option<i64>,
+}
+
+/// 一个人设读模型（`hbot.json` 的 `persona`，由 `bot_profile` 返回、`bot_persona_set` 写入）。
+///
+/// 人设只描述身份与边界，不授予能力；能力仍由 `capabilities` / `permissions` 决定。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotPersona {
+    /// 展示名。
+    #[serde(default)]
+    pub name: String,
+    /// 一句话职位。
+    #[serde(default)]
+    pub title: String,
+    /// 自我介绍 / 行为约束摘要。
+    #[serde(default)]
+    pub summary: String,
+    /// 明确不做什么。
+    #[serde(default)]
+    pub boundaries: Vec<String>,
+    /// 主要接入渠道（只做展示）。
+    #[serde(default)]
+    pub channels: Vec<String>,
+    /// 检索标签。
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// 角色卡来源 id。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// 一个 Bot 的资料视图（`bot_profile` / `bot_create` / `bot_update` / `bot_profile_set` 的 `data`）。
+///
+/// 身份字段来自 `bot_list`，每 Bot 配置来自 `bots.json` 的 `profile`，已声明能力来自项目
+/// `hbot.json`。`manifest_error` / `profile_error` 分别表示清单或每 Bot配置读不了；
+/// 读不了的部分为空，不猜默认值。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotProfileView {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 展示名。
+    pub name: String,
+    /// 平台。
+    pub platform: String,
+    /// 当前状态。
+    pub status: BotStatus,
+    /// 当前项目根；没有打开项目时为 `null`。
+    pub project_root: Option<String>,
+    /// `hbot.json` 的项目名；没有清单时为 `null`。
+    pub project_name: Option<String>,
+    /// 入口模块（项目相对路径）；没有清单时为 `null`。
+    pub entry: Option<String>,
+    /// **生效**的人设：优先 `bots.json` 的每 Bot profile，缺省回落到项目级 `persona`。
+    pub persona: Option<BotPersona>,
+    /// `persona` 的来源：`bots`（每 Bot） / `project`（旧项目级） / `null`（没有）。
+    pub persona_source: Option<String>,
+    /// 每 Bot 配置档；旧项目没有时为 `null`。
+    pub profile: Option<BotProfileConfig>,
+    /// 每 Bot 配置的读取错误；成功或旧项目没有 profile 时为 `null`。
+    pub profile_error: Option<String>,
+    /// 已声明能力（`ai`、`kv`、`history`、`jobs:<name>` 等）；没有清单时为空。
+    pub capabilities: Vec<String>,
+    /// 清单读取错误；成功时为 `null`。
+    pub manifest_error: Option<String>,
+    /// 清单文件的内容哈希；没有清单时为 `null`。写回人设时作为 `baseHash`，防止覆盖外部改动。
+    pub manifest_hash: Option<String>,
+    /// `bots.json` 的内容哈希；写每 Bot 配置时作为 `baseHash`。
+    pub bots_hash: Option<String>,
+}
+
+/// Bot 详情「对话」页签的一条消息（只由 UI 持有，不落库）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChatMessage {
+    /// `user` / `assistant`；`system` 由后端按 profile 生成，UI 不能注入。
+    pub role: String,
+    /// 正文；空串拒绝。
+    pub content: String,
+}
+
+/// 一次 Bot 试聊的回复。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChatReply {
+    /// 回复正文。
+    pub text: String,
+    /// 实际请求的模型名。
+    pub model: String,
+    /// 输入 token（provider 没给时为 0）。
+    pub prompt_tokens: u64,
+    /// 输出 token（provider 没给时为 0）。
+    pub completion_tokens: u64,
+}
+
+/// 项目进程模式（`bot_process_model` / `bot_process_mode_set` 的 `data`）。
+///
+/// 本仓库的执行模型是“一个项目根 = 一个 runtime 进程 + 一个 `.hbot/hbot.db`”。
+/// `runtimeScope: "bot"` 只在 `processMode: "bot"` 且项目恰好一个 Bot 时成立：
+/// 该进程就是这一个 Bot 的独占进程。它不是“多 Bot 项目里每个 Bot 一个 PID”。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotProcessView {
+    /// `project` / `bot`。
+    pub mode: String,
+    /// `project` / `bot`：当前进程实际承载的范围。
+    pub runtime_scope: String,
+    /// 项目里登记的 Bot 数。
+    pub bot_count: u32,
+    /// runtime 进程 PID；没有任何 Bot 在运行时为 `null`（不伪造）。
+    pub host_pid: Option<u32>,
+    /// 给人看的边界说明（不替代 `mode` / `runtimeScope`）。
+    pub note: String,
+}

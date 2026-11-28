@@ -2,7 +2,7 @@
 //
 // 生成源：crates/hbot-code/src/dts.rs（类型）
 //         crates/hbot-code/src/runtime/host_api.rs 的 HOST_MODULE_SOURCE（运行时实现）
-//         crates/hbot-code/src/runtime/isolate.rs 的 build_event（ctx 形状）
+//         crates/hbot-code/src/runtime/isolate/event.rs 的 build_event（ctx 形状）
 // 三者不一致时 crates/hbot-code 的单元测试会红；`hbot check` 也会报不一致。
 //
 // 项目里只有 'hbot' 一个裸模块名是合法的；其余依赖只能是相对 import（'./x'、'../lib/y'）。

@@ -1,0 +1,15 @@
+[package]
+name = "hbot-contract"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# 内部契约 crate，不发布。
+publish = false
+
+[dependencies]
+# 契约只认领域类型和序列化；不依赖任何实现 crate。
+hbot-core = { workspace = true }
+serde.workspace = true
+serde_json.workspace = true
+ts-rs = "12"

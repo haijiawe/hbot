@@ -139,7 +139,7 @@ tauri::Builder::default()
    }
    ```
 
-   **为什么一次 `append_log` 就算 flush**：`Store` 只有一个写线程，`submit()` 把操作塞进有界队列后会**阻塞等回执**（`crates/hbot-store/src/db.rs`），因此一次成功返回的写等于「排在它前面的所有写都已落盘」。`hbot-store` 没有公开的 `flush()/close()`，`StoreOp::Shutdown` 只由 `Store` 自己的 `Drop` 发 —— 这是唯一可用的写屏障。
+   **为什么一次 `append_log` 就算 flush**：`Store` 只有一个写线程，`submit()` 把操作塞进有界队列后会**阻塞等回执**（`crates/hbot-store/src/db/mod.rs`），因此一次成功返回的写等于「排在它前面的所有写都已落盘」。`hbot-store` 没有公开的 `flush()/close()`，`StoreOp::Shutdown` 只由 `Store` 自己的 `Drop` 发 —— 这是唯一可用的写屏障。
    `logs.bot_id` 有外键，所以空库时没有可写的行，只记日志（`空库（没有机器人），写队列无内容可排`），这是已知的、刻意的行为。
 
    `request_quit` 用 `AtomicBool` 防重入（连点两次"退出"不会跑两遍 shutdown）。
@@ -309,7 +309,7 @@ Linux/macOS 的实现只有单测（`desktop_entry_quotes_paths_with_reserved_ch
    - 先用 `take_hook()` 拿到原 hook，再 `set_hook`；新 hook 里 `catch_unwind` 包住整个写文件过程（写崩溃报告本身 panic 不能把进程再搞死一次），最后**永远调用原 hook**（保持默认的 stderr 输出与退出行为）。
    - 文件名 `<data_dir>/logs/crash-YYYYMMDDTHHMMSSZ.log`（UTC，**不含冒号** —— Windows 文件名不允许）。时间格式化是手写的（不想为一个时间戳引 chrono）。
    - 内容：标题（"本机文件，未上传"）、时间、版本、平台、线程名、panic 文本、位置、backtrace（`Backtrace::force_capture()`）。**不 dump 环境变量**。
-   - **脱敏**：整份文本过一遍既有的 `hbot_rpc::app::agent::log::redact_text`（它组合了 `redact_bearer` / `redact_named_values` / `redact_hex_runs`）。
+   - **脱敏**：整份文本过一遍 `hbot_core::redact_text`（共享脱敏链路，与 Agent 日志同一份判据）。
 2. **下次启动时提示**（`report_pending()`，在核心装配完成、事件泵挂好之后）：
    - 找 `logs/` 下最新的、没被标记过的 `crash-*.log`；
    - 先 `tracing::error!(path=..., "{line}")` 打到 stderr（**空库也能看到**），`line` = `上次运行异常退出：<panic 摘要>（报告：<路径>）`；

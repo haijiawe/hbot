@@ -27,7 +27,7 @@
 
 ## 7.1 新仓库自己已经踩过的坑（都是实测）
 
-19. **`Drop` 里的无界 `join()` 会把宿主挂死**。`crates/hbot-code/src/runtime/isolate.rs:235`：sandbox 的 worker 线程在 bootstrap 失败后卡在 `recv`，发送端又在 `Drop` 内部，通道永不 disconnect，`join()` 永不返回 → 进程 0% CPU 假死、日志无错。规则：**任何 `Drop` 里的等待必须有超时**（`recv_timeout(handler_timeout + 1s)`），超时就 `error!` 并 detach，绝不 join 到底；`tests/s1_isolate_lifecycle.rs` 是这条的回归。
+19. **`Drop` 里的无界 `join()` 会把宿主挂死**。`crates/hbot-code/src/runtime/isolate/mod.rs`：sandbox 的 worker 线程在 bootstrap 失败后卡在 `recv`，发送端又在 `Drop` 内部，通道永不 disconnect，`join()` 永不返回 → 进程 0% CPU 假死、日志无错。规则：**任何 `Drop` 里的等待必须有超时**（`recv_timeout(handler_timeout + 1s)`），超时就 `error!` 并 detach，绝不 join 到底；`tests/s1_isolate_lifecycle.rs` 是这条的回归。
 20. **唤醒只在“全局归零”时通知会造成假死**。`crates/hbot-bot/src/queue.rs:492-494` 只在 `total == 0` 时 `notify_waiters()`，而 `enqueue` 等它：会话 A 满 → 读循环阻塞 → A 腾出容量但别的会话仍有在途 → A 的等待者永不醒，表现是「bot 突然不回消息、日志干净」。规则：**每处理完一条就按会话通知**，且 `enable()` 必须先于 `try_enqueue` 注册。
 21. **按 UUID 主键排序 ≠ FIFO**。`Store::list_pending_outbound` 曾是 `ORDER BY id`，恢复时出站顺序被打乱。规则：任何“待处理队列”的读取都要 `ORDER BY created_at, rowid`；UUID 只当主键，不当顺序。
 22. **注释声称“下次启动会重放”，但生产零调用**。`crates/hbot-bot/src/supervisor.rs:677` 说消息已落库会重放，实际 `list_unprocessed_inbound` 一个生产调用点都没有，崩溃窗内的消息永远停在未处理。规则：**「会重放/会恢复」这类声称必须有测试证明**，否则它就是一句谎；恢复路径要写清语义（我们不承诺 exactly-once，承诺 **at-least-once** + 幂等键）。
@@ -158,7 +158,7 @@
     字段，所有写 `Capabilities { state: … }` 字面量的地方立刻 `E0063`。清单还会继续长（`timer`/`jobs`/`session`），
     写 `..Capabilities::default()` 只写关心的字段就不会每加一个能力都要改一遍下游。
 
-64. **条件/日志点之外，`isolate.rs` 里还有第二个"事件上下文"**（2026-11-18）。`onTimer` 的 ctx 由
+64. **条件/日志点之外，`isolate/event.rs` 里还有第二个"事件上下文"**（2026-11-18）。`onTimer` 的 ctx 由
     `build_timer_event` 造，**刻意比消息 ctx 窄**（只有 `name`/`reply`/`log`/`sleep`/`ai`）。两个坑：
     ① 那个函数的局部变量**不能叫 `event`** —— `dts.rs` 的 `ctx_function_keys` 扫描器按 `event.set(` 行首
     收集"消息 ctx 上的宿主函数"，叫 `event` 会把 `name`/`ai` 混进去而红；② timer 的 `reply` 必须是**独立函数**
@@ -249,7 +249,7 @@
 
 79. **主动发消息必须先保证 `conversations` 行存在，否则失败发生在「已经报告成功」之后**（2026-11-19，`C3.send` 落地）。
     `outbound.conversation_id` 有指向 `conversations` 的外键（`0001_init.sql`），而 `Store::open` 对每条连接 `PRAGMA foreign_keys = ON`
-    （`crates/hbot-store/src/db.rs`）。主动消息的常态正是「平台从没推过这个会话」—— 没有行，于是出站那一刻撞
+    （`crates/hbot-store/src/db/mod.rs`）。主动消息的常态正是「平台从没推过这个会话」—— 没有行，于是出站那一刻撞
     `FOREIGN KEY constraint failed`，而这时 `ctx.send` 早已返回、用户只看到「发了但对方没收到」。规则：`ctx.send` 在交给
     `replies` 通道前先补建会话行（`Store::insert_conversation_if_absent`），会话 ID 用与 supervisor 同一个确定性派生
     `hbot_bot::conversation_id_for`，不要自己拼。
@@ -341,7 +341,7 @@
 
 96. **`ctx.files` 的路径判据只在槽位层，后端不要再判一遍**（2026-11-20，`C3.file` 写测试时踩到）。
     `hbot-core` 的 `normalize_file_path` 已经拒了绝对路径、盘符、ADS（`:`）、前导 `/`、`\`、`.` 与 `..`，
-    所以 `ProjectFiles`（`crates/hbot-rpc/src/app/runtime/files.rs`）收到的**永远是归一后的相对路径**；
+    所以 `ProjectFiles`（`crates/hbot-rpc/src/app/runtime/files/mod.rs`）收到的**永远是归一后的相对路径**；
     它只负责后半件事：逐段 `canonicalize` 并要求落在项目根里（字面归一挡不住指向根外的符号链接）。
     我一开始写了 `files.write("/etc/x", …)` 期望 `DENIED`，实际它被当成 `etc/x` 落在根里 —— 这不是漏洞
     （槽位层根本不会把这个路径传下来），而是**判据放错了层**。规则：一个判据只在一层落地，另一层只做补足。
@@ -364,7 +364,7 @@
 
 100. **`onSchedule` 与 `onTimer` 是同一个钩子的两个名字，不是两条派发路径**（2026-11-20，P2 定案）。
      需求里这个钩子叫 `onSchedule`（`docs/01` FR-15），首个发布实现成了 `onTimer`，于是 `docs/07` §4.1 长期挂着一句「`onSchedule` 未做、且与 `onTimer` 不是同一件事」。
-     正确形状（`crates/hbot-code/src/runtime/isolate.rs` 的 `bootstrap`）：**两个名字在取钩子时合并成同一个 `Hooks.timer`**；两个都写 → 启动失败并同时点名两者（静默挑一个会让「我删了 `onTimer` 怎么行为变了」变成只能读源码才能解释的排查）；两个都没写 → 到点报错文案点名 `onSchedule` 并说明 `onTimer` 是旧名。
+     正确形状（`crates/hbot-code/src/runtime/isolate/hooks.rs` 的 `bootstrap`）：**两个名字在取钩子时合并成同一个 `Hooks.timer`**；两个都写 → 启动失败并同时点名两者（静默挑一个会让「我删了 `onTimer` 怎么行为变了」变成只能读源码才能解释的排查）；两个都没写 → 到点报错文案点名 `onSchedule` 并说明 `onTimer` 是旧名。
      **不新增清单字段**（继续用 `capabilities.timer`），也不把 `onTimer` 标成 deprecated —— 删掉它会让已有项目升级那一刻**静默失去定时行为**。
      同族判据：给钩子改名/加别名时先问「宿主会不会因此多一条执行路径」。会，就说明这个改法错了。
 
@@ -471,7 +471,7 @@
     所以它带 5 次重试；**重试不放松断言**，仍要求认出完整的 `WINDOW_TEXT`。
 
 117. **「同一时间戳内的两次写」不是理论问题 —— 只比 mtime 会静默漏改**（2026-11-20）。
-    `crates/hbot-rpc/src/app/device/mod.rs` 的设置 watcher 原本拿 `device.json` 的 mtime 当变更判据。
+    `crates/hbot-rpc/src/app/device/tests.rs` 的设置 watcher 用例原本拿 `device.json` 的 mtime 当变更判据。
     CI 的 `windows-latest` 上 `a_corrupt_external_edit_falls_back_to_deny_all_and_is_processed_once` 红过：
     夹具 `save` 与测试里 `fs::write` 落在**同一个 mtime 刻度**，`*last == mtime` 直接 `return None`，坏文件没被处理。
     实测（NTFS，同一文件连写 2000 次）：**41 次 mtime 完全相等**，最小差 5022 ticks = 502.2 µs；单次量到差 3.7 ms。

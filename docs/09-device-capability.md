@@ -196,7 +196,7 @@ pub struct DevicePermissions {
   NTFS 上连写两次实测约 2% 落在同一个时间戳（CI 负载高时更容易撞），那一刻只比 mtime 会把一次改动
   静默吞掉：文件已经是新内容，内存里还是旧设置，用户以为"改了没生效"。`device.json` 不到 1 KB 且
   每秒最多读一次，读全文的代价可忽略。回归测试 `a_same_length_rewrite_is_never_swallowed`
-  （`crates/hbot-rpc/src/app/device/mod.rs`）钉的是"等长改写也必须被抓到"，它不赌 mtime 一定相等。
+  （`crates/hbot-rpc/src/app/device/tests.rs`）钉的是"等长改写也必须被抓到"，它不赌 mtime 一定相等。
 - **设置改变对已开会话的生效范围**：会话**时长与子能力不追溯**（那是用户在两个时刻做的两次决定）；
   但 `allowedApps` 与总开关的**收紧在下一次设备调用就生效**（`authorize`/`host_ceiling_allows` 每次重查），
   **放宽不追溯**，只影响之后开的会话。
@@ -209,7 +209,7 @@ pub struct DevicePermissions {
 
 ### 4.4 判定表（缺一层就拒）
 
-**落地口径（2026-11-17，`crates/hbot-rpc/src/app/device/mod.rs` 的 `authorize`）**：闸门的四步顺序是
+**落地口径（2026-11-17，`crates/hbot-rpc/src/app/device/gate.rs` 的 `authorize`）**：闸门的四步顺序是
 宿主总开关 → 清单声明 → 宿主点名的子能力 → 会话；**全部回 `-32002 invalid`**，不是 `-32005 denied`。
 理由：这些不是"用户拒绝了这次操作"，而是"当前配置下这个能力根本不成立"，UI 要据此提示去改哪一处配置。
 
@@ -314,7 +314,7 @@ pub trait DeviceBackend: Send + Sync {
 
 按 `docs/02-architecture.md` §9 的口径写，**表与实现必须一致**（`project_open` 漂移的教训，commit `4014610`）。
 
-### 8.1 命令（`crates/hbot-rpc/src/dto/command.rs`，`type` 值 snake_case、字段 camelCase）
+### 8.1 命令（`crates/hbot-contract/src/dto/command.rs`，`type` 值 snake_case、字段 camelCase）
 
 | `type` | 入参 | 成功 data | 失败 |
 |---|---|---|---|
@@ -325,7 +325,7 @@ pub trait DeviceBackend: Send + Sync {
 
 `minutes` 超上限**不报错**：截到 `maxMinutes` 并 warn（善意超限，收紧而不是拒绝；见 `effective_minutes`）。`reason` 超 500 字符按字符截断。
 
-`DeviceStatus`（`dto/common.rs`，字段全 camelCase）：
+`DeviceStatus`（`dto/common/settings.rs`，字段全 camelCase）：
 
 ```
 { botId, sessionId, state, sub: [String], allowedApps: [String],
@@ -465,7 +465,7 @@ interface DeviceApi {
 
 | 层 | 状态 | 落点 |
 |---|---|---|
-| 契约（DTO/事件/错误码/trait） | **已冻结并提交**（`da97da6`） | `crates/hbot-core/src/device.rs`、`crates/hbot-rpc/src/dto/{common,command,event}.rs` |
+| 契约（DTO/事件/错误码/trait） | **已冻结并提交**（`da97da6`） | `crates/hbot-core/src/device.rs`、`crates/hbot-contract/src/dto/{common,command,event}.rs` |
 | 存储（两表 + 6 方法） | **已完成** | `crates/hbot-store/src/migrations/0004_device.sql`、`src/repositories/device.rs` |
 | 宿主闸 + `ctx.device.*` | **已完成**（`hbot-code` 158 passed） | `crates/hbot-code/src/device/`、`src/runtime/device_api.rs` |
 | 设置 + 四条命令 + 到期 tick | **已完成**（`hbot-rpc` lib 253 passed） | `crates/hbot-rpc/src/app/device/`、`src/app/handlers/device.rs` |

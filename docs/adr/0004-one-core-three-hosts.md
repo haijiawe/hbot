@@ -36,7 +36,7 @@
 ```
 
 - **同一份 `hbot-core`** 链接进三个宿主，不通过 sidecar、不起子进程。
-- **同一份 RPC 契约**（`crates/hbot-rpc/src/dto/`，24 命令 / 12 事件，ts-rs 生成 TS）。
+- **同一份 RPC 契约**（`crates/hbot-contract/src/dto/`，24 命令 / 12 事件，ts-rs 生成 TS）。
 - **同一份项目格式**（`hbot.json` + `bot.ts` + `.hbot/hbot.db`）。
 - 宿主之间唯一的差别是**能力矩阵**（`docs/08` §3），不是代码分叉。
 

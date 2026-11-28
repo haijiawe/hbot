@@ -193,7 +193,26 @@ fn reopening_does_not_rerun_migrations() {
 #[test]
 fn startup_path_has_no_full_database_scan() {
     for (name, source) in [
-        ("db.rs", include_str!("db.rs")),
+        ("db/mod.rs", include_str!("db/mod.rs")),
+        ("db/ops.rs", include_str!("db/ops.rs")),
+        ("db/thread.rs", include_str!("db/thread.rs")),
+        ("db/api/bot.rs", include_str!("db/api/bot.rs")),
+        (
+            "db/api/conversation.rs",
+            include_str!("db/api/conversation.rs"),
+        ),
+        ("db/api/device.rs", include_str!("db/api/device.rs")),
+        ("db/api/files.rs", include_str!("db/api/files.rs")),
+        ("db/api/history.rs", include_str!("db/api/history.rs")),
+        ("db/api/inbound.rs", include_str!("db/api/inbound.rs")),
+        ("db/api/inspection.rs", include_str!("db/api/inspection.rs")),
+        ("db/api/jobs.rs", include_str!("db/api/jobs.rs")),
+        ("db/api/kv.rs", include_str!("db/api/kv.rs")),
+        ("db/api/log.rs", include_str!("db/api/log.rs")),
+        ("db/api/outbound.rs", include_str!("db/api/outbound.rs")),
+        ("db/api/project.rs", include_str!("db/api/project.rs")),
+        ("db/api/system.rs", include_str!("db/api/system.rs")),
+        ("db/api/waits.rs", include_str!("db/api/waits.rs")),
         ("migrations.rs", include_str!("migrations.rs")),
     ] {
         let lowered = source.to_ascii_lowercase();

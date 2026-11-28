@@ -31,7 +31,7 @@ src/
 
 1. **布局数值只有一个来源**：`src/lib/layout.ts`。组件通过 `resolveLayout()` / `clamp*()` 取值，或读根元素上的 CSS 变量（`--sidebar-width` 等，由 `layoutStyleVars()` 输出）。不要在组件里写宽度像素值。
 2. **命令只有一个入口**：`src/lib/ipc.ts` 的 `dispatch(command)`。非 Tauri 环境走 `src/lib/ipc-mock.ts` 的内存 mock；接入真实后端时提供 `window.__HBOT__.dispatch`，`src/lib/ipc.ts` 会自动改走它，其余代码不用动。
-   - 这里的 `Command` 联合类型是 M0 的临时契约。真实契约在 `crates/hbot-rpc/src/dto/`（`command.rs` / `event.rs`），经 `ts-rs` 生成到 `src/generated/`；届时删除手写部分并改为 re-export，不要两处维护。
+   - 这里的 `Command` 联合类型是 M0 的临时契约。真实契约在 `crates/hbot-contract/src/dto/`（`command.rs` / `event.rs`），经 `ts-rs` 生成到 `src/generated/`；届时删除手写部分并改为 re-export，不要两处维护。
 3. **只有三个 store**，且不允许一个 store 直接调另一个 store 的 setter：跨域协作走 `dispatch()` 命令，或后续接入的事件流（`bot.status` / `diagnostic.changed` / `agent.diff`）。
 4. **重依赖懒加载**：Monaco（`features/editor/editor-surface.tsx`）与底部面板（`features/run/bottom-panel.tsx`）都是 `React.lazy`；Monaco worker 用 Vite `?worker` 本地打包，不取 CDN（桌面离线可用）。
 5. **可访问性最低线**：按钮有 `aria-label`；`:focus-visible` 有可见轮廓；日志与消息列表 `aria-live="polite"`；错误用 `role="alert"`。

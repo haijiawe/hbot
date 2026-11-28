@@ -1,0 +1,636 @@
+//! Agent 会话：内存里的历史、取消令牌与忙闲状态。
+//!
+//! ## 一个会话一把锁
+//!
+//! `history` / `cancel` / `busy` 放在**同一把锁**后面：`agent_send` 的
+//! "检查忙闲 → 追加用户消息 → 拿令牌"必须是原子的，否则两次并发 `agent_send`
+//! 会同时通过检查，把两条用户消息交给两个 `run_turn`（`AGENTS.md`：每会话串行）。
+//!
+//! ## 取消不留后遗症
+//!
+//! 一轮结束时**换一个新的取消令牌**（不是复位旧标志）：旧令牌已经被 `cancel()`
+//! 永久置位，若下一轮继续用它，`run_turn` 一进循环就退出——会话看起来"卡死"。
+//!
+//! ## 历史里放什么
+//!
+//! `run_turn` 每轮自己拼 system prompt，所以历史**不含** system 消息；结束时写回
+//! 的是本轮完整对话（用户 → 助手 → 工具结果 → … → 最终助手），下一轮原样接上。
+
+mod registry;
+mod writer;
+
+pub use registry::SessionRegistry;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use writer::SessionWriter;
+
+use hbot_agent::{CancellationToken, ChatMessage};
+use hbot_core::{Clock, HbotError, SessionId, SystemClock, Timestamp, ToolCall};
+use serde::{Deserialize, Serialize};
+
+use crate::app::services::secret;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 会话文件的格式标记。带这个前缀的是 DPAPI 密文；没有的是旧明文（需要迁移）。
+///
+/// 标记必须在密文之前：DPAPI 的输出是随机字节，靠"能不能 parse 成 JSON"来判断
+/// 密文/明文会把损坏的 JSON 当成密文，错误信息完全对不上。
+const SESSION_MAGIC: &[u8] = b"HBOT-SESSION-DPAPI-V1\0";
+
+/// 取消回合在回放末尾补的系统行；和当轮 UI 的提示保持同一句话。
+const TURN_CANCELLED_NOTE: &str = "（本轮已取消）";
+
+/// `agent_sessions` 单次返回的会话上限。
+///
+/// 只限制下拉列表长度，不做自动清理：超过上限的旧会话文件仍留在
+/// `.hbot/agent_sessions/`，需要时可通过文件或后续分页命令恢复。
+pub const SESSION_LIST_LIMIT: usize = 200;
+
+/// 把会话状态序列化后的 JSON 字节密封成落盘字节。
+fn encode_session(plaintext: &[u8]) -> Result<Vec<u8>, HbotError> {
+    let sealed = secret::seal(secret::SESSION_SCOPE, plaintext)?;
+    Ok(match sealed.kind {
+        secret::SealKind::Dpapi => {
+            let mut bytes = Vec::with_capacity(SESSION_MAGIC.len() + sealed.bytes.len());
+            bytes.extend_from_slice(SESSION_MAGIC);
+            bytes.extend_from_slice(&sealed.bytes);
+            bytes
+        }
+        secret::SealKind::Plaintext => plaintext.to_vec(),
+    })
+}
+
+/// 把落盘字节还原成 JSON 字节，并报告它原来是不是密文。
+fn decode_session(bytes: &[u8]) -> Result<(Vec<u8>, bool), HbotError> {
+    match bytes.strip_prefix(SESSION_MAGIC) {
+        Some(ciphertext) => Ok((secret::unseal(secret::SESSION_SCOPE, ciphertext)?, true)),
+        None => Ok((bytes.to_vec(), false)),
+    }
+}
+
+/// 会话内部状态。
+struct SessionInner {
+    history: Vec<ChatMessage>,
+    /// 与 `history` 一一对应的写入时刻；旧会话文件没有这份元数据时按 `updated_at` 回填。
+    history_at: Vec<Timestamp>,
+    cancel: CancellationToken,
+    busy: bool,
+    title: String,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    /// 已完成的工具卡历史；`agent.tool` 的同一份，重启后回放用。
+    tools: Vec<ToolCall>,
+    /// 最后一轮是否被取消；`view` 会在回放末尾补一行系统提示，重启后仍可见。
+    last_turn_cancelled: bool,
+}
+
+/// 一个 Agent 会话。
+///
+/// 有 `persist_path` 时，`begin_turn` / `end_turn` 把「历史 + 工具卡 + 标题 +
+/// 时间」同步写成 `<data_dir>/agent_sessions/<session_id>.json`；回合内的
+/// `record_tool` 走异步合并写，由后台线程在写盘前读最新状态。文件在 `.hbot/` 里，
+/// `AppState::open` 会给该目录写自忽略文件；密钥仍只放在 `agent.json`，
+/// 不写进会话文件。
+pub struct SessionState {
+    id: SessionId,
+    /// `Arc` 让后台写线程能直接读会话状态生成快照；否则每次工具卡更新都要在
+    /// 回合线程复制整份历史。
+    inner: Arc<Mutex<SessionInner>>,
+    persist_path: Option<PathBuf>,
+    /// 工具卡更新的异步写线程；第一次 `record_tool` 时才创建。
+    writer: Mutex<Option<SessionWriter>>,
+    /// 同步写与删除的互斥门：删除不能在同步写进行中把文件删掉后被写回来。
+    write_gate: Mutex<()>,
+    /// 删除后的墓碑：在跑的任务还持有 `Arc`，不能在收尾时把刚删掉的文件写回来。
+    deleted: AtomicBool,
+    clock: Arc<dyn Clock>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedSession {
+    session_id: SessionId,
+    title: String,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    history: Vec<ChatMessage>,
+    /// 与 `history` 一一对应的消息时刻；旧文件没有这个字段，读取后按 `updated_at` 回填。
+    #[serde(default)]
+    history_at: Vec<Timestamp>,
+    #[serde(default)]
+    tools: Vec<ToolCall>,
+    /// 最后一轮是否被取消；旧文件没有这个字段时视为未取消。
+    #[serde(default)]
+    last_turn_cancelled: bool,
+}
+
+impl PersistedSession {
+    fn from_parts(id: SessionId, inner: &SessionInner) -> Self {
+        Self {
+            session_id: id,
+            title: inner.title.clone(),
+            created_at: inner.created_at,
+            updated_at: inner.updated_at,
+            history: inner.history.clone(),
+            history_at: inner.history_at.clone(),
+            tools: inner.tools.clone(),
+            last_turn_cancelled: inner.last_turn_cancelled,
+        }
+    }
+}
+
+impl Default for SessionState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SessionState {
+    /// 新建一个不落盘的会话（会话单元测试用）。
+    pub fn new() -> Self {
+        Self::unpersisted(SessionId::from_uuid(uuid::Uuid::nil()))
+    }
+
+    fn unpersisted(id: SessionId) -> Self {
+        Self::with_parts(
+            id,
+            None,
+            Arc::new(SystemClock),
+            Vec::new(),
+            Vec::new(),
+            String::new(),
+            Timestamp::from_unix_millis(0),
+            Vec::new(),
+            false,
+        )
+    }
+
+    fn with_persistence(id: SessionId, path: PathBuf, clock: Arc<dyn Clock>) -> Self {
+        Self::with_parts(
+            id,
+            Some(path),
+            clock,
+            Vec::new(),
+            Vec::new(),
+            String::new(),
+            Timestamp::from_unix_millis(0),
+            Vec::new(),
+            false,
+        )
+    }
+
+    fn from_persisted(path: PathBuf, clock: Arc<dyn Clock>, persisted: PersistedSession) -> Self {
+        let history_len = persisted.history.len();
+        let history_at = if persisted.history_at.len() == history_len {
+            persisted.history_at
+        } else {
+            // 旧格式没有逐条时刻：统一回填会话的最后更新时间，至少不让前端把
+            // 每条都显示成 1970；新会话从第一次 begin_turn 起就有真实时间。
+            vec![persisted.updated_at; history_len]
+        };
+        Self::with_parts(
+            persisted.session_id,
+            Some(path),
+            clock,
+            persisted.history,
+            history_at,
+            persisted.title,
+            persisted.created_at,
+            persisted.tools,
+            persisted.last_turn_cancelled,
+        )
+        .with_updated_at(persisted.updated_at)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_parts(
+        id: SessionId,
+        persist_path: Option<PathBuf>,
+        clock: Arc<dyn Clock>,
+        history: Vec<ChatMessage>,
+        history_at: Vec<Timestamp>,
+        title: String,
+        created_at: Timestamp,
+        tools: Vec<ToolCall>,
+        last_turn_cancelled: bool,
+    ) -> Self {
+        let updated_at = created_at;
+        Self {
+            id,
+            inner: Arc::new(Mutex::new(SessionInner {
+                history,
+                history_at,
+                cancel: CancellationToken::new(),
+                busy: false,
+                title,
+                created_at,
+                updated_at,
+                tools,
+                last_turn_cancelled,
+            })),
+            persist_path,
+            writer: Mutex::new(None),
+            write_gate: Mutex::new(()),
+            deleted: AtomicBool::new(false),
+            clock,
+        }
+    }
+
+    /// 只在加载时用：保留已落盘的 `updated_at`。内部构造，不暴露写入口。
+    fn with_updated_at(self, updated_at: Timestamp) -> Self {
+        if updated_at.unix_millis() > 0 {
+            lock(&self.inner).updated_at = updated_at;
+        }
+        self
+    }
+
+    /// 开一轮：追加用户消息，返回本轮的取消令牌与历史快照。
+    ///
+    /// 上一个回合还没结束时返回 `-32002`——**不排队**：排队会让 UI 里两条消息的
+    /// 顺序与执行顺序不一致，调起来比报错难得多。
+    pub fn begin_turn(
+        &self,
+        text: &str,
+    ) -> Result<(CancellationToken, Vec<ChatMessage>), HbotError> {
+        let mut inner = lock(&self.inner);
+        if inner.busy {
+            return Err(HbotError::invalid("该会话上一轮还没结束：先取消或等它完成"));
+        }
+        let now = self.clock.now();
+        if inner.created_at.unix_millis() == 0 {
+            inner.created_at = now;
+        }
+        if inner.title.is_empty() {
+            inner.title = title_of(text);
+        }
+        // 旧格式或异常状态可能让两份数组长度不一致；先补齐再追加，避免 `at`
+        // 从这一轮开始整体错位。
+        if inner.history_at.len() != inner.history.len() {
+            inner.history_at = vec![now; inner.history.len()];
+        }
+        inner.history.push(ChatMessage::user(text));
+        inner.history_at.push(now);
+        inner.updated_at = now;
+        inner.busy = true;
+        inner.last_turn_cancelled = false;
+        let snapshot = inner.history.clone();
+        let cancel = inner.cancel.clone();
+        // 先放锁再同步写：后台工具卡线程生成快照也要拿这把锁，持锁 flush 会互相等待。
+        drop(inner);
+        self.persist_current();
+        Ok((cancel, snapshot))
+    }
+
+    /// 结束一轮：写回历史（`None` 表示保持原样），换新令牌，复位忙标志。
+    ///
+    /// `cancelled` 由回合收尾路径给出；它会和半截历史一起落盘，重启后 `view`
+    /// 在最末尾补一行“（本轮已取消）”，而不是只活在当轮 UI 里。
+    pub fn end_turn(&self, history: Option<Vec<ChatMessage>>, cancelled: bool) {
+        let mut inner = lock(&self.inner);
+        let now = self.clock.now();
+        if let Some(history) = history {
+            let times = merge_history_times(&inner.history, &inner.history_at, &history, now);
+            inner.history = history;
+            inner.history_at = times;
+        }
+        inner.updated_at = now;
+        inner.cancel = CancellationToken::new();
+        inner.busy = false;
+        inner.last_turn_cancelled = cancelled;
+        drop(inner);
+        self.persist_current();
+        // 回合结束后不再需要后台写线程：下一次工具卡会重新懒建，空闲会话不占线程。
+        self.stop_writer();
+    }
+
+    /// 记一条工具卡；同一 call id 只保留最新一条。
+    ///
+    /// 工具卡是回合内的高频更新，走异步合并写：连续多次更新只保留最新一份
+    /// 快照，由后台线程做 DPAPI 密封和原子替换。回合结束时 `persist` 会先
+    /// `flush_async`，再同步写最终历史，所以最终文件不会落后于内存。
+    pub fn record_tool(&self, call: ToolCall) {
+        let mut inner = lock(&self.inner);
+        if let Some(existing) = inner.tools.iter_mut().find(|item| item.id == call.id) {
+            *existing = call;
+        } else {
+            inner.tools.push(call);
+        }
+        inner.updated_at = self.clock.now();
+        // 不在这里复制整份历史：放锁后只通知后台“有新状态”，由写线程在写盘前
+        // 读最新状态生成快照。
+        drop(inner);
+        self.schedule_tool_persist();
+    }
+
+    /// 是否有一轮正在跑。
+    pub fn is_busy(&self) -> bool {
+        lock(&self.inner).busy
+    }
+
+    /// 取消当前回合；返回是否确实有回合在跑。
+    ///
+    /// 即使没有在跑也把令牌置位是**有害的**（下一轮一启动就退出），所以只在
+    /// 忙的时候取消。
+    pub fn cancel_turn(&self) -> bool {
+        let inner = lock(&self.inner);
+        if !inner.busy {
+            return false;
+        }
+        inner.cancel.cancel();
+        true
+    }
+
+    /// 打删除墓碑：之后任何 `end_turn` / `record_tool` 的落盘都会被跳过。
+    fn mark_deleted(&self) {
+        self.deleted.store(true, Ordering::Release);
+    }
+
+    /// 历史条数（诊断/测试用）。
+    pub fn history_len(&self) -> usize {
+        lock(&self.inner).history.len()
+    }
+
+    /// 历史快照（诊断/测试用）。
+    pub fn history(&self) -> Vec<ChatMessage> {
+        lock(&self.inner).history.clone()
+    }
+
+    /// 会话列表项。
+    pub fn summary(&self) -> crate::dto::AgentSessionSummary {
+        let inner = lock(&self.inner);
+        crate::dto::AgentSessionSummary {
+            session_id: self.id,
+            title: if inner.title.is_empty() {
+                "（未命名会话）".to_owned()
+            } else {
+                inner.title.clone()
+            },
+            updated_at: inner.updated_at,
+            message_count: ui_message_count(&inner.history),
+            busy: inner.busy,
+        }
+    }
+
+    /// 回放视图：用户/助手文本 + 工具卡历史。
+    ///
+    /// 工具卡里的 `args` / `result` 是**原样**的，可能含文件内容等敏感信息。落盘前
+    /// 整个会话 JSON 会在 Windows 上用 DPAPI 密封（`encode_session`）；非 Windows
+    /// 平台没有系统密钥保护，仍是明文，设置页/文档必须说清楚。
+    pub fn view(&self) -> crate::dto::AgentSessionView {
+        let inner = lock(&self.inner);
+        let mut messages = history_messages(&inner.history, &inner.history_at, inner.updated_at);
+        if inner.last_turn_cancelled {
+            messages.push(crate::dto::AgentSessionMessage {
+                role: crate::dto::AgentSessionMessageRole::System,
+                text: TURN_CANCELLED_NOTE.to_owned(),
+                at: inner.updated_at,
+            });
+        }
+        crate::dto::AgentSessionView {
+            session_id: self.id,
+            title: if inner.title.is_empty() {
+                "（未命名会话）".to_owned()
+            } else {
+                inner.title.clone()
+            },
+            updated_at: inner.updated_at,
+            messages,
+            tools: inner.tools.clone(),
+        }
+    }
+
+    /// 会话文件同步写。回合边界（`begin_turn` / `end_turn`）和旧明文迁移用它，
+    /// 保证回合状态在返回前已经落盘；异步工具卡快照先写完，避免旧快照覆盖新状态。
+    fn persist_current(&self) {
+        let Some(path) = &self.persist_path else {
+            return;
+        };
+        // 被删除的会话不再写回：删除时在跑的回合还持有 Arc，收尾时的
+        // `end_turn` 会把文件重新创建出来（用户看到"删了又回来"）。
+        if self.deleted.load(Ordering::Acquire) {
+            return;
+        }
+        self.flush_async();
+        // 删除路径也拿同一把门；先 flush 再拿门，避免与后台写互相等待。
+        let gate = lock(&self.write_gate);
+        if self.deleted.load(Ordering::Acquire) {
+            return;
+        }
+        // 快照在门内读；工具卡更新必须先拿门才能通知后台，所以文件不会漏掉
+        // 已发生的更新。放锁后才做序列化/加密/IO。
+        let payload = {
+            let inner = lock(&self.inner);
+            PersistedSession::from_parts(self.id, &inner)
+        };
+        let bytes = match serde_json::to_vec_pretty(&payload) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                tracing::warn!(session_id = %self.id, %error, "序列化 Agent 会话失败");
+                return;
+            }
+        };
+        let sealed = match encode_session(&bytes) {
+            Ok(sealed) => sealed,
+            Err(error) => {
+                // 加密失败就不落盘：宁可不持久化，也不能把本该保护的 JSON 写回明文。
+                tracing::warn!(path = %path.display(), %error, "密封 Agent 会话失败，本轮不落盘");
+                return;
+            }
+        };
+        if let Err(error) = write_atomic(path, &sealed) {
+            // 写盘失败不能把这一轮搞崩：历史还在内存，下一次写会重试；
+            // 但必须留痕，否则用户以为“重启后会话还在”。
+            tracing::warn!(path = %path.display(), %error, "写 Agent 会话文件失败");
+        }
+        drop(gate);
+    }
+
+    /// 工具卡更新只更新内存并通知后台写线程；快照由后台线程读当前状态生成。
+    fn schedule_tool_persist(&self) {
+        let Some(path) = &self.persist_path else {
+            return;
+        };
+        // 与同步写共用一把门：同步写进行中时不插队，避免旧快照后落盘覆盖新状态。
+        let gate = lock(&self.write_gate);
+        if self.deleted.load(Ordering::Acquire) {
+            return;
+        }
+        let mut slot = lock(&self.writer);
+        // 删除标记可能在等待门时置位；在 writer 锁内再查一次。
+        if self.deleted.load(Ordering::Acquire) {
+            return;
+        }
+        if slot.is_none() {
+            match SessionWriter::new(self.id, path.clone(), Arc::clone(&self.inner)) {
+                Some(writer) => *slot = Some(writer),
+                None => {
+                    drop(slot);
+                    drop(gate);
+                    tracing::warn!("创建 Agent 会话异步写线程失败，退回同步写");
+                    self.persist_current();
+                    return;
+                }
+            }
+        }
+        if let Some(writer) = slot.as_ref() {
+            writer.request_write();
+        }
+    }
+
+    /// 等后台工具卡写完成。删除文件、同步写回合边界前必须先调用。
+    fn flush_async(&self) {
+        let writer = lock(&self.writer);
+        if let Some(writer) = writer.as_ref() {
+            writer.flush();
+        }
+    }
+
+    /// 停掉本回合的后台写线程。`SessionWriter::Drop` 会先 flush（最多 2 秒）再 stop；
+    /// 下一次 `record_tool` 会重新懒建，空闲会话不常驻线程。
+    fn stop_writer(&self) {
+        let writer = lock(&self.writer).take();
+        drop(writer);
+    }
+}
+
+/// 合并新旧历史的逐条时间：前缀里内容没变的旧消息保留原时间，新消息用本轮收尾时间。
+///
+/// 工具轮可能一次性追加多条消息；这里不做序列对齐，只在同一位置内容相等时保留。
+/// 这足够让“用户消息 = 发送时刻、助手回答 = 收尾时刻”成立，也避免用复杂 diff
+/// 在热路径上反复比较长文本。
+fn merge_history_times(
+    old_history: &[ChatMessage],
+    old_times: &[Timestamp],
+    new_history: &[ChatMessage],
+    now: Timestamp,
+) -> Vec<Timestamp> {
+    new_history
+        .iter()
+        .enumerate()
+        .map(|(index, message)| {
+            if old_history.get(index) == Some(message) {
+                old_times.get(index).copied().unwrap_or(now)
+            } else {
+                now
+            }
+        })
+        .collect()
+}
+
+fn title_of(text: &str) -> String {
+    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut title: String = compact.chars().take(60).collect();
+    if compact.chars().count() > 60 {
+        title.push('…');
+    }
+    if title.is_empty() {
+        "（未命名会话）".to_owned()
+    } else {
+        title
+    }
+}
+
+fn ui_message_count(history: &[ChatMessage]) -> u32 {
+    history
+        .iter()
+        .filter(|message| match message {
+            ChatMessage::User { .. } => true,
+            ChatMessage::Assistant { content, .. } => {
+                content.as_deref().is_some_and(|text| !text.is_empty())
+            }
+            ChatMessage::System { .. } | ChatMessage::Tool { .. } => false,
+        })
+        .count() as u32
+}
+
+fn history_messages(
+    history: &[ChatMessage],
+    history_at: &[Timestamp],
+    fallback: Timestamp,
+) -> Vec<crate::dto::AgentSessionMessage> {
+    history
+        .iter()
+        .enumerate()
+        .filter_map(|(index, message)| {
+            let at = history_at.get(index).copied().unwrap_or(fallback);
+            match message {
+                ChatMessage::User { content } => Some(crate::dto::AgentSessionMessage {
+                    role: crate::dto::AgentSessionMessageRole::User,
+                    text: content.clone(),
+                    at,
+                }),
+                ChatMessage::Assistant { content, .. } => {
+                    let text = content.as_deref().unwrap_or("").trim();
+                    if text.is_empty() {
+                        None
+                    } else {
+                        Some(crate::dto::AgentSessionMessage {
+                            role: crate::dto::AgentSessionMessageRole::Agent,
+                            text: text.to_owned(),
+                            at,
+                        })
+                    }
+                }
+                ChatMessage::System { .. } | ChatMessage::Tool { .. } => None,
+            }
+        })
+        .collect()
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes)?;
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(error)
+        }
+    }
+}
+
+/// 一轮的收尾守卫：无论正常返回、报错还是任务被 abort，都会把会话复位。
+///
+/// 没有它，任何一条提前 `return` 的分支都会让 `busy` 永久为真——UI 上表现为
+/// "这个会话再也发不出消息了"。
+pub struct TurnGuard<'a> {
+    session: &'a SessionState,
+    finished: bool,
+}
+
+impl<'a> TurnGuard<'a> {
+    /// 接管一个已经 `begin_turn` 的会话。
+    pub fn new(session: &'a SessionState) -> Self {
+        Self {
+            session,
+            finished: false,
+        }
+    }
+
+    /// 收尾：写回本轮历史；`cancelled` 为真时把“本轮已取消”一并落盘。
+    pub fn finish(mut self, history: Vec<ChatMessage>, cancelled: bool) {
+        self.session.end_turn(Some(history), cancelled);
+        self.finished = true;
+    }
+}
+
+impl Drop for TurnGuard<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            // 非正常收尾（panic/abort）：只复位忙标志，不猜这一轮是否被取消。
+            self.session.end_turn(None, false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

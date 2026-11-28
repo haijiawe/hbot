@@ -73,7 +73,7 @@
 > - `SessionRegistry::summaries` 先扫 `agent_sessions/*.json`，把内存里没有的会话读进来再排序；另一个 runtime 刚写出的会话能出现在列表里，也避免点开后被空会话覆盖。坏文件/无法解密直接跳过，不阻塞列表。
 > - **会话列表上限（2026-11-27）**：`agent_sessions` 从固定 50 提到 `SESSION_LIST_LIMIT = 200`，按 `updated_at` 新的在前；超出上限的旧会话文件仍在磁盘上，不影响按 ID 单独加载。新增 `summaries_keep_the_newest_sessions_up_to_the_list_limit` 用 205 条会话钉住“只回 200、最旧不进列表”。
 > - **游标分页与保留清理（2026-11-27）**：新增 `agent_sessions_page`（cursor `{updatedAt, sessionId}`，limit 缺省/封顶 200；排序次键用 `session_id`，同毫秒不跳行/重行）与 `agent_sessions_prune`（`maxCount` / `maxAgeDays`，`dryRun` 缺省 true，busy 跳过）。`agent.json` 写 `maxSessions` / `maxSessionAgeDays` 才在 `AgentManager::new` 启动时清理一次；两个都不写不删任何文件。`agent_sessions` 仍返回第一页，旧前端零改动。
-> - **工具卡异步合并写（P1-4）**：`record_tool` 不再在回合线程里整份序列化 + DPAPI 密封 + 磁盘替换。`SessionInner` 改为 `Arc<Mutex<…>>`，每个会话懒建后台写线程；队列只保留“有新状态”的标志，写线程写盘前直接读当前状态生成快照。`begin_turn` / `end_turn` 仍是同步写，但必须先放掉会话锁再 `flush_async`（持锁 flush 会和后台快照互等，坑 176）；`end_turn` 收尾后停掉写线程，下回合第一次工具卡再懒建；`delete` 先打墓碑、取消回合、`flush_async`，再在同步写门下删文件。后台线程 `Drop` 最多等 2 秒（坑 19）。来源是 `crates/hbot-rpc/src/app/agent/session.rs` 的 `SessionWriter` / `schedule_tool_persist` / `persist_current` / `stop_writer` / `flush_async`。
+> - **工具卡异步合并写（P1-4）**：`record_tool` 不再在回合线程里整份序列化 + DPAPI 密封 + 磁盘替换。`SessionInner` 改为 `Arc<Mutex<…>>`，每个会话懒建后台写线程；队列只保留“有新状态”的标志，写线程写盘前直接读当前状态生成快照。`begin_turn` / `end_turn` 仍是同步写，但必须先放掉会话锁再 `flush_async`（持锁 flush 会和后台快照互等，坑 176）；`end_turn` 收尾后停掉写线程，下回合第一次工具卡再懒建；`delete` 先打墓碑、取消回合、`flush_async`，再在同步写门下删文件。后台线程 `Drop` 最多等 2 秒（坑 19）。来源是 `crates/hbot-rpc/src/app/agent/session/` 的 `SessionState` / `SessionWriter` / `SessionRegistry`（`mod.rs` / `writer.rs` / `registry.rs`）。
 > - 验证：`cargo test -p hbot-rpc --lib` **362 passed**；全量 `cargo test --workspace --tests` = **118 个测试二进制 / 2133 passed / 15 ignored / 0 failed**；`gen --check` 79 文件 + 3 示例一致；web **79 文件 / 939 用例**。新增 `messages_keep_their_own_timestamps_across_restart` / `cancelled_turn_leaves_a_persisted_system_line` / `summaries_pick_up_sessions_written_by_another_runtime` / `summaries_keep_the_newest_sessions_up_to_the_list_limit` / `summaries_page_walks_equal_timestamps_without_gaps_or_duplicates` / `prune_sessions_is_dry_run_by_default_and_respects_the_count` / `prune_sessions_skips_busy_and_honours_the_age_rule` / `session_retention_is_opt_in_and_rejects_zero` / `startup_prunes_only_when_agent_json_asks_for_it` / `tool_updates_are_coalesced_and_flushed_on_drop` / `end_turn_flushes_tool_snapshot_before_final_write` / `tool_update_after_delete_does_not_resurrect_the_file` / `tool_writer_stops_after_turn_and_restarts_on_the_next_tool`，覆盖重启回放、新轮清标记、跨 runtime 列表、列表上限、同毫秒游标、保留清理、busy 跳过、启动清理 opt-in、旧快照不覆盖同步写、删除后不复活与写线程生命周期。
 > - **真实桌面复验（P1 后重建，Tauri 2 + WebView2 CDP）**：在临时项目里新建慢速回合并停止，`05:24:01` 的用户消息、`05:24:10` 的助手消息、`05:24:10` 的「（本轮已取消）」系统行都落盘；重启桌面与 runtime 后从纯密文恢复，时间仍分开、取消行仍在。再发“创建文件”触发 `write_file` 审批，工具卡在重启后仍显示 `工具调用历史（1）`；删除会话后对应 `agent_sessions/<id>.json` 立即消失。截图 `18-p1-running.png` / `19-p1-cancelled.png` / `20-p1-cancel-restored.png` / `21-p1-tool-restored.png`（临时产物，不入库）。
 > - **仍保留**：会话列表默认仍返回第一页（固定 200），前端下拉未接“加载更多”；保留清理默认关闭，只有写 `agent.json` 或显式调 `agent_sessions_prune` 才执行；快照仍不是增量日志，崩溃时最多丢掉尚未 flush 的工具卡更新；真实桌面验收是 CDP 驱动 DOM，不是人眼逐项点击；安装版本轮未复跑。
@@ -145,7 +145,7 @@
 > **2026-11-22 03:05 补充：打开/新建项目的目录选择器落地（`dir_list` + Web 浏览器）。** 八批之外追加的一项，起因是「新建项目只能粘贴绝对路径」这条硬门槛。
 > - **不改桌面壳**：`crates/hbot-desktop/src/lib.rs:409` 明确写过「不为失败路径多背一个插件依赖」，所以不加 `tauri-plugin-dialog`；自己写 `IFileOpenDialog` 的 COM 要 unsafe，也不做。改成**新增一条宿主级只读契约命令** `dir_list` + Web 侧内联目录浏览器。
 > - **不能用现成的 `file_list`**：`crates/hbot-rpc/src/app/handlers/files.rs:129-149` 的 `list()` 第一句是 `state.workspace()?`，范围被钉在**已打开项目根内**；而选项目时恰恰还没有项目。这条差别写进 [pitfalls](pitfalls.md) 158。
-> - **Rust**：`crates/hbot-rpc/src/app/handlers/dirs.rs`（新建）的 `listing()` —— 空串给起点列表（`USERPROFILE` → `HOME` → `current_dir`），非绝对路径 `-32002`，不存在 `-32001`，末尾不是目录也是 `-32002`，`DirListing{path,parent,entries}`；**不枚举盘符**（逐个 `is_dir()` 在断连的网络盘上会把界面卡住），往上走靠 `parent`。`dto/command.rs` 加 `DirList { path: Option<String> }`、`dto/common.rs` 加 `DirListing`、`dto/mod.rs` 表加行、`dispatch.rs` 加路由、`tests/commands.rs` 加两条往返、新 e2e `crates/hbot-rpc/tests/dir_list.rs` 3 条。命令总数 **34→38**（`kind()` 臂数），三处早就漂移的计数（`dto/mod.rs` 34 / `dispatch.rs` 37 / `tests/commands.rs` 35）一次对齐。
+> - **Rust**：`crates/hbot-rpc/src/app/handlers/dirs.rs`（新建）的 `listing()` —— 空串给起点列表（`USERPROFILE` → `HOME` → `current_dir`），非绝对路径 `-32002`，不存在 `-32001`，末尾不是目录也是 `-32002`，`DirListing{path,parent,entries}`；**不枚举盘符**（逐个 `is_dir()` 在断连的网络盘上会把界面卡住），往上走靠 `parent`。`dto/command.rs` 加 `DirList { path: Option<String> }`、`dto/common/project.rs` 加 `DirListing`、`dto/mod.rs` 表加行、`dispatch.rs` 加路由、`tests/commands.rs` 加两条往返、新 e2e `crates/hbot-rpc/tests/dir_list.rs` 3 条。命令总数 **34→38**（`kind()` 臂数），三处早就漂移的计数（`dto/mod.rs` 34 / `dispatch.rs` 37 / `tests/commands.rs` 35）一次对齐。
 > - **Web**：`features/command-palette/directory-browser.tsx`（新建，`requestSeq` ref 只认最后一次响应，连点不串目录；目录可点、文件灰显不可选）+ `project-dialog.tsx` 路径行加「浏览…」（`aria-expanded`），Esc **两级**先用例收起浏览器、再按才关对话框，已填路径不丢；`lib/ipc.ts` / `ipc-tauri.ts` / `ipc-mock.ts`（三层假目录）三处同步。粘贴路径仍然保留 —— 打盘符根比一层层点进去快。
 > - 判据：六道闸门全绿（fmt / gen --check / deps / clippy 各 0，`cargo test --workspace` **129 target / 2061 passed / 0 failed**，基线 2053/128）；`pnpm --dir apps/web run check` 绿（**69 文件 / 845 用例**，基线 843）；首屏入口 **402.33 kB / gzip 124.93 kB**（+2.85 kB / +0.68 kB）。
 > - 新坑：[pitfalls 158](pitfalls.md)（选项目要用宿主级只读命令）、[159](pitfalls.md)（Windows 上 `ReplaceFileW` 的 EIO/Win32 32 是别人占着文件，不是权限问题 —— 改 `apps/web` 时被 vite watcher 的锁咬过一次，停掉持有者立刻好）。
@@ -157,7 +157,7 @@
 > - **批次 2 / 4 的 CDP 真机走查（这次真在 Tauri 壳里点）**：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` 起桌面壳，用 CDP 走完「新建项目 → 首页启动 bot → 试跑一条消息 → 看到 `[reply] 收到：你好，走查`」、docs 改字切走弹确认、启动失败进状态栏 `role=alert` 三条全过；顺带 sqlite 直查确认核心真跑了（`inbound` 2 / `outbound` 2 / `logs` 3）。
 > - **真 bug ①：桌面端从来没收到过任何核心事件**。`crates/hbot-desktop` 没有 `capabilities/` 目录，`plugin:event|listen` 被 Tauri ACL 拒（`event.listen not allowed. Permissions … core:event:allow-listen`），而 UI 一片正常（那是 `run-store.refresh()` 的 `bot.list` 快照顶着）—— 修复是新增 `crates/hbot-desktop/capabilities/default.json`（`core:default`），复验同一页面里 `LISTEN_OK` 且真收到 `run.log`/`bot.status`。[pitfalls 162](pitfalls.md)。**S14 桌面冒烟 11 项全 PASS 也漏了这一环**：事件通道当时没有任何断言。
 > - **真 bug ②：试跑面板的 bot 列表只在挂载时读一次**。面板早于项目打开就挂载（底部面板留着访问过的页签）→ 永远「还没有可试跑的 bot」，而首页明明有 bot 在跑。`tryrun-panel.tsx` 的 effect 依赖加 `projectRoot`，`tryrun-store.loadBots()` 换选中项时清掉 `conversationId`/`notice`/`lastInjected`（换项目不该让「发送」打到旧 bot）。
-> - 顺手修：启动失败的 message 里带项目根绝对路径（`\\?\E:\…`），违反[坑 47](pitfalls.md)；`crates/hbot-rpc/src/app/runtime/config.rs` 的 11 处 `path.display()` 改成只给文件名的 `file_label()`。
+> - 顺手修：启动失败的 message 里带项目根绝对路径（`\\?\E:\…`），违反[坑 47](pitfalls.md)；`crates/hbot-rpc/src/app/runtime/config/` 的 11 处 `path.display()` 改成只给文件名的 `file_label()`。
 > - 判据：六道闸门全绿（fmt / gen --check / deps / clippy 各 0，`cargo test --workspace` **129 target / 2061 passed / 0 failed**）；`pnpm --dir apps/web run check` 绿（**70 文件 / 854 用例**，基线 845）；首屏入口 **403.00 kB / gzip 125.21 kB**。
 > - **已修（2026-11-26）**：源码从来没编译成功过的 bot，`bot_start` 现在当场返回 `-32002`、库里写 `status = error`，不再出现“界面运行中、错误只在 logs 表”。回归用例 `bot_start_rejects_source_that_never_compiled` 固定在 `crates/hbot-rpc/tests/local_runtime.rs`；有 last-good 时启动仍继续（坑 24 / 88）。
 ---
@@ -245,15 +245,16 @@ pnpm --dir apps/web run check            # 当前 69 文件 / 845 用例
 | `hbot-device` | 截屏 / 多显示器 / 按窗口截图 / OCR（含中文）/ 输入 / 剪贴板 / 每屏 DPI（Windows 实现，其它平台 fail-closed） |
 | `hbot-agent` | `ToolGateway`（八步，`Capability` 是第一步）+ 9 个工具 + 审批 |
 | `hbot-replay` | 回放内核 + 夹具导出/不查库重跑 |
-| `hbot-rpc` | DTO、`dispatch`（46 个分派臂）、`AppState` 装配、TS 生成、各能力的 `*Source`、宿主级只读 `commands/dirs.rs`（`dir_list`） |
+| `hbot-contract` | Command/Event DTO + TS 生成（`dto/` / `ts/`）；`hbot-rpc` re-export |
+| `hbot-rpc` | `dispatch`（46 个分派臂）、`AppState` 装配、各能力的 `*Source`、宿主级只读 `commands/dirs.rs`（`dir_list`） |
 | `hbot-parity` / `hbot-redteam` / `hbot-bench` | 行为对照 / 红队 / 基准 |
 | `hbot-cli` / `hbot-desktop` | `hbot serve` / `replay` / `fixture` 等子命令 / Tauri 壳 |
 
-- 契约唯一真源：`crates/hbot-rpc/src/dto/{command,event,common}.rs`
+- 契约唯一真源：`crates/hbot-contract/src/dto/{command,event,common}.rs`
   （serde `tag="type"`，type 值 snake_case、字段 camelCase）；错误码 `-32001`..`-32006`。
 - 宿主 API 的唯一真源是四处同批改：`host_api.rs` 的 `HOST_BINDING_KEYS` → `install()` 的 `host.set`
   → `HOST_MODULE_SOURCE` 的 `export const X` + `export default {...}`（按逗号切、不许换行）
-  → `HOST_DTS`；再进 `isolate.rs` 的 `build_event`。漏一处就红在别处。
+  → `HOST_DTS`；再进 `isolate/event.rs` 的 `build_event`。漏一处就红在别处。
 
 ### 各能力当前状态（一句话）
 

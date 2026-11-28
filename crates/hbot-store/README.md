@@ -5,7 +5,7 @@
 ## 概述
 
 库的唯一真源是 `src/migrations/*.sql`（编号递增，`migrations.rs` 里登记）；SQL 语句只出现在 `src/repositories/`。
-连接是单写多读：写走一条 `Mutex<Connection>`，读走独立只读连接（`PRAGMA query_only=ON`），所以长查询不会挡住写（`src/bot_sql.rs`）。
+连接是单写多读：写走一条专用 `std::thread` + 有界队列，读走独立只读连接池（WAL 下读不阻塞写），所以长查询不会挡住写（`src/db/`）。
 
 ## 目录
 
@@ -20,11 +20,14 @@
 
 | 文件 | 做什么 |
 |---|---|
-| `src/db.rs` | `Store` 本体：打开、迁移、`StoreOp` 枚举与 dispatch（每加一个操作要在这里加臂） |
+| `src/db/mod.rs` | `Store` 句柄、打开、迁移、连接池与连接生命周期 |
+| `src/db/ops.rs` | `StoreOp` 枚举：写与“需要与写同序”的读共用一套操作 |
+| `src/db/thread.rs` | db 线程主循环：每个 `StoreOp` 调一个 repository |
+| `src/db/api/` | 按域拆的 `impl Store`（bot/conversation/device/files/history/inbound/jobs/kv/log/outbound/project/system/waits） |
 | `src/migrations.rs` | 迁移清单：版本号 → SQL 文件，改这里与 `tests.rs` 的 schema 断言必须同批 |
 | `src/models.rs` | 行结构与新建结构（`BotRow` / `InboundRow` / `NewOutbound` / `JobRow` …） |
 | `src/mappers.rs` | 列常量与 `row_to_*`：列顺序与索引写死在这里，加列时索引要整体后移 |
-| `src/repositories/history.rs` | 入站 / 出站历史与待发扫描（`list_pending_outbound` 必须按 `created_at, rowid` 排序） |
+| `src/repositories/history.rs` | 会话历史：把 `inbound` 与 `outbound` 合成按时间升序的列表 |
 | `src/repositories/inbound.rs` | `insert_inbound_if_new`（唯一键去重，第 1 层 exactly-once） |
 | `src/repositories/outbound.rs` | 出站入队、发送计数、死信 |
 | `src/repositories/waits.rs` | `C2.session`：等待注册 / 认领 / 过期，各一条 `UPDATE … RETURNING` |
@@ -37,7 +40,7 @@
 
 ## 迁移与表
 
-当前到 `0010_outbound_attachments`。命名 `00NN_<snake_case>`，一条迁移只做一件事；
+当前到 `0011_inspection_alerts`。命名 `00NN_<snake_case>`，一条迁移只做一件事；
 新增列的默认值要能让旧行继续工作（`kind TEXT NOT NULL DEFAULT text` 就是范例）。
 改完迁移必须同步 `src/tests.rs` 里的三个断言：`schema_version`、`user_version`、`recorded.len()`。
 

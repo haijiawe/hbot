@@ -89,7 +89,7 @@ tsconfig.json / .gitignore
 
 3. 回到「试跑」页签，先「停止试跑」再「开始试跑」（清单与连接配置参与热重载指纹，但换平台建议显式重启一次）。
 
-字段全集与语义见 `crates/hbot-rpc/src/app/runtime/config.rs` 的模块文档：`platform` 只认 `onebot11` / `qq_official` / `local`，**写错一律 -32002 并列出允许值**，不会静默降档成 OneBot。QQ 官方机器人用 `platform: "qq_official"` + `appId` + `clientSecret`。
+字段全集与语义见 `crates/hbot-rpc/src/app/runtime/config/` 的模块文档：`platform` 只认 `onebot11` / `qq_official` / `local`，**写错一律 -32002 并列出允许值**，不会静默降档成 OneBot。QQ 官方机器人用 `platform: "qq_official"` + `appId` + `clientSecret`。
 
 ## 7. 常见问题
 
