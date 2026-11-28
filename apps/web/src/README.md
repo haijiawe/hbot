@@ -34,11 +34,11 @@
 
 ## 三条硬规则
 
-1. **只经 `lib/ipc.ts` 的 `dispatch`**：不直接 `fetch` / WebSocket；纯浏览器开发走 `lib/ipc-mock.ts` 的内存后端，Tauri 走 `lib/ipc-tauri.ts`。
+1. **只经 `lib/ipc.ts` 的 `dispatch`**：不直接 `fetch` / WebSocket；纯浏览器开发走 `lib/ipc-mock.ts` 的内存后端，Tauri 走 `lib/ipc-tauri.ts`。命令到 wire 的落点统一登记在 `lib/command-registry.ts`，同形命令不在这里再抄一遍 wire 名。
 2. **三个 store 不许互相写**：`workspace`（文件 / 标签 / 布局）、`agent`（消息 / Diff / 审批）、`run`（bot 状态 / 日志）只经命令或事件协作。
 3. **布局与快捷键只有一份**：数值从 `lib/layout.ts` 取，键名从 `lib/keybindings.ts` 取，组件里不写死。
 
 ## 构建与检查
 
-`pnpm --dir apps/web run check`（= `tsc --noEmit` + biome），`pnpm --dir apps/web test`（vitest，55 文件）。
+`pnpm --dir apps/web run check`（= `tsc --noEmit` + IPC no-any 检查 + vitest + vite build + 首屏预算），`pnpm --dir apps/web run test`（vitest，83 文件）。
 `dist/` 是构建产物，被 `crates/hbot-desktop` 的 `frontendDist` 引用 —— 所以 `cargo check --workspace --all-targets` 之前它必须存在。

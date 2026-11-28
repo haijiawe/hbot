@@ -200,8 +200,9 @@ apps/web/
       workbench/    Bot 工作台六面
     components/     跨 feature 的通用组件（少而稳）
     lib/
-      ipc.ts            唯一 UI IPC 入口（dispatch / 事件订阅）
-      ipc-tauri.ts      Tauri 适配：invoke + hbot://event
+      ipc.ts            唯一 UI IPC 入口（dispatch / 事件订阅 / 命令类型）
+      command-registry.ts 72 条命令到 wire 的静态表（ipc-tauri 通用转发）
+      ipc-tauri.ts      Tauri 适配：invoke + hbot://event（仅 7 条 custom 形状）
       ipc-mock.ts       浏览器内存后端（仅 dev/无 Tauri）
       layout.ts keybindings.ts log.ts focus-trap.ts
       monaco/           初始化、worker、主题、TS 配置
@@ -303,7 +304,7 @@ apps/web/
 | 新增 DB 表 | 新迁移 + `repositories/` + `db/ops.rs` + `db/api/<domain>.rs` + 需要时加 DTO | 旧迁移 |
 | 新增 UI 页面 | `features/<name>/` + 路由 + 命令 | 其他 feature 内部 |
 | 新增 Bot 模板 | `crates/hbot-code/templates/<id>/` + `manifest.rs` 的 `TEMPLATE_IDS`/能力声明 + `apps/web/src/features/studio/studio-catalog.ts` + 模板测试 | 把模板源码塞回 `manifest.rs` |
-| 新增 IDE 命令 | `hbot-contract/src/dto/command.rs` 加 Command + `hbot-rpc/src/dispatch.rs` + `hbot-rpc/src/app/handlers/<domain>.rs` + `apps/web/src/lib/ipc.ts` + `ipc-tauri.ts` + `ipc-mock.ts` + 快捷键表 | 在各组件里自己写 IPC |
+| 新增 IDE 命令 | `hbot-contract/src/dto/command.rs` 加 Command + `hbot-rpc/src/dispatch.rs` + `hbot-rpc/src/app/handlers/<domain>.rs` + `apps/web/src/lib/ipc.ts`（入参/出参类型）+ `apps/web/src/lib/command-registry.ts`（wire / data-void-custom / 可选字段）+ `ipc-mock.ts`；只有 `custom` 命令才动 `ipc-tauri.ts` + 快捷键表 | 在各组件里自己写 IPC；给同形命令再手写一个 tauri case |
 | 新增编辑器能力 | `features/editor/` + `lib/monaco/`；文件操作走 `hbot-workspace` | 直接调 `fs`/`invoke` |
 | 新增调试能力 | `hbot-code/src/runtime/debug_host.rs` + `hbot-code/src/instrument.rs` + `hbot-rpc/src/app/debug/` + 事件 + `features/debug/` | 改动 release 构建 |
 | 新增平台模板 | `hbot-adapters/src/platforms/<name>/` + 能力矩阵 + 模板夹具 | 在 Agent 提示里硬编码平台分支 |

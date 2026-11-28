@@ -10,82 +10,35 @@
  * - 事件：`invoke('plugin:event|listen', { event, target, handler })` 订阅
  *   `hbot://event`（`crates/hbot-desktop/src/lib.rs` 的 `EVENT_CHANNEL`，改名 = 协议变更）。
  *
- * 本文件只做**形状适配**（M0 手写契约 ↔ 生成 DTO），不放业务判断：
+ * 本文件只做**形状适配**（M0 手写契约 ↔ 生成 DTO），不放业务判断。
+ *
+ * 65 条同形命令的 wire 名与成功形状登记在 `command-registry.ts`，这里不再逐条
+ * 抄 switch；只有 7 条确实要改形状的命令走 `custom`：
  * - `workspace.tree` → 递归 `file_list`（wire 只有一层列表）；
  * - `fs.read` / `fs.write` → `file_read` / `file_write`，内容哈希在本地缓存，
  *   写回时作为 `baseHash`（wire 的并发保护，禁止静默覆盖）；
- * - `bot.list` → `bot_list`；`bot.start` / `bot.stop` → `bot_start` / `bot_stop`
- *   （启停只回 `data: null`，运行态由 `bot.status` 事件推进）；
- * - `bot_conversations` → `bot_conversations`（同名）：`data` 是 `ConversationSummary[]`，
- *   **空数组是合法结果**（这个 bot 还没有会话），所以走 `callWire` 而不是 void 变体；
- * - `bot_inject` → `bot_inject`（同名）：只回 `data: null`，本地平台的回复由
- *   `run.log` 事件逐行推来（`[reply] ` 前缀），命令本身没有返回值；
- * - `bot_jobs` / `bot_waits` → 同名（下划线）：`data` 是作业 / 等待的**只读快照**
- *   （新→旧，**空数组合法**），所以走 `callWire`；核心不派发、不结算，轮询安全；
  * - `agent.send` → `agent_send`（`sessionId: null` 表示新建会话，核心回 `data.sessionId`）；
- * - `agent.approve` / `edit.apply` / `edit.reject` → 同名 snake_case 命令；
- * - `search.start` / `search.cancel` → `search_start` / `search_cancel`，两者都只回
- *   `data: null`：命中由 `file.search` 事件推来（`searchId` 也只随事件到达，命令不回传），
- *   所以这里**不能**编一个结果对象，也不许把 `data: null` 当成错误（用 `callWireVoid`）。
- * - `diagnostics` → `diagnostics`（同名）：`data` 是 `Diagnostic[]`，核心同时再推一条
- *   `diagnostics` 事件；条目为空数组是**合法结果**，不能走 `callWireVoid`。
- * - `project.open` → `project_open`：`data` 是 `ProjectOpenResult{path}`（核心规范化后的
- *   绝对路径；不是 `ProjectSummary`，见 `projectOpenResult` 的注释）。旧的裸字符串
- *   形状仍然兼容，统一归一成 `{ path }`；
- *   `project.create` → `project_create`：`data` 才是 `ProjectSummary`。
- * - `replay_run` → `replay_run`（同名）：`data` 是整份 `ReplayReport`（含逐条 `entries`）。
- *   回放不写库、不联网，核心用新 isolate 重跑后把对账结果一次回传，所以这里没有事件可等。
- * - `replaySaveFixture` → `replay_save_fixture`：`data` 是 `SavedFixture{path, events}`；
- *   它**只写那一个文件**（原子写），成功才有 data，路径越界 / 没有历史都是 `IpcError`。
- * - `fixtureRun` → `fixture_run`：`data` 是整份 `FixtureRunReport`。这条**不查库**，
- *   所以库里没有那个 bot 也照跑；`botId` 只当日志归属，仍要原样过 wire。
+ * - `project.open` → `project_open`：data 归一成 `ProjectOpenResult{path}`（兼容旧裸字符串）；
+ * - `project.create` → `project_create`：`template` 缺省时不补 null，成功回 `ProjectSummary`；
+ * - `plugin_invoke_tool` → `plugin_invoke_tool`：`args` 缺省补 `{}`，不是 null。
+ *
+ * 其余命令的 `void` / `data` 语义由 registry 的 `mode` 决定；例如
+ * `plugin_uninstall` / `inspection_alert_set` 成功时 Rust 回 `Response::ok()`，
+ * 必须按 `void` 处理，不能用 `callWire` 把成功当“没有返回数据”。
  */
 
 import type {
-  AdapterView,
-  AgentSessionPruneResult,
-  AgentSessionSummary,
-  AgentSessionView,
   ApiError,
-  BotChatReply,
-  BotProfileView,
-  BotRuntimeView,
-  BotSummary,
   Command as WireCommand,
-  ConversationSummary,
-  DeviceSettings,
-  DeviceStatus,
-  Diagnostic,
   DirEntry,
-  DirListing,
-  DeployResult,
   Event as CoreEvent,
   FileContent,
-  FixtureRunReport,
-  HostProcessView,
-  HostSettingsView,
-  InspectionSnapshot,
-  BotProcessView,
-  JobView,
   ProjectSummary,
-  ReleaseView,
-  ReplayReport,
   Response,
-  RunLog,
-  StudioProjectView,
-  StudioSurfaceView,
-  PlatformCatalogEntry,
-  KnowledgeSearchResult,
-  EvaluationReport,
-  AgentRunLedger,
-  PluginView,
-  PluginCatalogEntryView,
-  PluginInvokeResult,
-  SavedFixture,
-  TicketView,
-  WaitView,
 } from '../generated'
 import type { Command, FileNode, ProjectOpenResult, ReadFileResult, WriteFileResult } from './ipc'
+import type { CommandSpec, CustomTauriCommandType } from './command-registry'
+import { COMMAND_SPECS } from './command-registry'
 import { log } from './log'
 
 /** 事件通道名。必须与 `crates/hbot-desktop/src/lib.rs` 的 `EVENT_CHANNEL` 一致。 */
@@ -502,12 +455,33 @@ function projectOpenResult(raw: unknown): ProjectOpenResult {
 }
 
 /**
- * 把 M0 手写命令翻译成 wire 命令。
+ * 通用命令的 wire 参数：去掉前端判别字段 `type`，其余字段原样过 wire。
  *
- * 返回值故意是 `unknown`：具体类型由 `ipc.ts` 的 `CommandOutputs` 收窄（与
- * `__HBOT__` 桥那条路径一致），这里只保证**形状按契约**。
+ * `undefined` 统一落成 `null`：wire 的 Option 字段都接受 null，而 `undefined`
+ * 在序列化时会被丢掉，壳层与核心对“未提供”和“显式 null”的解读容易分叉。
+ * `project_create` / `plugin_invoke_tool` 这类语义不同的命令走 custom，不经过这里。
  */
-export async function dispatchViaTauri(command: Command): Promise<unknown> {
+function wireArgs(command: Command, spec: CommandSpec): Record<string, unknown> {
+  const fields = { ...(command as unknown as Record<string, unknown>) }
+  delete fields.type
+  for (const key of Object.keys(fields)) {
+    if (fields[key] === undefined) fields[key] = null
+  }
+  for (const key of spec.nullable ?? []) {
+    if (fields[key] === undefined) fields[key] = null
+  }
+  return fields
+}
+
+/**
+ * 7 条需要本地适配的命令。
+ *
+ * `CustomTauriCommandType` 由 registry 的 `mode: 'custom'` 反向推导；这里漏一条
+ * 会在 `const unhandled: never = command` 处编译失败，不需要再维护第二份名单。
+ */
+async function dispatchCustomTauri(
+  command: Extract<Command, { type: CustomTauriCommandType }>,
+): Promise<unknown> {
   switch (command.type) {
     case 'workspace.tree':
       return listDir(command.root ?? '.', 0)
@@ -515,376 +489,9 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
       return readFile(command.path)
     case 'fs.write':
       return writeFile(command.path, command.content)
-    case 'search.start':
-      return callWireVoid('search_start', {
-        type: 'search_start',
-        query: command.query,
-        regex: command.regex,
-        globs: command.globs,
-      })
-    case 'search.cancel':
-      return callWireVoid('search_cancel', {
-        type: 'search_cancel',
-        searchId: command.searchId,
-      })
-    case 'diagnostics':
-      // 返回 `Diagnostic[]`（核心 `ok_data(&items)`）；条目为空是合法结果，不是错误。
-      return callWire<Diagnostic[]>('diagnostics', {
-        type: 'diagnostics',
-        path: command.path,
-      })
-    case 'bot.list':
-      return callWire<BotSummary[]>('bot_list', { type: 'bot_list' })
-    case 'bot.runtime':
-      return callWire<BotRuntimeView>('bot_runtime', {
-        type: 'bot_runtime',
-        botId: command.botId,
-      })
-    case 'bot.profile':
-      return callWire<BotProfileView>('bot_profile', {
-        type: 'bot_profile',
-        botId: command.botId,
-      })
-    case 'bot.chat':
-      return callWire<BotChatReply>('bot_chat', {
-        type: 'bot_chat',
-        botId: command.botId,
-        messages: command.messages,
-      })
-    case 'bot.persona-set':
-      return callWire<BotProfileView>('bot_persona_set', {
-        type: 'bot_persona_set',
-        botId: command.botId,
-        persona: command.persona,
-        baseHash: command.baseHash ?? null,
-      })
-    case 'bot.create':
-      return callWire<BotProfileView>('bot_create', {
-        type: 'bot_create',
-        name: command.name,
-        platform: command.platform ?? null,
-        profile: command.profile ?? null,
-        connection: command.connection ?? null,
-        baseHash: command.baseHash ?? null,
-      })
-    case 'bot.update':
-      return callWire<BotProfileView>('bot_update', {
-        type: 'bot_update',
-        botId: command.botId,
-        name: command.name ?? null,
-        platform: command.platform ?? null,
-        profile: command.profile ?? null,
-        connection: command.connection ?? null,
-        baseHash: command.baseHash ?? null,
-      })
-    case 'bot.delete':
-      return callWireVoid('bot_delete', {
-        type: 'bot_delete',
-        botId: command.botId,
-        baseHash: command.baseHash ?? null,
-      })
-    case 'bot.profile-set':
-      return callWire<BotProfileView>('bot_profile_set', {
-        type: 'bot_profile_set',
-        botId: command.botId,
-        profile: command.profile,
-        baseHash: command.baseHash ?? null,
-      })
-    case 'host_process':
-      return callWire<HostProcessView>('host_process', { type: 'host_process' })
-    case 'adapter_list':
-      return callWire<AdapterView[]>('adapter_list', { type: 'adapter_list' })
-    case 'bot.start':
-      return callWireVoid('bot_start', { type: 'bot_start', botId: command.botId })
-    case 'bot.stop':
-      return callWireVoid('bot_stop', { type: 'bot_stop', botId: command.botId })
-    case 'bot_conversations':
-      // 空数组是合法结果（还没登记会话）：`callWire` 只把 `data: null` 当协议错误，
-      // 空数组照常返回 —— 用 `callWireVoid` 会把这一档成功变成"没有数据"。
-      return callWire<ConversationSummary[]>('bot_conversations', {
-        type: 'bot_conversations',
-        botId: command.botId,
-      })
-    case 'bot_inject':
-      // 本地平台不联网：回复由 `run.log` 事件推来，这里只确认命令被接受。
-      return callWireVoid('bot_inject', {
-        type: 'bot_inject',
-        botId: command.botId,
-        conversationId: command.conversationId,
-        text: command.text,
-      })
-    // 作业看板（`features/workbench/jobs-board-view.tsx`）：只读快照、新→旧、
-    // 空数组合法（这个 bot 还没跑过作业），所以走 `callWire` 而不是 void 变体。
-    case 'bot_jobs':
-      return callWire<JobView[]>('bot_jobs', {
-        type: 'bot_jobs',
-        botId: command.botId,
-        limit: command.limit,
-      })
-    case 'bot_waits':
-      return callWire<WaitView[]>('bot_waits', {
-        type: 'bot_waits',
-        botId: command.botId,
-        limit: command.limit,
-      })
-    // 人工工单面板：同样只读、空数组合法；数据来自 KV，不是核心表。
-    case 'bot_tickets':
-      return callWire<TicketView[]>('bot_tickets', {
-        type: 'bot_tickets',
-        botId: command.botId,
-        limit: command.limit,
-      })
-    // 巡检快照：只读聚合（bot 列表 + 运行指标 + 最近日志计数），不派发恢复。
-    case 'inspection_snapshot':
-      return callWire<InspectionSnapshot>('inspection_snapshot', {
-        type: 'inspection_snapshot',
-      })
-    // 工坊总览 / 本地发布：读模型与发布动作都有 data；`release_list` 空数组合法。
-    // 这三条 + `studio_project` 同样曾只在 `ipc-mock` 里接，桌面端会静默返回 undefined。
-    case 'studio_project':
-      return callWire<StudioProjectView>('studio_project', { type: 'studio_project' })
-    case 'studio_surface_set':
-      return callWire<StudioSurfaceView>('studio_surface_set', {
-        type: 'studio_surface_set',
-        surface: command.surface,
-        baseHash: command.baseHash ?? null,
-      })
-    case 'platform_catalog':
-      return callWire<PlatformCatalogEntry[]>('platform_catalog', {
-        type: 'platform_catalog',
-      })
-    case 'knowledge_search':
-      return callWire<KnowledgeSearchResult>('knowledge_search', {
-        type: 'knowledge_search',
-        botId: command.botId,
-        query: command.query,
-        limit: command.limit,
-      })
-    case 'evaluation_run':
-      return callWire<EvaluationReport>('evaluation_run', {
-        type: 'evaluation_run',
-        botId: command.botId,
-        path: command.path ?? null,
-      })
-    case 'agent_run_ledger':
-      return callWire<AgentRunLedger>('agent_run_ledger', {
-        type: 'agent_run_ledger',
-        limit: command.limit,
-      })
-    case 'plugin_list':
-      return callWire<PluginView[]>('plugin_list', { type: 'plugin_list' })
-    case 'plugin_catalog':
-      return callWire<PluginCatalogEntryView[]>('plugin_catalog', { type: 'plugin_catalog' })
-    case 'plugin_install':
-      return callWire<PluginView>('plugin_install', {
-        type: 'plugin_install',
-        pluginId: command.pluginId,
-      })
-    case 'plugin_uninstall':
-      return callWire<null>('plugin_uninstall', {
-        type: 'plugin_uninstall',
-        pluginId: command.pluginId,
-      })
-    case 'plugin_set_enabled':
-      return callWire<PluginView>('plugin_set_enabled', {
-        type: 'plugin_set_enabled',
-        pluginId: command.pluginId,
-        enabled: command.enabled,
-      })
-    case 'plugin_invoke_tool':
-      return callWire<PluginInvokeResult>('plugin_invoke_tool', {
-        type: 'plugin_invoke_tool',
-        pluginId: command.pluginId,
-        toolId: command.toolId,
-        args: command.args ?? {},
-      })
-    case 'bot_process_model':
-      return callWire<BotProcessView>('bot_process_model', { type: 'bot_process_model' })
-    case 'bot_process_mode_set':
-      return callWire<BotProcessView>('bot_process_mode_set', {
-        type: 'bot_process_mode_set',
-        mode: command.mode,
-        baseHash: command.baseHash ?? null,
-      })
-    case 'release_publish':
-      return callWire<ReleaseView>('release_publish', { type: 'release_publish' })
-    case 'release_list':
-      return callWire<ReleaseView[]>('release_list', { type: 'release_list' })
-    case 'release_rollback':
-      return callWire<ReleaseView>('release_rollback', {
-        type: 'release_rollback',
-        version: command.version,
-      })
-    case 'release_deploy':
-      return callWire<DeployResult>('release_deploy', {
-        type: 'release_deploy',
-        version: command.version,
-        target: command.target,
-      })
-    // 告警处置：确认/静默/清除，写入 SQLite；回 null，结果由下一次快照读回。
-    case 'inspection_alert_set':
-      return callWire<null>('inspection_alert_set', {
-        type: 'inspection_alert_set',
-        botId: command.botId,
-        action: command.action,
-        silenceMinutes: command.silenceMinutes ?? null,
-      })
-    // 宿主模型/沙箱设置：读回安全投影（apiKey 只给存在性），写只发允许字段。
-    case 'settings_get':
-      return callWire<HostSettingsView>('settings_get', {
-        type: 'settings_get',
-      })
-    case 'settings_set':
-      return callWire<HostSettingsView>('settings_set', {
-        type: 'settings_set',
-        settings: command.settings,
-      })
-    case 'logs.tail':
-      // `botId: null` 是全项目日志（含 Agent 行）；核心按从旧到新返回。
-      return callWire<RunLog[]>('logs_tail', {
-        type: 'logs_tail',
-        botId: command.botId,
-        limit: command.limit,
-      })
     case 'agent.send':
       return agentSend(command.text, command.sessionId)
-    case 'agent.cancel':
-      return callWireVoid('agent_cancel', {
-        type: 'agent_cancel',
-        sessionId: command.sessionId,
-      })
-    case 'agent.approve':
-      return callWireVoid('agent_approve', {
-        type: 'agent_approve',
-        approvalId: command.approvalId,
-        decision: command.decision,
-        always: command.always,
-      })
-    // Agent 会话历史（`agent_sessions` / `agent_session_load` / `agent_session_delete`）：
-    // 三条都在 `crates/hbot-rpc/src/app/handlers/agent.rs`，与其他 Agent 命令同一套 wire。
-    // ⚠️ 2026-11-27 真机验收发现它们只在 `ipc-mock` 里接了：桌面端 switch 没这三条，
-    // `dispatch` 返回 undefined，面板把列表当“没会话”（一直显示“未落盘”）。
-    // `loadSessions` 的 `Array.isArray` / `openSession` 的 `view.messages` 都会静默跳过或报错，
-    // 所以这里必须显式接上，并靠下面的 `never` 兜底防止下一条命令再漏。
-    case 'agent_sessions':
-      return callWire<AgentSessionSummary[]>('agent_sessions', { type: 'agent_sessions' })
-    case 'agent_session_load':
-      return callWire<AgentSessionView>('agent_session_load', {
-        type: 'agent_session_load',
-        sessionId: command.sessionId,
-      })
-    case 'agent_session_delete':
-      // 删除是幂等的：文件不存在也成功，所以没有 data，走 void 变体。
-      return callWireVoid('agent_session_delete', {
-        type: 'agent_session_delete',
-        sessionId: command.sessionId,
-      })
-    case 'agent_sessions_page':
-      return callWire<AgentSessionSummary[]>('agent_sessions_page', {
-        type: 'agent_sessions_page',
-        cursor: command.cursor ?? null,
-        limit: command.limit ?? null,
-      })
-    case 'agent_sessions_prune':
-      return callWire<AgentSessionPruneResult>('agent_sessions_prune', {
-        type: 'agent_sessions_prune',
-        maxCount: command.maxCount ?? null,
-        maxAgeDays: command.maxAgeDays ?? null,
-        dryRun: command.dryRun ?? null,
-      })
-    case 'edit.apply':
-      return callWireVoid('edit_apply', {
-        type: 'edit_apply',
-        editId: command.editId,
-        acceptHunks: command.acceptHunks,
-      })
-    case 'edit.reject':
-      return callWireVoid('edit_reject', { type: 'edit_reject', editId: command.editId })
-    case 'debug.set-breakpoints':
-      // 全量覆盖：`breakpoints: []` 就是"移除该文件的断点"（契约 §6.5.1）。
-      // 条件原样过 wire：核心会把它推给 isolate，在那边求值，这里不做任何解析。
-      return callWireVoid('debug_set_breakpoints', {
-        type: 'debug_set_breakpoints',
-        botId: command.botId,
-        file: command.file,
-        breakpoints: command.breakpoints,
-      })
-    case 'debug.resume':
-      return callWireVoid('debug_resume', { type: 'debug_resume', botId: command.botId })
-    case 'debug.step':
-      return callWireVoid('debug_step', {
-        type: 'debug_step',
-        botId: command.botId,
-        kind: command.kind,
-      })
-    // 设备能力（docs/09-device-capability.md §8.1）：状态与授权都有 `data`，撤销与请求只回 null。
-    // `device_status` 用 `callWire`（data 必须非 null）：`DeviceStatus` 的 dto 注释写明
-    // 「`state: 'none'` 表示从来没有过会话，此时 sessionId/grantedAt/deadline 为 null」，
-    // 也就是"没有会话"仍是一个对象，`data: null` 只该出现在真出错时。
-    // ⚠️ 但 docs/09 §8.1 把返回类型写成 `DeviceStatus | null`：若核心真的对无会话回 null，
-    // 这里会抛"没有返回数据"而不是画出 `state: 'none'` 的状态条。两边对齐之前，这条路径
-    // 的失败会以错误形式显示在设备面板上（不静默），改契约时先改这里再改面板。
-    case 'deviceStatus':
-      return callWire<DeviceStatus>('device_status', {
-        type: 'device_status',
-        botId: command.botId,
-      })
-    case 'deviceGrant':
-      return callWire<DeviceStatus>('device_grant', {
-        type: 'device_grant',
-        botId: command.botId,
-        sub: command.sub,
-        allowedApps: command.allowedApps,
-        minutes: command.minutes,
-      })
-    case 'deviceRevoke':
-      return callWireVoid('device_revoke', { type: 'device_revoke', botId: command.botId })
-    case 'deviceRequest':
-      return callWireVoid('device_request', {
-        type: 'device_request',
-        botId: command.botId,
-        sub: command.sub,
-        reason: command.reason,
-      })
-    // 宿主设置（docs/09-device-capability.md §4.2）：get 与 set 的 `data` 都是 `DeviceSettings`
-    // （dto 注释：「`device_settings_get` / `device_settings_set` 的 `data`，也是事件的载荷」），
-    // 所以两条都走 `callWire` —— set 回 `data: null` 说明壳层与契约对不上，要显式报错而不是当成功。
-    case 'deviceSettingsGet':
-      return callWire<DeviceSettings>('device_settings_get', { type: 'device_settings_get' })
-    case 'deviceSettingsSet':
-      return callWire<DeviceSettings>('device_settings_set', {
-        type: 'device_settings_set',
-        settings: command.settings,
-      })
-    case 'replay_run':
-      // 报告是**一次性**结果（不是事件流）：`entries` 与计数都在同一个 data 里，
-      // 所以走 `callWire` —— `data: null` 只该出现在真出错时，当成功会画出空报告。
-      return callWire<ReplayReport>('replay_run', {
-        type: 'replay_run',
-        botId: command.botId,
-        from: command.from,
-        limit: command.limit,
-      })
-    case 'replaySaveFixture':
-      // 写一个文件 + 回一条 `SavedFixture`：没有事件可等，`data: null` 说明壳层与契约
-      // 对不上（核心成功时一定回它），所以走 `callWire` 而不是 void 变体。
-      return callWire<SavedFixture>('replay_save_fixture', {
-        type: 'replay_save_fixture',
-        botId: command.botId,
-        from: command.from,
-        limit: command.limit,
-        path: command.path,
-      })
-    case 'fixtureRun':
-      // 与 `replay_run` 同形：报告一次性回传，`entries` 与计数都在同一个 data 里。
-      return callWire<FixtureRunReport>('fixture_run', {
-        type: 'fixture_run',
-        botId: command.botId,
-        path: command.path,
-      })
     case 'project.open':
-      // `project_open` 成功时 data 是 `ProjectOpenResult{path}`（兼容旧的裸字符串）；
-      // 归一化与"不认识的形状就抛错"见 `projectOpenResult`。
       return projectOpenResult(
         await callWire<unknown>('project_open', {
           type: 'project_open',
@@ -892,41 +499,59 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         }),
       )
     case 'project.create':
-      // 老 UI 不带 template 时不补 null：wire 上是可选字段，缺省才是标准脚手架。
       return callWire<ProjectSummary>(
         'project_create',
-          command.template === undefined || command.template === null
-            ? {
-                type: 'project_create',
-                path: command.path,
-                name: command.name,
-              }
-            : {
-                type: 'project_create',
-                path: command.path,
-                name: command.name,
-                template: command.template,
-              },
+        command.template === undefined || command.template === null
+          ? {
+              type: 'project_create',
+              path: command.path,
+              name: command.name,
+            }
+          : {
+              type: 'project_create',
+              path: command.path,
+              name: command.name,
+              template: command.template,
+            },
       )
-    case 'dir.list':
-      // 宿主级目录浏览：`path` 为 `null` 时核心给「起点列表」（家目录 / 当前工作目录），
-      // 回来的 `parent` 为 `null` 表示已经在根上（盘符根），此时「上一级」要禁用。
-      return callWire<DirListing>('dir_list', {
-        type: 'dir_list',
-        path: command.path,
+    case 'plugin_invoke_tool':
+      return callWire<unknown>('plugin_invoke_tool', {
+        type: 'plugin_invoke_tool',
+        pluginId: command.pluginId,
+        toolId: command.toolId,
+        args: command.args ?? {},
       })
     default: {
-      // 编译期兜底：每个 `CommandType` 都必须在上面的 switch 里有分支。
-      // 没有这一句时，漏掉一条命令只会在运行时返回 undefined，调用方往往
-      // 只表现为“列表为空”“按钮没反应”，很难定位（真机会话历史就踩了）。
       const unhandled: never = command
       throw new IpcError({
         code: INTERNAL_CODE,
-        message: `dispatchViaTauri: 命令没有接线（${JSON.stringify(unhandled)}）`,
+        message: `dispatchViaTauri: 自定义命令没有接线（${JSON.stringify(unhandled)}）`,
         data: null,
       })
     }
   }
+}
+
+/**
+ * 把 M0 手写命令翻译成 wire 命令。
+ *
+ * 65 条同形命令由 `command-registry.ts` 的表驱动；只有 registry 标记为 `custom`
+ * 的 7 条会进入上面的专门适配。返回值故意是 `unknown`：具体类型由 `ipc.ts` 的
+ * `CommandOutputs` 收窄，这里只保证**形状按契约**。
+ */
+export async function dispatchViaTauri(command: Command): Promise<unknown> {
+  const spec = COMMAND_SPECS[command.type]
+  if (spec.mode === 'custom') {
+    return dispatchCustomTauri(command as Extract<Command, { type: CustomTauriCommandType }>)
+  }
+
+  // `plugin_uninstall` / `inspection_alert_set` 的 Rust handler 成功时回
+  // `Response::ok()`（data: null），所以 registry 把它们登记为 `void`；用
+  // `callWire` 会把这条成功误判成“壳层与契约对不上”。
+  const wireCommand = { type: spec.wire, ...wireArgs(command, spec) } as WireCommand
+  return spec.mode === 'void'
+    ? callWireVoid(spec.wire, wireCommand)
+    : callWire<unknown>(spec.wire, wireCommand)
 }
 
 // ---------------------------------------------------------------------------
