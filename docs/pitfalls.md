@@ -603,7 +603,7 @@
     先怀疑**前提**被满足，别先怀疑产品行为变了；③ 观测粒度（轮询间隔、日志落库）要显式写进推导，
     不要靠"反正够快"垫着。
 127. **进程级测试计数器不能断言绝对值**（2026-11-20，CI 的 windows 红：`left: 6, right: 0`）。
-    `crates/hbot-device/src/windows.rs` 的 `win32_probe` 是 `#[cfg(test)] static AtomicUsize`，
+    `crates/hbot-device/src/windows/mod.rs` 的 `win32_probe` 是 `#[cfg(test)] static AtomicUsize`，
     用来证明「`allowed_apps` 为空时一个 Win32 调用都不许有」。但它是**进程级**的：同一个测试二进制里
     任何真走 Win32 的用例都在涨它，而 `cargo test` 默认并行跑。于是
     `empty_allow_list_is_rejected_before_any_win32_call` 的 `assert_eq!(count(), 0)` 会被邻居抬到 6 ——
@@ -799,7 +799,7 @@
     同族坑：坑 116 与坑 124（夹具写死像素尺寸）那一类 —— **凡是把一个平台的默认配置写进断言，就要问一句
     「用户改了缩放/主题/DPI 之后它还成立吗」**。判据：断言应该是解方程的恒等式（换算关系）或
     单调性（只升不降），而不是「值相等」；真需要值相等就先断言前提（这里是「缩放比是 100%」）。
-    产品侧不用改：`monitor_dpi`（`crates/hbot-device/src/windows.rs:963`）本来就该照系统说法报。
+    产品侧不用改：`monitor_dpi`（`crates/hbot-device/src/windows/mod.rs`）本来就该照系统说法报。
 
 ## 142. 追加 CSS 时把规则写进了上一个未闭合的块：样式静默「缩进到」别人的选择器里
 

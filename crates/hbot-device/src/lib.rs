@@ -45,7 +45,7 @@
 //!   归一化坐标与截图对不上。**这件事在 `hbot-desktop/src/dpi.rs` 解决**（壳在 `main()` 最早期
 //!   声明 PMv2）；本 crate 能做的是**如实报出每屏的 DPI/缩放与虚拟化前后的尺寸差**
 //!   （[`DisplayInfo::scale_percent`] 与 [`display_metrics`]），让上层能判断自己拿到的
-//!   坐标到底是物理的还是逻辑的，而不是猜。实测数字见 `src/windows.rs` 顶部。
+//!   坐标到底是物理的还是逻辑的，而不是猜。实测数字见 `src/windows/mod.rs` 顶部。
 //! - **截图没有窗口级入口**：`ScreenshotRequest` 只有 `monitor` 参数，没有 `window_id`。
 //!   想"截某个窗口"要先用 [`windows()`](DeviceBackend::windows) 找到它、切到前台——这正是
 //!   "窗口级**截图**未做"的含义。按窗口**读字**是另一条路（`DeviceTarget::Window{process}`，
@@ -190,7 +190,7 @@ pub fn display_count() -> usize {
 /// 本机实测（Windows 11 26300，单屏 1920×1080，100% 缩放）：
 /// `rcMonitor` 1920×1080、`DESKTOPHORZRES` 1920×1080、`LOGPIXELSX` 96、DPI 96、
 /// 截图位图 1920×1080 —— **四个数字全等**，因为 100% 缩放下没有虚拟化可做。
-/// 150% 缩放下的差异见 `src/windows.rs` 顶部的说明（那是机制推论，不是本机实测）。
+/// 150% 缩放下的差异见 `src/windows/mod.rs` 顶部的说明（那是机制推论，不是本机实测）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplayMetrics {
     /// 显示器序号（与 [`DisplayInfo::index`] 同一套规则：0 = 主屏）。
@@ -235,7 +235,7 @@ impl DisplayMetrics {
     ///
     /// 两个分量都是 0 表示当前档位下**没有虚拟化**（进程已是 Per-Monitor V2，或本机
     /// 所有屏都是 100%）；非 0 表示进程是 DPI-Unaware 且至少一块屏不是 100%，
-    /// 此时截图坐标与点击坐标会漂移（见 `src/windows.rs` 顶部的说明）。
+    /// 此时截图坐标与点击坐标会漂移（见 `src/windows/mod.rs` 顶部的说明）。
     pub fn size_delta(&self) -> (i64, i64) {
         (
             i64::from(self.physical_width) - i64::from(self.width),

@@ -154,7 +154,8 @@ hbot-rpc/src/
   （dto/ts 已移到 hbot-contract；lib.rs 用 pub use 保持 hbot_rpc::dto / hbot_rpc::ts 路径）
 
 hbot-device/src/
-  lib.rs windows.rs unsupported.rs png.rs
+  lib.rs windows/ unsupported.rs png.rs
+    windows/         mod=WindowsBackend/能力探测/win32_probe；display=显示器/DPI；capture=截图；ocr=OCR；input=输入；window=窗口枚举；clipboard=剪贴板；tests=Windows 单测
 
 hbot-replay/src/
   lib.rs fixture.rs

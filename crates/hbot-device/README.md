@@ -21,7 +21,13 @@
 | 文件 | 做什么 |
 |---|---|
 | `src/lib.rs` | `DeviceBackend` 的重导出、`displays()` / `system_dpi()` 与平台后端选择 |
-| `src/windows.rs` | Windows 实现：多显示器截图、注入、窗口枚举、剪贴板、OCR（整屏 + 按窗口） |
+| `src/windows/mod.rs` | Windows 后端装配：能力探测、`DeviceBackend` 入口与 `win32_probe`；截图/OCR/输入/窗口/剪贴板都从这里分发 |
+| `src/windows/display.rs` | 显示器枚举、每屏 DPI/缩放/虚拟化指标与物理像素量取 |
+| `src/windows/capture.rs` | 截图：PrintWindow/BitBlt、GDI 表面与按窗口像素抓取 |
+| `src/windows/ocr.rs` | Windows.Media.Ocr：引擎探测、语言包、BGRA 识别与截断 |
+| `src/windows/input.rs` | 输入：桌面/前台进程白名单、虚拟键映射与 SendInput |
+| `src/windows/window.rs` | 窗口枚举/按进程找窗口（`DeviceBackend::windows` 与按窗口 OCR 共用） |
+| `src/windows/clipboard.rs` | 剪贴板读写与全系统独占重试 |
 | `src/png.rs` | 截图编码（PNG）与尺寸换算 |
 | `src/unsupported.rs` | 其它平台：六能力全 `false`，每个入口返回 `HostLimit` |
 

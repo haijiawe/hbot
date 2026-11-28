@@ -472,7 +472,7 @@ cargo test -j 2 --workspace                              # 基线：2061 passed 
    云端宿主（`M9`）与 `M6` 迁移需要有外部条件。先冻结 `hbot-core` 侧契约并写单测，
    再决定哪些部分派子代理 —— 参考 §2 第 4 条：**核心那一侧自己写**。
    注意子代理这条路的实测结果：2026-11-19 派的两个（`runlog-virtual` / `device-window`）一个没交终报、
-   一个留下编译不过的残骸（`crates/hbot-device/src/windows.rs` 引用了不存在的类型，得 `git checkout` 回滚）。
+   一个留下编译不过的残骸（`crates/hbot-device/src/windows/` 引用了不存在的类型，得 `git checkout` 回滚）。
    **给子代理的活要窄到"只加一个函数 + 它自己的测试"**，且必须在派之前就想清楚怎么验收。
 3. 每做完一段：跑六道闸门 → 按 crate 拆 commit（`feat(core)` / `feat(code)` / `feat(rpc)` /
    `feat(web)` / `docs`，生成物并进相关 commit 让 `gen --check` 在每个 commit 都成立）
