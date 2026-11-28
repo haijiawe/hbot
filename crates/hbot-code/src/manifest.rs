@@ -892,6 +892,12 @@ pub fn scaffold_template(
             community_rules_skeleton().to_owned(),
         ));
     }
+    if template == "workflow" {
+        files.push((
+            WORKFLOW_FLOW_FILE.to_owned(),
+            workflow_flow_skeleton().to_owned(),
+        ));
+    }
     write_files(dir, &files)
 }
 
@@ -1079,6 +1085,17 @@ fn template_agents_skeleton(template: &str) -> String {
              - 刷屏计数键是 `rate:<conversationId>:<senderId>:<minute>`，命中记录键是 `risk:<conversationId>:<senderId>`。\n",
         );
     }
+    if template == "workflow" {
+        text.push_str(
+            "\n## workflow 模板额外说明\n\n\
+             - 办理状态机：`/办理` → 选类型 → 称呼 → 手机号 → 事项 → `/确认`；\n\
+               状态在 `flow:<conversationId>:<senderId>`，TTL 2 小时。\n\
+             - 提交时同时写 `ticket:<conversationId>`（工坊「人工工单」可见）和\n\
+               `request:<id>`（含完整槽位与状态，保留 30 天供审计）；`/撤销` 把最近一笔标成 `cancelled`。\n\
+             - 管理员审批写接口没有实现：工坊面板只读，真实项目需要自己接审批端。\n\
+             - 示例用 11 位手机号做联系方式；真实项目按隐私与合规要求替换字段。\n",
+        );
+    }
     text
 }
 
@@ -1219,22 +1236,285 @@ export default defineBot({
 "#
         }
         "workflow" => {
-            r#"import { defineBot, reply } from 'hbot';
+            r#"import type { MessageCtx } from 'hbot';
+import { defineBot, reply } from 'hbot';
+import {
+  FLOW_TTL_MS,
+  isValidContact,
+  kindLabel,
+  kindOf,
+  normalizeContact,
+  promptFor,
+  summaryOf,
+  type FlowState,
+} from './flow';
 
-// 最小办理流程：输入 /reset 清空，其他文本按“待补充资料”累计。
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const REQUEST_TTL_MS = 30 * DAY_MS;
+const TICKET_TTL_MS = 7 * DAY_MS;
+
+const HELP = [
+  '可用命令：',
+  '/办理  开始新的办理',
+  '/状态  查看当前进度或最近提交',
+  '/确认  在确认步骤提交',
+  '/撤销  撤回最近一次待处理提交',
+  '/取消  放弃当前办理',
+  '/帮助  查看这条说明',
+].join('\n');
+
+function commandOf(text: string): string {
+  return text.replace(/^@[^\s]+\s+/, '').trim();
+}
+
+function flowKey(ctx: MessageCtx): string {
+  return 'flow:' + ctx.conversationId + ':' + ctx.senderId;
+}
+
+function ticketKey(ctx: MessageCtx): string {
+  return 'ticket:' + ctx.conversationId;
+}
+
+function lastKey(ctx: MessageCtx): string {
+  return 'last-request:' + ctx.conversationId + ':' + ctx.senderId;
+}
+
+async function loadFlow(ctx: MessageCtx): Promise<FlowState | null> {
+  const value = await ctx.kv.get(flowKey(ctx));
+  return value && typeof value === 'object' ? (value as FlowState) : null;
+}
+
+async function saveFlow(ctx: MessageCtx, flow: FlowState): Promise<void> {
+  flow.updatedAt = Date.now();
+  await ctx.kv.set(flowKey(ctx), flow, { ttlMs: FLOW_TTL_MS });
+}
+
+function requestId(ctx: MessageCtx): string {
+  const token = (ctx.messageId || String(Date.now()))
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 12)
+    .toUpperCase();
+  return 'R' + (token || Date.now().toString(36).toUpperCase());
+}
+
+async function submitFlow(ctx: MessageCtx, flow: FlowState): Promise<void> {
+  const now = Date.now();
+  const id = requestId(ctx);
+  const requestKey = 'request:' + id;
+  if (await ctx.kv.get(requestKey)) {
+    await ctx.kv.delete(flowKey(ctx));
+    reply('这笔办理已经提交过，编号 ' + id + '。');
+    return;
+  }
+
+  const summary = summaryOf(flow);
+  const request = {
+    id,
+    conversationId: ctx.conversationId,
+    senderId: ctx.senderId,
+    kind: flow.kind,
+    kindLabel: kindLabel(flow.kind),
+    name: flow.name ?? '',
+    contact: flow.contact ?? '',
+    detail: flow.detail ?? '',
+    summary,
+    status: 'pending',
+    createdAt: now,
+  };
+  const ticket = {
+    id,
+    conversationId: ctx.conversationId,
+    senderId: ctx.senderId,
+    text: summary,
+    reason: '流程：' + kindLabel(flow.kind),
+    status: 'open',
+    createdAt: now,
+  };
+
+  // 工单给「人工工单」面板看，request 留完整审计字段；两者用同一个 id 关联。
+  await ctx.kv.set(ticketKey(ctx), ticket, { ttlMs: TICKET_TTL_MS });
+  await ctx.kv.set(requestKey, request, { ttlMs: REQUEST_TTL_MS });
+  await ctx.kv.set(lastKey(ctx), id, { ttlMs: REQUEST_TTL_MS });
+  await ctx.kv.delete(flowKey(ctx));
+  reply(
+    '已提交，编号 ' +
+      id +
+      '。管理员会在工坊「人工工单」里看到；发 /状态 可查看，发 /撤销 可撤回。',
+  );
+}
+
+async function undoLast(ctx: MessageCtx): Promise<void> {
+  const id = String((await ctx.kv.get(lastKey(ctx))) ?? '');
+  if (!id) {
+    reply('没有可撤销的提交。');
+    return;
+  }
+  const request = (await ctx.kv.get('request:' + id)) as
+    | { status?: string }
+    | null;
+  if (!request || request.status !== 'pending') {
+    reply('最近一笔不是待处理状态，不能撤销。');
+    return;
+  }
+
+  const now = Date.now();
+  await ctx.kv.set(
+    'request:' + id,
+    { ...request, status: 'cancelled', cancelledAt: now },
+    { ttlMs: REQUEST_TTL_MS },
+  );
+  const ticket = (await ctx.kv.get(ticketKey(ctx))) as
+    | Record<string, unknown>
+    | null;
+  if (ticket?.id === id) {
+    await ctx.kv.set(
+      ticketKey(ctx),
+      { ...ticket, status: 'cancelled', closedAt: now },
+      { ttlMs: TICKET_TTL_MS },
+    );
+  }
+  reply('已撤销 ' + id + '。');
+}
+
+async function showStatus(ctx: MessageCtx, flow: FlowState | null): Promise<void> {
+  if (flow) {
+    reply('当前办理：\n' + promptFor(flow));
+    return;
+  }
+  const id = String((await ctx.kv.get(lastKey(ctx))) ?? '');
+  if (!id) {
+    reply('当前没有进行中的办理。发 /办理 开始。');
+    return;
+  }
+  const request = (await ctx.kv.get('request:' + id)) as
+    | { status?: string; summary?: string }
+    | null;
+  if (!request) {
+    reply('最近提交的记录已过期。发 /办理 重新开始。');
+    return;
+  }
+  reply(
+    '最近提交：' +
+      id +
+      '\n状态：' +
+      (request.status ?? '未知') +
+      (request.summary ? '\n' + request.summary : ''),
+  );
+}
+
 export default defineBot({
   async onMessage(ctx) {
-    const key = 'flow:' + ctx.senderId;
-    const text = (ctx.text ?? '').trim();
-    if (text === '/reset') {
-      await ctx.kv.delete(key);
-      reply('已清空本次办理。');
+    const raw = (ctx.text ?? '').trim();
+    if (raw.length === 0) return;
+
+    const text = commandOf(raw);
+    const flow = await loadFlow(ctx);
+
+    if (text === '/帮助' || text === '/help') {
+      reply(HELP);
       return;
     }
-    const state = (await ctx.kv.get(key)) as { steps?: string[] } | null;
-    const steps = (state?.steps ?? []).concat(text ? [text] : []);
-    await ctx.kv.set(key, { steps });
-    reply('已记录第 ' + steps.length + ' 步。继续发资料，或发 /reset 重来。');
+    if (text === '/办理' || text === '/开始' || text === '/start') {
+      if (flow) {
+        reply('已有进行中的办理：\n' + promptFor(flow));
+        return;
+      }
+      const next: FlowState = { step: 'kind', updatedAt: Date.now() };
+      await saveFlow(ctx, next);
+      reply(promptFor(next));
+      return;
+    }
+    if (text === '/取消' || text === '/cancel') {
+      await ctx.kv.delete(flowKey(ctx));
+      reply('已取消本次办理。');
+      return;
+    }
+    if (text === '/状态' || text === '/status') {
+      await showStatus(ctx, flow);
+      return;
+    }
+    if (text === '/撤销' || text === '/undo') {
+      if (flow) {
+        reply('先发 /取消 结束当前办理，再撤销已提交的记录。');
+        return;
+      }
+      await undoLast(ctx);
+      return;
+    }
+
+    if (!flow) {
+      if (text.startsWith('/')) {
+        reply('不认识的命令。\n' + HELP);
+        return;
+      }
+      if (ctx.kind !== 'private') return;
+      reply('发 /办理 开始新的办理。\n' + HELP);
+      return;
+    }
+
+    if (flow.step === 'confirm' && (text === '/确认' || text === '/confirm')) {
+      await submitFlow(ctx, flow);
+      return;
+    }
+    if (text.startsWith('/')) {
+      reply('当前正在办理，请按提示回复，或发 /取消。');
+      return;
+    }
+
+    if (flow.step === 'kind') {
+      const kind = kindOf(text);
+      if (!kind) {
+        reply('请回复数字 1-4 选择办理类型。');
+        return;
+      }
+      flow.kind = kind;
+      flow.step = 'name';
+      await saveFlow(ctx, flow);
+      reply(promptFor(flow));
+      return;
+    }
+
+    if (flow.step === 'name') {
+      const name = text.trim();
+      if (name.length < 1 || name.length > 20) {
+        reply('称呼需为 1-20 字，请重新发。');
+        return;
+      }
+      flow.name = name;
+      flow.step = 'contact';
+      await saveFlow(ctx, flow);
+      reply(promptFor(flow));
+      return;
+    }
+
+    if (flow.step === 'contact') {
+      const contact = normalizeContact(text);
+      if (!isValidContact(contact)) {
+        reply('手机号格式不对，请发 11 位手机号。');
+        return;
+      }
+      flow.contact = contact;
+      flow.step = 'detail';
+      await saveFlow(ctx, flow);
+      reply(promptFor(flow));
+      return;
+    }
+
+    if (flow.step === 'detail') {
+      const detail = text.trim();
+      if (detail.length < 2 || detail.length > 200) {
+        reply('事项需为 2-200 字，请重新发。');
+        return;
+      }
+      flow.detail = detail;
+      flow.step = 'confirm';
+      await saveFlow(ctx, flow);
+      reply(promptFor(flow));
+      return;
+    }
+
+    reply(promptFor(flow));
   },
 });
 "#
@@ -1597,8 +1877,92 @@ export const RISK_WORDS = [
 "#
 }
 
+fn workflow_flow_skeleton() -> &'static str {
+    r#"// 办理流程的槽位定义与校验：真实项目按业务替换字段和提示语。
+export type FlowStep = 'kind' | 'name' | 'contact' | 'detail' | 'confirm';
+
+export interface FlowState {
+  step: FlowStep;
+  kind?: string;
+  name?: string;
+  contact?: string;
+  detail?: string;
+  updatedAt: number;
+}
+
+export const FLOW_TTL_MS = 2 * 60 * 60 * 1000;
+
+export const KIND_OPTIONS = [
+  { key: '1', id: 'refund', label: '退款', detailPrompt: '请发订单号和退款原因。' },
+  { key: '2', id: 'expense', label: '报销', detailPrompt: '请发金额和报销事由。' },
+  { key: '3', id: 'appointment', label: '预约', detailPrompt: '请发期望时间和预约事项。' },
+  { key: '4', id: 'other', label: '其他', detailPrompt: '请描述要办理的事项。' },
+];
+
+export function kindOf(input: string): string | null {
+  const match = KIND_OPTIONS.find(
+    (option) => option.key === input || option.id === input || option.label === input,
+  );
+  return match ? match.id : null;
+}
+
+export function kindLabel(kind: string | undefined): string {
+  const match = KIND_OPTIONS.find((option) => option.id === kind);
+  return match ? match.label : '未选';
+}
+
+export function detailPrompt(kind: string | undefined): string {
+  const match = KIND_OPTIONS.find((option) => option.id === kind);
+  return match ? match.detailPrompt : '请描述要办理的事项。';
+}
+
+export function promptFor(flow: FlowState): string {
+  switch (flow.step) {
+    case 'kind':
+      return (
+        '请选择办理类型：\n' +
+        KIND_OPTIONS.map((option) => option.key + '. ' + option.label).join('\n') +
+        '\n回复数字。'
+      );
+    case 'name':
+      return '请发称呼（1-20 字）。';
+    case 'contact':
+      return '请发联系电话（11 位手机号）。';
+    case 'detail':
+      return detailPrompt(flow.kind);
+    case 'confirm':
+      return (
+        '请确认：\n' +
+        summaryOf(flow) +
+        '\n回复 /确认 提交，或 /取消 放弃。'
+      );
+    default:
+      return '请按提示回复，或发 /取消。';
+  }
+}
+
+export function summaryOf(flow: FlowState): string {
+  return [
+    '类型：' + kindLabel(flow.kind),
+    '称呼：' + (flow.name ?? '未填'),
+    '联系电话：' + (flow.contact ?? '未填'),
+    '事项：' + (flow.detail ?? '未填'),
+  ].join('\n');
+}
+
+export function normalizeContact(input: string): string {
+  return input.replace(/[\s-]/g, '').trim();
+}
+
+export function isValidContact(input: string): boolean {
+  return /^1[3-9]\d{9}$/.test(input);
+}
+"#
+}
+
 const CHAT_KB_FILE: &str = "src/kb.ts";
 const COMMUNITY_RULES_FILE: &str = "src/rules.ts";
+const WORKFLOW_FLOW_FILE: &str = "src/flow.ts";
 const GITIGNORE: &str = ".hbot/\nnode_modules/\n";
 
 const TSCONFIG: &str = r#"{
@@ -2198,6 +2562,28 @@ mod tests {
             agents.matches("默认沉默").count(),
             1,
             "community 的 AGENTS 说明必须写清默认沉默"
+        );
+    }
+
+    #[test]
+    fn workflow_template_ships_slots_confirm_and_request_audit() {
+        let scratch = Scratch::new("workflow-template-features");
+        scaffold_template(&scratch.0, "demo", "workflow").expect("workflow 模板应能脚手架");
+
+        let main = fs::read_to_string(scratch.0.join(ENTRY_MODULE)).expect("读 src/main.ts");
+        assert!(main.contains("submitFlow"), "workflow 模板应带提交动作");
+        assert!(main.contains("request:"), "提交应保留完整审计记录");
+        assert!(main.contains("ticket:"), "提交应进人工工单面板");
+        assert!(main.contains("undoLast"), "workflow 模板应支持撤销");
+
+        let flow = fs::read_to_string(scratch.0.join(WORKFLOW_FLOW_FILE)).expect("读 src/flow.ts");
+        assert!(flow.contains("KIND_OPTIONS"), "槽位应带办理类型分支");
+        assert!(flow.contains("isValidContact"), "槽位应校验联系方式");
+
+        let agents = fs::read_to_string(scratch.0.join("AGENTS.md")).expect("读 AGENTS.md");
+        assert!(
+            agents.contains("request:<id>"),
+            "workflow 的 AGENTS 说明必须写清审计记录"
         );
     }
 
