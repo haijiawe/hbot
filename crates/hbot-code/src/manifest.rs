@@ -886,6 +886,12 @@ pub fn scaffold_template(
     if template == "chat" {
         files.push((CHAT_KB_FILE.to_owned(), chat_kb_skeleton().to_owned()));
     }
+    if template == "community" {
+        files.push((
+            COMMUNITY_RULES_FILE.to_owned(),
+            community_rules_skeleton().to_owned(),
+        ));
+    }
     write_files(dir, &files)
 }
 
@@ -1060,6 +1066,17 @@ fn template_agents_skeleton(template: &str) -> String {
                未替换时通知会失败，但工单仍会落库。\n\
              - 工单键是 `ticket:<conversationId>`，人工状态键是 `handoff:<conversationId>`；\n\
                发 `/结束人工` 会把工单标成 `closed` 并清掉人工状态，工单本身保留 7 天供工坊查看。\n",
+        );
+    }
+    if template == "community" {
+        text.push_str(
+            "\n## community 模板额外说明\n\n\
+             - 群聊默认沉默：只有 `/命令`、同一会话每分钟第 6 条消息、或命中风控词时才回复。\n\
+             - `src/rules.ts` 保存群规、帮助文案和风控词；真实项目请替换，不要照抄示例。\n\
+             - 风控只做「提醒 + KV 记录」，不会踢人/禁言：宿主没有群管理 API，别在这里伪造权限。\n\
+             - `/签到` 和 `/我的` 用 `points:<conversationId>:<senderId>` 记积分，\n\
+               签到标记按 `checkin:<conversationId>:<senderId>:<date>` 隔离。\n\
+             - 刷屏计数键是 `rate:<conversationId>:<senderId>:<minute>`，命中记录键是 `risk:<conversationId>:<senderId>`。\n",
         );
     }
     text
@@ -1272,17 +1289,93 @@ export default defineBot({
         }
         "community" => {
             r#"import { defineBot, reply } from 'hbot';
+import { GROUP_RULES, HELP, RISK_WORDS } from './rules';
 
-// 最小群管：同一发送者一分钟内超过 5 条就提醒一次。
+// 群聊默认沉默：只有命令、刷屏提醒和风控词才说话。
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RISK_WARN_MS = 10 * MINUTE_MS;
+const CHECKIN_POINTS = 3;
+
+function dayKey(): string {
+  const now = new Date();
+  return now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
+}
+
+function containsRisk(text: string): boolean {
+  const normalized = text.toLowerCase();
+  return RISK_WORDS.some((word) => normalized.includes(word));
+}
+
+// 允许 `@机器人 /规则` 这种写法；真正属于谁的 @ 由平台适配器决定。
+function commandOf(text: string): string {
+  return text.replace(/^@[^\s]+\s+/, '').trim();
+}
+
 export default defineBot({
   async onMessage(ctx) {
-    const minute = Math.floor(Date.now() / 60000);
-    const key = 'rate:' + ctx.senderId + ':' + minute;
-    const count = Number((await ctx.kv.get(key)) ?? 0) + 1;
-    await ctx.kv.set(key, count, { ttlMs: 90000 });
+    const raw = (ctx.text ?? '').trim();
+    if (raw.length === 0) return;
+
+    const conversation = ctx.conversationId;
+    const sender = ctx.senderId;
+    const minute = Math.floor(Date.now() / MINUTE_MS);
+    const rateKey = 'rate:' + conversation + ':' + sender + ':' + minute;
+    const count = Number((await ctx.kv.get(rateKey)) ?? 0) + 1;
+    await ctx.kv.set(rateKey, count, { ttlMs: 90_000 });
     if (count === 6) {
       reply('慢一点，同一分钟已经发了 6 条。');
+      return;
     }
+
+    const text = commandOf(raw);
+    if (text === '/帮助' || text === '/help') {
+      reply(HELP);
+      return;
+    }
+    if (text === '/规则' || text === '/rules') {
+      reply(GROUP_RULES);
+      return;
+    }
+
+    const pointsKey = 'points:' + conversation + ':' + sender;
+    if (text === '/签到' || text === '/checkin') {
+      const checkinKey = 'checkin:' + conversation + ':' + sender + ':' + dayKey();
+      if (await ctx.kv.get(checkinKey)) {
+        reply('今天已经签到过了。');
+        return;
+      }
+      const points = Number((await ctx.kv.get(pointsKey)) ?? 0) + CHECKIN_POINTS;
+      await ctx.kv.set(pointsKey, points);
+      await ctx.kv.set(checkinKey, { at: Date.now() }, { ttlMs: 2 * DAY_MS });
+      reply('签到成功，+' + CHECKIN_POINTS + ' 积分。当前积分：' + points + '。');
+      return;
+    }
+    if (text === '/我的' || text === '/me') {
+      const points = Number((await ctx.kv.get(pointsKey)) ?? 0);
+      reply('你的积分：' + points + '。发 /签到 每天领 ' + CHECKIN_POINTS + ' 分。');
+      return;
+    }
+    if (text.startsWith('/')) {
+      reply('不认识的命令。\n' + HELP);
+      return;
+    }
+
+    if (containsRisk(raw)) {
+      const riskKey = 'risk:' + conversation + ':' + sender;
+      const riskCount = Number((await ctx.kv.get(riskKey)) ?? 0) + 1;
+      await ctx.kv.set(riskKey, riskCount, { ttlMs: DAY_MS });
+
+      const warnKey = 'risk-warn:' + conversation + ':' + sender;
+      const lastWarn = Number((await ctx.kv.get(warnKey)) ?? 0);
+      if (Date.now() - lastWarn >= RISK_WARN_MS) {
+        await ctx.kv.set(warnKey, Date.now(), { ttlMs: DAY_MS });
+        reply('提醒：这条消息命中群规风控词，已记录。请发 /规则 查看群规。');
+      }
+      return;
+    }
+
+    // 普通闲聊不回复：群管 bot 的价值有一半在“知道什么时候不说话”。
   },
 });
 "#
@@ -1473,7 +1566,39 @@ export function findFaq(text: string): FaqEntry | null {
 "#
 }
 
+fn community_rules_skeleton() -> &'static str {
+    r#"// 示例群规与风控词：真实项目按自己的社群规则替换。
+export const HELP = [
+  '可用命令：',
+  '/规则  查看群规',
+  '/签到  每日签到领积分',
+  '/我的  查看自己的积分',
+  '/帮助  查看这条说明',
+].join('\n');
+
+export const GROUP_RULES = [
+  '群规：',
+  '1. 不发广告、刷屏、外挂、代练和陌生链接。',
+  '2. 有问题先看群公告；需要人工处理请找管理员。',
+  '3. 不公开他人隐私，不冒充管理员。',
+].join('\n');
+
+// 风控词只做“提醒 + 记录”，不代替管理员踢人/禁言。
+export const RISK_WORDS = [
+  '刷屏',
+  '广告',
+  '外挂',
+  '代练',
+  '博彩',
+  '诈骗',
+  '加微信',
+  '私聊领取',
+];
+"#
+}
+
 const CHAT_KB_FILE: &str = "src/kb.ts";
+const COMMUNITY_RULES_FILE: &str = "src/rules.ts";
 const GITIGNORE: &str = ".hbot/\nnode_modules/\n";
 
 const TSCONFIG: &str = r#"{
@@ -2044,6 +2169,35 @@ mod tests {
             kb.matches("question: '").count(),
             20,
             "示例 FAQ 应保持 20 条，方便替换和验收"
+        );
+    }
+
+    #[test]
+    fn community_template_ships_rules_silence_and_checkin() {
+        let scratch = Scratch::new("community-template-features");
+        scaffold_template(&scratch.0, "demo", "community").expect("community 模板应能脚手架");
+
+        let main = fs::read_to_string(scratch.0.join(ENTRY_MODULE)).expect("读 src/main.ts");
+        assert!(
+            main.contains("containsRisk"),
+            "community 模板应带风控词检查"
+        );
+        assert!(
+            main.contains("CHECKIN_POINTS"),
+            "community 模板应带签到积分"
+        );
+        assert!(main.contains("普通闲聊不回复"), "community 模板应默认沉默");
+
+        let rules =
+            fs::read_to_string(scratch.0.join(COMMUNITY_RULES_FILE)).expect("读 src/rules.ts");
+        assert!(rules.contains("RISK_WORDS"), "群规模板应带风控词表");
+        assert!(rules.contains("GROUP_RULES"), "群规模板应带群规");
+
+        let agents = fs::read_to_string(scratch.0.join("AGENTS.md")).expect("读 AGENTS.md");
+        assert_eq!(
+            agents.matches("默认沉默").count(),
+            1,
+            "community 的 AGENTS 说明必须写清默认沉默"
         );
     }
 
