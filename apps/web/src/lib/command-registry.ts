@@ -11,8 +11,10 @@
  *
  * 为什么要有这张表：命令散在两个 switch 里时，"某条命令只在 mock 接上、桌面端
  * 漏了"只会在真机验收时暴露（2026-11-27 的 `agent_sessions` 就是这样）。现在
- * `satisfies Record<CommandType, CommandSpec>` 在编译期要求每条 UI 命令都有
- * 落点；`WireCommand['type']` 又保证 wire 名不是拼出来的字面量。
+ * `satisfies { [K in CommandType]: CommandSpec<K> }` 在编译期要求每条 UI 命令都有
+ * 落点；`WireTypeFor<K>` 把 UI 名按规则归一（`. / -` → `_`），只有少数例外走
+ * `WireAliases`。归一后不是合法 wire 名就是 `never`，所以 `bot.start` 写成
+ * `bot_stop` 这种“入参形状一样、命令串了”的错误也会在 `tsc` 失败。
  *
  * 表里没有 `app_info` / `file_create` / `file_rename` / `file_delete`：它们由
  * Rust 侧或其他消费方使用，Web IDE 当前没有对应动作。`ALL_WIRE_COMMANDS_COVERED`
@@ -29,14 +31,55 @@ import type { CommandInputs, CommandOutputs, CommandType } from './ipc'
 /** 通用转发的成功形状。 */
 export type CommandWireMode = 'data' | 'void' | 'custom'
 
+/** `workspace.tree` 这类 UI 名和 wire 名不同名的少数例外。 */
+type WireAliases = {
+  'workspace.tree': 'file_list'
+  'fs.read': 'file_read'
+  'fs.write': 'file_write'
+  deviceStatus: 'device_status'
+  deviceGrant: 'device_grant'
+  deviceRevoke: 'device_revoke'
+  deviceRequest: 'device_request'
+  deviceSettingsGet: 'device_settings_get'
+  deviceSettingsSet: 'device_settings_set'
+  replaySaveFixture: 'replay_save_fixture'
+  fixtureRun: 'fixture_run'
+}
+
+/** `bot.start` → `bot_start`、`debug.set-breakpoints` → `debug_set_breakpoints`。 */
+type NormalizeWireName<K extends string> = K extends `${infer Head}.${infer Tail}`
+  ? NormalizeWireName<`${Head}_${Tail}`>
+  : K extends `${infer Head}-${infer Tail}`
+    ? NormalizeWireName<`${Head}_${Tail}`>
+    : K
+
+/**
+ * 一条 UI 命令对应哪条生成物 wire 命令。
+ *
+ * 有例外时先查 `WireAliases`；其余按名字规则归一。归一后不是合法 wire 名就是 `never`，
+ * 这样 `wire` 写错会直接让 `satisfies` 失败，而不是靠入参形状碰巧相似通过。
+ */
+type WireTypeFor<K extends CommandType> = K extends keyof WireAliases
+  ? WireAliases[K]
+  : NormalizeWireName<K> extends WireCommand['type']
+    ? NormalizeWireName<K>
+    : never
+
+/** 该 wire 命令的入参键；`nullable` 只能从这些键里选，拼错会直接报类型错误。 */
+type WireArgKeys<K extends CommandType> = keyof Omit<
+  Extract<WireCommand, { type: WireTypeFor<K> }>,
+  'type'
+> &
+  string
+
 /** 一条 UI 命令的 wire 落点。 */
-export interface CommandSpec {
+export interface CommandSpec<K extends CommandType = CommandType> {
   /** 核心 `Command` 的判别字段。 */
-  readonly wire: WireCommand['type']
+  readonly wire: WireTypeFor<K>
   /** 成功时的返回形状；`custom` 由 `ipc-tauri.ts` 专门处理。 */
   readonly mode: CommandWireMode
   /** 该命令的 wire 可选字段：命令对象没给时显式补 `null`。 */
-  readonly nullable?: readonly string[]
+  readonly nullable?: readonly WireArgKeys<K>[]
 }
 
 /**
@@ -135,7 +178,7 @@ export const COMMAND_SPECS = {
   // `template` 缺省时不能补 null：wire 上是可选字段，缺省才是标准脚手架。
   'project.create': { wire: 'project_create', mode: 'custom' },
   'dir.list': { wire: 'dir_list', mode: 'data' },
-} satisfies Record<CommandType, CommandSpec>
+} satisfies { [K in CommandType]: CommandSpec<K> }
 
 /** 需要 `ipc-tauri.ts` 专门适配的命令（其余全部走通用转发）。 */
 export type CustomTauriCommandType = {

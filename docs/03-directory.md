@@ -201,7 +201,7 @@ apps/web/
     components/     跨 feature 的通用组件（少而稳）
     lib/
       ipc.ts            唯一 UI IPC 入口（dispatch / 事件订阅 / 命令类型）
-      command-registry.ts 72 条命令到 wire 的静态表 + 入参/出参编译闸门
+      command-registry.ts 72 条命令到 wire 的静态表（wire 名按 key 归一）+ 入参/出参编译闸门
       ipc-tauri.ts      Tauri 适配：invoke + hbot://event（仅 7 条 custom 形状）
       ipc-mock.ts       浏览器内存后端：72 条 MOCK_HANDLERS + 薄分发（仅 dev/无 Tauri）
       mock-state.ts     mock 的可变状态、演示数据与读模型（handler 从这里取状态）

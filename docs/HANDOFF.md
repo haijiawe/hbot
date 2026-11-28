@@ -8,7 +8,7 @@
 
 > **2026-11-29 补充：Web IPC 三层收敛与 mock 状态拆分。**
 >
-> - `54561f2`：72 条 UI 命令到 wire 的映射收成 `apps/web/src/lib/command-registry.ts`，`ipc-tauri.ts` 从 956 行降到 581 行，只留 7 条 custom；新增 `ALL_WIRE_COMMANDS_COVERED` 编译期闸门，生成物新增命令必须显式接或登记为未使用。
+> - `54561f2`：72 条 UI 命令到 wire 的映射收成 `apps/web/src/lib/command-registry.ts`，`ipc-tauri.ts` 从 956 行降到 581 行，只留 7 条 custom；新增 `ALL_WIRE_COMMANDS_COVERED` 编译期闸门，生成物新增命令必须显式接或登记为未使用。后续把 `wire` 名也按 UI key 归一（`. / -` → `_`，例外进 `WireAliases`），写成同形但串了的命令（如 `bot.start` → `bot_stop`）会直接 `tsc` 失败。
 > - `e83653a`：通用命令的 `CommandInputs` 与生成物 `Command` 做双向类型对齐，`void` 命令出参固定为 `null`；`ipc-mock.ts` 的 72 个 switch case 改为 `MOCK_HANDLERS`，漏一条 mock 编译失败。修正 `plugin_uninstall` / `inspection_alert_set` 把 `Response::ok()` 当“无返回数据”的假失败，以及 `agent_sessions_page` / `agent_sessions_prune` 比 wire 窄的 nullable 类型。
 > - 本批：mock 的可变状态、演示数据与读模型拆到 `apps/web/src/lib/mock-state.ts`（1327 行），`ipc-mock.ts` 只留 694 行 handler + 分发；`mock-state.ts` 不是测试文件，Web 测试计数仍是 83 文件 / 968 用例。
 > - 闸门：`apps/web` check 397,086 B raw / 126,777 B gzip / 59,023 B CSS / 入口 344,406 B；Rust 124 目标 / 2215 passed / 16 ignored / 0 failed；fmt / clippy / deps / gen 全绿。

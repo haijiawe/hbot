@@ -37,7 +37,7 @@ import type {
   Response,
 } from '../generated'
 import type { Command, FileNode, ProjectOpenResult, ReadFileResult, WriteFileResult } from './ipc'
-import type { CommandSpec, CustomTauriCommandType } from './command-registry'
+import type { CustomTauriCommandType } from './command-registry'
 import { COMMAND_SPECS } from './command-registry'
 import { log } from './log'
 
@@ -461,7 +461,7 @@ function projectOpenResult(raw: unknown): ProjectOpenResult {
  * 在序列化时会被丢掉，壳层与核心对“未提供”和“显式 null”的解读容易分叉。
  * `project_create` / `plugin_invoke_tool` 这类语义不同的命令走 custom，不经过这里。
  */
-function wireArgs(command: Command, spec: CommandSpec): Record<string, unknown> {
+function wireArgs(command: Command, spec: { readonly wire: string; readonly nullable?: readonly string[] }): Record<string, unknown> {
   const fields = { ...(command as unknown as Record<string, unknown>) }
   delete fields.type
   for (const key of Object.keys(fields)) {
