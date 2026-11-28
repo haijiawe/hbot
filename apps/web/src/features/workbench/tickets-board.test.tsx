@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 客服工单面板：只负责「看得见」，不提供接管按钮。
+ * 人工工单面板：只负责「看得见」，不提供接管按钮。
  *
  * 这里故意不点任何交互 —— 只读是产品约束，不是暂时没写。
  */
@@ -27,6 +27,15 @@ const tickets = vi.hoisted(() => [
     status: 'closed',
     createdAt: 1_600_000_000_000,
   },
+  {
+    id: 'RDEMO003',
+    conversationId: 'conv-3',
+    senderId: '10003',
+    text: '类型：退款\n事项：订单 A123，申请退款',
+    reason: '流程：退款',
+    status: 'cancelled',
+    createdAt: 1_500_000_000_000,
+  },
 ])
 
 vi.mock('../../lib/job-snapshot', () => ({
@@ -51,8 +60,10 @@ describe('TicketsBoard', () => {
     expect(screen.getByText('TDEMO001')).toBeTruthy()
     expect(screen.getByText('我要投诉，东西一直没发货')).toBeTruthy()
     expect(screen.getByText('TDEMO002')).toBeTruthy()
+    expect(screen.getByText('RDEMO003')).toBeTruthy()
     expect(screen.getByText('待接入')).toBeTruthy()
     expect(screen.getByText('已结束')).toBeTruthy()
+    expect(screen.getByText('已撤销')).toBeTruthy()
     expect(screen.queryAllByRole('button')).toHaveLength(0)
   })
 

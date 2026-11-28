@@ -32,7 +32,7 @@ export interface JobSnapshot {
   botId: string
   jobs: JobView[]
   waits: WaitView[]
-  /** 客服工单（`bot_kv` 的 `ticket:` 前缀，新的在前）。 */
+  /** 人工工单（`bot_kv` 的 `ticket:` 前缀，新的在前）。 */
   tickets: TicketView[]
   /** 上一次读取失败的原因（保留上一批数字，只在旁边挂一行）。 */
   error: string | null

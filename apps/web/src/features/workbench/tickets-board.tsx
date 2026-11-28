@@ -1,5 +1,5 @@
 /**
- * 客服工单面板：只读展示 chat 模板写入 `bot_kv` 的 `ticket:` 记录。
+ * 人工工单面板：只读展示 chat / workflow 模板写入 `bot_kv` 的 `ticket:` 记录。
  *
  * 这里不做接管、不改状态、不发消息：人工接入的写入口还没定（`ctx.send`
  * 还是后台工单系统），先让运营能看见「谁在等人工」。数据复用
@@ -11,6 +11,7 @@ import { useJobSnapshot } from '../../lib/job-snapshot'
 const STATUS_LABEL: Record<string, string> = {
   open: '待接入',
   closed: '已结束',
+  cancelled: '已撤销',
 }
 
 function statusLabel(status: string): string {
@@ -37,10 +38,10 @@ export function TicketsBoard({ botId, botName }: { botId: string; botName: strin
     <section className="bd-card" data-testid="tickets-board">
       <header className="bd-card__head">
         <div>
-          <h2>客服工单</h2>
+          <h2>人工工单</h2>
           <p>
             {botId.length === 0
-              ? '先选择一个 Bot；工单来自 chat 模板的 `ticket:` KV 记录。'
+              ? '先选择一个 Bot；工单来自 chat / workflow 模板的 `ticket:` KV 记录。'
               : `${botName} · 待接入 ${openCount} 条；只读，不会改人工状态。`}
           </p>
         </div>
@@ -53,7 +54,7 @@ export function TicketsBoard({ botId, botName }: { botId: string; botName: strin
         <p className="bd-inline-empty">正在读取工单…</p>
       ) : tickets.length === 0 ? (
         <p className="bd-inline-empty">
-          还没有工单。用户发 `/转人工` 或命中投诉/账号安全等关键词后，这里会出现记录。
+          还没有工单。客服转人工，或 workflow 提交办理后，这里会出现记录。
         </p>
       ) : (
         <ul className="bd-ticket-list">

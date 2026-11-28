@@ -412,7 +412,7 @@ struct TicketRecord {
     created_at: Option<i64>,
 }
 
-/// 列一个 bot 的客服工单（`bot_kv` 的 `ticket:` 前缀，**新的在前**）。
+/// 列一个 bot 的人工工单（`bot_kv` 的 `ticket:` 前缀，**新的在前**）。
 ///
 /// 只读快照：不关闭工单、不改人工状态。工单不是核心表，模板换实现后这里仍
 /// 按前缀读；因此 `limit` 截断、坏 JSON 跳过，剩余不足 `limit` 不视为错误。

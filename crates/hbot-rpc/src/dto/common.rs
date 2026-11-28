@@ -1231,15 +1231,15 @@ pub struct WaitView {
     pub created_at: i64,
 }
 
-/// `BotTickets` 命令的 data 元素：一条客服工单的只读快照。
+/// `BotTickets` 命令的 data 元素：一条人工工单的只读快照。
 ///
-/// 工单不是核心表，而是 chat 模板按约定写在 `bot_kv` 的 `ticket:<conversationId>`
-/// 键里；核心只按这个前缀读出并原样展示。字段用开放字符串，模板换实现时 UI
-/// 仍能显示不认识的状态，不把整块面板变红。
+/// 工单不是核心表，而是 chat / workflow 模板按约定写在 `bot_kv` 的
+/// `ticket:<conversationId>` 键里；核心只按这个前缀读出并原样展示。字段用开放
+/// 字符串，模板换实现时 UI 仍能显示不认识的状态，不把整块面板变红。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TicketView {
-    /// 工单 ID（模板生成，如 `TABC123`）。
+    /// 工单 ID（模板生成，如 `TABC123` 或 `R...`）。
     pub id: String,
     /// 触发工单的本地会话 ID；模板早期数据可能没有。
     pub conversation_id: Option<String>,

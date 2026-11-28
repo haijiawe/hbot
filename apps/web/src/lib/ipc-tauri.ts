@@ -627,7 +627,7 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
         botId: command.botId,
         limit: command.limit,
       })
-    // 客服工单面板：同样只读、空数组合法；数据来自 KV，不是核心表。
+    // 人工工单面板：同样只读、空数组合法；数据来自 KV，不是核心表。
     case 'bot_tickets':
       return callWire<TicketView[]>('bot_tickets', {
         type: 'bot_tickets',

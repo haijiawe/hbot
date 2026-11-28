@@ -1428,14 +1428,15 @@ html[data-theme='dark'] .bd-drawer-backdrop {
 .bd-ledger-list li > span { font-size: 12px; color: var(--bd-muted, #8c93a3); }
 .bd-ledger-list li code { font-size: 11px; color: #ff9f9f; }
 
-/* 客服工单：只读列表，状态只做视觉分级。 */
+/* 人工工单：只读列表，状态只做视觉分级。 */
 .bd-ticket-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .bd-ticket-list > li { border-left: 3px solid var(--bd-warn, #e0a43a); padding-left: 10px; display: grid; gap: 4px; }
-.bd-ticket-list > li[data-status='closed'] { border-left-color: var(--bd-border, #2a2f3a); opacity: 0.78; }
+.bd-ticket-list > li[data-status='closed'],
+.bd-ticket-list > li[data-status='cancelled'] { border-left-color: var(--bd-border, #2a2f3a); opacity: 0.78; }
 .bd-ticket-list__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .bd-ticket-list__head b { font-size: 12px; }
 .bd-ticket-list__head small { margin-left: auto; color: var(--bd-muted, #8c93a3); }
-.bd-ticket-list p { margin: 0; font-size: 12px; line-height: 1.5; }
+.bd-ticket-list p { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-line; }
 .bd-ticket-list small { color: var(--bd-muted, #8c93a3); font-size: 11px; }
 
 /* 知识评测。 */

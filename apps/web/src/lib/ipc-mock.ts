@@ -979,7 +979,7 @@ const MOCK_WAITS: WaitView[] = [
   },
 ]
 
-/** 客服工单面板的演示数据（`bot_tickets` 的数据源，来自 chat 模板的 KV 约定）。 */
+/** 人工工单面板的演示数据（`bot_tickets` 的数据源，来自 chat / workflow 模板的 KV 约定）。 */
 const MOCK_TICKETS: TicketView[] = [
   {
     id: 'TDEMO001',
@@ -998,6 +998,15 @@ const MOCK_TICKETS: TicketView[] = [
     reason: '命中高风险关键词',
     status: 'closed',
     createdAt: mockViewStart - 600_000,
+  },
+  {
+    id: 'RDEMO003',
+    conversationId: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3',
+    senderId: '10003',
+    text: '类型：退款\n称呼：张三\n联系电话：13800138000\n事项：订单 A123，申请退款',
+    reason: '流程：退款',
+    status: 'cancelled',
+    createdAt: mockViewStart - 3_600_000,
   },
 ]
 

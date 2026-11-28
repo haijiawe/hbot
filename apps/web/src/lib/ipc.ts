@@ -241,10 +241,10 @@ export type JobView = JobViewDto
 export type WaitView = WaitViewDto
 
 /**
- * 一条客服工单的只读快照（`bot_tickets` 的 `data` 元素；生成物，勿手改）。
+ * 一条人工工单的只读快照（`bot_tickets` 的 `data` 元素；生成物，勿手改）。
  *
- * 工单来自 chat 模板写入的 `bot_kv`（`ticket:` 前缀），不是核心表；`status`
- * 是开放字符串，面板遇到不认识的值按原样显示。
+ * 工单来自 chat / workflow 模板写入的 `bot_kv`（`ticket:` 前缀），不是核心表；
+ * `status` 是开放字符串，面板遇到不认识的值按原样显示。
  */
 export type TicketView = TicketViewDto
 
@@ -407,7 +407,7 @@ export interface CommandInputs {
    */
   bot_waits: { botId: string; limit: number }
   /**
-   * 列出某个 bot 的客服工单（wire `bot_tickets`），**新的在前**。
+   * 列出某个 bot 的人工工单（wire `bot_tickets`），**新的在前**。
    *
    * 只读快照：从 `bot_kv` 的 `ticket:` 前缀读取，不改单、不改人工状态。
    * `limit` 由核心夹到 200；坏 JSON 会被跳过，空数组是合法结果。
@@ -664,7 +664,7 @@ export interface CommandOutputs {
   bot_jobs: JobViewDto[]
   /** 等待快照（新→旧）；同样空数组合法。 */
   bot_waits: WaitViewDto[]
-  /** 客服工单快照（新→旧）；来自 KV，不是核心表；空数组合法。 */
+  /** 人工工单快照（新→旧）；来自 KV，不是核心表；空数组合法。 */
   bot_tickets: TicketViewDto[]
   /** 巡检快照（只读聚合）；`bots: []` 是合法结果（项目里还没有 bot）。 */
   inspection_snapshot: InspectionSnapshotDto
