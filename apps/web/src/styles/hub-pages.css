@@ -1753,38 +1753,75 @@ html[data-theme='dark'] .bd-surface-tabs button[data-active='true'] {
   flex-wrap: wrap;
   gap: 6px;
 }
-.bd-catalog-editor {
-  margin: 2px 0 12px;
-  border: 1px solid var(--bd-line);
-  border-radius: 10px;
-  background: var(--bd-panel);
+.bd-persona-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.45);
 }
-.bd-catalog-editor__head {
+.bd-persona-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(680px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  border: 1px solid var(--bd-line);
+  border-radius: 13px;
+  background: var(--bd-surface);
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.45);
+}
+.bd-persona-dialog__head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 14px;
-  padding: 11px 16px 9px;
+  padding: 15px 18px 12px;
   border-bottom: 1px solid var(--bd-line);
 }
-.bd-catalog-editor__head h2 {
+.bd-persona-dialog__head h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
 }
-.bd-catalog-editor__head p {
+.bd-persona-dialog__head p {
   margin: 4px 0 0;
   color: var(--bd-ink-3);
   font-size: 9px;
   line-height: 1.5;
 }
-.bd-catalog-editor .bd-form-grid {
-  padding-top: 10px;
+.bd-persona-dialog__close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--bd-ink-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
 }
-.bd-catalog-editor .bd-form-stack {
-  padding-top: 0;
+.bd-persona-dialog__close:hover {
+  background: var(--bd-surface-strong);
+  color: var(--bd-ink);
 }
-.bd-catalog-editor .bd-form-actions {
-  padding-top: 4px;
+.bd-persona-dialog__body {
+  padding-top: 12px;
+}
+.bd-persona-dialog__body .bd-form-grid,
+.bd-persona-dialog__body .bd-form-stack {
+  padding-left: 18px;
+  padding-right: 18px;
+}
+.bd-persona-dialog__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px 16px;
 }
 .bd-catalog-target {
   display: flex;

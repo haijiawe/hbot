@@ -5,12 +5,13 @@
  * 八个工作面全部保留；没有后端读模型的面显示“未接入”，不拿演示项目/假模板填空。
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import '../../styles/hub-pages.css'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import type { ManifestView } from '../../lib/bot-manifest'
 import { limitsSummary } from '../../lib/bot-manifest'
+import { useFocusTrap } from '../../lib/focus-trap'
 import { errorMessage } from '../../lib/format'
 import {
   getBotProfile,
@@ -448,6 +449,13 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
   const [editing, setEditing] = useState<PersonaDraft | null>(null)
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
+  const dialogRef = useRef<HTMLElement | null>(null)
+  useFocusTrap(dialogRef, {
+    active: editing !== null,
+    onClose: () => {
+      if (!saving) setEditing(null)
+    },
+  })
   const roles = category === '全部' ? STUDIO_ROLES : STUDIO_ROLES.filter((role) => role.category === category)
 
   // Bot 列表是异步读来的：先给一个默认目标，用户仍可切换。
@@ -614,84 +622,6 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
         ))}
         <span className="bd-catalog-toolbar__count">{roles.length} 个</span>
       </div>
-      {editing === null ? null : (
-        <section className="bd-catalog-editor" aria-label="编辑 Bot 人设">
-          <header className="bd-catalog-editor__head">
-            <div>
-              <h2>编辑「{editing.roleName}」的人设</h2>
-              <p>这是当前 Bot 的自定义人设，保存后写入 bots.json；角色库本身仍是只读模板。</p>
-            </div>
-            <button type="button" className="bd-btn bd-btn--sm" onClick={() => setEditing(null)} disabled={saving}>
-              取消
-            </button>
-          </header>
-          <div className="bd-form-grid">
-            <label>
-              人设名
-              <input
-                aria-label="人设名"
-                value={editing.name}
-                onChange={(event) => setEditing({ ...editing, name: event.target.value })}
-              />
-            </label>
-            <label>
-              职位
-              <input
-                aria-label="人设职位"
-                value={editing.title}
-                onChange={(event) => setEditing({ ...editing, title: event.target.value })}
-              />
-            </label>
-            <label>
-              简介
-              <textarea
-                aria-label="人设简介"
-                rows={3}
-                value={editing.summary}
-                onChange={(event) => setEditing({ ...editing, summary: event.target.value })}
-              />
-            </label>
-          </div>
-          <div className="bd-form-stack">
-            <label>
-              边界（每行一条）
-              <textarea
-                aria-label="人设边界"
-                rows={4}
-                value={editing.boundaries}
-                onChange={(event) => setEditing({ ...editing, boundaries: event.target.value })}
-              />
-            </label>
-          </div>
-          <div className="bd-form-grid">
-            <label>
-              渠道（逗号分隔）
-              <input
-                aria-label="人设渠道"
-                value={editing.channels}
-                onChange={(event) => setEditing({ ...editing, channels: event.target.value })}
-              />
-            </label>
-            <label>
-              标签（逗号分隔）
-              <input
-                aria-label="人设标签"
-                value={editing.tags}
-                onChange={(event) => setEditing({ ...editing, tags: event.target.value })}
-              />
-            </label>
-          </div>
-          {editError === null ? null : <p className="bd-form-error" role="alert">{editError}</p>}
-          <div className="bd-form-actions">
-            <button type="button" className="bd-btn" onClick={() => setEditing(null)} disabled={saving}>
-              取消
-            </button>
-            <button type="button" className="bd-btn bd-btn--primary" onClick={() => void saveEditing()} disabled={saving}>
-              {saving ? '保存中…' : '保存到 Bot'}
-            </button>
-          </div>
-        </section>
-      )}
       <section className="bd-catalog-grid" aria-label="角色列表">
         {roles.map((role) => (
           <article key={role.id} className="bd-catalog-card" data-kind="role" style={{ borderTopColor: role.color }}>
@@ -735,6 +665,107 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
           </article>
         ))}
       </section>
+      {editing === null ? null : (
+        <div
+          className="bd-persona-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !saving) setEditing(null)
+          }}
+        >
+          <section
+            ref={dialogRef}
+            className="bd-persona-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="编辑 Bot 人设"
+            tabIndex={-1}
+          >
+            <header className="bd-persona-dialog__head">
+              <div>
+                <h2>编辑「{editing.roleName}」的人设</h2>
+                <p>保存到当前 Bot 的 bots.json；角色库本身不会被修改。</p>
+              </div>
+              <button
+                type="button"
+                className="bd-persona-dialog__close"
+                aria-label="关闭"
+                onClick={() => setEditing(null)}
+                disabled={saving}
+              >
+                ×
+              </button>
+            </header>
+            <div className="bd-persona-dialog__body">
+              <div className="bd-form-grid">
+                <label>
+                  人设名
+                  <input
+                    aria-label="人设名"
+                    value={editing.name}
+                    onChange={(event) => setEditing({ ...editing, name: event.target.value })}
+                  />
+                </label>
+                <label>
+                  职位
+                  <input
+                    aria-label="人设职位"
+                    value={editing.title}
+                    onChange={(event) => setEditing({ ...editing, title: event.target.value })}
+                  />
+                </label>
+                <label>
+                  简介
+                  <textarea
+                    aria-label="人设简介"
+                    rows={3}
+                    value={editing.summary}
+                    onChange={(event) => setEditing({ ...editing, summary: event.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="bd-form-stack">
+                <label>
+                  边界（每行一条）
+                  <textarea
+                    aria-label="人设边界"
+                    rows={4}
+                    value={editing.boundaries}
+                    onChange={(event) => setEditing({ ...editing, boundaries: event.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="bd-form-grid">
+                <label>
+                  渠道（逗号分隔）
+                  <input
+                    aria-label="人设渠道"
+                    value={editing.channels}
+                    onChange={(event) => setEditing({ ...editing, channels: event.target.value })}
+                  />
+                </label>
+                <label>
+                  标签（逗号分隔）
+                  <input
+                    aria-label="人设标签"
+                    value={editing.tags}
+                    onChange={(event) => setEditing({ ...editing, tags: event.target.value })}
+                  />
+                </label>
+              </div>
+              {editError === null ? null : <p className="bd-form-error" role="alert">{editError}</p>}
+            </div>
+            <footer className="bd-persona-dialog__foot">
+              <button type="button" className="bd-btn" onClick={() => setEditing(null)} disabled={saving}>
+                取消
+              </button>
+              <button type="button" className="bd-btn bd-btn--primary" onClick={() => void saveEditing()} disabled={saving}>
+                {saving ? '保存中…' : '保存到 Bot'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

@@ -285,6 +285,7 @@ describe('工坊工作面', () => {
     expect(first).toBeTruthy()
     if (!first) return
     fireEvent.click(first)
+    expect(screen.getByRole('dialog', { name: '编辑 Bot 人设' })).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('人设名'), { target: { value: '小退（定制）' } })
     fireEvent.change(screen.getByLabelText('人设边界'), {
