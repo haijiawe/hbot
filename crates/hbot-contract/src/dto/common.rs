@@ -7,6 +7,7 @@
 mod agent;
 mod bot;
 mod event;
+mod metrics;
 mod project;
 mod runtime;
 mod settings;
@@ -16,6 +17,7 @@ mod transport;
 pub use agent::*;
 pub use bot::*;
 pub use event::*;
+pub use metrics::*;
 pub use project::*;
 pub use runtime::*;
 pub use settings::*;

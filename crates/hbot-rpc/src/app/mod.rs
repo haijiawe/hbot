@@ -43,6 +43,7 @@ pub mod events;
 pub mod files;
 pub mod handlers;
 pub mod ids;
+mod metrics;
 pub mod runtime;
 pub mod search;
 pub mod services;
@@ -232,6 +233,10 @@ impl AppState {
                 Arc::clone(&ids),
                 Arc::clone(&clock),
                 run_log,
+                Some(Arc::new(metrics::MetricSink::new(
+                    Arc::clone(&store),
+                    Arc::clone(&clock),
+                ))),
             )
             .with_device_registry(Arc::clone(&device)),
         );

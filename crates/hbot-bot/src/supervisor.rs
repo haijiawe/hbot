@@ -54,15 +54,19 @@
 //! ```
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use hbot_core::{
     BotId, BotStatus, Clock, ConversationKind, HbotError, IdGenerator, InboundMessage, MessageId,
     ProjectId, Timestamp,
 };
-use hbot_store::{Bot as StoreBot, NewLog, Store};
+use hbot_store::{
+    Bot as StoreBot, METRIC_FIRST_MESSAGE_LATENCY_MS, METRIC_SESSION_CRASH, NewLog, NewMetric,
+    Store,
+};
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
 use tokio::task::JoinHandle;
@@ -322,6 +326,10 @@ pub struct Supervisor {
     failures: Arc<FailureTracker>,
     /// 读循环的退出原因（写一次，见 [`ReadExitSlot`]）。
     read_exit: Arc<ReadExitSlot>,
+    /// 本次进入 `Running` 的时刻；第一条 outbound 用它算首条消息耗时。
+    started_at: Mutex<Option<Instant>>,
+    /// 本次运行是否已经记过首条消息耗时（只记第一次 send）。
+    first_outbound: AtomicBool,
 }
 
 impl Supervisor {
@@ -335,6 +343,8 @@ impl Supervisor {
             inner: Arc::new(Mutex::new(Inner::new())),
             failures,
             read_exit: Arc::new(ReadExitSlot::default()),
+            started_at: Mutex::new(None),
+            first_outbound: AtomicBool::new(false),
         }
     }
 
@@ -415,6 +425,11 @@ impl Supervisor {
         }
         // 显式重启解除降级（“不自动重启”指的是崩溃后不自动拉起）。
         self.failures.reset();
+        self.first_outbound.store(false, Ordering::SeqCst);
+        *self
+            .started_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
         {
             let mut inner = self.lock_inner();
             inner.status = BotStatus::Starting;
@@ -428,6 +443,10 @@ impl Supervisor {
                 inner.runtime = Some(runtime);
                 inner.status = BotStatus::Running;
                 drop(inner);
+                *self
+                    .started_at
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
                 tracing::info!(bot = %self.spec.bot_id, "bot running");
                 Ok(())
             }
@@ -557,7 +576,58 @@ impl Supervisor {
                 }
             }
         };
-        outbox.enqueue(request).await
+        let outbound_id = outbox.enqueue(request).await?;
+        self.record_first_outbound();
+        Ok(outbound_id)
+    }
+
+    /// 记“启动 → 第一条 outbound”耗时；只在本次运行第一次成功入队时写一条。
+    ///
+    /// 这里量的是回复进入 outbox 的时刻，不是平台真正发出去的时刻：审计口径要的是
+    /// “用户看到首个回复前，Bot 从启动到能回复花了多久”，outbox 已落库后平台发送
+    /// 失败会走重试/失败路径，不应该算成首条消息延迟。
+    fn record_first_outbound(&self) {
+        if self.first_outbound.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let started = *self
+            .started_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(started) = started else {
+            return;
+        };
+        self.record_metric(
+            METRIC_FIRST_MESSAGE_LATENCY_MS,
+            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        );
+    }
+
+    /// 异步追加一条本地指标；写失败只记 warn，不影响消息路径。
+    fn record_metric(&self, kind: &'static str, value: u64) {
+        let store = Arc::clone(&self.deps.store);
+        let bot_id = self.spec.bot_id;
+        let at = self.deps.clock.now().unix_millis();
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                store.record_metric(NewMetric {
+                    bot_id: Some(bot_id),
+                    kind: kind.to_owned(),
+                    value,
+                    at,
+                })
+            })
+            .await;
+            match result {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    tracing::warn!(bot = %bot_id, %error, "写本地指标失败");
+                }
+                Err(error) => {
+                    tracing::warn!(bot = %bot_id, %error, "写本地指标任务失败");
+                }
+            }
+        });
     }
 
     async fn start_inner(&self) -> Result<Runtime, HbotError> {
@@ -655,6 +725,7 @@ impl Supervisor {
             Arc::clone(&self.inner),
             stop_tx.clone(),
             self.deps.failure_threshold,
+            Arc::clone(&self.deps.store),
         ));
 
         // 5. 补偿上次运行遗留的未处理入站消息。必须在 `Reading` 之前、队列就绪之后：
@@ -1002,6 +1073,7 @@ async fn degraded_watch(
     inner: Arc<Mutex<Inner>>,
     stop_tx: watch::Sender<bool>,
     threshold: u32,
+    store: Arc<Store>,
 ) {
     failures.wait_degraded().await;
     {
@@ -1013,6 +1085,20 @@ async fn degraded_watch(
                 threshold,
                 "bot degraded: consecutive handler failures; stopping event intake"
             );
+            drop(guard);
+            // 每个 Degraded 只记一次；显式重启后 failures.reset，下一次崩溃另算。
+            tokio::spawn(async move {
+                let at = Timestamp::from_system_time(std::time::SystemTime::now()).unix_millis();
+                let _ = tokio::task::spawn_blocking(move || {
+                    store.record_metric(NewMetric {
+                        bot_id: Some(bot_id),
+                        kind: METRIC_SESSION_CRASH.to_owned(),
+                        value: 1,
+                        at,
+                    })
+                })
+                .await;
+            });
         }
     }
     // 停止读取；已入队的仍会执行完，outbox 仍可发送。

@@ -509,13 +509,21 @@ fn expiry_tick_shuts_down_when_the_registry_is_dropped() {
     };
     // 登记表被丢下后，闸门必须开始拒绝（tick 那边也是同一判据：Weak 失效即退出）。
     drop(registry);
-    runtime.block_on(async {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    });
     let bot_id = BotId::from_uuid(uuid::Uuid::from_u128(0x9999));
-    let error = gate
-        .authorize(&bot_id, DeviceCapability::Screen, &DeviceTarget::None)
-        .expect_err("登记表没了");
+    let error = runtime.block_on(async {
+        // 不盲等固定 20ms：tick 看到 Weak 失效的时机由调度器决定，这里轮询闸门
+        // 直到它真的开始拒绝；超时才说明登记表没被释放。
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            match gate.authorize(&bot_id, DeviceCapability::Screen, &DeviceTarget::None) {
+                Err(error) => break error,
+                Ok(_) if tokio::time::Instant::now() > deadline => {
+                    panic!("登记表释放后 2 秒内闸门仍放行")
+                }
+                Ok(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    });
     assert!(matches!(error, DeviceError::Failed { .. }), "{error:?}");
 }
 

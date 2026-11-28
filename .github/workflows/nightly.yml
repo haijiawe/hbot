@@ -1,0 +1,95 @@
+name: nightly
+
+on:
+  schedule:
+    # 每天 03:00 UTC（北京时间 11:00），避开 push CI 的 runner 高峰。
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  deep-tests:
+    name: deep tests (windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: nightly-deep
+      - name: frontendDist placeholder
+        shell: bash
+        run: mkdir -p apps/web/dist
+      - name: build runtime sidecar
+        shell: bash
+        run: node scripts/build-sidecar.mjs
+      # E-03：所有 `#[ignore]` 集中到夜间跑，日常 PR 只跑快速集。
+      # `--test-threads=1` 避免真进程/端口类用例互相踩。
+      # hbot-bench 的 ignored 用例在 debug 下会主动 panic（耗时数字无意义），
+      # 单独用 release 跑；其余包里的 ignored 在缺凭据/缺桌面时会自行跳过。
+      - name: ignored tests (except bench)
+        shell: bash
+        run: cargo test --workspace --all-targets --exclude hbot-bench -- --ignored --test-threads=1
+      - name: ignored benchmarks (release)
+        shell: bash
+        run: cargo test -p hbot-bench --release -- --ignored --nocapture --test-threads=1
+      # A3-02：真进程 kill -9 窗口不放进 PR 门（需要起子进程 + SQLite）。
+      - name: kill -9 replay (A3-02)
+        shell: bash
+        run: cargo test -p hbot-bot --test kill9_replay -- --nocapture
+      # C-04：5 bot × 3 会话 × 10 分钟；判据在脚本里，失败即红。
+      - name: multi-bot soak (C-04)
+        shell: pwsh
+        run: ./scripts/soak-multi.ps1 -Minutes 10 -IntervalMs 250 -Tag "nightly-$env:GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-soak-${{ github.run_id }}
+          path: _recovery/nightly-*
+          if-no-files-found: warn
+          retention-days: 14
+
+  coverage:
+    name: coverage baseline (ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: nightly-coverage
+      - name: install cargo-llvm-cov
+        run: cargo install cargo-llvm-cov --locked
+      - name: frontendDist placeholder
+        shell: bash
+        run: mkdir -p apps/web/dist
+      - name: build runtime sidecar
+        shell: bash
+        run: node scripts/build-sidecar.mjs
+      # E-01：不设门，只出基线；数字进 job summary 与 artifact。
+      - name: rust coverage
+        run: |
+          cargo llvm-cov --workspace --text --summary-only --no-fail-fast | tee audit/evidence/coverage-rust.txt
+          tail -n 40 audit/evidence/coverage-rust.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-rust-${{ github.run_id }}
+          path: audit/evidence/coverage-rust.txt
+          if-no-files-found: warn
+          retention-days: 14

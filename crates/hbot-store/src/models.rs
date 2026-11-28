@@ -208,6 +208,55 @@ pub struct NewLog {
     pub at: i64,
 }
 
+/// 指标种类：Bot 启动到第一条 outbound 的耗时（毫秒）。
+pub const METRIC_FIRST_MESSAGE_LATENCY_MS: &str = "first_message_latency_ms";
+/// 指标种类：一次会话级降级（handler 连续崩溃触发）。
+pub const METRIC_SESSION_CRASH: &str = "session_crash";
+/// 指标种类：一次 Agent 自动回灌修复尝试。
+pub const METRIC_AGENT_REPAIR_ATTEMPT: &str = "agent_repair_attempt";
+/// 指标种类：一次 Agent 自动回灌修复成功结束。
+pub const METRIC_AGENT_REPAIR_SUCCESS: &str = "agent_repair_success";
+/// 指标种类：`ctx.ai.complete` 的 prompt token 数。
+pub const METRIC_AI_PROMPT_TOKENS: &str = "ai_prompt_tokens";
+/// 指标种类：`ctx.ai.complete` 的 completion token 数。
+pub const METRIC_AI_COMPLETION_TOKENS: &str = "ai_completion_tokens";
+/// 指标种类：`ctx.ai.complete` 调用次数。
+pub const METRIC_AI_CALLS: &str = "ai_calls";
+
+/// `metrics` 的插入参数。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewMetric {
+    /// 归属 Bot；Agent 侧指标（不属于任何 bot）为 `None`。
+    pub bot_id: Option<BotId>,
+    /// 指标种类（用本文件的 `METRIC_*` 常量，避免各写各的字符串）。
+    pub kind: String,
+    /// 数值：耗时毫秒 / 计数 / token 数。
+    pub value: u64,
+    /// 写入时刻（Unix 毫秒）。
+    pub at: i64,
+}
+
+/// `metrics` 的窗口聚合结果（只给读模型，不向外暴露 SQL）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MetricsAggregate {
+    /// 统计窗口起点（Unix 毫秒）。
+    pub since: i64,
+    /// 每次 Bot 启动到第一条 outbound 的耗时样本（毫秒）。
+    pub first_message_latency_ms: Vec<u64>,
+    /// 会话崩溃次数。
+    pub session_crashes: u64,
+    /// Agent 自动回灌修复尝试次数。
+    pub agent_repair_attempts: u64,
+    /// Agent 自动回灌修复成功次数。
+    pub agent_repair_successes: u64,
+    /// `ctx.ai.complete` 累计 prompt token。
+    pub ai_prompt_tokens: u64,
+    /// `ctx.ai.complete` 累计 completion token。
+    pub ai_completion_tokens: u64,
+    /// `ctx.ai.complete` 调用次数。
+    pub ai_calls: u64,
+}
+
 /// 巡检告警状态（`inspection_alert_states` 行）。
 ///
 /// 只保存“人已经看过/暂时别吵”的时间点；告警本身仍由最近日志与运行快照现算。

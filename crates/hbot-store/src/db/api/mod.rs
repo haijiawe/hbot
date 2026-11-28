@@ -10,6 +10,7 @@ mod inspection;
 mod jobs;
 mod kv;
 mod log;
+mod metrics;
 mod outbound;
 mod project;
 mod system;

@@ -81,6 +81,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         name: "0011_inspection_alerts",
         sql: include_str!("migrations/0011_inspection_alerts.sql"),
     },
+    Migration {
+        version: 12,
+        name: "0012_metrics",
+        sql: include_str!("migrations/0012_metrics.sql"),
+    },
 ];
 
 /// 本二进制支持的最新版本。

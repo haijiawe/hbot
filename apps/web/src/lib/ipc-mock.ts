@@ -1,5 +1,5 @@
 /**
- * 浏览器 dev / 无 Tauri 时的内存后端：只保留命令分发和 72 条 handler。
+ * 浏览器 dev / 无 Tauri 时的内存后端：只保留命令分发和 73 条 handler。
  *
  * 可变状态、演示数据与纯读模型在 `mock-state.ts`；这里不持有第二份状态。
  * 这样改某个域的数据时不用在一份 1900 行文件里翻 handler，也避免状态初始化和
@@ -53,6 +53,7 @@ import {
   mockBotProfile,
   mockHostProcess,
   mockInspectionSnapshot,
+  mockMetricsSummary,
   setMockStatus,
   injectedReplyLines,
   nextSearchId,
@@ -100,11 +101,11 @@ function createOrUpdateBot(
 const voidHandler = (): null => null
 
 /**
- * 72 条 UI 命令的 mock 处理器。
+ * 73 条 UI 命令的 mock 处理器。
  *
  * `satisfies MockHandlers` 是编译期闸门：`CommandType` 新增一条命令时，这里没有
  * 对应 handler 会直接报错，而不是落到运行时的「未实现的命令」。`ipc-mock.ts`
- * 不再是 72 个 `case` 的 switch；行为实现仍留在本文件的内存状态旁边。
+ * 不再是 73 个 `case` 的 switch；行为实现仍留在本文件的内存状态旁边。
  */
 export const MOCK_HANDLERS = {
   'workspace.tree': () =>
@@ -470,6 +471,9 @@ export const MOCK_HANDLERS = {
   // 免得浏览器里“非法值也能保存”给出一份与真机相反的体验。
   settings_get: () => ({ ...mockState.hostSettings }),
 
+  // 本地最小指标集：与真机同形状的只读演示值（mock 不维护第二张指标表）。
+  metrics_summary: () => mockMetricsSummary(),
+
   settings_set: (command) => {
     const patch = command.settings
     const next = { ...mockState.hostSettings }
@@ -692,3 +696,4 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
   if (handler === undefined) throw new Error(`未实现的命令：${JSON.stringify(command)}`)
   return await handler(command)
 }
+

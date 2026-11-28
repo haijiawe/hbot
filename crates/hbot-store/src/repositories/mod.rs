@@ -13,6 +13,7 @@ pub(crate) mod inbound;
 pub(crate) mod jobs;
 pub(crate) mod kv;
 pub(crate) mod log;
+pub(crate) mod metrics;
 pub(crate) mod outbound;
 pub(crate) mod project;
 pub(crate) mod waits;

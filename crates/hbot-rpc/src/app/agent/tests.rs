@@ -155,6 +155,7 @@ fn run_log_sink_is_injected_by_constructor() {
         Arc::new(crate::app::ids::UuidIds),
         Arc::new(hbot_adapters::SystemClock),
         Arc::clone(&capture),
+        None,
     );
     assert!(Arc::ptr_eq(manager.run_log_sink(), &capture));
 }
@@ -190,6 +191,7 @@ fn startup_prunes_only_when_agent_json_asks_for_it() {
         Arc::new(crate::app::ids::UuidIds),
         Arc::clone(&clock),
         Arc::new(NullRunLogSink),
+        None,
     );
     assert_eq!(manager.session_summaries(10).len(), 3);
     drop(manager);
@@ -201,6 +203,7 @@ fn startup_prunes_only_when_agent_json_asks_for_it() {
         Arc::new(crate::app::ids::UuidIds),
         clock,
         Arc::new(NullRunLogSink),
+        None,
     );
     assert_eq!(manager.session_summaries(10).len(), 1);
     assert_eq!(

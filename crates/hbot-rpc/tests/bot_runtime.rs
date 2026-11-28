@@ -387,6 +387,20 @@ async fn wait_for(label: &str, mut condition: impl FnMut() -> bool) {
     panic!("等待超时：{label}");
 }
 
+/// Windows 的 CPU 采样是线程 CPU 的两次采样差，第一次读可能还没有基线；
+/// 等到 `cpu_percent.is_some()` 再断言，而不是盲等固定 50ms。
+#[cfg(target_os = "windows")]
+async fn wait_for_runtime_cpu(harness: &Harness) -> BotRuntimeView {
+    for _ in 0..100 {
+        let runtime = ok_runtime(&harness.runtime().await);
+        if runtime.cpu_percent.is_some() {
+            return runtime;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("等待超时：运行中的 bot 没有报出 CPU");
+}
+
 /// 从事件流里等一条指定状态的 `bot.status`。
 async fn wait_for_status(receiver: &mut tokio::sync::broadcast::Receiver<Event>, want: BotStatus) {
     for _ in 0..240 {
@@ -462,7 +476,8 @@ async fn runtime_view_reports_real_metrics_and_nulls_when_stopped() {
 
     // 启动后：只断言核心真的能给出的字段，不假设 PID / 延迟这些当前没有的值。
     #[cfg(target_os = "windows")]
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    let running = wait_for_runtime_cpu(&harness).await;
+    #[cfg(not(target_os = "windows"))]
     let running = ok_runtime(&harness.runtime().await);
     assert_eq!(running.status, BotStatus::Running);
     assert!(running.started_at.is_some());

@@ -89,6 +89,8 @@ pub(crate) struct AgentManager {
     /// 否则"限时会话 + 一键撤销"只对 bot 代码那一半消费者有效
     /// （实现见 [`crate::app::device::agent_backend::SessionScopedBackend`]）。
     device: Option<Arc<crate::app::device::DeviceRegistry>>,
+    /// 本地指标写入端口（H-01）。`None` 只出现在不接指标的测试装配。
+    metrics: Option<Arc<crate::app::metrics::MetricSink>>,
 }
 
 #[cfg(test)]

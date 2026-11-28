@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::models::{MetricsAggregate, NewMetric};
+
 /// 单次请求的回复通道（容量 1：一对一应答）。
 pub(super) type Reply<T> = SyncSender<Result<T>>;
 
@@ -67,6 +69,14 @@ pub(super) enum StoreOp {
     AppendAgentLog {
         entry: NewAgentLog,
         reply: Reply<()>,
+    },
+    RecordMetric {
+        entry: NewMetric,
+        reply: Reply<()>,
+    },
+    MetricsSummary {
+        since: i64,
+        reply: Reply<MetricsAggregate>,
     },
     UpdateBotStatus {
         id: BotId,

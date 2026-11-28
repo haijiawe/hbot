@@ -186,6 +186,7 @@ impl Dispatcher {
             Command::SettingsGet | Command::SettingsSet { .. } => {
                 crate::app::handlers::settings::handle(state, command).await
             }
+            Command::MetricsSummary => crate::app::handlers::metrics::handle(state, command).await,
             Command::AgentSend { .. }
             | Command::AgentCancel { .. }
             | Command::AgentSessions
@@ -426,6 +427,7 @@ mod tests {
                 reason: "需要点一下同意按钮".to_owned(),
             },
             Command::DeviceSettingsGet,
+            Command::MetricsSummary,
             Command::DeviceSettingsSet {
                 settings: crate::dto::DeviceSettings {
                     enabled: true,
@@ -501,7 +503,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            52,
+            53,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

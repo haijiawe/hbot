@@ -23,6 +23,7 @@ import type {
   HostSettingsView,
   InspectionAlertAction,
   InspectionSnapshot,
+  MetricsSummary,
   ReleaseView,
   StudioProjectView,
   StudioSurfaceView,
@@ -111,6 +112,11 @@ export function getHostSettings(): Promise<HostSettingsView> {
 /** 写宿主模型/沙箱设置；只发允许字段，密钥不在 patch 类型里。 */
 export function setHostSettings(settings: HostSettingsPatch): Promise<HostSettingsView> {
   return dispatch({ type: 'settings_set', settings })
+}
+
+/** 本地最小指标集（固定 30 天窗口）：只读本地表，不上传。 */
+export function getMetricsSummary(): Promise<MetricsSummary> {
+  return dispatch({ type: 'metrics_summary' })
 }
 
 /** 巡检快照：只读聚合，页面不需要自己拼 `bot_list` + 日志。 */

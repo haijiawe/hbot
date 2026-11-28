@@ -122,6 +122,13 @@ impl AgentManager {
         );
         let turn_config = TurnConfig::new(config.model()).with_max_steps(config.max_steps());
         let session_id_for_task = session_id;
+        // 自动回灌文本由 Web 侧 `autoRepairPrompt` 生成，带“自动回灌第 N/2 轮”；
+        // 这是 Agent 修复尝试的唯一入口标记。只记次数，不落正文。
+        let repair_attempt = text.contains("自动回灌第");
+        let metrics = self.metrics.clone();
+        if repair_attempt && let Some(metrics) = &metrics {
+            metrics.record(None, hbot_store::METRIC_AGENT_REPAIR_ATTEMPT, 1);
+        }
 
         // 回合开始的唯一信号。必须在 spawn 之前发出：spawn 后任务可能瞬间失败并
         // 先发 finished，UI 会看到“先结束后开始”的倒序。
@@ -143,6 +150,8 @@ impl AgentManager {
                 system_prompt,
                 turn_config,
                 cancel,
+                metrics,
+                repair_attempt,
             )
             .await;
         });
@@ -164,6 +173,8 @@ async fn run_turn_task(
     system_prompt: String,
     config: TurnConfig,
     cancel: hbot_agent::CancellationToken,
+    metrics: Option<Arc<crate::app::metrics::MetricSink>>,
+    repair_attempt: bool,
 ) {
     let guard = TurnGuard::new(&session);
     let input = TurnInput {
@@ -191,6 +202,9 @@ async fn run_turn_task(
             }
             guard.finish(without_system(outcome.messages), false);
             sink.emit_turn(AgentTurnState::Finished, None);
+            if repair_attempt && let Some(metrics) = &metrics {
+                metrics.record(None, hbot_store::METRIC_AGENT_REPAIR_SUCCESS, 1);
+            }
         }
         Err(error) => {
             let cancelled = cancel.is_cancelled();

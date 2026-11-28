@@ -124,10 +124,11 @@ pub use common::{
     DirListing, EditFile, EvaluationCaseResult, EvaluationReport, FileChangeKind, FileContent,
     FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView,
     InspectionAlertAction, InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView,
-    KnowledgeHit, KnowledgeSearchResult, KnowledgeSourceView, LogLevel, PlatformCatalogEntry,
-    PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult,
-    ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
-    RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,
-    StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView, WaitView,
+    KnowledgeHit, KnowledgeSearchResult, KnowledgeSourceView, LogLevel, MetricsSummary,
+    PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView,
+    ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport,
+    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
+    StudioManifestView, StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView,
+    WaitView,
 };
 pub use event::{AgentTurnState, Event};

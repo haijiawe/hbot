@@ -666,6 +666,10 @@ pub enum Command {
     /// 环境变量覆盖只给变量名。文件不存在不是错误，返回默认值 + 空字段。
     SettingsGet,
 
+    /// 读本地最小指标集（H-01）：首条消息耗时、会话崩溃、Agent 修复尝试/成功、
+    /// `ctx.ai` token。只读本地 `metrics` 表；不联网、不上传。窗口固定 30 天。
+    MetricsSummary,
+
     /// 写宿主模型/沙箱设置里**允许写**的字段。
     ///
     /// `settings.apiKey` 是只写字段：可以写入新密钥，空串表示清除；命令返回的
@@ -861,6 +865,7 @@ impl Command {
             Self::BotWaits { .. } => "bot_waits",
             Self::BotTickets { .. } => "bot_tickets",
             Self::SettingsGet => "settings_get",
+            Self::MetricsSummary => "metrics_summary",
             Self::SettingsSet { .. } => "settings_set",
             Self::DeviceStatus { .. } => "device_status",
             Self::DeviceGrant { .. } => "device_grant",

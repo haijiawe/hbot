@@ -444,7 +444,7 @@ sub: Array<string>,
 /**
  * 给用户看的理由（Agent 自己写，**不可信数据**，UI 只展示不执行）。
  */
-reason: string, } | { "type": "settings_get" } | { "type": "settings_set", 
+reason: string, } | { "type": "settings_get" } | { "type": "metrics_summary" } | { "type": "settings_set", 
 /**
  * 只改给出的字段；`null` / 缺省表示不动。
  */

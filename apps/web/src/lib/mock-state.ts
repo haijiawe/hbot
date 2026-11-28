@@ -1,7 +1,7 @@
 /**
  * 浏览器 mock 的内存状态、演示数据与读模型。
  *
- * 命令分发和 72 条 handler 在 `ipc-mock.ts`；这里不 import 任何 handler，避免状态
+ * 命令分发和 73 条 handler 在 `ipc-mock.ts`；这里不 import 任何 handler，避免状态
  * 与命令实现互相牵扯。行为口径仍与真实核心对齐：路径守卫（项目内、不写 `hbot.d.ts`、
  * 不写 `.hbot/`）、版本号单调递增、搜索（`search_start` 回 `data: null`、命中走
  * `file.search` 事件、`column` 恒 1、`text` 是整行）、`bot.list` / `agent.send` 的
@@ -33,6 +33,7 @@ import type {
   HostSettingsView,
   InspectionSnapshot,
   JobView,
+  MetricsSummary,
   PluginCatalogEntryView,
   PluginInvokeResult,
   PluginView,
@@ -206,7 +207,7 @@ export const initialPersona: BotPersona = {
 /**
  * 内存后端的全部可变状态。
  *
- * 放在一个对象里，是为了让 `ipc-mock.ts` 的 72 条 handler 只依赖一个稳定入口：
+ * 放在一个对象里，是为了让 `ipc-mock.ts` 的 73 条 handler 只依赖一个稳定入口：
  * 状态字段增删时不用在多个模块之间传一堆 getter/setter；测试也能直接读同一份。
  */
 export const mockState = {
@@ -1324,3 +1325,28 @@ export function mockRunFixture(botId: string, path: string): FixtureRunReport {
 
   return { path: target, events: events.length, replies, errors, entries }
 }
+
+/**
+ * 浏览器 mock 的本地指标：只给固定演示值，形状与核心 `metrics_summary` 一致。
+ *
+ * 不按 mock 的日志现算——真机指标来自 `metrics` 表，日志只是旁证；mock 里现算会
+ * 让设置页在两个后端看到不同的空/满状态，反而掩盖"真机没采集"的缺口。
+ */
+export function mockMetricsSummary(): MetricsSummary {
+  const now = Date.now()
+  return {
+    generatedAt: now,
+    windowStart: now - 30 * 24 * 60 * 60 * 1000,
+    windowDays: 30,
+    firstMessageSamples: 3,
+    firstMessageP50Ms: 12_000,
+    firstMessageP95Ms: 21_000,
+    sessionCrashes: 0,
+    agentRepairAttempts: 2,
+    agentRepairSuccesses: 1,
+    aiPromptTokens: 1_840,
+    aiCompletionTokens: 640,
+    aiCalls: 4,
+  }
+}
+

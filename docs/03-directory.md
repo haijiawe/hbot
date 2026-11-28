@@ -201,9 +201,9 @@ apps/web/
     components/     跨 feature 的通用组件（少而稳）
     lib/
       ipc.ts            唯一 UI IPC 入口（dispatch / 事件订阅 / 命令类型）
-      command-registry.ts 72 条命令到 wire 的静态表（wire 名按 key 归一）+ 入参/出参编译闸门
+      command-registry.ts 73 条命令到 wire 的静态表（wire 名按 key 归一）+ 入参/出参编译闸门
       ipc-tauri.ts      Tauri 适配：invoke + hbot://event（仅 7 条 custom 形状）
-      ipc-mock.ts       浏览器内存后端：72 条 MOCK_HANDLERS + 薄分发（仅 dev/无 Tauri）
+      ipc-mock.ts       浏览器内存后端：73 条 MOCK_HANDLERS + 薄分发（仅 dev/无 Tauri）
       mock-state.ts     mock 的可变状态、演示数据与读模型（handler 从这里取状态）
       layout.ts keybindings.ts log.ts focus-trap.ts
       monaco/           初始化、worker、主题、TS 配置
@@ -380,3 +380,4 @@ examples/*/hbot.d.ts     生成但入库（每个示例一份，`cargo xtask gen
 - 新增顶层目录、新增 crate、改变依赖方向：必须写 ADR 或在现有 ADR 追加“变更记录”。
 - 目录不是审美问题：**它决定 Agent 的默认落点**。路径含混，Agent 就会把代码写到错的地方。
 - 每个 crate/feature 目录建议有 5–15 行的 `README.md`：放什么、不放什么、一个例子。没有也行，但 `AGENTS.md` 必须能指路。
+

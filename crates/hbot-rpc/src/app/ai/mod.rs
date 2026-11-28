@@ -231,30 +231,43 @@ fn persona_block(persona: &crate::dto::BotPersona) -> Option<String> {
 pub struct BotScopedAiSource {
     inner: Arc<dyn AiSource>,
     bot_id: BotId,
+    metrics: Option<Arc<crate::app::metrics::MetricSink>>,
 }
 
 impl BotScopedAiSource {
-    /// 包一层某个 Bot 的人设。
+    /// 包一层某个 Bot 的人设，并可选地把 `ctx.ai` token 记进本地指标。
     #[must_use]
-    pub fn new(inner: Arc<dyn AiSource>, bot_id: BotId) -> Self {
-        Self { inner, bot_id }
+    pub fn new(
+        inner: Arc<dyn AiSource>,
+        bot_id: BotId,
+        metrics: Option<Arc<crate::app::metrics::MetricSink>>,
+    ) -> Self {
+        Self {
+            inner,
+            bot_id,
+            metrics,
+        }
     }
 }
 
 impl AiSource for BotScopedAiSource {
     fn client(&self, root: &Path) -> Option<Arc<dyn AiClient>> {
         let inner = self.inner.client(root)?;
-        let Some(prefix) = bot_system_prompt(root, self.bot_id) else {
-            return Some(inner);
-        };
-        Some(Arc::new(ScopedAiClient { inner, prefix }))
+        Some(Arc::new(ScopedAiClient {
+            inner,
+            prefix: bot_system_prompt(root, self.bot_id),
+            metrics: self.metrics.clone(),
+            bot_id: Some(self.bot_id),
+        }))
     }
 }
 
 /// 在人设前缀之后转发原客户端。
 struct ScopedAiClient {
     inner: Arc<dyn AiClient>,
-    prefix: String,
+    prefix: Option<String>,
+    metrics: Option<Arc<crate::app::metrics::MetricSink>>,
+    bot_id: Option<BotId>,
 }
 
 impl AiClient for ScopedAiClient {
@@ -265,13 +278,31 @@ impl AiClient for ScopedAiClient {
     {
         Box::pin(async move {
             let mut request = request.clone();
-            request.system = Some(match request.system.take() {
-                Some(system) if !system.trim().is_empty() => {
-                    format!("{}\n\n{}", self.prefix, system)
-                }
-                _ => self.prefix.clone(),
-            });
-            self.inner.complete(&request).await
+            if let Some(prefix) = &self.prefix {
+                request.system = Some(match request.system.take() {
+                    Some(system) if !system.trim().is_empty() => {
+                        format!("{prefix}\n\n{system}")
+                    }
+                    _ => prefix.clone(),
+                });
+            }
+            let result = self.inner.complete(&request).await;
+            if let Ok(text) = &result
+                && let Some(metrics) = &self.metrics
+            {
+                metrics.record(
+                    self.bot_id,
+                    hbot_store::METRIC_AI_PROMPT_TOKENS,
+                    text.usage.prompt_tokens,
+                );
+                metrics.record(
+                    self.bot_id,
+                    hbot_store::METRIC_AI_COMPLETION_TOKENS,
+                    text.usage.completion_tokens,
+                );
+                metrics.record(self.bot_id, hbot_store::METRIC_AI_CALLS, 1);
+            }
+            result
         })
     }
 }

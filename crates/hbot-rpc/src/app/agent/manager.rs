@@ -67,6 +67,7 @@ impl AgentManager {
         ids: Arc<dyn IdGenerator>,
         clock: Arc<dyn Clock>,
         run_log: Arc<dyn RunLogSink>,
+        metrics: Option<Arc<crate::app::metrics::MetricSink>>,
     ) -> Self {
         let sessions = SessionRegistry::load(data_dir.clone(), Arc::clone(&clock));
         // 保留策略是显式 opt-in：`agent.json` 没写 `maxSessions` / `maxSessionAgeDays`
@@ -106,6 +107,7 @@ impl AgentManager {
             provider_factory: Box::new(default_provider_factory),
             run_log,
             device: None,
+            metrics,
         }
     }
 
@@ -145,7 +147,7 @@ impl AgentManager {
         Self {
             config_source,
             provider_factory,
-            ..Self::new(data_dir, events, ids, clock, Arc::new(NullRunLogSink))
+            ..Self::new(data_dir, events, ids, clock, Arc::new(NullRunLogSink), None)
         }
     }
 

@@ -91,6 +91,10 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
         ai: Some(Arc::new(crate::app::ai::BotScopedAiSource::new(
             Arc::new(crate::app::ai::HostAiSource::new(state.data_dir())),
             bot_id,
+            Some(Arc::new(crate::app::metrics::MetricSink::new(
+                Arc::clone(state.store()),
+                Arc::clone(state.clock()),
+            ))),
         ))),
         // 作业能力：入队端口落 `bot_jobs` 表（声明闸在沙箱侧现读清单）。
         jobs: Some(Arc::new(StoreJobQueue::new(

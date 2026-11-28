@@ -1575,8 +1575,8 @@ fn upgrading_from_0004_creates_bot_kv_and_keeps_existing_rows() {
     let store = Store::open(dir.db_path()).expect("open and upgrade v4 store");
     assert_eq!(
         store.schema_version().expect("schema version"),
-        11,
-        "从 0004 打开必须一路升到 0011_inspection_alerts"
+        migrations::latest_version(),
+        "从 0004 打开必须一路升到当前最新迁移"
     );
     assert_eq!(
         store.journal_mode().expect("journal mode"),
@@ -1607,7 +1607,11 @@ fn upgrading_from_0004_creates_bot_kv_and_keeps_existing_rows() {
     let user_version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("user_version");
-    assert_eq!(user_version, 11, "user_version 必须推进到最新一版");
+    assert_eq!(
+        user_version,
+        i64::from(migrations::latest_version()),
+        "user_version 必须推进到最新一版"
+    );
 
     let recorded: Vec<(i64, String)> = conn
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -1616,7 +1620,11 @@ fn upgrading_from_0004_creates_bot_kv_and_keeps_existing_rows() {
         .expect("query schema_migrations")
         .collect::<rusqlite::Result<Vec<_>>>()
         .expect("collect schema_migrations");
-    assert_eq!(recorded.len(), 11, "0001–0011 各登记一行");
+    assert_eq!(
+        recorded.len(),
+        usize::try_from(migrations::latest_version()).expect("version fits usize"),
+        "每个迁移各登记一行"
+    );
     assert_eq!(
         recorded[4],
         (5, "0005_bot_kv".to_owned()),

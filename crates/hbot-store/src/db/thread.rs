@@ -92,6 +92,12 @@ pub(super) fn store_loop(connection: Connection, receiver: Receiver<StoreOp>) {
             StoreOp::AppendAgentLog { entry, reply } => {
                 reply_send(reply, repositories::log::append_agent(&connection, &entry));
             }
+            StoreOp::RecordMetric { entry, reply } => {
+                reply_send(reply, repositories::metrics::append(&connection, &entry));
+            }
+            StoreOp::MetricsSummary { since, reply } => {
+                reply_send(reply, repositories::metrics::aggregate(&connection, since));
+            }
             StoreOp::UpdateBotStatus {
                 id,
                 status,

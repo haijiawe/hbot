@@ -1,0 +1,28 @@
+# F-04：密钥扫描覆盖源码、测试、文档与审计记录。
+#
+# 只跳过构建产物、依赖和本地运行目录；历史里故意放的假 token 用下面的固定假值
+# 前缀放行，不按整目录放行——整目录放行会把真正的泄露一起吞掉。
+title = "hbot"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "构建产物与本地运行目录"
+paths = [
+  '''apps/web/dist/.*''',
+  '''target/.*''',
+  '''node_modules/.*''',
+  '''_recovery/.*''',
+  '''\.gitleaks\.toml$''',
+]
+# 源码内联 `#[cfg(test)]` / 脱敏测试用的固定假值：它们存在的目的就是被 scanner
+# 和脱敏逻辑吃掉，按前缀放行；真 key 不会长这样。
+regexes = [
+  '''sk-test-[A-Za-z0-9-]+''',
+  '''sk-live-test-[A-Za-z0-9-]+''',
+  '''sk-live-SECRET-123''',
+  '''sk-live-123456''',
+  '''s3cr3t-9F8e7D6c''',
+  '''9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08''',
+]

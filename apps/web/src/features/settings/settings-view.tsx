@@ -17,8 +17,8 @@
 import { useEffect, useState } from 'react'
 import '../../styles/settings.css'
 
-import type { HostSettingsPatch, HostSettingsView } from '../../lib/ipc'
-import { getHostSettings, setHostSettings } from '../../lib/hub-api'
+import type { HostSettingsPatch, HostSettingsView, MetricsSummary } from '../../lib/ipc'
+import { getHostSettings, getMetricsSummary, setHostSettings } from '../../lib/hub-api'
 import { runtimeMode } from '../../lib/ipc'
 import { errorMessage } from '../../lib/format'
 import {
@@ -137,6 +137,41 @@ function parsePrograms(text: string): string[] {
 }
 
 /**
+ * 指标 CSV：两列 key/value，带 BOM 方便 Excel 直接认出 UTF-8。
+ *
+ * 只导汇总后的计数与毫秒，不导 Bot 名、prompt 或回复正文——审计要的是
+ * “30 天口径能不能算”，不是把运行内容搬出本地库。
+ */
+function metricsCsv(summary: MetricsSummary): string {
+  const rows: readonly (readonly [string, string | number])[] = [
+    ['generatedAt', summary.generatedAt],
+    ['windowStart', summary.windowStart],
+    ['windowDays', summary.windowDays],
+    ['firstMessageSamples', summary.firstMessageSamples],
+    ['firstMessageP50Ms', summary.firstMessageP50Ms ?? ''],
+    ['firstMessageP95Ms', summary.firstMessageP95Ms ?? ''],
+    ['sessionCrashes', summary.sessionCrashes],
+    ['agentRepairAttempts', summary.agentRepairAttempts],
+    ['agentRepairSuccesses', summary.agentRepairSuccesses],
+    ['aiPromptTokens', summary.aiPromptTokens],
+    ['aiCompletionTokens', summary.aiCompletionTokens],
+    ['aiCalls', summary.aiCalls],
+  ]
+  return `\ufeffkey,value\n${rows.map(([key, value]) => `${key},${value}`).join('\n')}\n`
+}
+
+/** 在浏览器/桌面壳里下载一份文本；文件名固定带日期，导出多次不会互相覆盖。 */
+function downloadText(filename: string, text: string): void {
+  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
+/**
  * 把表单折成 `settings_set` 的补丁；`null` 表示本地就拦下了（并给出原因）。
  *
  * 只发**真的改了**的字段：`settings_set` 是补丁语义，没改的字段不发，避免把
@@ -212,6 +247,9 @@ export function SettingsView() {
   const [hostError, setHostError] = useState<string | null>(null)
   const [hostNotice, setHostNotice] = useState<string | null>(null)
   const [hostSaving, setHostSaving] = useState(false)
+  // 本地指标：null = 还在读；读失败只影响这一块，不让整个设置页变红。
+  const [metrics, setMetrics] = useState<MetricsSummary | null>(null)
+  const [metricsError, setMetricsError] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -223,6 +261,13 @@ export function SettingsView() {
       })
       .catch((error: unknown) => {
         if (alive) setHostError(errorMessage(error))
+      })
+    getMetricsSummary()
+      .then((summary) => {
+        if (alive) setMetrics(summary)
+      })
+      .catch((error: unknown) => {
+        if (alive) setMetricsError(errorMessage(error))
       })
     return () => {
       alive = false
@@ -508,6 +553,68 @@ export function SettingsView() {
                 ) : null}
               </dl>
             </div>
+          ) : null}
+        </div>
+
+        <div className="settings__group" aria-label="本地指标">
+          <header className="settings__group-head">
+            <h3>本地指标（30 天）</h3>
+            <p>
+              只在本机 `metrics` 表累计四类上线口径：首条消息耗时、会话崩溃、Agent 自动修复尝试/成功、
+              `ctx.ai` token。不采集 prompt/回复正文，也不上传；导出 CSV 只含汇总值。
+            </p>
+          </header>
+
+          {metricsError ? (
+            <p className="settings__error" role="alert">
+              读取本地指标失败：{metricsError}
+            </p>
+          ) : null}
+
+          {!metrics && !metricsError ? <p className="panel-hint">正在读取本地指标…</p> : null}
+
+          {metrics ? (
+            <>
+              <dl className="settings__list settings__list--host">
+                <dt>首条消息耗时</dt>
+                <dd>
+                  {metrics.firstMessageSamples === 0
+                    ? '还没有样本（Bot 启动后未发出第一条回复）'
+                    : `p50 ${metrics.firstMessageP50Ms ?? '-'} ms / p95 ${metrics.firstMessageP95Ms ?? '-'} ms（${metrics.firstMessageSamples} 个样本）`}
+                </dd>
+                <dt>会话崩溃</dt>
+                <dd>{metrics.sessionCrashes} 次（handler 连续失败进入降级）</dd>
+                <dt>Agent 自动修复</dt>
+                <dd>
+                  尝试 {metrics.agentRepairAttempts} 次，成功 {metrics.agentRepairSuccesses} 次
+                  {metrics.agentRepairAttempts === 0
+                    ? '（没有回灌记录）'
+                    : `（成功率 ${Math.round((metrics.agentRepairSuccesses / metrics.agentRepairAttempts) * 100)}%）`}
+                </dd>
+                <dt>ctx.ai token</dt>
+                <dd>
+                  {metrics.aiCalls} 次调用 · prompt {metrics.aiPromptTokens} / completion{' '}
+                  {metrics.aiCompletionTokens}
+                </dd>
+              </dl>
+              <div className="settings__actions">
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() =>
+                    downloadText(
+                      `hbot-metrics-${new Date(metrics.generatedAt).toISOString().slice(0, 10)}.csv`,
+                      metricsCsv(metrics),
+                    )
+                  }
+                >
+                  导出指标 CSV
+                </button>
+                <span className="settings__notice" aria-live="polite">
+                  本地保存，不上传
+                </span>
+              </div>
+            </>
           ) : null}
         </div>
 

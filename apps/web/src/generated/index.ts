@@ -67,6 +67,7 @@ export type { KnowledgeSearchResult } from "./KnowledgeSearchResult";
 export type { KnowledgeSourceView } from "./KnowledgeSourceView";
 export type { LogLevel } from "./LogLevel";
 export type { MessageId } from "./MessageId";
+export type { MetricsSummary } from "./MetricsSummary";
 export type { OutboundId } from "./OutboundId";
 export type { OutboundState } from "./OutboundState";
 export type { PlatformCatalogEntry } from "./PlatformCatalogEntry";

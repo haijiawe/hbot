@@ -47,6 +47,7 @@ import type {
   InspectionSnapshot as InspectionSnapshotDto,
   InspectionAlertAction as InspectionAlertActionDto,
   JobView as JobViewDto,
+  MetricsSummary as MetricsSummaryDto,
   ProjectOpenResult as ProjectOpenResultDto,
   ProjectSummary as ProjectSummaryDto,
   ReleaseView as ReleaseViewDto,
@@ -181,6 +182,13 @@ export type HostSettingsView = HostSettingsViewDto
  * 读回的 `HostSettingsView` 只给存在性与来源。密钥值不写日志、不进错误。
  */
 export type HostSettingsPatch = HostSettingsPatchDto
+
+/**
+ * 本地最小指标集（`metrics_summary` 的 `data`；生成物，勿手改）。
+ *
+ * 只含计数、毫秒与 token：不含 prompt/回复正文，也不上传。
+ */
+export type MetricsSummary = MetricsSummaryDto
 
 /**
  * 巡检快照（`inspection_snapshot` 的 `data`；生成物，勿手改）。
@@ -487,6 +495,11 @@ export interface CommandInputs {
    */
   settings_get: Record<never, never>
   /**
+   * 读本地最小指标集（wire `metrics_summary`），固定 30 天窗口。
+   * 只读本地表，不联网、不上传；设置页用它做展示与 CSV 导出。
+   */
+  metrics_summary: Record<never, never>
+  /**
    * 写宿主模型/沙箱设置。只改给出的字段；校验失败 `-32002`，不会就近取合法值。
    *
    * `settings.apiKey` 是只写字段：新值会写入 `agent.json`，空串删除文件里的值；
@@ -744,6 +757,8 @@ export interface CommandOutputs {
   deviceSettingsSet: DeviceSettingsDto
   /** 宿主模型/沙箱设置的安全投影（密钥只给存在性）。 */
   settings_get: HostSettingsViewDto
+  /** 本地最小指标集；`windowDays` 恒为 30。 */
+  metrics_summary: MetricsSummaryDto
   /** 写入后的设置视图；有环境变量覆盖时以 `envOverrides` 为准。 */
   settings_set: HostSettingsViewDto
   /**

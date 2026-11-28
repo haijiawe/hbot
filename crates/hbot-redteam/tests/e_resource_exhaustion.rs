@@ -516,11 +516,17 @@ async fn e08_同会话里一次handler崩溃不得让该会话永久失效() {
         seen.load(Ordering::Acquire) >= 1,
         "handler 没有被调用，夹具没生效"
     );
-    // 给 catch_unwind 的收尾（`InFlightSlot::Drop` 归还名额）留一点时间。
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
-    // 第二次入队：这一条应当被正常处理（handler 只 panic 一次）。
-    let second = queues.try_enqueue(msg_ctx(bot, conversation, "ok-2"));
+    // 第二次入队：这一条应当被正常处理（handler 只 panic 一次）。不盲等 100ms，
+    // 直接轮询 `try_enqueue`，直到 catch_unwind 的 `InFlightSlot::Drop` 归还名额；
+    // 超时仍失败才说明会话级永久 DoS。
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let second = loop {
+        let attempt = queues.try_enqueue(msg_ctx(bot, conversation, "ok-2"));
+        if attempt.is_ok() || Instant::now() >= deadline {
+            break attempt;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
     assert!(
         second.is_ok(),
         "第一条消息 panic 之后，同一会话就再也收不到消息了（拿到 {second:?}）——\

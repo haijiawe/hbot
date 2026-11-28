@@ -127,6 +127,13 @@ jobs:
       # 故意改脏一个生成文件验证过：这一步会红（scripts/check.sh 也跑同一条）。
       - name: generated contracts
         run: cargo run -q -p xtask -- gen --check
+      # F-04：扫当前工作树（含未提交改动），不扫历史；测试/文档的假值在
+      # `.gitleaks.toml` 里按路径与固定前缀放行，真 key 仍会红。
+      - name: secret scan
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz \
+            | tar -xz gitleaks
+          ./gitleaks dir . --no-banner --redact
       # 依赖公告 / 许可 / 来源：本地 `cargo deny check`（deny.toml）；CI 用官方 action。
       - name: supply chain
         uses: EmbarkStudios/cargo-deny-action@v2
@@ -336,29 +343,40 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # ── Ubuntu：只验前端能构建、配置能被 Tauri 解析 ──────────────────────
-  # 刻意**不**跑 `cargo tauri build --bundles deb,appimage`：
-  #   deb/appimage 需要 libwebkit2gtk-4.1-dev / libgtk-3-dev / libayatana-appindicator3-dev
-  #   等系统依赖（apt 装 2–3 分钟），而这两条产物在 Linux 宿主上从未实测过 ——
-  #   与其在 CI 里塞一条没验证过的打包路径，不如先把它留在 S5 §9「未验证」清单里。
-  # 但 sidecar 仍要构建：config gate 会按当前平台检查 `binaries/hbot-*`，
-  # 干净检出里没有它；这一步只编译 hbot-cli，不触发 Tauri bundler。
+  # ── Ubuntu：真出 deb + AppImage，并检查包内 sidecar ───────────────────
+  # 2026-11-29 在 Ubuntu 22.04 云主机上实测通过（deb + AppImage，见
+  # audit/evidence/G-01-linux-bundle.md）。CI 用 ubuntu-latest（24.04），
+  # 依赖包名一致；AppImage 的 linuxdeploy 在无 FUSE 的 runner 上靠
+  # APPIMAGE_EXTRACT_AND_RUN=1 解包运行。
   bundle-linux:
-    name: bundle (ubuntu, frontend + config only)
+    name: bundle (ubuntu, deb + appimage)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
+    env:
+      # release 链接 120+ crate 的 runner 磁盘只有 ~14 GB；关掉 release 调试信息。
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      APPIMAGE_EXTRACT_AND_RUN: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
-          key: bundle-linux-sidecar
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
+          key: bundle-linux
+      - name: install linux bundle deps
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libsoup-3.0-dev libxdo-dev libssl-dev patchelf
       - uses: pnpm/action-setup@v4
         with:
           version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
       - name: web dist
         working-directory: apps/web
         shell: bash
@@ -371,3 +389,50 @@ jobs:
       - name: tauri config gate
         shell: bash
         run: node scripts/check-tauri-conf.mjs
+      - name: cache tauri-cli
+        id: tauri-cli-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-tauri*
+          key: ${{ runner.os }}-${{ env.TAURI_CLI_SPEC }}
+      - name: install tauri-cli (cache miss only)
+        shell: bash
+        run: |
+          if cargo tauri --version >/dev/null 2>&1; then
+            echo "tauri-cli 来自缓存: $(cargo tauri --version)"
+          else
+            cargo install tauri-cli --version "^2" --locked
+          fi
+      - name: bundle (deb, appimage)
+        shell: bash
+        run: cargo tauri build --bundles deb,appimage --ci
+      - name: package smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          deb=$(find target/release/bundle/deb -name '*.deb' -print -quit)
+          appimage=$(find target/release/bundle/appimage -name '*.AppImage' -print -quit)
+          test -n "$deb" && test -n "$appimage"
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/hbot-deb"
+          test -x "$RUNNER_TEMP/hbot-deb/usr/bin/hbot"
+          find "$RUNNER_TEMP/hbot-deb/usr" -type f -name 'hbot*' -printf '%p %s\n'
+          # AppImage 至少要是可执行 ELF，不在这里启动 GUI（runner 无显示）。
+          test -x "$appimage"
+          head -c 4 "$appimage" | grep -q ELF
+      - name: 体积与哈希（写进 job summary）
+        shell: bash
+        run: |
+          for f in target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage; do
+            printf '%s  %s bytes  (%s MiB)  sha256=%s\n' \
+              "$(basename "$f")" "$(stat -c%s "$f")" \
+              "$(echo "scale=2; $(stat -c%s "$f")/1048576" | bc)" \
+              "$(sha256sum "$f" | cut -d' ' -f1)"
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hbot-linux-x64
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 7

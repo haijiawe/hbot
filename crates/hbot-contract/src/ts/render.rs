@@ -24,7 +24,7 @@ use crate::dto::{
     EvaluationReport, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport,
     HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
     InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, KnowledgeHit,
-    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, PlatformCatalogEntry,
+    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, MetricsSummary, PlatformCatalogEntry,
     PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult,
     ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
     RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,
@@ -164,6 +164,8 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
     // 宿主模型/沙箱设置（`settings_get` / `settings_set` 的载荷）。
     // `HostSettingsView` 是安全投影（密钥只给存在性与来源），`HostSettingsPatch` 是写入口。
     export!(HostSettingsView, HostSettingsPatch, ApiKeyStorage);
+    // 本地最小指标集（`metrics_summary` 的载荷）。
+    export!(MetricsSummary);
     // 回放报告（`replay_run` 的载荷）：UI 按 entries 渲染逐条对照。
     export!(ReplayReport, ReplayEntry, ReplayReplyChange);
     // 夹具（replay_save_fixture / fixture_run 的载荷）：导出与重跑，不查库。

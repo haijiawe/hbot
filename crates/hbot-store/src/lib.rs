@@ -86,8 +86,11 @@ pub use ids::{BotId, ConversationId, InboundId, JobId, OutboundId, ProjectId, Wa
 pub use models::{
     BOT_STATUS_DEGRADED, BOT_STATUS_ERROR, BOT_STATUS_RUNNING, BOT_STATUS_STOPPED, BOT_STATUSES,
     Bot, BotStatusRow, Conversation, DeviceAuditRow, DeviceSessionRow, HistoryRow,
-    InboundReplayRow, InboundRow, InspectionAlertState, JobRow, KvRow, LogRow, NewAgentLog,
-    NewDeviceAudit, NewDeviceSession, NewInbound, NewJob, NewKvEntry, NewLog, NewOutbound, NewWait,
+    InboundReplayRow, InboundRow, InspectionAlertState, JobRow, KvRow, LogRow,
+    METRIC_AGENT_REPAIR_ATTEMPT, METRIC_AGENT_REPAIR_SUCCESS, METRIC_AI_CALLS,
+    METRIC_AI_COMPLETION_TOKENS, METRIC_AI_PROMPT_TOKENS, METRIC_FIRST_MESSAGE_LATENCY_MS,
+    METRIC_SESSION_CRASH, MetricsAggregate, NewAgentLog, NewDeviceAudit, NewDeviceSession,
+    NewInbound, NewJob, NewKvEntry, NewLog, NewMetric, NewOutbound, NewWait,
     OUTBOUND_KIND_ATTACHMENT, OUTBOUND_KIND_TEXT, OUTBOUND_STATE_FAILED, OUTBOUND_STATE_PENDING,
     OUTBOUND_STATE_SENT, OutboundRow, OutboundTarget, Project, WaitRow, is_valid_bot_status,
 };

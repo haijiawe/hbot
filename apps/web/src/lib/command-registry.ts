@@ -83,7 +83,7 @@ export interface CommandSpec<K extends CommandType> {
 }
 
 /**
- * 72 条 UI 命令的 wire 表。
+ * 73 条 UI 命令的 wire 表。
  *
  * 顺序按 `CommandInputs` 的命令表来，便于对照；新增命令时先在这里登记，
  * 类型检查会指出 `ipc-tauri.ts` / `ipc-mock.ts` 还缺哪一边。
@@ -142,6 +142,7 @@ export const COMMAND_SPECS = {
     nullable: ['silenceMinutes'],
   },
   settings_get: { wire: 'settings_get', mode: 'data' },
+  metrics_summary: { wire: 'metrics_summary', mode: 'data' },
   settings_set: { wire: 'settings_set', mode: 'data' },
   'logs.tail': { wire: 'logs_tail', mode: 'data' },
   'agent.send': { wire: 'agent_send', mode: 'custom' },
