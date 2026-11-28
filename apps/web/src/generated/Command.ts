@@ -400,6 +400,14 @@ botId: BotId,
 /**
  * 最多返回多少条。
  */
+limit: number, } | { "type": "bot_tickets", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 最多返回多少条。
+ */
 limit: number, } | { "type": "device_status", 
 /**
  * Bot ID。

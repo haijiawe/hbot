@@ -147,6 +147,7 @@ impl Dispatcher {
             | Command::BotConversations { .. }
             | Command::BotJobs { .. }
             | Command::BotWaits { .. }
+            | Command::BotTickets { .. }
             | Command::LogsTail { .. } => crate::app::handlers::bots::handle(state, command).await,
             Command::InspectionSnapshot | Command::InspectionAlertSet { .. } => {
                 crate::app::handlers::inspection::handle(state, command).await

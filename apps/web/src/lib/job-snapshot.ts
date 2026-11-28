@@ -15,13 +15,15 @@
  */
 
 import { useCallback, useSyncExternalStore } from 'react'
-import type { JobView, WaitView } from '../generated'
+import type { JobView, TicketView, WaitView } from '../generated'
 import { errorMessage } from './format'
 import { dispatch } from './ipc'
 
 /** 一次取多少作业/等待：首页只要 4 个数字，看板另有自己的分页查询。 */
 const JOB_LIMIT = 60
 const WAIT_LIMIT = 64
+/** 工单与作业同一拍读取；客服面板只显示最近若干条。 */
+const TICKET_LIMIT = 60
 /** 重读间隔：跟得上人的节奏，又不至于把 `bot_jobs` 打成热路径。 */
 const POLL_MS = 5_000
 
@@ -30,6 +32,8 @@ export interface JobSnapshot {
   botId: string
   jobs: JobView[]
   waits: WaitView[]
+  /** 客服工单（`bot_kv` 的 `ticket:` 前缀，新的在前）。 */
+  tickets: TicketView[]
   /** 上一次读取失败的原因（保留上一批数字，只在旁边挂一行）。 */
   error: string | null
   /** 是否已经成功读到过这一台 bot 的快照。 */
@@ -37,7 +41,7 @@ export interface JobSnapshot {
 }
 
 function emptySnapshot(botId: string): JobSnapshot {
-  return { botId, jobs: [], waits: [], error: null, loaded: false }
+  return { botId, jobs: [], waits: [], tickets: [], error: null, loaded: false }
 }
 
 let current: JobSnapshot = emptySnapshot('')
@@ -62,13 +66,14 @@ async function reload(): Promise<void> {
   }
   inFlight = true
   try {
-    const [jobs, waits] = await Promise.all([
+    const [jobs, waits, tickets] = await Promise.all([
       dispatch({ type: 'bot_jobs', botId, limit: JOB_LIMIT }),
       dispatch({ type: 'bot_waits', botId, limit: WAIT_LIMIT }),
+      dispatch({ type: 'bot_tickets', botId, limit: TICKET_LIMIT }),
     ])
     // 读盘期间换了 bot：这批数字属于上一台，落地就会把别人的摆到这一台下面。
     if (subscribedBotId !== botId) return
-    current = { botId, jobs, waits, error: null, loaded: true }
+    current = { botId, jobs, waits, tickets, error: null, loaded: true }
     emit()
   } catch (cause) {
     if (subscribedBotId !== botId) return

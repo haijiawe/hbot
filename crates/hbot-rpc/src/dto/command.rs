@@ -596,6 +596,18 @@ pub enum Command {
         limit: usize,
     },
 
+    /// 列某个 bot 的客服工单（`bot_kv` 里 `ticket:` 前缀的只读快照），**新的在前**。
+    ///
+    /// `data` 是 [`TicketView`](super::TicketView) 的数组。工单由 chat 模板写入，
+    /// 不是核心表；核心只按约定前缀读取，不校验业务状态、不改单。`limit` 超上限按
+    /// 上限算，空数组是合法结果。
+    BotTickets {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 最多返回多少条。
+        limit: usize,
+    },
+
     /// 查某个 bot 的设备会话状态。
     ///
     /// `data` 是 [`DeviceStatus`](super::DeviceStatus)；从没有过会话时 `state` 为
@@ -847,6 +859,7 @@ impl Command {
             Self::BotConversations { .. } => "bot_conversations",
             Self::BotJobs { .. } => "bot_jobs",
             Self::BotWaits { .. } => "bot_waits",
+            Self::BotTickets { .. } => "bot_tickets",
             Self::SettingsGet => "settings_get",
             Self::SettingsSet { .. } => "settings_set",
             Self::DeviceStatus { .. } => "device_status",

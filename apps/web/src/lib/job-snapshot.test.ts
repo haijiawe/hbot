@@ -32,6 +32,9 @@ beforeEach(() => {
     if (command.type === 'bot_waits') {
       return Promise.resolve([{ id: 'wait-1', state: 'pending' }])
     }
+    if (command.type === 'bot_tickets') {
+      return Promise.resolve([{ id: 'T1', status: 'open' }])
+    }
     return Promise.resolve(null)
   })
   resetJobSnapshotForTests()
@@ -44,20 +47,22 @@ afterEach(() => {
 })
 
 describe('jobSnapshot', () => {
-  it('两个订阅者共用一拍：一次只发两条命令，不是四条', async () => {
+  it('两个订阅者共用一拍：一次只发三条命令，不是六条', async () => {
     const a = subscribeJobSnapshot('bot-1', () => {})
     const b = subscribeJobSnapshot('bot-1', () => {})
     await flush()
 
-    expect(dispatchMock).toHaveBeenCalledTimes(2)
+    expect(dispatchMock).toHaveBeenCalledTimes(3)
     expect(dispatchMock).toHaveBeenNthCalledWith(1, expect.objectContaining({ type: 'bot_jobs' }))
     expect(dispatchMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ type: 'bot_waits' }))
+    expect(dispatchMock).toHaveBeenNthCalledWith(3, expect.objectContaining({ type: 'bot_tickets' }))
     expect(getJobSnapshot().loaded).toBe(true)
     expect(getJobSnapshot().jobs).toHaveLength(1)
+    expect(getJobSnapshot().tickets).toHaveLength(1)
 
-    // 下一拍也只发一轮（两个订阅者各挂一条定时器的旧写法这里会是四条）。
+    // 下一拍也只发一轮（两个订阅者各挂一条定时器的旧写法这里会是六条）。
     await vi.advanceTimersByTimeAsync(5_000)
-    expect(dispatchMock).toHaveBeenCalledTimes(4)
+    expect(dispatchMock).toHaveBeenCalledTimes(6)
 
     a()
     b()
@@ -66,11 +71,11 @@ describe('jobSnapshot', () => {
   it('invalidate 立刻重读，不等下一拍', async () => {
     const off = subscribeJobSnapshot('bot-1', () => {})
     await flush()
-    expect(dispatchMock).toHaveBeenCalledTimes(2)
+    expect(dispatchMock).toHaveBeenCalledTimes(3)
 
     invalidateJobSnapshot()
     await flush()
-    expect(dispatchMock).toHaveBeenCalledTimes(4)
+    expect(dispatchMock).toHaveBeenCalledTimes(6)
 
     off()
   })
@@ -78,16 +83,16 @@ describe('jobSnapshot', () => {
   it('最后一个订阅者退订后停表：再推进时钟也不发请求', async () => {
     const off = subscribeJobSnapshot('bot-1', () => {})
     await flush()
-    expect(dispatchMock).toHaveBeenCalledTimes(2)
+    expect(dispatchMock).toHaveBeenCalledTimes(3)
 
     off()
     await vi.advanceTimersByTimeAsync(30_000)
-    expect(dispatchMock).toHaveBeenCalledTimes(2)
+    expect(dispatchMock).toHaveBeenCalledTimes(3)
 
     // 没有订阅者时 invalidate 也不该发请求（没人要看）。
     invalidateJobSnapshot()
     await flush()
-    expect(dispatchMock).toHaveBeenCalledTimes(2)
+    expect(dispatchMock).toHaveBeenCalledTimes(3)
   })
 
   it('读取失败保留上一批数字，只挂一行错', async () => {

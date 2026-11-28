@@ -95,6 +95,7 @@ export type { StudioManifestView } from "./StudioManifestView";
 export type { StudioProjectBotView } from "./StudioProjectBotView";
 export type { StudioProjectView } from "./StudioProjectView";
 export type { StudioSurfaceView } from "./StudioSurfaceView";
+export type { TicketView } from "./TicketView";
 export type { Timestamp } from "./Timestamp";
 export type { ToolCall } from "./ToolCall";
 export type { ToolCallStatus } from "./ToolCallStatus";

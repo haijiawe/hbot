@@ -992,6 +992,11 @@ fn template_manifest_skeleton(name: &str, template: &str) -> Result<String, Code
             capabilities.state.history = true;
             capabilities.state.kv = true;
             capabilities.ai = true;
+            // 管理员会话由项目清单钉死；模板留占位符，真实项目必须替换。
+            capabilities.notify = Some(hbot_core::NotifyTarget {
+                conversation: "REPLACE_WITH_ADMIN_CONVERSATION_ID".to_owned(),
+                kind: hbot_core::ConversationKind::Group,
+            });
         }
         "agent" => capabilities.ai = true,
         "workflow" | "game" | "community" | "embedded" | "stream" => {
@@ -1051,8 +1056,10 @@ fn template_agents_skeleton(template: &str) -> String {
             "\n## chat 模板额外说明\n\n\
              - `src/kb.ts` 是 20 条示例 FAQ；真实项目请替换成自己的知识库。\n\
              - 发 `/转人工` 或命中投诉/账号安全/验证码等关键词时，会写一条 KV 工单并进入人工状态。\n\
+             - `hbot.json` 的 `capabilities.notify.conversation` 默认是占位符，必须换成管理员群/会话 ID；\n\
+               未替换时通知会失败，但工单仍会落库。\n\
              - 工单键是 `ticket:<conversationId>`，人工状态键是 `handoff:<conversationId>`；\n\
-               人工后台/宿主需要读取这两个键才能接管；发 `/结束人工` 可恢复自动回复。\n",
+               发 `/结束人工` 会把工单标成 `closed` 并清掉人工状态，工单本身保留 7 天供工坊查看。\n",
         );
     }
     text
@@ -1086,9 +1093,16 @@ export default defineBot({
     const ticketKey = 'ticket:' + ctx.conversationId;
 
     if (text === '/结束人工') {
+      const existingTicket = (await ctx.kv.get(ticketKey)) as Record<string, unknown> | null;
+      if (existingTicket?.status === 'open') {
+        await ctx.kv.set(
+          ticketKey,
+          { ...existingTicket, status: 'closed', closedAt: Date.now() },
+          { ttlMs: 7 * 24 * 60 * 60 * 1000 },
+        );
+      }
       await ctx.kv.delete(handoffKey);
-      await ctx.kv.delete(ticketKey);
-      reply('已结束人工模式，恢复自动回复。');
+      reply('已结束人工模式，工单已标记为结束；恢复自动回复。');
       return;
     }
 
@@ -1116,6 +1130,15 @@ export default defineBot({
       };
       await ctx.kv.set(ticketKey, ticket, { ttlMs: 7 * 24 * 60 * 60 * 1000 });
       await ctx.kv.set(handoffKey, { ticketId, at: Date.now() }, { ttlMs: 7 * 24 * 60 * 60 * 1000 });
+      try {
+        await ctx.notify(
+          '新工单 ' + ticketId + '（' + reason + '）\n' +
+          '用户：' + ctx.senderId + '\n' +
+          '内容：' + text.slice(0, 200),
+        );
+      } catch (error) {
+        ctx.log('人工通知失败：' + (error as Error).message);
+      }
       reply('已记录工单 ' + ticketId + '，等待人工接入。人工接入前，你可以发 /结束人工 取消。');
     };
 
@@ -2007,7 +2030,14 @@ mod tests {
         let main = fs::read_to_string(scratch.0.join(ENTRY_MODULE)).expect("读 src/main.ts");
         assert!(main.contains("findFaq"), "chat 模板应接入本地 FAQ");
         assert!(main.contains("requestHuman"), "chat 模板应带转人工路径");
+        assert!(main.contains("ctx.notify"), "转人工应通知管理员");
         assert!(main.contains("handoff:"), "chat 模板应持久化人工状态");
+
+        let manifest = fs::read_to_string(scratch.0.join(MANIFEST_FILE)).expect("读 hbot.json");
+        assert!(
+            manifest.contains("REPLACE_WITH_ADMIN_CONVERSATION_ID"),
+            "chat 模板应把管理员通知目标留成显式占位符"
+        );
 
         let kb = fs::read_to_string(scratch.0.join(CHAT_KB_FILE)).expect("读 src/kb.ts");
         assert_eq!(

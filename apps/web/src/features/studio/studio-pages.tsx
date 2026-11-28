@@ -49,6 +49,7 @@ import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { CapabilitiesView } from '../workbench/capabilities-view'
 import { JobsBoardView } from '../workbench/jobs-board-view'
+import { TicketsBoard } from '../workbench/tickets-board'
 import { RunLog } from '../run/run-log'
 import { ReplayPanel } from '../replay/replay-panel'
 import { STUDIO_ROLES, STUDIO_TEMPLATES } from './studio-catalog'
@@ -574,6 +575,7 @@ function WorkbenchSurface({
   const files = useWorkspaceStore((state) => state.files)
   const bots = useRunStore((state) => state.bots)
   const runtimes = useRunStore((state) => state.runtimes)
+  const selectedBotId = useRunStore((state) => state.botId)
   const health = useBotHealth()
   const [ledger, setLedger] = useState<AgentRunLedger | null>(null)
   const [ledgerError, setLedgerError] = useState<string | null>(null)
@@ -608,6 +610,9 @@ function WorkbenchSurface({
         .map((summary) => ({ summary, runtime: runtimes[summary.botId] ?? null })),
     ]
   }, [bots, runtimes, snapshotBots])
+  const ticketBot = roster.find((row) => row.summary.botId === selectedBotId) ?? roster[0]
+  const ticketBotId = ticketBot?.summary.botId ?? ''
+  const ticketBotName = ticketBot?.summary.name ?? '未选择 Bot'
 
   return (
     <div className="bd-workbench">
@@ -714,6 +719,8 @@ function WorkbenchSurface({
           </ul>
         )}
       </section>
+
+      <TicketsBoard botId={ticketBotId} botName={ticketBotName} />
 
       <section className="bd-card">
         <header className="bd-card__head">

@@ -42,6 +42,7 @@ import type {
   RunLog,
   SavedFixture,
   StudioProjectView,
+  TicketView,
   WaitView,
 } from '../generated'
 import type {
@@ -978,6 +979,28 @@ const MOCK_WAITS: WaitView[] = [
   },
 ]
 
+/** 客服工单面板的演示数据（`bot_tickets` 的数据源，来自 chat 模板的 KV 约定）。 */
+const MOCK_TICKETS: TicketView[] = [
+  {
+    id: 'TDEMO001',
+    conversationId: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
+    senderId: '10001',
+    text: '我要投诉，东西一直没发货',
+    reason: '命中高风险关键词',
+    status: 'open',
+    createdAt: mockViewStart - 12_000,
+  },
+  {
+    id: 'TDEMO002',
+    conversationId: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2',
+    senderId: '10002',
+    text: '账号被盗了，密码要改吗',
+    reason: '命中高风险关键词',
+    status: 'closed',
+    createdAt: mockViewStart - 600_000,
+  },
+]
+
 /**
  * 把注入的文本变成 bot 的回复行：**每行一条**，前缀 `[reply] `。
  *
@@ -1522,6 +1545,10 @@ export async function mockDispatch(command: Command): Promise<CommandOutputs[Com
     case 'bot_waits':
       if (command.botId !== BOT_ID) throw new Error(`bot_waits: 未知 bot（${command.botId}）`)
       return command.limit > 0 ? MOCK_WAITS.slice(0, command.limit) : MOCK_WAITS
+
+    case 'bot_tickets':
+      if (command.botId !== BOT_ID) throw new Error(`bot_tickets: 未知 bot（${command.botId}）`)
+      return command.limit > 0 ? MOCK_TICKETS.slice(0, command.limit) : MOCK_TICKETS
 
     // 巡检快照：与真机同口径的只读聚合，数据来自同一个 mockStatus / mockRunLogs。
     case 'inspection_snapshot':

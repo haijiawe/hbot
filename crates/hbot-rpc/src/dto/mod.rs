@@ -102,6 +102,7 @@
 //! | `DeviceRequest` | `null`（**不是授权**：只是把请求抛给用户，结果经 `device.status`） |
 //! | `BotJobs` | `Vec<`[`JobView`]`>`（**新的在前**，最多 `limit` 条；终态行也回，UI 自己决定显不显示） |
 //! | `BotWaits` | `Vec<`[`WaitView`]`>`（同上；`pending` 与终态的行都在，`state` 是开放字符串） |
+//! | `BotTickets` | `Vec<`[`TicketView`]`>`（`bot_kv` 里 `ticket:` 前缀的只读快照；空数组合法） |
 //! | `SettingsGet` / `SettingsSet` | [`HostSettingsView`]（`agent.json` 的安全投影；`apiKey` 只给存在性） |
 //! | `LogsTail` | `Vec<`[`RunLog`]`>` |
 //!
@@ -127,6 +128,6 @@ pub use common::{
     PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult,
     ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
     RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,
-    StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
+    StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView, WaitView,
 };
 pub use event::{AgentTurnState, Event};

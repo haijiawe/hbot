@@ -103,6 +103,41 @@ impl Harness {
             .await
     }
 
+    async fn tickets(&self, bot: BotId, limit: usize) -> Response {
+        self.dispatcher
+            .dispatch(Command::BotTickets { bot_id: bot, limit })
+            .await
+    }
+
+    /// 写一条 chat 模板约定的 `ticket:<conversationId>`，不经过运行时。
+    fn put_ticket(
+        &self,
+        conversation: &str,
+        id: &str,
+        text: &str,
+        created_at: i64,
+        expires_at: Option<i64>,
+    ) {
+        let value = json!({
+            "id": id,
+            "conversationId": conversation,
+            "senderId": "u1",
+            "text": text,
+            "reason": "命中高风险关键词",
+            "status": "open",
+            "createdAt": created_at,
+        });
+        self.store()
+            .set_kv(
+                &self.bot,
+                &format!("ticket:{conversation}"),
+                &value.to_string(),
+                expires_at,
+                created_at,
+            )
+            .expect("写工单");
+    }
+
     /// 插一行项目 + 一行 bot（不启动 runtime：这两条命令只读库）。
     fn seed_conversation(&self, seed: u128, external_id: &str, created_at: i64) -> ConversationId {
         let conversation = Conversation {
@@ -281,6 +316,50 @@ async fn bot_waits_shows_terminal_rows_with_the_reminder_fields() {
 }
 
 #[tokio::test]
+async fn bot_tickets_reads_the_kv_prefix_newest_first_and_caps_the_limit() {
+    let harness = Harness::new("tickets");
+    harness.put_ticket("local:a", "TOLD", "我要退款", 1_000, None);
+    harness.put_ticket("local:b", "TNEW", "账号被盗", 2_000, None);
+    // 非 ticket: 前缀的键不能被当成工单；坏 JSON 也不能让整块面板变红。
+    harness
+        .store()
+        .set_kv(&harness.bot, "other:key", r#"{"id":"X"}"#, None, 3_000)
+        .expect("写无关 KV");
+    harness
+        .store()
+        .set_kv(&harness.bot, "ticket:local:c", "{not-json", None, 3_000)
+        .expect("写坏工单");
+
+    let data = data_of(harness.tickets(harness.bot, 10).await);
+    let list = rows(&data);
+    assert_eq!(list.len(), 2, "只读 ticket: 前缀，坏 JSON 跳过");
+    assert_eq!(list[0]["id"], json!("TNEW"), "新的在前");
+    assert_eq!(
+        list[0]["conversationId"],
+        json!("local:b"),
+        "字段是 camelCase"
+    );
+    assert_eq!(list[0]["senderId"], json!("u1"));
+    assert_eq!(list[0]["status"], json!("open"));
+    assert_eq!(list[0]["createdAt"], json!(2_000));
+    assert_eq!(list[1]["id"], json!("TOLD"));
+
+    let capped = data_of(harness.tickets(harness.bot, 1).await);
+    assert_eq!(rows(&capped).len(), 1);
+    assert_eq!(rows(&capped)[0]["id"], json!("TNEW"));
+}
+
+#[tokio::test]
+async fn expired_tickets_are_not_in_the_panel() {
+    let harness = Harness::new("tickets-expired");
+    harness.put_ticket("local:a", "TOLD", "已过期", 1_000, Some(10_000));
+
+    // 模板的 TTL 是 7 天；到点后 KV 查询应把它过滤掉，面板不能显示已失效的工单。
+    let data = data_of(harness.tickets(harness.bot, 10).await);
+    assert_eq!(rows(&data), &Vec::<Value>::new(), "过期工单不出现");
+}
+
+#[tokio::test]
 async fn an_unknown_bot_is_not_found_rather_than_an_empty_list() {
     let harness = Harness::new("unknown");
     let unknown = BotId::from_uuid(uuid::Uuid::parse_str(UNKNOWN_UUID).expect("uuid"));
@@ -288,6 +367,7 @@ async fn an_unknown_bot_is_not_found_rather_than_an_empty_list() {
     for (label, response) in [
         ("bot_jobs", harness.jobs(unknown, 10).await),
         ("bot_waits", harness.waits(unknown, 10).await),
+        ("bot_tickets", harness.tickets(unknown, 10).await),
     ] {
         match response {
             Response::Ok { data } => panic!("{label} 对不存在的 bot 必须失败，实际：{data:?}"),
@@ -311,4 +391,6 @@ async fn an_empty_history_is_a_strict_empty_array() {
     assert_eq!(jobs, json!([]), "没有作业时必须是 []，不是 null");
     let waits = data_of(harness.waits(harness.bot, 10).await);
     assert_eq!(waits, json!([]));
+    let tickets = data_of(harness.tickets(harness.bot, 10).await);
+    assert_eq!(tickets, json!([]), "没有工单时必须是 []，不是 null");
 }

@@ -14,7 +14,8 @@ use crate::app::handlers::failed;
 use crate::app::runtime::onebot::PLATFORM;
 use crate::app::store_failed;
 use crate::dto::{
-    BotRuntimeView, BotSummary, ConversationSummary, JobView, LogLevel, Response, WaitView,
+    BotRuntimeView, BotSummary, ConversationSummary, JobView, LogLevel, Response, TicketView,
+    WaitView,
 };
 
 use super::{MAX_VIEW_LIMIT, project_name};
@@ -392,6 +393,78 @@ pub async fn bot_waits(state: &AppState, bot_id: BotId, limit: usize) -> Respons
         Ok(value) => Response::with_data(value),
         Err(error) => failed(HbotError::internal(format!(
             "bot_waits 序列化失败：{error}"
+        ))),
+    }
+}
+
+/// `bot_kv` 里 `ticket:` 前缀的一条 JSON；只用于把模板的数据转成 [`TicketView`]。
+///
+/// 解析失败的行直接跳过：面板不该因为一条旧格式数据整块变红；跳过也不改库。
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TicketRecord {
+    id: String,
+    conversation_id: Option<String>,
+    sender_id: Option<String>,
+    text: String,
+    reason: String,
+    status: String,
+    created_at: Option<i64>,
+}
+
+/// 列一个 bot 的客服工单（`bot_kv` 的 `ticket:` 前缀，**新的在前**）。
+///
+/// 只读快照：不关闭工单、不改人工状态。工单不是核心表，模板换实现后这里仍
+/// 按前缀读；因此 `limit` 截断、坏 JSON 跳过，剩余不足 `limit` 不视为错误。
+pub async fn bot_tickets(state: &AppState, bot_id: BotId, limit: usize) -> Response {
+    let limit = limit.min(MAX_VIEW_LIMIT);
+    let store = Arc::clone(state.store());
+    let now = state.clock().now().unix_millis();
+    let views = match state
+        .blocking(move || {
+            if store.get_bot(&bot_id).map_err(store_failed)?.is_none() {
+                return Err(HbotError::not_found("bot", bot_id.to_string()));
+            }
+            let keys = store
+                .list_kv(&bot_id, Some("ticket:"), u32::MAX, now)
+                .map_err(store_failed)?;
+            let mut out = Vec::new();
+            for key in keys {
+                let Some(text) = store.get_kv(&bot_id, &key, now).map_err(store_failed)? else {
+                    continue;
+                };
+                let Ok(record) = serde_json::from_str::<TicketRecord>(&text) else {
+                    continue;
+                };
+                if record.id.trim().is_empty() {
+                    continue;
+                }
+                out.push(TicketView {
+                    id: record.id,
+                    conversation_id: record.conversation_id,
+                    sender_id: record.sender_id,
+                    text: record.text,
+                    reason: record.reason,
+                    status: record.status,
+                    created_at: record.created_at,
+                });
+            }
+            out.sort_by_key(|ticket| std::cmp::Reverse(ticket.created_at));
+            // `list_kv` 的 limit 是按 key 截断，不能保证留下最新工单；所以先读全量
+            // 再按 createdAt 排序，最后才按面板上限截断。
+            out.truncate(limit);
+            Ok(out)
+        })
+        .await
+    {
+        Ok(views) => views,
+        Err(error) => return failed(error),
+    };
+
+    match serde_json::to_value(views) {
+        Ok(value) => Response::with_data(value),
+        Err(error) => failed(HbotError::internal(format!(
+            "bot_tickets 序列化失败：{error}"
         ))),
     }
 }

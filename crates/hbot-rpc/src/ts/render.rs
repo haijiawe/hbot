@@ -28,7 +28,7 @@ use crate::dto::{
     PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult,
     ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
     RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,
-    StudioProjectBotView, StudioProjectView, StudioSurfaceView, WaitView,
+    StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -156,6 +156,8 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         // 按原样显示即可，不能 throw（与 DeviceStatus 同一口径）。
         JobView,
         WaitView,
+        // `bot_tickets` 的行：客服工单面板的只读快照；工单来自 KV，不是核心表。
+        TicketView,
     );
     // 宿主级设备设置（`device_settings_get` / `device_settings_set` 的载荷）。
     export!(DeviceSettings);

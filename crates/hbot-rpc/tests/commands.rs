@@ -523,6 +523,10 @@ fn command_fields_never_serialize_as_snake_case() {
             bot_id: bot(),
             limit: 25,
         },
+        Command::BotTickets {
+            bot_id: bot(),
+            limit: 25,
+        },
         Command::AdapterList,
         Command::InspectionSnapshot,
         Command::InspectionAlertSet {
@@ -593,7 +597,7 @@ fn command_fields_never_serialize_as_snake_case() {
             path: ".hbot/fixtures/a.json".to_string(),
         },
     ];
-    assert_eq!(commands.len(), 44, "命令数量变化时同步这张表");
+    assert_eq!(commands.len(), 45, "命令数量变化时同步这张表");
 
     for command in &commands {
         let value = serde_json::to_value(command).expect("ser");

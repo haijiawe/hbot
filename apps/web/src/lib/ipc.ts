@@ -63,6 +63,7 @@ import type {
   AgentRunLedger as AgentRunLedgerDto,
   StudioProjectView as StudioProjectViewDto,
   StudioSurfaceView as StudioSurfaceViewDto,
+  TicketView as TicketViewDto,
   WaitView as WaitViewDto,
 } from '../generated'
 import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tauri'
@@ -240,6 +241,14 @@ export type JobView = JobViewDto
 export type WaitView = WaitViewDto
 
 /**
+ * 一条客服工单的只读快照（`bot_tickets` 的 `data` 元素；生成物，勿手改）。
+ *
+ * 工单来自 chat 模板写入的 `bot_kv`（`ticket:` 前缀），不是核心表；`status`
+ * 是开放字符串，面板遇到不认识的值按原样显示。
+ */
+export type TicketView = TicketViewDto
+
+/**
  * 一条诊断（问题面板的一行）。
  *
  * `path` 为空串表示项目级诊断（没有具体文件），这类条目**不能跳转**；`line` 为 0
@@ -397,6 +406,13 @@ export interface CommandInputs {
    * 列出某个 bot 最近的**会话等待**（wire `bot_waits`）。口径与 `bot_jobs` 完全一致。
    */
   bot_waits: { botId: string; limit: number }
+  /**
+   * 列出某个 bot 的客服工单（wire `bot_tickets`），**新的在前**。
+   *
+   * 只读快照：从 `bot_kv` 的 `ticket:` 前缀读取，不改单、不改人工状态。
+   * `limit` 由核心夹到 200；坏 JSON 会被跳过，空数组是合法结果。
+   */
+  bot_tickets: { botId: string; limit: number }
   /**
    * 读巡检快照（wire `inspection_snapshot`）。
    *
@@ -648,6 +664,8 @@ export interface CommandOutputs {
   bot_jobs: JobViewDto[]
   /** 等待快照（新→旧）；同样空数组合法。 */
   bot_waits: WaitViewDto[]
+  /** 客服工单快照（新→旧）；来自 KV，不是核心表；空数组合法。 */
+  bot_tickets: TicketViewDto[]
   /** 巡检快照（只读聚合）；`bots: []` 是合法结果（项目里还没有 bot）。 */
   inspection_snapshot: InspectionSnapshotDto
   /** 告警处置只回"命令已接受"（`data: null`）；状态看下一次 `inspection_snapshot`。 */

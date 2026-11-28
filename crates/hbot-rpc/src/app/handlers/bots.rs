@@ -51,7 +51,7 @@ use config::{
     bot_create, bot_delete, bot_persona_set, bot_process_mode_set, bot_process_model,
     bot_profile_set, bot_update,
 };
-use runtime::{bot_conversations, bot_jobs, bot_runtime, bot_waits, log_level};
+use runtime::{bot_conversations, bot_jobs, bot_runtime, bot_tickets, bot_waits, log_level};
 use start::start_inner;
 use views::{adapter_list, bot_list, bot_profile};
 
@@ -133,6 +133,7 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
         Command::BotConversations { bot_id } => bot_conversations(state, bot_id).await,
         Command::BotJobs { bot_id, limit } => bot_jobs(state, bot_id, limit).await,
         Command::BotWaits { bot_id, limit } => bot_waits(state, bot_id, limit).await,
+        Command::BotTickets { bot_id, limit } => bot_tickets(state, bot_id, limit).await,
         other => unimplemented(other.kind()),
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! 只替换宿主端口（状态/模型），因为那是调用方不该复现的部分：
 //! ① FAQ 命中时不调模型；② 投诉命中时写 KV 工单并进入人工状态；
-//! ③ 人工状态下普通消息不自动回复；④ `/结束人工` 清掉状态；
+//! ③ 人工状态下普通消息不自动回复；④ `/结束人工` 清掉人工态并把工单标成 closed；
 //! ⑤ 状态清掉后回到模型兜底。
 
 use std::collections::HashMap;
@@ -12,10 +12,12 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use hbot_code::send::{SendFailure, SendQueue};
 use hbot_code::{HttpConfig, Limits, Sandbox, compile_project, scaffold_template};
 use hbot_core::{
-    AiClient, AiError, AiRequest, AiText, AiUsage, BotId, BotState, BotStateError, ConversationId,
-    HistoryEntry, HistoryReader, KvEntry, KvWriteOptions,
+    AiClient, AiError, AiRequest, AiText, AiUsage, AttachmentRequest, BotId, BotState,
+    BotStateError, ConversationId, ConversationKind, HistoryEntry, HistoryReader, KvEntry,
+    KvWriteOptions, NotifyTarget, SendRequest,
 };
 use serde_json::{Value, json};
 
@@ -141,6 +143,25 @@ impl AiClient for FakeAi {
     }
 }
 
+#[derive(Default)]
+struct RecordingQueue {
+    notifications: Mutex<Vec<String>>,
+}
+
+impl SendQueue for RecordingQueue {
+    fn send(&self, request: &SendRequest) -> Result<(), SendFailure> {
+        self.notifications
+            .lock()
+            .expect("notifications")
+            .push(request.text.clone());
+        Ok(())
+    }
+
+    fn send_attachment(&self, _request: &AttachmentRequest) -> Result<(), SendFailure> {
+        Ok(())
+    }
+}
+
 fn dispatch(sandbox: &Sandbox, text: &str) -> Vec<String> {
     let outcome = sandbox
         .dispatch(&json!({
@@ -168,6 +189,17 @@ fn chat_template_faq_handoff_and_fallback_flow() {
     let ai = Arc::new(FakeAi::answering("模型兜底回复"));
     let erased: Arc<dyn AiClient> = ai.clone();
     sandbox.set_ai(erased);
+
+    let queue = Arc::new(RecordingQueue::default());
+    let notifications = Arc::clone(&queue);
+    sandbox.set_egress(
+        false,
+        Some(NotifyTarget {
+            conversation: "admin-group".to_owned(),
+            kind: ConversationKind::Group,
+        }),
+        queue,
+    );
 
     let faq = dispatch(&sandbox, "退款多久到账");
     assert!(
@@ -197,6 +229,13 @@ fn chat_template_faq_handoff_and_fallback_flow() {
             .contains_key(&format!("handoff:{CONVERSATION}")),
         "应写入 handoff 状态"
     );
+    let sent = notifications.notifications.lock().expect("notifications");
+    assert_eq!(sent.len(), 1, "转人工应发一条管理员通知");
+    assert!(
+        sent[0].contains("新工单"),
+        "通知正文应带工单信息，实际：{:?}",
+        sent[0]
+    );
 
     let silent = dispatch(&sandbox, "你好");
     assert!(silent.is_empty(), "人工状态不应自动回复，实际：{silent:?}");
@@ -213,6 +252,18 @@ fn chat_template_faq_handoff_and_fallback_flow() {
             .expect("kv")
             .contains_key(&format!("handoff:{CONVERSATION}")),
         "结束人工应清掉 handoff 状态"
+    );
+    let closed = state
+        .kv
+        .lock()
+        .expect("kv")
+        .get(&format!("ticket:{CONVERSATION}"))
+        .cloned()
+        .expect("结束人工应保留工单供工坊查看");
+    assert_eq!(closed["status"], "closed", "工单应标记为结束：{closed}");
+    assert!(
+        closed["closedAt"].is_number(),
+        "结束工单应记录 closedAt：{closed}"
     );
 
     let fallback = dispatch(&sandbox, "你好");

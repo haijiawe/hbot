@@ -82,6 +82,7 @@ import type {
   PluginCatalogEntryView,
   PluginInvokeResult,
   SavedFixture,
+  TicketView,
   WaitView,
 } from '../generated'
 import type { Command, FileNode, ProjectOpenResult, ReadFileResult, WriteFileResult } from './ipc'
@@ -623,6 +624,13 @@ export async function dispatchViaTauri(command: Command): Promise<unknown> {
     case 'bot_waits':
       return callWire<WaitView[]>('bot_waits', {
         type: 'bot_waits',
+        botId: command.botId,
+        limit: command.limit,
+      })
+    // 客服工单面板：同样只读、空数组合法；数据来自 KV，不是核心表。
+    case 'bot_tickets':
+      return callWire<TicketView[]>('bot_tickets', {
+        type: 'bot_tickets',
         botId: command.botId,
         limit: command.limit,
       })

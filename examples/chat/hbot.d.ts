@@ -70,7 +70,7 @@ declare module 'hbot' {
      * 同一个 bot 的会话被撤销后，**下一次调用立刻**失败（不是下一个 isolate）。
      * 宿主没装配设备后端时抛 `HBOT_DEVICE_UNAVAILABLE`，不会静默返回空数组。
      *
-     * 八个方法**都返回 Promise，失败一律是 rejection**，message 以
+     * 十四个方法**都返回 Promise，失败一律是 rejection**，message 以
      * `HBOT_DEVICE_` 开头。 */
     readonly device: DeviceApi;
 
@@ -425,8 +425,20 @@ declare module 'hbot' {
     windows(): Promise<DeviceWindow[]>;
     /** 在物理像素坐标点一下；坐标可以是负数（多屏主屏左侧）。 */
     click(x: number, y: number, button?: 'left' | 'right' | 'middle'): Promise<void>;
+    /** 把鼠标移到物理像素坐标，不按键。游戏里做视角/移动时用。 */
+    move(x: number, y: number): Promise<void>;
+    /** 按下鼠标键（不抬起）；缺省左键。和 `mouseUp` 配对可以按住拖动/持续射击。 */
+    mouseDown(button?: 'left' | 'right' | 'middle'): Promise<void>;
+    /** 抬起鼠标键；缺省左键。 */
+    mouseUp(button?: 'left' | 'right' | 'middle'): Promise<void>;
+    /** 滚轮：`notches` 是格数，正数向上、负数向下，0 与超过 ±20 都拒绝。 */
+    scroll(notches: number): Promise<void>;
     /** 输入一段文本。 */
     key(text: string): Promise<void>;
+    /** 按下单键（不抬起），例如 `'w'`、`'space'`、`'shift'`；和 `keyUp` 配对可以持续移动。 */
+    keyDown(key: string): Promise<void>;
+    /** 抬起单键。 */
+    keyUp(key: string): Promise<void>;
     /** 按一个组合键，例如 `['ctrl', 'c']`。 */
     keyCombo(keys: string[]): Promise<void>;
     /** 读剪贴板文本。 */
