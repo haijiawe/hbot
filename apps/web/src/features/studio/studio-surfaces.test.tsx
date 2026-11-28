@@ -275,6 +275,37 @@ describe('工坊工作面', () => {
     expect(vi.mocked(setStudioSurface).mock.calls[0]).toEqual(['release', 'studio-1'])
   })
 
+  it('角色卡可以编辑成当前 Bot 的自定义人设', async () => {
+    vi.mocked(getBotProfile).mockClear()
+    vi.mocked(setBotProfile).mockClear()
+    render(<StudioRoleLibrary onBack={() => undefined} />)
+
+    const editButtons = screen.getAllByRole('button', { name: '编辑人设' })
+    const first = editButtons[0]
+    expect(first).toBeTruthy()
+    if (!first) return
+    fireEvent.click(first)
+
+    fireEvent.change(screen.getByLabelText('人设名'), { target: { value: '小退（定制）' } })
+    fireEvent.change(screen.getByLabelText('人设边界'), {
+      target: { value: '不承诺到账时间\n不索要验证码' },
+    })
+    fireEvent.change(screen.getByLabelText('人设渠道'), { target: { value: 'QQ、飞书' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存到 Bot' }))
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已保存'))
+    expect(getBotProfile).toHaveBeenCalledWith('bot-1')
+    const call = vi.mocked(setBotProfile).mock.calls.at(-1)
+    expect(call?.[0]).toBe('bot-1')
+    expect(call?.[1].persona).toMatchObject({
+      name: '小退（定制）',
+      boundaries: ['不承诺到账时间', '不索要验证码'],
+      channels: ['QQ', '飞书'],
+      source: 'role-after-sales',
+    })
+    expect(call?.[2]).toBe('hash-1')
+  })
+
   it('写回人设读取当前清单哈希，并把角色真实字段交给命令', async () => {
     vi.mocked(getBotProfile).mockClear()
     vi.mocked(setBotProfile).mockClear()

@@ -398,6 +398,40 @@ function StudioTemplateLibrary({ onBack }: { onBack: () => void }) {
   )
 }
 
+const EMPTY_BOT_PROFILE: BotProfileConfig = {
+  persona: null,
+  systemPrompt: '',
+  model: { provider: null, model: null, temperature: null },
+  knowledge: [],
+  tools: [],
+  permissions: { allow: [], deny: [] },
+}
+
+interface PersonaDraft {
+  roleId: string
+  roleName: string
+  name: string
+  title: string
+  summary: string
+  boundaries: string
+  channels: string
+  tags: string
+}
+
+function linesOf(value: string): string[] {
+  return value
+    .split('\n')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+}
+
+function listOf(value: string): string[] {
+  return value
+    .split(/[，,、\n]/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+}
+
 export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
   const setDraft = useAgentStore((state) => state.setDraft)
   const bots = useRunStore((state) => state.bots)
@@ -411,6 +445,9 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
   const [applying, setApplying] = useState<string | null>(null)
   const [applied, setApplied] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [editing, setEditing] = useState<PersonaDraft | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
   const roles = category === '全部' ? STUDIO_ROLES : STUDIO_ROLES.filter((role) => role.category === category)
 
   // Bot 列表是异步读来的：先给一个默认目标，用户仍可切换。
@@ -432,14 +469,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
     setNotice(null)
     try {
       const profile = await getBotProfile(target)
-      const current: BotProfileConfig = profile.profile ?? {
-        persona: null,
-        systemPrompt: '',
-        model: { provider: null, model: null, temperature: null },
-        knowledge: [],
-        tools: [],
-        permissions: { allow: [], deny: [] },
-      }
+      const current: BotProfileConfig = profile.profile ?? EMPTY_BOT_PROFILE
       await setBotProfile(
         target,
         {
@@ -465,8 +495,68 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
     }
   }
 
+  /** 以角色卡为起点打开完整人设编辑；真正保存的仍是当前 Bot，不是这份静态目录。 */
+  const beginEdit = (role: (typeof STUDIO_ROLES)[number]) => {
+    if (target.length === 0) {
+      setNotice('当前项目还没有 Bot：先在启动台启动 / 登记一个 Bot，再编辑人设。')
+      return
+    }
+    setEditing({
+      roleId: role.id,
+      roleName: role.name,
+      name: role.name,
+      title: role.title,
+      summary: role.summary,
+      boundaries: role.boundaries.join('\n'),
+      channels: role.channels.join('、'),
+      tags: role.tags.join('、'),
+    })
+    setEditError(null)
+    setNotice(null)
+  }
+
+  const saveEditing = async () => {
+    if (editing === null) return
+    if (target.length === 0) {
+      setEditError('当前项目还没有 Bot，无法保存人设。')
+      return
+    }
+    if (editing.name.trim().length === 0) {
+      setEditError('人设名不能为空。')
+      return
+    }
+    setSaving(true)
+    setEditError(null)
+    try {
+      const profile = await getBotProfile(target)
+      const current: BotProfileConfig = profile.profile ?? EMPTY_BOT_PROFILE
+      await setBotProfile(
+        target,
+        {
+          ...current,
+          persona: {
+            name: editing.name.trim(),
+            title: editing.title.trim(),
+            summary: editing.summary.trim(),
+            boundaries: linesOf(editing.boundaries),
+            channels: listOf(editing.channels),
+            tags: listOf(editing.tags),
+            source: editing.roleId,
+          },
+        },
+        profile.botsHash,
+      )
+      setApplied(editing.roleId)
+      setNotice(`已保存「${editing.name.trim()}」→ ${profile.name} 的 bots.json。`)
+      setEditing(null)
+    } catch (error) {
+      setEditError(`保存失败：${errorMessage(error)}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   /**
-   * 把角色说明填进 Agent 草稿。
    *
    * 这不是“应用角色到 Bot”：能真实做的是把角色卡翻成一段可编辑的 Agent 指令，
    * 让用户自己审阅后再发；不伪造“已应用到 Bot”的状态。真正的写回走「写回 Bot 人设」。
@@ -490,7 +580,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
         eyebrow="BOT STUDIO · ROLE LIBRARY"
         icon="users"
         title="角色库"
-        detail="角色卡是产品目录：可以填入 Agent 草稿，也可以把真实人设写回选中 Bot 的 bots.json（每 Bot profile.persona）。"
+        detail="角色卡是只读模板；点「编辑人设」可改成当前 Bot 的自定义人设，保存写回 bots.json，不修改模板库。"
         count={`${STUDIO_ROLES.length} 个角色 · 可写回人设`}
         onBack={onBack}
       />
@@ -524,6 +614,84 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
         ))}
         <span className="bd-catalog-toolbar__count">{roles.length} 个</span>
       </div>
+      {editing === null ? null : (
+        <section className="bd-catalog-editor" aria-label="编辑 Bot 人设">
+          <header className="bd-catalog-editor__head">
+            <div>
+              <h2>编辑「{editing.roleName}」的人设</h2>
+              <p>这是当前 Bot 的自定义人设，保存后写入 bots.json；角色库本身仍是只读模板。</p>
+            </div>
+            <button type="button" className="bd-btn bd-btn--sm" onClick={() => setEditing(null)} disabled={saving}>
+              取消
+            </button>
+          </header>
+          <div className="bd-form-grid">
+            <label>
+              人设名
+              <input
+                aria-label="人设名"
+                value={editing.name}
+                onChange={(event) => setEditing({ ...editing, name: event.target.value })}
+              />
+            </label>
+            <label>
+              职位
+              <input
+                aria-label="人设职位"
+                value={editing.title}
+                onChange={(event) => setEditing({ ...editing, title: event.target.value })}
+              />
+            </label>
+            <label>
+              简介
+              <textarea
+                aria-label="人设简介"
+                rows={3}
+                value={editing.summary}
+                onChange={(event) => setEditing({ ...editing, summary: event.target.value })}
+              />
+            </label>
+          </div>
+          <div className="bd-form-stack">
+            <label>
+              边界（每行一条）
+              <textarea
+                aria-label="人设边界"
+                rows={4}
+                value={editing.boundaries}
+                onChange={(event) => setEditing({ ...editing, boundaries: event.target.value })}
+              />
+            </label>
+          </div>
+          <div className="bd-form-grid">
+            <label>
+              渠道（逗号分隔）
+              <input
+                aria-label="人设渠道"
+                value={editing.channels}
+                onChange={(event) => setEditing({ ...editing, channels: event.target.value })}
+              />
+            </label>
+            <label>
+              标签（逗号分隔）
+              <input
+                aria-label="人设标签"
+                value={editing.tags}
+                onChange={(event) => setEditing({ ...editing, tags: event.target.value })}
+              />
+            </label>
+          </div>
+          {editError === null ? null : <p className="bd-form-error" role="alert">{editError}</p>}
+          <div className="bd-form-actions">
+            <button type="button" className="bd-btn" onClick={() => setEditing(null)} disabled={saving}>
+              取消
+            </button>
+            <button type="button" className="bd-btn bd-btn--primary" onClick={() => void saveEditing()} disabled={saving}>
+              {saving ? '保存中…' : '保存到 Bot'}
+            </button>
+          </div>
+        </section>
+      )}
       <section className="bd-catalog-grid" aria-label="角色列表">
         {roles.map((role) => (
           <article key={role.id} className="bd-catalog-card" data-kind="role" style={{ borderTopColor: role.color }}>
@@ -540,6 +708,13 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
             <footer className="bd-catalog-card__foot">
               <span>{role.tags.join(' · ')}</span>
               <div className="bd-catalog-card__actions">
+                <button
+                  type="button"
+                  className="bd-btn bd-btn--sm"
+                  onClick={() => beginEdit(role)}
+                >
+                  编辑人设
+                </button>
                 <button
                   type="button"
                   className="bd-btn bd-btn--sm"

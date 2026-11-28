@@ -1753,6 +1753,39 @@ html[data-theme='dark'] .bd-surface-tabs button[data-active='true'] {
   flex-wrap: wrap;
   gap: 6px;
 }
+.bd-catalog-editor {
+  margin: 2px 0 12px;
+  border: 1px solid var(--bd-line);
+  border-radius: 10px;
+  background: var(--bd-panel);
+}
+.bd-catalog-editor__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 16px 9px;
+  border-bottom: 1px solid var(--bd-line);
+}
+.bd-catalog-editor__head h2 {
+  margin: 0;
+  font-size: 13px;
+}
+.bd-catalog-editor__head p {
+  margin: 4px 0 0;
+  color: var(--bd-ink-3);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.bd-catalog-editor .bd-form-grid {
+  padding-top: 10px;
+}
+.bd-catalog-editor .bd-form-stack {
+  padding-top: 0;
+}
+.bd-catalog-editor .bd-form-actions {
+  padding-top: 4px;
+}
 .bd-catalog-target {
   display: flex;
   align-items: center;
