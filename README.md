@@ -194,4 +194,11 @@ node scripts/smoke-nsis-install.ps1                # 安装/卸载冒烟
 
 ## 许可
 
-待定（建议 MIT 或 Apache-2.0；发布前定）。
+**Apache License 2.0**（全文见 [`LICENSE`](LICENSE)）。
+
+- 允许：商用、修改、分发、私有部署；不需要联系作者或支付授权费。
+- 条件：保留版权与许可证声明；修改过的文件标注改动；如项目附带 `NOTICE`，分发时一并保留；不使用作者商标。
+- 专利：贡献者授予明确的专利许可；对项目发起专利诉讼会终止该授权。
+- 这是 OSI 认可的开源许可证。
+
+`SPDX-License-Identifier: Apache-2.0`
