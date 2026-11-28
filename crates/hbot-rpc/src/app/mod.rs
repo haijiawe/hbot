@@ -286,7 +286,8 @@ impl AppState {
     ///
     /// 生产装配不调用它（缺省读环境变量 / `agent.json`）；测试用它注入固定配置与假
     /// provider，从而在无网络的前提下把 `agent_send` → `run_turn` 的整条链跑通。
-    pub fn with_agent(mut self, agent: Arc<agent::AgentManager>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_agent(mut self, agent: Arc<agent::AgentManager>) -> Self {
         self.agent = agent;
         self
     }
@@ -421,8 +422,13 @@ impl AppState {
         &self.bots
     }
 
+    /// 某会话是否正在跑一轮（只读诊断；外部不需要拿到 AgentManager）。
+    pub fn agent_is_busy(&self, session_id: hbot_core::SessionId) -> bool {
+        self.agent.is_busy(session_id)
+    }
+
     /// Agent 装配层（会话表、待审编辑、审批通道、provider 工厂）。
-    pub fn agent(&self) -> &Arc<agent::AgentManager> {
+    pub(crate) fn agent(&self) -> &Arc<agent::AgentManager> {
         &self.agent
     }
 

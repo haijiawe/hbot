@@ -18,7 +18,7 @@ use super::edits::{EditRegistry, PendingEdit};
 #[cfg(test)]
 use super::log::NullRunLogSink;
 use super::log::RunLogSink;
-use super::session::{SessionRegistry, SessionState};
+use super::session::SessionRegistry;
 
 /// 配置来源（测试可固定为某个配置或缺配置）。
 ///
@@ -149,11 +149,6 @@ impl AgentManager {
         }
     }
 
-    /// 事件出口（测试订阅用）。
-    pub fn events(&self) -> &Arc<EventBus> {
-        &self.events
-    }
-
     /// 解析本轮 provider 配置（同步读文件：调用方在 async 上下文里走
     /// [`crate::app::AppState::blocking`]）。
     pub fn resolve_config(&self) -> Result<ProviderConfig, HbotError> {
@@ -171,11 +166,6 @@ impl AgentManager {
     /// `async fn` 里要走 [`crate::app::AppState::blocking`]。
     pub fn resolve_sandbox_config(&self) -> Result<SandboxConfig, HbotError> {
         SandboxConfig::resolve(&self.data_dir)
-    }
-
-    /// 取会话（没有就建）。
-    pub fn session(&self, session_id: SessionId) -> Arc<SessionState> {
-        self.sessions.get_or_create(session_id)
     }
 
     /// 最近会话列表（只读；按最后写入时间倒序）。
@@ -222,7 +212,8 @@ impl AgentManager {
     }
 
     /// 某会话的历史条数（测试与诊断用）。
-    pub fn history_len(&self, session_id: SessionId) -> usize {
+    #[cfg(test)]
+    pub(crate) fn history_len(&self, session_id: SessionId) -> usize {
         self.sessions
             .get(session_id)
             .map_or(0, |session| session.history_len())
@@ -288,12 +279,14 @@ impl AgentManager {
     }
 
     /// 待审编辑条数（测试与诊断用）。
-    pub fn pending_edits(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn pending_edits(&self) -> usize {
         self.edits.len()
     }
 
     /// 当前会话表的条数（诊断用）。
-    pub fn session_count(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn session_count(&self) -> usize {
         self.sessions.len()
     }
 }

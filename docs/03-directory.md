@@ -148,7 +148,7 @@ hbot-rpc/src/
     runtime/config/  `bots.json` 解析（mod/reader/declared/schema/warnings/tests）
     runtime/files/   文件后端（mod/quota/paths/lines/tests，按配额/路径/行编辑拆开）
     device/ services/ state/ ai/ debug/
-    agent/            Agent 装配（mod=门面/字段/re-export，manager=生命周期/会话/审批访问器，config=agent.json 加载与 provider/sandbox/retention 解析（config/ 子模块）；approvals/edits/ledger/session/prompt/sink/turn/log 均为 crate 私有装配细节，log/ 子模块：format 行格式/sink 落库；脱敏统一走 hbot-core::redact）
+    agent/            Agent 装配（mod=门面/字段/re-export，AgentManager=生命周期/会话/审批访问器（crate 私有），config=agent.json 加载与 provider/sandbox/retention 解析（config/ 子模块）；approvals/edits/ledger/session/prompt/sink/turn/log 均为 crate 私有装配细节，log/ 子模块：format 行格式/sink 落库；脱敏统一走 hbot-core::redact）
     agent/session/   会话状态 + 持久化 + 进程级 registry（mod/registry/writer/tests）
     device/          登记表与授权闸门（mod=字段/构造/访问器，session=grant/revoke/status/sweep，gate=DeviceGate，agent_auth=Agent 工具授权，agent_backend=会话后端包装，policy=清单与 effective 集合，settings_watch=tick/热载；另有 capabilities/grants/settings；授权用例在 tests.rs）
   （dto/ts 已移到 hbot-contract；lib.rs 用 pub use 保持 hbot_rpc::dto / hbot_rpc::ts 路径）

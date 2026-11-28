@@ -27,6 +27,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Clone, Debug)]
 pub struct PendingEdit {
     /// 产出这条编辑的会话。
+    #[allow(dead_code)] // 会话归属保留在提案里，当前没有读取方。
     pub session_id: SessionId,
     /// 项目内相对路径（已由网关规范化）。
     pub path: String,
@@ -86,7 +87,8 @@ impl EditRegistry {
         lock(&self.entries).remove(&edit_id)
     }
 
-    /// 登记表条数。
+    /// 登记表条数（测试用）。
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         lock(&self.entries).len()
     }

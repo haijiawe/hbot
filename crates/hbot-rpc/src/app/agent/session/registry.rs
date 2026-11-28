@@ -326,7 +326,8 @@ impl SessionRegistry {
         }
     }
 
-    /// 会话数量。
+    /// 会话数量（测试用）。
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         lock(&self.sessions).len()
     }

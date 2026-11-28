@@ -24,9 +24,10 @@
 //!
 //! ## 可见性边界
 //!
-//! [`config`] 是外部输入契约；`approvals` / `edits` / `ledger` / `session` / `log`
-//! / `prompt` / `sink` / `turn` 都是 crate 私有装配细节。外部只能通过
-//! `AppState` / `AgentManager` 使用，不能另造状态表、审批通道或日志入口。
+//! [`config`] 是外部输入契约；`AgentManager` 及 `approvals` / `edits` / `ledger`
+//! / `session` / `log` / `prompt` / `sink` / `turn` 都是 crate 私有装配细节。
+//! 外部只能通过 `AppState` 的只读查询（如 `agent_is_busy`）使用，不能另造状态表、
+//! 审批通道或日志入口。
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -69,7 +70,7 @@ pub(crate) use session::{SESSION_LIST_LIMIT, SessionRegistry};
 pub(crate) use sink::EventTurnSink;
 
 /// Agent 装配层：会话表、待审编辑、审批通道、provider 工厂。
-pub struct AgentManager {
+pub(crate) struct AgentManager {
     data_dir: PathBuf,
     events: Arc<EventBus>,
     ids: Arc<dyn IdGenerator>,

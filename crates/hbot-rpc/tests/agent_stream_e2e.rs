@@ -464,13 +464,13 @@ async fn an_agent_turn_streams_text_then_applies_a_write_diff() {
 
     // 事件可能比回合收尾早一拍；给状态机一点时间落到 idle，再断言。
     for _ in 0..20 {
-        if !state.agent().is_busy(session_id) {
+        if !state.agent_is_busy(session_id) {
             break;
         }
         sleep(Duration::from_millis(50)).await;
     }
     assert!(
-        !state.agent().is_busy(session_id),
+        !state.agent_is_busy(session_id),
         "回合结束后会话不能还在 busy"
     );
 }
@@ -623,13 +623,13 @@ async fn an_agent_turn_streams_text_then_applies_multi_file_diffs() {
     );
 
     for _ in 0..20 {
-        if !state.agent().is_busy(session_id) {
+        if !state.agent_is_busy(session_id) {
             break;
         }
         sleep(Duration::from_millis(50)).await;
     }
     assert!(
-        !state.agent().is_busy(session_id),
+        !state.agent_is_busy(session_id),
         "回合结束后会话不能还在 busy"
     );
 }

@@ -352,13 +352,9 @@ impl SessionState {
     }
 
     /// 历史条数（诊断/测试用）。
+    #[cfg(test)]
     pub fn history_len(&self) -> usize {
         lock(&self.inner).history.len()
-    }
-
-    /// 历史快照（诊断/测试用）。
-    pub fn history(&self) -> Vec<ChatMessage> {
-        lock(&self.inner).history.clone()
     }
 
     /// 会话列表项。

@@ -26,7 +26,7 @@
 | `src/ws.rs` | 后台模式：auth、限流、背压、`event_sink` |
 | `src/app/mod.rs` | `AppState::open`：数据目录、`Store`、`EventBus`、bot 注册表、shutdown |
 | `src/app/handlers/` | 每组命令一个文件：`bots` / `files` / `agent` / `debug` / `device` / `replay` / `system` |
-| `src/app/agent/` | Agent 装配：公开面只有 `mod.rs`（门面/`AgentManager` 字段/有限 re-export）与 `config.rs`（`FileConfig` 加载门面；`config/provider.rs` provider 环境变量与 `agent.json` 合并/校验、`config/sandbox.rs` 沙箱档/命令白名单/RT-05 解释器判据、`config/retention.rs` 会话保留）。`approvals` / `edits` / `ledger` / `session` / `prompt` / `sink` / `turn` / `log` 都是 crate 私有：`log/format.rs`（参数/输出/失败行格式与截断）、`log/sink.rs`（`RunLogSink` 与 `Store`/测试用 `Null` 落点；脱敏直接调用 `hbot-core::redact`，不对外 re-export）；`session/` 拆成 `mod.rs`（状态）/ `writer.rs`（异步落盘）/ `registry.rs`（进程级表）/ `tests.rs` |
+| `src/app/agent/` | Agent 装配：公开面只有 `AppState` 的只读查询（如 `agent_is_busy`）与 `config.rs`（`FileConfig` 加载门面；`config/provider.rs` provider 环境变量与 `agent.json` 合并/校验、`config/sandbox.rs` 沙箱档/命令白名单/RT-05 解释器判据、`config/retention.rs` 会话保留）。`AgentManager` 以及 `approvals` / `edits` / `ledger` / `session` / `prompt` / `sink` / `turn` / `log` 都是 crate 私有：`log/format.rs`（参数/输出/失败行格式与截断）、`log/sink.rs`（`RunLogSink` 与 `Store`/测试用 `Null` 落点；脱敏直接调用 `hbot-core::redact`，不对外 re-export）；`session/` 拆成 `mod.rs`（状态）/ `writer.rs`（异步落盘）/ `registry.rs`（进程级表）/ `tests.rs` |
 | `src/app/runtime/sandbox_handler.rs` | 最大的一处：把消息 / 定时器 / 作业 / 等待恢复派发进 isolate，并回收回复与日志 |
 | `src/app/runtime/{send,state,ai,jobs,waits,sql,net}.rs` | 每个能力的宿主端口实现（相对路径 → 项目根内 → 落库 / 入队） |
 | `src/app/runtime/config/` | `bots.json` 解析：`mod.rs`（`BotConfig`/`DeclaredBot`）、`reader.rs`（启动严格读取）、`declared.rs`（列表展示）、`schema.rs`（serde）、`warnings.rs`（未知字段告警） |
