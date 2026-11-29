@@ -36,4 +36,8 @@ agentId: string | null,
 /**
  * 自建 API 根。
  */
-apiBase: string | null, };
+apiBase: string | null, 
+/**
+ * 自定义 Bot 清单 id；只读投影，不含脚本路径。
+ */
+customBot?: string | null, };

@@ -20,6 +20,7 @@ export const CONNECTION_FIELD_META: Readonly<Record<string, ConnectionFieldMeta>
   agentId: { label: '企业微信 AgentID', placeholder: '1000002' },
   encryptKey: { label: '回调加密 Key', secret: true },
   apiBase: { label: 'API 根（可空）', placeholder: '留空用官方地址' },
+  customBot: { label: '自定义 Bot 清单 id', placeholder: 'demo' },
   account: { label: '平台账号' },
   groups: { label: '分组 / 群号' },
 }

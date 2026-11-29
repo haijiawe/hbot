@@ -4,8 +4,8 @@
  * 为什么读原文而不是新加命令：`bots.json` 是项目文件，`fs.read` 已经能读。
  * 但**判据必须与核心同口径**（`crates/hbot-rpc/src/app/runtime/config/` 的启动路径）：
  *
- * - 缺 `url` 的 onebot11、平台拼错、缺 `appId`/`clientSecret` 的 qq_official
- *   —— 核心报 -32002，这个 bot 根本起不来。面板原来只显示平台名并打对勾，是假绿灯。
+ * - 缺 `url` 的 onebot11、平台拼错、缺 `appId`/`clientSecret`/`token`/`port` 的平台、
+ *   缺 `customBot` 的 custom —— 核心报 -32002，这个 bot 根本起不来。面板原来只显示平台名并打对勾，是假绿灯。
  * - `local` 是合法的，但它不连任何平台：不能和"接上了真平台"共用一种呈现。
  * - 未知字段只告警（`_` 开头连告警都没有），所以它们只进备注，不当错误。
  *
@@ -32,7 +32,7 @@ function stateTag(row: ChannelRow): { label: string; tone: string } {
 function addressText(row: ChannelRow): string {
   if (row.state === 'problem') return row.issue
   if (row.state === 'local') return '不连平台：local 只在本地试跑'
-  return row.url
+  return row.detail.length > 0 ? row.detail : row.url
 }
 
 export function ChannelsView() {
@@ -147,8 +147,9 @@ export function ChannelsView() {
       ) : rows.length === 0 ? (
         <>
           <p className="wb-empty">
-            bots.json 里没有 bot 声明。新建项目会自动写一条 local 平台条目；接真平台时把 platform 改成
-            onebot11 并填 url（wss:// 或 ws://），或改成 qq_official 并填 appId / clientSecret。
+            bots.json 里没有 bot 声明。新建项目会自动写一条 local 平台条目；接真平台时按平台目录填
+            onebot11 / qq_official / 飞书 / 钉钉 等字段；custom 要填 customBot，并在
+            .hbot/custom-bots/&lt;id&gt;/ 放清单。
           </p>
           <div className="wb-actions">
             <button className="wb-btn" type="button" onClick={() => void openFile('bots.json')}>

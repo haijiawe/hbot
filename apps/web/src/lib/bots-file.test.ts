@@ -73,9 +73,20 @@ describe('文件级：读不成就是 ok:false（不是"没有渠道"）', funct
   })
 })
 
-describe('平台：只有三个值，缺省是 onebot11', function () {
-  it('三个允许值都在导出常量里', function () {
-    expect([...BOT_PLATFORMS]).toEqual(['onebot11', 'qq_official', 'local'])
+describe('平台：十个值，缺省是 onebot11', function () {
+  it('十个允许值都在导出常量里', function () {
+    expect([...BOT_PLATFORMS]).toEqual([
+      'onebot11',
+      'qq_official',
+      'local',
+      'wecom',
+      'feishu',
+      'dingtalk',
+      'telegram',
+      'discord',
+      'webhook',
+      'custom',
+    ])
   })
 
   it('onebot11 + ws 地址是 ready，地址进入 url', function () {
@@ -100,9 +111,9 @@ describe('平台：只有三个值，缺省是 onebot11', function () {
 
   it('不认识的平台名被拒并列出允许值', function () {
     // config/reader.rs：other => -32002 并列 platform_list()。
-    const row = rowOf({ id: ID, platform: 'telegram', url: 'ws://127.0.0.1:3001' })
+    const row = rowOf({ id: ID, platform: 'unknown_platform', url: 'ws://127.0.0.1:3001' })
     expect(row.state).toBe('problem')
-    expect(row.issue).toContain('telegram')
+    expect(row.issue).toContain('unknown_platform')
     expect(row.suggestion).toContain('onebot11')
   })
 
@@ -179,7 +190,7 @@ describe('qq_official 与 local', function () {
     })
     expect(row.state).toBe('ready')
     expect(row.url).toBe('')
-    expect(row.notes.join(' ')).toContain('不参与连接')
+    expect(row.notes.join(' ')).toContain('不使用')
   })
 
   it('local 是第三态：合法但不连真平台', function () {
@@ -194,6 +205,40 @@ describe('qq_official 与 local', function () {
     expect(row.notes.length).toBeGreaterThan(0)
   })
 })
+
+describe('新增平台：custom / telegram / 回调端口', function () {
+  it('custom 需要合法的 customBot，合法后是 ready；url 不显示', function () {
+    const row = rowOf({ id: ID, platform: 'custom', customBot: 'demo' })
+    expect(row.state).toBe('ready')
+    expect(row.url).toBe('')
+    expect(row.detail).toContain('demo')
+
+    const missing = rowOf({ id: ID, platform: 'custom' })
+    expect(missing.state).toBe('problem')
+    expect(missing.issue).toContain('customBot')
+
+    const invalid = rowOf({ id: ID, platform: 'custom', customBot: '../demo' })
+    expect(invalid.state).toBe('problem')
+    expect(invalid.issue).toContain('customBot')
+  })
+
+  it('telegram 需要 token；填了 url 只记备注', function () {
+    const ok = rowOf({ id: ID, platform: 'telegram', token: 't', url: 'https://api.telegram.org' })
+    expect(ok.state).toBe('ready')
+    expect(ok.notes.join(' ')).toContain('不使用')
+    expect(rowOf({ id: ID, platform: 'telegram' }).state).toBe('problem')
+  })
+
+  it('webhook 需要 token 与 1..=65535 的 port', function () {
+    const ok = rowOf({ id: ID, platform: 'webhook', token: 't', port: 18080 })
+    expect(ok.state).toBe('ready')
+    expect(ok.detail).toContain('18080')
+    expect(rowOf({ id: ID, platform: 'webhook', token: 't' }).state).toBe('problem')
+    expect(rowOf({ id: ID, platform: 'webhook', token: 't', port: 0 }).state).toBe('problem')
+    expect(rowOf({ id: ID, platform: 'webhook', token: 't', port: '18080' }).state).toBe('problem')
+  })
+})
+
 
 describe('id：核心按字符串比较，写法不一致就永远匹配不上', function () {
   it('规范小写带连字符的 UUID 通过', function () {

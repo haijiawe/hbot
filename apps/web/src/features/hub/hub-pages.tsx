@@ -679,6 +679,7 @@ export function HubBots({ onNavigate }: HubPageProps) {
     agentId: '',
     encryptKey: '',
     apiBase: '',
+    customBot: '',
   })
   const [catalog, setCatalog] = useState<PlatformCatalogEntry[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -771,6 +772,7 @@ export function HubBots({ onNavigate }: HubPageProps) {
       agentId: form.agentId,
       encryptKey: form.encryptKey,
       apiBase: form.apiBase,
+      customBot: form.customBot,
     }
     const text = (key: string) => {
       const value = values[key]?.trim() ?? ''
@@ -787,6 +789,7 @@ export function HubBots({ onNavigate }: HubPageProps) {
             agentId: fields.includes('agentId') ? text('agentId') : undefined,
             encryptKey: fields.includes('encryptKey') ? text('encryptKey') : undefined,
             apiBase: fields.includes('apiBase') ? text('apiBase') : undefined,
+            customBot: fields.includes('customBot') ? text('customBot') : undefined,
             port: fields.includes('port') && form.port.trim() ? Number(form.port.trim()) : undefined,
           }
     if (fields.includes('port') && form.port.trim() && !Number.isInteger(Number(form.port))) {
@@ -814,6 +817,7 @@ export function HubBots({ onNavigate }: HubPageProps) {
         agentId: '',
         encryptKey: '',
         apiBase: '',
+        customBot: '',
       })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))

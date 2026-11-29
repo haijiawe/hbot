@@ -48,4 +48,8 @@ encryptKey?: string | null,
 /**
  * 自建 API 根（Telegram / 飞书 / 钉钉 / Discord 可选）。
  */
-apiBase?: string | null, };
+apiBase?: string | null, 
+/**
+ * 自定义 Bot 清单 id（`platform = custom` 时必填）。
+ */
+customBot?: string | null, };

@@ -6,9 +6,10 @@
  *
  * 判据对着 `crates/hbot-rpc/src/app/runtime/config/` 写：
  *
- * - 启动路径是严格的（`reader.rs` 的 `read_bot_config`）：缺 `id`、平台拼错、
- *   `onebot11` 缺 `url`、`qq_official` 缺 `appId`/`clientSecret` —— 一律 -32002，
- *   这个 bot **起不来**。面板必须照这个口径报，否则就是"界面 ✓、点启动就红"。
+ * - 启动路径是严格的（`reader.rs` 的 `read_bot_config`）：缺 `id`、平台拼错，
+ *   或对应平台缺 `url` / `appId` / `clientSecret` / `token` / `port` / `customBot`
+ *   —— 一律 -32002，这个 bot **起不来**。面板必须照这个口径报，否则就是
+ *   "界面 ✓、点启动就红"。
  * - 未知字段只**告警不失败**（`warnings.rs` 的 `deserialize_with_warnings`）：
  *   `_` 开头的备注键静默放过，其它未知键 `tracing::warn` 后继续解析。
  *   所以未知键这里只当备注（`notes`），**不**判成问题 —— 那会是假红灯。
@@ -22,8 +23,19 @@
  * 不带进界面（它们只在核心与 keyring 之间流动）。
  */
 
-/** 核心认的三个平台标识（`runtime/mod.rs` 的 `platform_list()`）。拼错一律 -32002。 */
-export const BOT_PLATFORMS = ['onebot11', 'qq_official', 'local'] as const
+/** 核心认的平台标识（`runtime/mod.rs` 的 `platform_list()`）。拼错一律 -32002。 */
+export const BOT_PLATFORMS = [
+  'onebot11',
+  'qq_official',
+  'local',
+  'wecom',
+  'feishu',
+  'dingtalk',
+  'telegram',
+  'discord',
+  'webhook',
+  'custom',
+] as const
 
 /** 缺省平台：不写 `platform` 等价于 `onebot11`（`config/mod.rs` 与 `reader.rs` 的唯一判定点）。 */
 export const DEFAULT_PLATFORM = 'onebot11'
@@ -49,6 +61,8 @@ export interface ChannelRow {
   platform: string
   /** 生效的连接地址：只有 `onebot11` 会有值，其余平台恒空串。 */
   url: string
+  /** 非密钥连接提示（custom 的清单 id、回调平台的本机端口）；没有则空串。 */
+  detail: string
   state: ChannelState
   /** 这一行为什么起不来（`state === 'problem'` 时非空）。 */
   issue: string
@@ -64,7 +78,22 @@ export type ChannelsParse =
   | { ok: false; reason: string }
 
 /** `bots[]` 里已知的字段（`schema.rs` 的 `BOT_ENTRY_FIELDS`）；只用来识别"未知键"，不参与解析。 */
-const ENTRY_FIELDS = ['id', 'url', 'token', 'appId', 'clientSecret', 'selfId', 'name', 'platform', 'limits']
+const ENTRY_FIELDS = [
+  'id',
+  'url',
+  'token',
+  'appId',
+  'clientSecret',
+  'selfId',
+  'port',
+  'agentId',
+  'encryptKey',
+  'apiBase',
+  'customBot',
+  'name',
+  'platform',
+  'limits',
+]
 
 /** `bots[].limits` 里已知的字段（`schema.rs` 的 `BOT_LIMITS_FIELDS`）。 */
 const LIMITS_FIELDS = ['memoryMb', 'handlerTimeoutMs', 'jobBudgetMs']
@@ -106,6 +135,22 @@ interface Draft {
 
 function problem(draft: Draft, message: string, suggestion: string): void {
   draft.problems.push({ message, suggestion })
+}
+
+/** 回调类平台（webhook / feishu / wecom）要求本机监听端口 1..=65535。 */
+function checkPort(draft: Draft, raw: unknown, platform: string): void {
+  if (raw === undefined || raw === null) {
+    problem(draft, '缺 port：platform = ' + platform + ' 时必须给本机回调监听端口（-32002）', '')
+    return
+  }
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > 65535) {
+    problem(draft, 'port 不合法：必须是 1..=65535 的整数（-32002）', '')
+  }
+}
+
+/** 企业微信 `agentId` 在 bots.json 里是字符串整数（核心按 `as_str` 再 parse）。 */
+function isIntegerText(value: unknown): boolean {
+  return typeof value === 'string' && /^-?\d+$/.test(value.trim())
 }
 
 /** `bots[].limits`：三个字段都是可选非负整数；只有类型错会让核心 -32002。 */
@@ -178,7 +223,7 @@ function checkEntry(index: number, entry: Record<string, unknown>): ChannelRow {
         problem(
           draft,
           'platform = ' + platform + ' 不认识：允许 ' + BOT_PLATFORMS.join(' / ') + '（不写等价于 onebot11）',
-          '改成 onebot11 / qq_official / local 之一',
+          '按平台目录选 ' + BOT_PLATFORMS.join(' / ') + ' 之一',
         )
       }
     }
@@ -220,15 +265,14 @@ function checkEntry(index: number, entry: Record<string, unknown>): ChannelRow {
         'OneBot 11 走正向 WebSocket；http:// 连不上',
       )
     }
-  } else if (url.length > 0) {
-    draft.notes.push(
-      platform === 'local'
-        ? '填了 url，但 local 不联网：核心不校验也不使用它'
-        : '填了 url，但 qq_official 用网关地址（由 appId/clientSecret 换），这个字段不参与连接',
-    )
+  } else if (url.trim().length > 0) {
+    draft.notes.push('填了 url，但 ' + platform + ' 不使用它')
   }
 
-  if (platform === 'qq_official') {
+  // 各平台启动路径的必填字段（`bots_doc::validate_connection`）。平台名都不认识时
+  // 不再按某个平台补必填，避免把一条错误裂成五条。
+  const knownPlatform = (BOT_PLATFORMS as readonly string[]).includes(platform)
+  if (knownPlatform && platform === 'qq_official') {
     if (!present(entry.appId)) {
       problem(draft, '缺 appId：platform = qq_official 时必填（-32002）', 'QQ 开放平台机器人后台的 AppID')
     }
@@ -239,6 +283,58 @@ function checkEntry(index: number, entry: Record<string, unknown>): ChannelRow {
         'QQ 开放平台机器人后台的 AppSecret（只在后台重置时显示）',
       )
     }
+  } else if (knownPlatform && platform === 'webhook') {
+    if (!present(entry.token)) {
+      problem(draft, '缺 token：platform = webhook 时必填（入站/出站 HMAC 密钥，-32002）', '')
+    }
+    checkPort(draft, entry.port, 'webhook')
+  } else if (knownPlatform && platform === 'telegram') {
+    if (!present(entry.token)) {
+      problem(draft, '缺 token：platform = telegram 时必填（BotFather 的 bot token，-32002）', '')
+    }
+  } else if (knownPlatform && platform === 'feishu') {
+    if (!present(entry.appId) || !present(entry.clientSecret)) {
+      problem(draft, '缺 appId / clientSecret：platform = feishu 时两者都必填（-32002）', '')
+    }
+    if (!present(entry.token)) {
+      problem(draft, '缺 token：platform = feishu 时必填（事件订阅 Verification Token，-32002）', '')
+    }
+    checkPort(draft, entry.port, 'feishu')
+  } else if (knownPlatform && platform === 'wecom') {
+    for (const key of ['appId', 'clientSecret', 'token', 'agentId', 'encryptKey']) {
+      if (!present(entry[key])) {
+        problem(draft, '缺 ' + key + '：platform = wecom 时必填（-32002）', '')
+      }
+    }
+    if (present(entry.agentId) && !isIntegerText(entry.agentId)) {
+      problem(draft, 'agentId 必须是整数（-32002）', '企业微信应用 AgentID')
+    }
+    checkPort(draft, entry.port, 'wecom')
+  } else if (knownPlatform && platform === 'dingtalk') {
+    if (!present(entry.appId) || !present(entry.clientSecret)) {
+      problem(draft, '缺 appId / clientSecret：platform = dingtalk 时两者都必填（-32002）', '')
+    }
+  } else if (knownPlatform && platform === 'discord') {
+    if (!present(entry.appId) || !present(entry.token)) {
+      problem(draft, '缺 appId / token：platform = discord 时两者都必填（-32002）', '')
+    }
+  } else if (knownPlatform && platform === 'custom') {
+    if (!present(entry.customBot)) {
+      problem(
+        draft,
+        '缺 customBot：platform = custom 时必填（-32002）',
+        '写 `.hbot/custom-bots/<id>/bot.json` 的清单 id，例如 demo',
+      )
+    } else if (!/^[a-z][a-z0-9-]{1,39}$/.test(text(entry.customBot).trim())) {
+      problem(
+        draft,
+        'customBot 不合法：只能小写字母开头，2–40 位小写字母/数字/连字符（-32002）',
+        '改成清单目录名，例如 demo',
+      )
+    }
+  }
+
+  if (platform === 'qq_official') {
     if (present(entry.token)) {
       draft.notes.push('填了 token，但 qq_official 不用 Bearer token（只有 onebot11 用）')
     }
@@ -246,8 +342,16 @@ function checkEntry(index: number, entry: Record<string, unknown>): ChannelRow {
     for (const key of ['token', 'appId', 'clientSecret']) {
       if (present(entry[key])) draft.notes.push('填了 ' + key + '，但 local 不需要、也不会使用')
     }
-  } else if (present(entry.appId) || present(entry.clientSecret)) {
-    draft.notes.push('填了 appId/clientSecret，但 onebot11 不用它们（那是 qq_official 的字段）')
+  } else if (platform === 'onebot11') {
+    if (present(entry.appId) || present(entry.clientSecret)) {
+      draft.notes.push('填了 appId/clientSecret，但 onebot11 不用它们（那是 qq_official 的字段）')
+    }
+  } else if (platform === 'custom') {
+    for (const key of ['token', 'appId', 'clientSecret', 'encryptKey']) {
+      if (present(entry[key])) {
+        draft.notes.push('填了 ' + key + '，但 custom 不使用这些字段：连接参数由项目清单的 env 提供')
+      }
+    }
   }
 
   if (entry.selfId !== undefined && entry.selfId !== null) {
@@ -290,6 +394,14 @@ function checkEntry(index: number, entry: Record<string, unknown>): ChannelRow {
   const state: ChannelState =
     draft.problems.length > 0 ? 'problem' : platform === 'local' ? 'local' : 'ready'
   const first = draft.problems[0]
+  const customBot = text(entry.customBot).trim()
+  const port = typeof entry.port === 'number' ? entry.port : null
+  const detail =
+    platform === 'custom' && customBot.length > 0
+      ? '清单 ' + customBot
+      : ['webhook', 'feishu', 'wecom'].includes(platform) && port !== null
+        ? '本机端口 ' + port
+        : ''
   return {
     index,
     id: text(rawId),
@@ -297,6 +409,7 @@ function checkEntry(index: number, entry: Record<string, unknown>): ChannelRow {
     platform,
     // local / qq_official 的 url 一律显示空串：界面若显示它，用户会以为真去连了。
     url: platform === 'onebot11' ? url.trim() : '',
+    detail,
     state,
     issue: first === undefined ? '' : first.message,
     suggestion: first === undefined ? '' : first.suggestion,

@@ -688,7 +688,7 @@ export function mockBotRuntime(): BotRuntimeView {
   }
 }
 
-/** mock 的平台目录：9 个适配器与后端 `platform_catalog` 同形，能力边界如实写。 */
+/** mock 的平台目录：10 个适配器与后端 `platform_catalog` 同形，能力边界如实写。 */
 export function mockPlatformCatalog() {
   return [
     {
@@ -771,6 +771,15 @@ export function mockPlatformCatalog() {
       connectionFields: ['appId', 'token', 'apiBase'],
       capabilities: ['receive', 'send', 'health', 'ws-gateway', 'heartbeat', 'attachment'],
       note: '演示适配器：文本与图片/文件出站；支持 message_reference 引用。',
+    },
+    {
+      id: 'custom',
+      name: '自定义 Bot',
+      status: 'native',
+      adapter: '项目内外部进程（stdio JSONL）',
+      connectionFields: ['customBot'],
+      capabilities: ['receive', 'send', 'health', 'external-process', 'stdio-jsonl'],
+      note: '演示适配器：项目内 Node 子进程；命令必须是 agent.json 的 pluginNode；适合任意平台 SDK、私有协议与需要常驻连接的服务。',
     },
   ]
 }
