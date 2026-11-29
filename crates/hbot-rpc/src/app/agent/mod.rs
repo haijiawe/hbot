@@ -40,7 +40,10 @@ use crate::app::EventBus;
 use manager::ConfigSource;
 
 pub(crate) mod approvals;
+pub(crate) mod bot_admin;
+pub(crate) mod bot_dev;
 pub mod config;
+pub(crate) mod custom_bots;
 pub(crate) mod edits;
 pub(crate) mod ledger;
 pub(crate) mod log;
@@ -91,6 +94,16 @@ pub(crate) struct AgentManager {
     device: Option<Arc<crate::app::device::DeviceRegistry>>,
     /// 本地指标写入端口（H-01）。`None` 只出现在不接指标的测试装配。
     metrics: Option<Arc<crate::app::metrics::MetricSink>>,
+    /// 自定义 Bot 控制端口。`None` = 这个宿主没有接工具面（工具不注册）。
+    ///
+    /// 由组合根在 `Arc::new(AppState)` 之后显式接线（见
+    /// [`crate::AppState::wire_agent_custom_bots`]）：端口里是 `Weak<AppState>`，
+    /// 不能反过来让 `AppState` 拥有一个强引用。
+    custom_bots: std::sync::RwLock<Option<Arc<dyn custom_bots::CustomBotControl>>>,
+    /// Bot 开发/诊断工具端口。`None` = 宿主没有接这七个工具。
+    bot_dev: std::sync::RwLock<Option<Arc<dyn bot_dev::BotDevControl>>>,
+    /// Bot 管理工具端口（任意平台的列/建/改/起停/删）。`None` = 宿主没有接这六个工具。
+    bot_admin: std::sync::RwLock<Option<Arc<dyn bot_admin::BotAdminControl>>>,
 }
 
 impl AgentManager {

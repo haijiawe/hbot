@@ -288,6 +288,14 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
     // 留一份 `Arc` 给收尾用：`Dispatcher` 拿走之后还要能调 `AppState::shutdown()`，
     // 否则 Ctrl-C 只能关掉 WS，bot 的 `onStop` 永远不会跑。
     let state = Arc::new(state);
+    // 自定义 Bot 工具面：Agent 要能自己在本项目里建/启/停 custom Bot。端口里是
+    // `Weak<AppState>`，必须在 `Arc::new` 之后接线；没有这一步，Agent 看不到
+    // `custom_bot_*` 工具。
+    state.wire_agent_custom_bots();
+    // Bot 开发/诊断工具面：同一 `Weak` 模式，未接线时七个工具不注册。
+    state.wire_agent_bot_dev();
+    // Bot 管理工具面：Agent 要能列/建/改/起停/删普通平台 Bot；未接线时六个工具不注册。
+    state.wire_agent_bot_admin();
 
     // 事件桥：业务代码把事件发到 `AppState` 的 `EventBus` 上，而 WS 只认
     // `WsServer::event_sink()`，两边之间必须有人转一趟。桌面壳是每个窗口一条事件泵

@@ -161,6 +161,235 @@ fn run_log_sink_is_injected_by_constructor() {
 }
 
 #[test]
+fn custom_bot_tools_appear_only_after_explicit_wiring() {
+    let dir = TempDir::new("agent-custom-bot-tools");
+    let workspace = Arc::new(Workspace::open(dir.path().to_path_buf()).expect("workspace"));
+    let manager = AgentManager::new(
+        dir.path().to_path_buf(),
+        Arc::new(EventBus::new()),
+        Arc::new(crate::app::ids::UuidIds),
+        Arc::new(hbot_adapters::SystemClock),
+        Arc::new(NullRunLogSink),
+        None,
+    );
+    let before = manager.tool_registry(&workspace, &SandboxConfig::default());
+    for name in super::custom_bots::TOOL_NAMES {
+        assert!(!before.contains(name), "未接线时不该出现 {name}");
+    }
+
+    manager.set_custom_bots(Arc::new(NoopCustomBots));
+    let after = manager.tool_registry(&workspace, &SandboxConfig::default());
+    for name in super::custom_bots::TOOL_NAMES {
+        assert!(after.contains(name), "接线后应出现 {name}");
+    }
+}
+
+#[test]
+fn bot_dev_tools_appear_only_after_explicit_wiring() {
+    let dir = TempDir::new("agent-bot-dev-tools");
+    let workspace = Arc::new(Workspace::open(dir.path().to_path_buf()).expect("workspace"));
+    let manager = AgentManager::new(
+        dir.path().to_path_buf(),
+        Arc::new(EventBus::new()),
+        Arc::new(crate::app::ids::UuidIds),
+        Arc::new(hbot_adapters::SystemClock),
+        Arc::new(NullRunLogSink),
+        None,
+    );
+    let before = manager.tool_registry(&workspace, &SandboxConfig::default());
+    for name in super::bot_dev::TOOL_NAMES {
+        assert!(!before.contains(name), "未接线时不该出现 {name}");
+    }
+
+    manager.set_bot_dev(Arc::new(NoopBotDev));
+    let after = manager.tool_registry(&workspace, &SandboxConfig::default());
+    for name in super::bot_dev::TOOL_NAMES {
+        assert!(after.contains(name), "接线后应出现 {name}");
+    }
+}
+
+#[test]
+fn bot_admin_tools_appear_only_after_explicit_wiring() {
+    let dir = TempDir::new("agent-bot-admin-tools");
+    let workspace = Arc::new(Workspace::open(dir.path().to_path_buf()).expect("workspace"));
+    let manager = AgentManager::new(
+        dir.path().to_path_buf(),
+        Arc::new(EventBus::new()),
+        Arc::new(crate::app::ids::UuidIds),
+        Arc::new(hbot_adapters::SystemClock),
+        Arc::new(NullRunLogSink),
+        None,
+    );
+    let before = manager.tool_registry(&workspace, &SandboxConfig::default());
+    for name in super::bot_admin::TOOL_NAMES {
+        assert!(!before.contains(name), "未接线时不该出现 {name}");
+    }
+
+    manager.set_bot_admin(Arc::new(NoopBotAdmin));
+    let after = manager.tool_registry(&workspace, &SandboxConfig::default());
+    for name in super::bot_admin::TOOL_NAMES {
+        assert!(after.contains(name), "接线后应出现 {name}");
+    }
+}
+
+struct NoopBotAdmin;
+
+#[async_trait::async_trait]
+impl super::bot_admin::BotAdminControl for NoopBotAdmin {
+    async fn list(&self) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn create(
+        &self,
+        _request: super::bot_admin::CreateRequest,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn update(
+        &self,
+        _request: super::bot_admin::UpdateRequest,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn start(
+        &self,
+        _bot_id: hbot_core::BotId,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn stop(
+        &self,
+        _bot_id: hbot_core::BotId,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn delete(
+        &self,
+        _bot_id: hbot_core::BotId,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+}
+
+struct NoopBotDev;
+
+#[async_trait::async_trait]
+impl super::bot_dev::BotDevControl for NoopBotDev {
+    async fn diagnostics(
+        &self,
+        _path: Option<String>,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn conversations(
+        &self,
+        _bot_id: hbot_core::BotId,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn inject(
+        &self,
+        _bot_id: hbot_core::BotId,
+        _conversation_id: hbot_core::ConversationId,
+        _text: String,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn runtime(
+        &self,
+        _bot_id: hbot_core::BotId,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn logs(
+        &self,
+        _bot_id: hbot_core::BotId,
+        _limit: usize,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn chat(
+        &self,
+        _bot_id: hbot_core::BotId,
+        _messages: Vec<crate::dto::BotChatMessage>,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn model_test(
+        &self,
+        _bot_id: hbot_core::BotId,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+}
+
+struct NoopCustomBots;
+
+#[async_trait::async_trait]
+impl super::custom_bots::CustomBotControl for NoopCustomBots {
+    async fn create(
+        &self,
+        _request: super::custom_bots::CreateRequest,
+    ) -> Result<super::custom_bots::CreateResult, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn update(
+        &self,
+        _request: super::custom_bots::UpdateRequest,
+    ) -> Result<super::custom_bots::UpdateResult, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn start(
+        &self,
+        _reference: &str,
+    ) -> Result<super::custom_bots::StartResult, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn stop(
+        &self,
+        _reference: &str,
+    ) -> Result<super::custom_bots::StopResult, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn validate(
+        &self,
+        _reference: &str,
+    ) -> Result<super::custom_bots::ValidateResult, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn delete(
+        &self,
+        _reference: &str,
+    ) -> Result<super::custom_bots::DeleteResult, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn probe(
+        &self,
+        _reference: &str,
+        _text: String,
+    ) -> Result<super::custom_bots::ProbeResult, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+}
+
+#[test]
 fn startup_prunes_only_when_agent_json_asks_for_it() {
     let dir = TempDir::new("agent-retention-startup");
     let clock: Arc<dyn Clock> = Arc::new(hbot_adapters::SystemClock);

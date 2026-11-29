@@ -43,9 +43,9 @@ use crate::app::runtime::onebot::PLATFORM;
 use crate::app::runtime::{conversation_kind_from_str, conversation_kind_str};
 use crate::app::store_failed;
 
-mod config;
-mod runtime;
-mod secret;
+pub(crate) mod config;
+pub(crate) mod runtime;
+pub(crate) mod secret;
 mod start;
 mod views;
 

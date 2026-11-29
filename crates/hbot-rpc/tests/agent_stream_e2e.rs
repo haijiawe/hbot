@@ -283,7 +283,7 @@ fn multi_file_final_turn() -> Script {
     vec![sse(&text_1), sse(&text_2), sse(&finish), done()]
 }
 
-fn write_project(project: &Path, base_url: &str) {
+fn write_project(project: &Path, base_url: &str, max_steps: u32) {
     std::fs::create_dir_all(project.join("src")).expect("创建 src");
     std::fs::create_dir_all(project.join(".hbot")).expect("创建 .hbot");
     std::fs::write(
@@ -307,7 +307,8 @@ fn write_project(project: &Path, base_url: &str) {
         project.join(".hbot").join("agent.json"),
         format!(
             "{{\"baseUrl\":\"{base_url}\",\"apiKey\":\"sk-test-1234567890\",\
-             \"model\":\"mock-model\",\"maxSteps\":4,\
+             \"model\":\"mock-model\",\"maxSteps\":{max_steps},\
+             \"pluginNode\":\"node\",\
              \"provider\":\"openai\",\"sandbox\":\"workspace_write\"}}\n"
         ),
     )
@@ -319,6 +320,211 @@ fn ok_void(response: Response, command: &str) {
         Response::Ok { .. } => {}
         other => panic!("{command} 失败：{other:?}"),
     }
+}
+
+fn node_available() -> bool {
+    std::process::Command::new("node")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// 一次只发一个工具调用的模型响应；`call_id` 只用于 SSE 帧，不参与业务。
+fn one_tool_turn(name: &str, arguments: serde_json::Value, call_id: &str) -> Script {
+    let text = json!({
+        "id": call_id,
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": format!("调用 {name}。")}}]
+    });
+    let tool = json!({
+        "id": call_id,
+        "choices": [{
+            "index": 0,
+            "delta": {
+                "tool_calls": [{
+                    "index": 0,
+                    "id": format!("call_{call_id}"),
+                    "type": "function",
+                    "function": {"name": name, "arguments": arguments.to_string()}
+                }]
+            }
+        }]
+    });
+    let finish = json!({
+        "id": call_id,
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+    });
+    vec![sse(&text), sse(&tool), sse(&finish), done()]
+}
+
+fn final_text_turn() -> Script {
+    let text = json!({
+        "id": "c4",
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": "自定义 Bot 已跑通。"}}]
+    });
+    let finish = json!({
+        "id": "c4",
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 30, "completion_tokens": 8, "total_tokens": 38}
+    });
+    vec![sse(&text), sse(&finish), done()]
+}
+
+/// 工具面端到端：真 Agent 回合里模型依次调 `custom_bot_create` / `custom_bot_start` /
+/// `custom_bot_stop`，外部 Node 子进程真的 ready 并在 stop 时写盘退出。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_turn_can_create_start_and_stop_a_custom_bot() {
+    if !node_available() {
+        eprintln!("跳过：本机没有 node");
+        return;
+    }
+    let dir = TempDir::new("custom-bot-tools");
+    let project = dir.path().join("project");
+    let script = r#"
+const fs = require('node:fs');
+const readline = require('node:readline');
+console.log(JSON.stringify({ type: 'ready', name: 'e2e' }));
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  const message = JSON.parse(line);
+  if (message.type === 'stop') {
+    fs.writeFileSync('stopped.txt', 'stopped\n');
+    process.exit(0);
+  }
+});
+fs.writeFileSync('started.txt', 'ready\n');
+setInterval(() => {}, 1000);
+"#;
+    let model = ScriptedModel::start(vec![
+        one_tool_turn(
+            "custom_bot_create",
+            json!({
+                "id": "e2e",
+                "name": "端到端 Bot",
+                "script": script,
+                "scriptName": "bot.cjs"
+            }),
+            "c1",
+        ),
+        one_tool_turn("custom_bot_start", json!({"id": "e2e"}), "c2"),
+        one_tool_turn("custom_bot_stop", json!({"id": "e2e"}), "c3"),
+        final_text_turn(),
+    ]);
+    write_project(&project, &model.base_url(), 6);
+
+    let state = Arc::new(
+        AppState::open(
+            project.join(".hbot"),
+            Arc::new(SystemClock),
+            Arc::new(UuidIds),
+        )
+        .expect("打开 AppState"),
+    );
+    state.open_project(&project).await.expect("打开项目");
+    state.wire_agent_custom_bots();
+    let dispatcher = Dispatcher::new().with_state(Arc::clone(&state));
+    let mut events = state.events().subscribe();
+
+    let session_id = session_from(
+        dispatcher
+            .dispatch(Command::AgentSend {
+                session_id: None,
+                text: "请在项目里建一个自定义 Bot 并启停一次".to_string(),
+            })
+            .await,
+    );
+
+    let mut deltas = String::new();
+    let mut approvals: Vec<String> = Vec::new();
+    let mut saw_running = false;
+    let mut saw_finished = false;
+    let deadline = Instant::now() + Duration::from_secs(45);
+
+    loop {
+        let event = timeout_at(deadline, events.recv())
+            .await
+            .expect("45 秒内应收到下一条 Agent 事件")
+            .expect("事件通道未关闭");
+        match event {
+            Event::AgentTurn {
+                session_id: event_session,
+                state,
+                ..
+            } => {
+                assert_eq!(event_session, session_id);
+                match state {
+                    AgentTurnState::Running => saw_running = true,
+                    AgentTurnState::Finished => saw_finished = true,
+                    other => panic!("本轮不应以 {other:?} 收口"),
+                }
+            }
+            Event::AgentDelta {
+                session_id: event_session,
+                text,
+            } => {
+                assert_eq!(event_session, session_id);
+                deltas.push_str(&text);
+            }
+            Event::ApprovalRequest {
+                approval_id, tool, ..
+            } => {
+                approvals.push(tool);
+                let response = dispatcher
+                    .dispatch(Command::AgentApprove {
+                        approval_id,
+                        decision: ApprovalDecision::Approve,
+                        always: true,
+                    })
+                    .await;
+                ok_void(response, "agent_approve");
+            }
+            _ => {}
+        }
+
+        if saw_finished && deltas.contains("自定义 Bot 已跑通。") {
+            break;
+        }
+    }
+
+    assert!(saw_running, "agent_send 必须先发 agent.turn running");
+    assert!(saw_finished, "回合结束必须发 agent.turn finished");
+    assert_eq!(model.requests(), 4, "应四次模型请求：建/启/停/收尾");
+    assert!(
+        approvals.iter().any(|tool| tool == "custom_bot_create"),
+        "工具面必须真的经过审批：{approvals:?}"
+    );
+    assert!(
+        project.join(".hbot/custom-bots/e2e/started.txt").is_file(),
+        "外部 Node 子进程必须收到 ready 并落盘"
+    );
+    let stopped = project.join(".hbot/custom-bots/e2e/stopped.txt");
+    let mut stopped_seen = false;
+    for _ in 0..20 {
+        if stopped.is_file() {
+            stopped_seen = true;
+            break;
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    assert!(stopped_seen, "custom_bot_stop 必须让子进程走 stop 行退出");
+    let bots = std::fs::read_to_string(project.join("bots.json")).expect("bots.json");
+    assert!(
+        bots.contains("\"customBot\": \"e2e\""),
+        "bots.json 必须注册 custom 条目：{bots}"
+    );
+
+    for _ in 0..20 {
+        if !state.agent_is_busy(session_id) {
+            break;
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        !state.agent_is_busy(session_id),
+        "回合结束后会话不能还在 busy"
+    );
 }
 
 fn ok_data(response: Response, command: &str) -> serde_json::Value {
@@ -345,7 +551,7 @@ async fn an_agent_turn_streams_text_then_applies_a_write_diff() {
     let dir = TempDir::new("turn");
     let project = dir.path().join("project");
     let model = ScriptedModel::start(vec![first_model_turn(), second_model_turn()]);
-    write_project(&project, &model.base_url());
+    write_project(&project, &model.base_url(), 4);
 
     let state = Arc::new(
         AppState::open(
@@ -482,7 +688,7 @@ async fn an_agent_turn_streams_text_then_applies_multi_file_diffs() {
     let dir = TempDir::new("multi");
     let project = dir.path().join("project");
     let model = ScriptedModel::start(vec![multi_file_model_turn(), multi_file_final_turn()]);
-    write_project(&project, &model.base_url());
+    write_project(&project, &model.base_url(), 4);
     // 把脚手架里的 main.ts 删掉，让 src 只剩 agent 要写的两个文件 —— 更接近
     // “新项目从空开始写 hello→world”，而不是“往已有文件旁边加两个文件”。
     std::fs::remove_file(project.join("src").join("main.ts")).expect("清空 src 脚手架");

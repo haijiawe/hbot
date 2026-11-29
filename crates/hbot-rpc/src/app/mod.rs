@@ -284,6 +284,45 @@ impl AppState {
         Ok(state)
     }
 
+    /// 接线自定义 Bot 工具面。
+    ///
+    /// 必须在 `Arc<AppState>` 存在之后调用：工具端口持有 `Weak<AppState>`，
+    /// 由它回调 `bot_start` / `bot_stop`；这样 `AppState` 与 `AgentManager` 之间
+    /// 不会出现强引用环。生产组合根（`hbot serve`）在 `Arc::new` 后调用一次。
+    ///
+    /// 不调用时 Agent 看不到七个 `custom_bot_*` 工具；这是**显式**装配决定，
+    /// 不是“工具存在但永远报没装配”。
+    pub fn wire_agent_custom_bots(self: &Arc<Self>) {
+        let control = Arc::new(agent::custom_bots::StateCustomBotControl::new(
+            Arc::downgrade(self),
+        ));
+        self.agent.set_custom_bots(control);
+    }
+
+    /// 接线 Bot 开发/诊断工具面（`bot_diagnostics` / `bot_conversations` /
+    /// `bot_inject` / `bot_runtime` / `bot_logs`）。
+    ///
+    /// 与自定义 Bot 工具面同一原则：端口持有 `Weak<AppState>`，只在 `Arc::new` 之后
+    /// 由组合根显式接线；不接线时这七个工具不注册。
+    pub fn wire_agent_bot_dev(self: &Arc<Self>) {
+        let control = Arc::new(agent::bot_dev::StateBotDevControl::new(Arc::downgrade(
+            self,
+        )));
+        self.agent.set_bot_dev(control);
+    }
+
+    /// 接线 Bot 管理工具面（`bot_list` / `bot_create` / `bot_update` /
+    /// `bot_start` / `bot_stop` / `bot_delete`）。
+    ///
+    /// 与另外两张工具面同一原则：端口持有 `Weak<AppState>`，只在 `Arc::new` 之后
+    /// 由组合根显式接线；不接线时这六个工具不注册。
+    pub fn wire_agent_bot_admin(self: &Arc<Self>) {
+        let control = Arc::new(agent::bot_admin::StateBotAdminControl::new(Arc::downgrade(
+            self,
+        )));
+        self.agent.set_bot_admin(control);
+    }
+
     /// 换掉适配器工厂。
     ///
     /// 生产装配不调用它（缺省就是 `runtime::PlatformRouter`，按平台选 OneBot / QQ 官方）；

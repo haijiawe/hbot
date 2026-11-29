@@ -17,6 +17,44 @@ use super::sink::EventTurnSink;
 use super::{AgentManager, ProviderConfig, SandboxConfig};
 
 impl AgentManager {
+    /// 装配本轮工具表：内置工具 + 项目运行时插件 + 已接线的自定义 Bot 工具 +
+    /// Bot 开发/诊断工具。
+    ///
+    /// 单独成函数是为了让"哪些工具真的会出现在模型面前"有一个可测试的入口，
+    /// 而不是把接线埋在 `start_turn` 的异步体里。
+    pub(super) fn tool_registry(
+        &self,
+        workspace: &Arc<Workspace>,
+        sandbox: &SandboxConfig,
+    ) -> ToolRegistry {
+        let mut registry = ToolRegistry::default_tools_with_allowed_programs(
+            sandbox.allowed_programs().iter().cloned(),
+        );
+        for tool in hbot_agent::plugins::agent_tools(
+            workspace.root(),
+            sandbox.allowed_programs(),
+            sandbox.node_program(),
+        ) {
+            registry.register(tool);
+        }
+        // 自定义 Bot 工具面只在组合根显式接线后出现：没有端口的宿主（测试/旧装配）
+        // 不该看见这些注定失败的工具。接线见 `AppState::wire_agent_custom_bots`。
+        if let Some(control) = self.custom_bots() {
+            super::custom_bots::register_tools(&mut registry, control);
+        }
+        // Bot 开发/诊断工具是另一张显式接线：没有端口的宿主（测试/旧装配）
+        // 不该看见七个注定失败的工具。接线见 `AppState::wire_agent_bot_dev`。
+        if let Some(control) = self.bot_dev() {
+            super::bot_dev::register_tools(&mut registry, control);
+        }
+        // Bot 管理工具面（列/建/改/起停/删）也是显式接线：宿主没接就没有这六个工具。
+        // 接线见 `AppState::wire_agent_bot_admin`。
+        if let Some(control) = self.bot_admin() {
+            super::bot_admin::register_tools(&mut registry, control);
+        }
+        registry
+    }
+
     /// 起一轮：追加用户消息、装配网关、spawn 任务，**立刻返回**。
     ///
     /// 返回值只表示"已接受"，回合结果通过事件推给 UI。
@@ -56,17 +94,7 @@ impl AgentManager {
         // 因而同样走参数 → 沙箱 → 审批 → 审计。command 插件共用命令白名单；node 插件
         // 用独立的 `pluginNode`（见 `SandboxConfig::node_program`），不会把 node 放回
         // `run_command` 的白名单。
-        let mut registry = ToolRegistry::default_tools_with_allowed_programs(
-            sandbox.allowed_programs().iter().cloned(),
-        );
-        for tool in hbot_agent::plugins::agent_tools(
-            workspace.root(),
-            sandbox.allowed_programs(),
-            sandbox.node_program(),
-        ) {
-            registry.register(tool);
-        }
-        let registry = Arc::new(registry);
+        let registry = Arc::new(self.tool_registry(&workspace, &sandbox));
         let system_prompt = build_system_prompt(
             &registry,
             &workspace,

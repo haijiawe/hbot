@@ -108,7 +108,58 @@ impl AgentManager {
             run_log,
             device: None,
             metrics,
+            custom_bots: std::sync::RwLock::new(None),
+            bot_dev: std::sync::RwLock::new(None),
+            bot_admin: std::sync::RwLock::new(None),
         }
+    }
+
+    /// 接线 Bot 管理工具面（组合根在 `Arc::new(AppState)` 之后调用）。
+    pub(crate) fn set_bot_admin(&self, control: Arc<dyn super::bot_admin::BotAdminControl>) {
+        *self
+            .bot_admin
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(control);
+    }
+
+    /// 当前 Bot 管理工具端口；未接线时为 `None`（工具不注册）。
+    pub(crate) fn bot_admin(&self) -> Option<Arc<dyn super::bot_admin::BotAdminControl>> {
+        self.bot_admin
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// 接线 Bot 开发/诊断工具面（组合根在 `Arc::new(AppState)` 之后调用）。
+    pub(crate) fn set_bot_dev(&self, control: Arc<dyn super::bot_dev::BotDevControl>) {
+        *self
+            .bot_dev
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(control);
+    }
+
+    /// 当前 Bot 开发工具端口；未接线时为 `None`（工具不注册）。
+    pub(crate) fn bot_dev(&self) -> Option<Arc<dyn super::bot_dev::BotDevControl>> {
+        self.bot_dev
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// 接线自定义 Bot 工具面（组合根在 `Arc::new(AppState)` 之后调用）。
+    pub(crate) fn set_custom_bots(&self, control: Arc<dyn super::custom_bots::CustomBotControl>) {
+        *self
+            .custom_bots
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(control);
+    }
+
+    /// 当前自定义 Bot 控制端口；未接线时为 `None`（工具不注册）。
+    pub(crate) fn custom_bots(&self) -> Option<Arc<dyn super::custom_bots::CustomBotControl>> {
+        self.custom_bots
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// 注入设备授权登记表（生产装配由 `AppState::open` 调用）。
