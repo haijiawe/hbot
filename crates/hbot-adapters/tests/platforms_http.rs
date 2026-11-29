@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
+use hbot_adapters::platforms::dingtalk::{DingTalkClient, DingTalkConfig};
 use hbot_adapters::platforms::discord::{DiscordClient, DiscordConfig};
 use hbot_adapters::platforms::feishu::{FeishuClient, FeishuConfig};
 use hbot_adapters::platforms::signing::{
@@ -397,6 +398,88 @@ async fn feishu_answers_url_verification_and_rejects_bad_signature() {
         .await
         .expect("blocking task");
     assert!(response.contains("401"), "坏签名必须 401：{response}");
+}
+
+#[tokio::test]
+async fn dingtalk_stream_opens_a_socket_and_acks_a_callback() {
+    use tokio_tungstenite::accept_async;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let ws_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind dingtalk ws");
+    let ws_addr = ws_listener.local_addr().expect("ws addr");
+    let ack = Arc::new(Mutex::new(None::<serde_json::Value>));
+    let seen = Arc::clone(&ack);
+    let server = tokio::spawn(async move {
+        let Ok((stream, _)) = ws_listener.accept().await else {
+            return;
+        };
+        let Ok(mut socket) = accept_async(stream).await else {
+            return;
+        };
+        let frame = serde_json::json!({
+            "type": "CALLBACK",
+            "headers": {"topic": "/v1.0/im/bot/messages/get", "messageId": "mid-1"},
+            "data": serde_json::json!({
+                "msgtype": "text",
+                "text": {"content": "钉钉在吗"},
+                "conversationId": "cid-1",
+                "conversationType": "2",
+                "senderStaffId": "staff-1",
+                "msgId": "dm-1",
+            }).to_string(),
+        });
+        let _ = socket.send(Message::Text(frame.to_string())).await;
+        if let Ok(Some(Ok(Message::Text(text)))) =
+            tokio::time::timeout(Duration::from_secs(3), socket.next()).await
+            && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+        {
+            *seen.lock().expect("ack lock") = Some(value);
+        }
+    });
+
+    let http_listener = TcpListener::bind("127.0.0.1:0").expect("bind dingtalk open api");
+    let http_addr = http_listener.local_addr().expect("open api addr");
+    let response = serde_json::json!({
+        "endpoint": format!("ws://{ws_addr}"),
+        "ticket": "ticket-1",
+    })
+    .to_string();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = http_listener.accept() {
+            let mut buffer = [0u8; 4096];
+            let _ = stream.read(&mut buffer);
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                response.len()
+            );
+            let _ = stream.write_all(reply.as_bytes());
+        }
+    });
+
+    let mut config = DingTalkConfig::new("ding-id", "ding-secret");
+    config.api_base = format!("http://{http_addr}");
+    let (client, mut events) = DingTalkClient::start(config).await.expect("start dingtalk");
+
+    let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("收到钉钉事件前超时")
+        .expect("钉钉通道未关闭");
+    assert_eq!(event.text, "钉钉在吗");
+    assert_eq!(event.sender_id, "staff-1");
+    assert_eq!(event.conversation_external_id, "cid-1");
+    assert_eq!(event.kind, ConversationKind::Group);
+    assert_eq!(event.external_id, "dm-1");
+
+    tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .expect("等待钉钉假服务端收 ACK 超时")
+        .expect("钉钉假服务端任务失败");
+    let ack = ack.lock().expect("ack lock").clone().expect("钉钉 ACK 帧");
+    assert_eq!(ack["code"], 200);
+    assert_eq!(ack["headers"]["messageId"], "mid-1");
+    drop(client);
 }
 
 #[tokio::test]

@@ -103,9 +103,9 @@ UI 命令 86 条，Rust `sample_commands` 64 条；`hub-pages` 34.48 kB、`bot-d
 
 运行时接入：`BotConfig` 增 `port/agentId/encryptKey/apiBase`；`bots_doc` 按平台校验必填字段并脱敏回读；`PlatformRouter` 从 3 个扩到 9 个平台；`platform_catalog` 六条全部改 `native` 并写明“只发文本”。Web 新建 Bot 的平台下拉与连接字段完全由 `platform_catalog.connection_fields` 驱动；Bot 详情可编辑非密钥连接字段与重设密钥（留空不改）。
 
-集成测试（`crates/hbot-adapters/tests/platforms_http.rs`）：webhook 真监听 + HMAC 入站/出站、坏签名 401 不产事件、Telegram 假 long-poll 入站/出站、飞书 challenge 与坏签名、企业微信 XML 加密回调解密、Discord Gateway Hello/Identify/MESSAGE_CREATE。六平台均未用真实凭据做网络 smoke。
+集成测试（`crates/hbot-adapters/tests/platforms_http.rs`）：webhook 真监听 + HMAC 入站/出站、坏签名 401 不产事件、Telegram 假 long-poll 入站/出站、飞书 challenge 与坏签名、企业微信 XML 加密回调解密、钉钉 Stream 换 endpoint/ticket 后真实 WS 握手 + CALLBACK ACK、Discord Gateway Hello/Identify/MESSAGE_CREATE。六平台均未用真实凭据做网络 smoke。
 
-闸门实测（2026-11-29 批次 4）：`cargo test --workspace --tests` 126 targets / 2287 passed / 17 ignored / 0 failed；Web 88 文件 / 1003 tests；首屏 JS 394379 / 400000 B、gzip 125868 / 130000 B、CSS 59939 / 60000 B；`gen --check` 122 文件 + 3 示例一致；`deps` 0 violation（18 crate / 59 边）；`fmt`、`clippy -D warnings` 全绿。明细见 §7。
+闸门实测（2026-11-29 批次 4）：`cargo test --workspace --tests` 126 targets / 2288 passed / 17 ignored / 0 failed；Web 88 文件 / 1003 tests；首屏 JS 394379 / 400000 B、gzip 125868 / 130000 B、CSS 59939 / 60000 B；`gen --check` 122 文件 + 3 示例一致；`deps` 0 violation（18 crate / 59 边）；`fmt`、`clippy -D warnings` 全绿。明细见 §7。
 
 ---
 
@@ -208,6 +208,6 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 | 批次 | 基线 | Rust tests | Web tests | 首屏 JS / gzip / CSS | gen / deps |
 |---|---|---|---|---|---|
 | 3 | `7be3854` | 125 / 2257 / 17 / 0 | 88 / 1002 | 392990 / 125153 / 59939 | 122 + 3 / 0 |
-| 4 | 工作树（未提交时测得） | 126 / 2287 / 17 / 0 | 88 / 1003 | 394379 / 125868 / 59939 | 122 + 3 / 0 |
+| 4 | 工作树（未提交时测得） | 126 / 2288 / 17 / 0 | 88 / 1003 | 394379 / 125868 / 59939 | 122 + 3 / 0 |
 
 单位为字节；`Rust tests` 四段依次为 target 数 / passed / ignored / failed。批次 4 额外通过 `cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets -- -D warnings`。

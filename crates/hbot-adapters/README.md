@@ -63,7 +63,7 @@
 
 ## 测试
 
-`cargo test -p hbot-adapters`：协议夹具、签名/AES 向量、HTTP server 解析、重连 / 退避行为，以及 `tests/platforms_http.rs` 的六平台 loopback 集成测试（webhook 真监听 + 签名入站/出站、Telegram 假 long-poll、飞书 challenge、企业微信 XML 加密回调、Discord Gateway 握手）。
+`cargo test -p hbot-adapters`：协议夹具、签名/AES 向量、HTTP server 解析、重连 / 退避行为，以及 `tests/platforms_http.rs` 的六平台 loopback 集成测试（webhook 真监听 + 签名入站/出站、Telegram 假 long-poll、飞书 challenge、企业微信 XML 加密回调、钉钉 Stream 握手 + ACK、Discord Gateway 握手）。
 真网关的用例在 `hbot-parity/tests/parity_14_real_onebot_gateway.rs`（自建 WS 服务端，不需要真账号）。
 
 ## 已知限制

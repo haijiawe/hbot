@@ -276,7 +276,26 @@ async fn open_connection(
 }
 
 async fn connect_ws(url: &str, timeout: Duration) -> Result<WsStream, AdapterError> {
-    let request = url
+    // `IntoClientRequest` 对 `ws://host?ticket=...` 会生成 `?ticket=...` 作为
+    // request-target（没有前导 `/`），RFC 6455 的服务端会当成非法 HTTP 请求。
+    // 先把“无路径但有 query”的地址补成 `/?ticket=...`，别改主机名与 scheme。
+    let normalized = url
+        .split_once("://")
+        .map(|(scheme, rest)| {
+            let boundary = rest.find(['/', '?']).unwrap_or(rest.len());
+            let authority = &rest[..boundary];
+            let tail = &rest[boundary..];
+            let target = if tail.is_empty() {
+                "/".to_owned()
+            } else if tail.starts_with('/') {
+                tail.to_owned()
+            } else {
+                format!("/{tail}")
+            };
+            format!("{scheme}://{authority}{target}")
+        })
+        .unwrap_or_else(|| url.to_owned());
+    let request = normalized
         .into_client_request()
         .map_err(|error| AdapterError::protocol(format!("钉钉 WS 请求非法：{error}")))?;
     let connector = if url.starts_with("wss://") {
