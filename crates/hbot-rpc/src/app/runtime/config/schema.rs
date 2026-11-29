@@ -21,6 +21,7 @@ const BOT_ENTRY_FIELDS: &[&str] = &[
     "agentId",
     "encryptKey",
     "apiBase",
+    "customBot",
     "name",
     "platform",
     "limits",
@@ -75,6 +76,9 @@ pub(super) struct BotEntry {
     pub(super) encrypt_key: Option<String>,
     #[serde(default)]
     pub(super) api_base: Option<String>,
+    /// 自定义 Bot 清单 id；`platform = custom` 时必填。
+    #[serde(default)]
+    pub(super) custom_bot: Option<String>,
     #[serde(default)]
     pub(super) name: Option<String>,
     #[serde(default)]
@@ -121,6 +125,7 @@ impl std::fmt::Debug for BotEntry {
                 &self.encrypt_key.as_ref().map(|_| "<redacted>"),
             )
             .field("api_base", &self.api_base)
+            .field("custom_bot", &self.custom_bot)
             .field("name", &self.name)
             .field("platform", &self.platform)
             .field("limits", &self.limits)

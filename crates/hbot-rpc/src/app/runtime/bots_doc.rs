@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 
 use crate::app::runtime::config::bots_file;
 use crate::app::runtime::{
-    dingtalk, discord, feishu, local, onebot, qq, telegram, webhook_adapter, wecom,
+    custom, dingtalk, discord, feishu, local, onebot, qq, telegram, webhook_adapter, wecom,
 };
 use crate::dto::{
     BotConnectionInput, BotConnectionView, BotKnowledgeRef, BotPersona, BotProfileConfig,
@@ -66,6 +66,35 @@ pub fn serialize_doc(doc: &Value) -> Result<String, HbotError> {
 /// 某个 Bot 条目是否存在（不管有没有 `profile`）。
 pub fn contains(doc: &Value, bot_id: BotId) -> bool {
     find_entry(doc, bot_id).is_some()
+}
+
+/// 某条 `platform = custom` 的 Bot 绑定的自定义清单 id。
+pub fn custom_bot_of(doc: &Value, bot_id: BotId) -> Option<&str> {
+    let entry = find_entry(doc, bot_id)?;
+    if entry.get("platform").and_then(Value::as_str)? != "custom" {
+        return None;
+    }
+    entry
+        .get("customBot")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+/// 按自定义清单 id 找 `platform = custom` 的 Bot 条目。
+///
+/// `bots.json` 是手写文件，同一份清单被两个 Bot 引用是可能的；这里只返回第一条，
+/// 写入面（`custom_bot_create`）会先拒绝重复登记，手动重复不在这里猜意图。
+pub fn bot_for_custom_bot(doc: &Value, custom_bot: &str) -> Option<BotId> {
+    doc.get("bots")?.as_array()?.iter().find_map(|entry| {
+        if entry.get("platform").and_then(Value::as_str)? != "custom" {
+            return None;
+        }
+        if entry.get("customBot").and_then(Value::as_str)?.trim() != custom_bot {
+            return None;
+        }
+        entry_id(entry)
+    })
 }
 
 /// 读某个 Bot 的 `profile`；条目不存在或没有 `profile` 都返回 `None`。
@@ -463,6 +492,7 @@ fn existing_connection(entry: &Value) -> Map<String, Value> {
             "agentId",
             "encryptKey",
             "apiBase",
+            "customBot",
         ] {
             if connection.get(key).is_none()
                 && let Some(value) = object.get(key)
@@ -484,6 +514,7 @@ fn apply_connection(map: &mut Map<String, Value>, input: &BotConnectionInput) {
         ("agentId", input.agent_id.as_deref()),
         ("encryptKey", input.encrypt_key.as_deref()),
         ("apiBase", input.api_base.as_deref()),
+        ("customBot", input.custom_bot.as_deref()),
     ] {
         let Some(value) = value else { continue };
         let value = value.trim();
@@ -602,6 +633,12 @@ pub fn connection_view(entry: &Value) -> Result<BotConnectionView, HbotError> {
             .get("apiBase")
             .and_then(Value::as_str)
             .map(|value| sanitize_endpoint(value.trim())),
+        custom_bot: connection
+            .get("customBot")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
     })
 }
 
@@ -729,6 +766,7 @@ fn validate_connection(platform: &str, connection: &Map<String, Value>) -> Resul
         ("agentId", 64),
         ("encryptKey", 128),
         ("apiBase", 2048),
+        ("customBot", 40),
     ] {
         if let Some(value) = connection.get(key).and_then(Value::as_str) {
             check_len(&format!("connection.{key}"), value.trim(), max)?;
@@ -813,6 +851,24 @@ fn validate_connection(platform: &str, connection: &Map<String, Value>) -> Resul
             }
         }
         local::PLATFORM => {}
+        custom::PLATFORM => {
+            if !has_text(connection, "customBot") {
+                return Err(HbotError::invalid(
+                    "platform = custom 时必须给 `customBot`（`.hbot/custom-bots/<id>/bot.json` 的 id）",
+                ));
+            }
+            if !crate::app::runtime::custom::manifest::valid_id(
+                connection
+                    .get("customBot")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim(),
+            ) {
+                return Err(HbotError::invalid(
+                    "connection.customBot 只能用小写字母、数字和 `-`，以字母开头，长度 2..=40",
+                ));
+            }
+        }
         other => {
             return Err(HbotError::invalid(format!("未知平台 `{other}`")));
         }
@@ -1267,6 +1323,13 @@ mod tests {
                     ..BotConnectionInput::default()
                 },
             ),
+            (
+                "custom",
+                BotConnectionInput {
+                    custom_bot: Some("demo".to_owned()),
+                    ..BotConnectionInput::default()
+                },
+            ),
         ];
         for (index, (platform, connection)) in cases.iter().enumerate() {
             let mut doc = empty_doc();
@@ -1290,6 +1353,9 @@ mod tests {
             if *platform == "webhook" {
                 assert_eq!(view.port, Some(18080));
             }
+            if *platform == "custom" {
+                assert_eq!(view.custom_bot.as_deref(), Some("demo"));
+            }
         }
     }
 
@@ -1302,6 +1368,7 @@ mod tests {
             ("wecom", BotConnectionInput::default()),
             ("dingtalk", BotConnectionInput::default()),
             ("discord", BotConnectionInput::default()),
+            ("custom", BotConnectionInput::default()),
         ] {
             let mut doc = empty_doc();
             let error = create(

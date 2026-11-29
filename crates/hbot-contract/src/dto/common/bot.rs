@@ -175,6 +175,9 @@ pub struct BotConnectionInput {
     /// 自建 API 根（Telegram / 飞书 / 钉钉 / Discord 可选）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_base: Option<String>,
+    /// 自定义 Bot 清单 id（`platform = custom` 时必填）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_bot: Option<String>,
 }
 
 /// 连接参数的只读投影：只出现在 UI 需要编辑的账号/端口/分组，绝不带 token / secret。
@@ -200,6 +203,9 @@ pub struct BotConnectionView {
     /// 自建 API 根。
     #[serde(default)]
     pub api_base: Option<String>,
+    /// 自定义 Bot 清单 id；只读投影，不含脚本路径。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_bot: Option<String>,
 }
 
 /// 一个人设读模型（`hbot.json` 的 `persona`，由 `bot_profile` 返回、`bot_persona_set` 写入）。

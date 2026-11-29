@@ -5,7 +5,8 @@ use hbot_code::Limits;
 use hbot_core::{BotId, HbotError};
 
 use crate::app::runtime::{
-    dingtalk, discord, feishu, local, onebot, platform_list, qq, telegram, webhook_adapter, wecom,
+    custom, dingtalk, discord, feishu, local, onebot, platform_list, qq, telegram, webhook_adapter,
+    wecom,
 };
 
 use super::schema::{BotEntry, BotsFile, bots_known_fields};
@@ -72,6 +73,7 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
         agent_id,
         encrypt_key,
         api_base,
+        custom_bot,
         name,
         platform,
         limits: limits_entry,
@@ -106,6 +108,10 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
             // 这五个平台不需要用户提供 `url`：端点/监听端口由 `port` / `apiBase` 决定。
             None
         }
+        custom::PLATFORM => {
+            // 自定义 Bot 由项目内清单启动，没有平台 URL。
+            None
+        }
         other => {
             return Err(HbotError::invalid(format!(
                 "bot {bot_id} 没有可用配置：{} 里该条目的 platform = `{other}` 不认识；\
@@ -119,6 +125,15 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
 
     let app_id = trimmed(app_id);
     let client_secret = trimmed(client_secret);
+    let custom_bot = trimmed(custom_bot);
+    if effective == custom::PLATFORM && custom_bot.is_none() {
+        return Err(HbotError::invalid(format!(
+            "bot {bot_id} 没有可用配置：{} 里该条目缺 customBot（platform = `{}` 时必须给 \
+             自定义 Bot 清单 id，指向 `.hbot/custom-bots/<id>/bot.json`）",
+            file_label(&path),
+            custom::PLATFORM
+        )));
+    }
     if effective == qq::PLATFORM {
         if app_id.is_none() {
             return Err(HbotError::invalid(format!(
@@ -174,6 +189,7 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
         agent_id: trimmed(agent_id),
         encrypt_key: trimmed(encrypt_key),
         api_base: trimmed(api_base),
+        custom_bot,
         name: trimmed(name),
         platform,
         limits,

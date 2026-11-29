@@ -131,6 +131,8 @@ pub struct BotConfig {
     pub encrypt_key: Option<String>,
     /// 自建 API 根（Telegram / 飞书 / 钉钉 / Discord）。
     pub api_base: Option<String>,
+    /// 自定义 Bot 清单 id（`platform = custom` 时必填，指向 `.hbot/custom-bots/<id>/bot.json`）。
+    pub custom_bot: Option<String>,
     /// 展示名（`bots.name`）。缺省时调用方用项目目录名兜底。
     pub name: Option<String>,
     /// 平台标识（`bots.platform`）。`None` = 文件里没写，等价于 `onebot11`。
@@ -152,6 +154,7 @@ impl BotConfig {
             agent_id: None,
             encrypt_key: None,
             api_base: None,
+            custom_bot: None,
             name: None,
             platform: None,
             limits: Limits::default(),
@@ -174,6 +177,7 @@ impl BotConfig {
             agent_id: None,
             encrypt_key: None,
             api_base: None,
+            custom_bot: None,
             name: None,
             platform: Some(qq::PLATFORM.to_owned()),
             limits: Limits::default(),
@@ -232,6 +236,7 @@ impl std::fmt::Debug for BotConfig {
                 &self.encrypt_key.as_ref().map(|_| "<redacted>"),
             )
             .field("api_base", &self.api_base)
+            .field("custom_bot", &self.custom_bot)
             .field("name", &self.name)
             .field("platform", &self.platform)
             .field("limits", &self.limits)

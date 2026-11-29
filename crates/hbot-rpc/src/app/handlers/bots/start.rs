@@ -62,6 +62,12 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
         store: Arc::clone(state.store()),
         events: Arc::clone(state.events()),
         clock: Arc::clone(state.clock()),
+        project_root: root.clone(),
+        custom_bot_node: state
+            .agent()
+            .resolve_sandbox_config()
+            .ok()
+            .and_then(|sandbox| sandbox.node_program().map(str::to_owned)),
     };
     let adapter = state.adapter_factory().create_with(&bot, &config, &ports)?;
 

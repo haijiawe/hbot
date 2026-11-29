@@ -186,6 +186,33 @@ fn unknown_platform_lists_the_allowed_values() {
     assert!(message.contains("wecom"), "{message}");
     assert!(message.contains("dingtalk"), "{message}");
     assert!(message.contains("discord"), "{message}");
+    assert!(message.contains("custom"), "{message}");
+}
+
+/// `custom` 条目必须带 `customBot`，且 platform 保留为 custom。
+#[test]
+fn custom_entry_requires_a_manifest_id() {
+    let dir = TempDir::new("custom");
+    dir.write(
+        r#"{"bots":[{"id":"22222222-2222-4222-8222-222222222222",
+                          "platform":"custom","customBot":"demo"}]}"#,
+    );
+    let config = read_bot_config(dir.path(), &bot_id()).expect("custom entry must parse");
+    assert_eq!(config.effective_platform(), "custom");
+    assert_eq!(config.custom_bot.as_deref(), Some("demo"));
+    assert_eq!(config.ws_url, None);
+}
+
+#[test]
+fn custom_entry_without_manifest_id_is_invalid() {
+    let dir = TempDir::new("custom-missing");
+    dir.write(
+        r#"{"bots":[{"id":"22222222-2222-4222-8222-222222222222",
+                          "platform":"custom"}]}"#,
+    );
+    let error = read_bot_config(dir.path(), &bot_id()).expect_err("must fail");
+    assert_eq!(error.code(), -32002);
+    assert!(error.to_string().contains("customBot"), "{error}");
 }
 
 /// `webhook` 的顶层 `url` 是出站 callback 地址，必须在读取时保留，不能当成“非 WS 平台”丢掉。

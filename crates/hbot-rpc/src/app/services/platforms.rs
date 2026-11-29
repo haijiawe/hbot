@@ -1,7 +1,8 @@
 //! 平台能力目录（`platform_catalog`）。
 //!
 //! 这是**目录**：`native` 的条目在本进程里真有适配器实现，`catalog` 的条目只登记了
-//! 目标协议与连接字段、当前运行时不可用。批次 4 之后 9 个平台全部是 `native`；
+//! 目标协议与连接字段、当前运行时不可用。批次 4 之后 9 个平台全部是 `native`；第 10 个
+//! `custom` 是项目内自定义 Bot（外部 Node 子进程），见 `runtime/custom`。
 //! 六项边界收口后，六个新平台支持文本与出站附件，note 必须如实写平台仍没有的能力
 //! （企业微信原生引用、钉钉引用卡片）。
 //!
@@ -112,6 +113,20 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
             ],
             "文本与 base64 附件出站；入站 HMAC-SHA256 签名 + 5 分钟重放窗口；出站 POST callback URL 同签名。",
         ),
+        native(
+            "custom",
+            "自定义 Bot",
+            "项目内外部进程（stdio JSONL）",
+            vec!["customBot"],
+            vec![
+                "receive",
+                "send",
+                "health",
+                "external-process",
+                "stdio-jsonl",
+            ],
+            "在 `.hbot/custom-bots/<id>/bot.json` 声明的 Node 子进程；命令必须是 `agent.json` 的 `pluginNode`，stdin/stdout 走 ready/inbound/outbound_result 协议，适合任意平台 SDK、私有协议与需要常驻连接的服务。",
+        ),
     ]
 }
 
@@ -165,12 +180,12 @@ mod tests {
     }
 
     #[test]
-    fn catalog_covers_nine_platforms_without_duplicate_ids() {
+    fn catalog_covers_ten_platforms_without_duplicate_ids() {
         let entries = catalog();
-        assert_eq!(entries.len(), 9);
+        assert_eq!(entries.len(), 10);
         let mut ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 9, "平台 id 不许重复");
+        assert_eq!(ids.len(), 10, "平台 id 不许重复");
     }
 }

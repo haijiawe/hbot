@@ -32,6 +32,7 @@
 pub mod bots_doc;
 pub mod chat_bridge;
 pub mod config;
+pub mod custom;
 pub mod dingtalk;
 pub mod discord;
 pub mod feishu;
@@ -76,7 +77,7 @@ pub fn setup_failed(what: &str, detail: impl std::fmt::Display) -> HbotError {
 ///
 /// [`local`] 也在列表里：它不是"半成品平台"，而是产品闭环的一档 —— 没有真实平台时
 /// 也能 `bot_start` 成功、`bot_inject` 一条消息、把回复写进 run log（试跑，不联网）。
-pub const PLATFORMS: [&str; 9] = [
+pub const PLATFORMS: [&str; 10] = [
     onebot::PLATFORM,
     qq::PLATFORM,
     local::PLATFORM,
@@ -86,6 +87,7 @@ pub const PLATFORMS: [&str; 9] = [
     wecom::PLATFORM,
     dingtalk::PLATFORM,
     discord::PLATFORM,
+    custom::PLATFORM,
 ];
 
 /// 允许的平台值 → 给人看的一句话（错误消息用，例如 "`onebot11`、`qq_official`、`local`"）。
@@ -113,6 +115,10 @@ pub struct AdapterPorts {
     pub events: Arc<EventBus>,
     /// 日志行的时间戳来源。
     pub clock: Arc<dyn Clock>,
+    /// 项目根：`custom` 平台从这里读 `.hbot/custom-bots/<id>/bot.json`。
+    pub project_root: std::path::PathBuf,
+    /// `custom` 平台的外部 Node 程序；来自 `agent.json` 的 `pluginNode`，未配置则自定义 Bot 拒绝启动。
+    pub custom_bot_node: Option<String>,
 }
 
 /// 按平台造一个 `BotAdapter`。
@@ -185,6 +191,11 @@ impl AdapterFactory for PlatformRouter {
                 "它要把回复写进 run log，必须由 bot_start 经 AdapterFactory::create_with \
                  带上 store / events / clock 三个端口装配",
             )),
+            custom::PLATFORM => Err(setup_failed(
+                &format!("platform = `{}` 的适配器", custom::PLATFORM),
+                "它要读项目根的 `.hbot/custom-bots/<id>/bot.json` 并起外部进程，必须由 \
+                 bot_start 经 AdapterFactory::create_with 带上 projectRoot / pluginNode 装配",
+            )),
             other => Err(unknown_platform(bot, other)),
         }
     }
@@ -208,6 +219,27 @@ impl AdapterFactory for PlatformRouter {
                     Arc::clone(&ports.events),
                     Arc::clone(&ports.clock),
                 )))
+            }
+            custom::PLATFORM => {
+                let custom_id = config.custom_bot.as_deref().ok_or_else(|| {
+                    HbotError::invalid(format!(
+                        "bot {} 的 platform = `custom`，但 bots.json 里没有 `customBot`；\
+                         它指向 `.hbot/custom-bots/<id>/bot.json`",
+                        bot.id
+                    ))
+                })?;
+                let adapter = custom::load_adapter(
+                    &ports.project_root,
+                    bot.id,
+                    custom_id,
+                    ports.custom_bot_node.as_deref(),
+                )?;
+                tracing::info!(
+                    bot = %bot.id,
+                    custom_bot = %custom_id,
+                    "自定义 Bot 适配器已装配（外部 Node，stdio JSONL）"
+                );
+                Ok(adapter)
             }
             // 其它平台不需要端口，走与 `create` 完全相同的路径（不复制一份 match）。
             _ => self.create(bot, config),
@@ -346,7 +378,7 @@ mod factory_tests {
         for platform in PLATFORMS
             .iter()
             .copied()
-            .filter(|platform| *platform != local::PLATFORM)
+            .filter(|platform| *platform != local::PLATFORM && *platform != custom::PLATFORM)
         {
             let adapter = PlatformRouter
                 .create(&bot(platform), &config(platform))
@@ -359,6 +391,15 @@ mod factory_tests {
     fn local_platform_is_not_created_without_runtime_ports() {
         let error = match PlatformRouter.create(&bot(local::PLATFORM), &config(local::PLATFORM)) {
             Ok(_) => panic!("local 必须经 create_with"),
+            Err(error) => error,
+        };
+        assert_eq!(error.code(), -32002);
+    }
+
+    #[test]
+    fn custom_platform_is_not_created_without_project_ports() {
+        let error = match PlatformRouter.create(&bot(custom::PLATFORM), &config(custom::PLATFORM)) {
+            Ok(_) => panic!("custom 必须经 create_with"),
             Err(error) => error,
         };
         assert_eq!(error.code(), -32002);
