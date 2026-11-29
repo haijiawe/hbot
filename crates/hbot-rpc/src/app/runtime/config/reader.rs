@@ -4,7 +4,9 @@ use std::time::Duration;
 use hbot_code::Limits;
 use hbot_core::{BotId, HbotError};
 
-use crate::app::runtime::{local, onebot, platform_list, qq};
+use crate::app::runtime::{
+    dingtalk, discord, feishu, local, onebot, platform_list, qq, telegram, webhook_adapter, wecom,
+};
 
 use super::schema::{BotEntry, BotsFile, bots_known_fields};
 use super::warnings::deserialize_with_warnings;
@@ -66,6 +68,10 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
         app_id,
         client_secret,
         self_id,
+        port,
+        agent_id,
+        encrypt_key,
+        api_base,
         name,
         platform,
         limits: limits_entry,
@@ -85,6 +91,19 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
         local::PLATFORM => {
             // 本地试跑不连任何端点，所以 url 既不校验也不保留：
             // 填了一个 url 也不会被使用（这一点写进了模块文档，避免有人以为它真去连）。
+            None
+        }
+        webhook_adapter::PLATFORM => {
+            // `url` 对 webhook 是出站 callback 地址（不是 WS 地址）：给了就保留，
+            // 没给就只做入站监听。空串与"没写"同义。
+            trimmed(url)
+        }
+        telegram::PLATFORM
+        | feishu::PLATFORM
+        | wecom::PLATFORM
+        | dingtalk::PLATFORM
+        | discord::PLATFORM => {
+            // 这五个平台不需要用户提供 `url`：端点/监听端口由 `port` / `apiBase` 决定。
             None
         }
         other => {
@@ -151,6 +170,10 @@ pub fn read_bot_config(root: &Path, bot_id: &BotId) -> Result<BotConfig, HbotErr
         app_id,
         client_secret,
         self_id,
+        port,
+        agent_id: trimmed(agent_id),
+        encrypt_key: trimmed(encrypt_key),
+        api_base: trimmed(api_base),
         name: trimmed(name),
         platform,
         limits,

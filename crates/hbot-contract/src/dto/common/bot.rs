@@ -166,6 +166,15 @@ pub struct BotConnectionInput {
     /// 分组/群号清单（展示与筛选用）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<String>>,
+    /// 企业微信 AgentID（非密钥；字符串形态避免前端大整数丢精度）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    /// 飞书 / 企业微信回调加密 Key（只写）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypt_key: Option<String>,
+    /// 自建 API 根（Telegram / 飞书 / 钉钉 / Discord 可选）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_base: Option<String>,
 }
 
 /// 连接参数的只读投影：只出现在 UI 需要编辑的账号/端口/分组，绝不带 token / secret。
@@ -178,10 +187,19 @@ pub struct BotConnectionView {
     pub port: Option<u16>,
     /// 分组/群号清单。
     pub groups: Vec<String>,
-    /// QQ 官方 AppID（不是密钥）。
+    /// QQ 官方 AppID / 飞书 AppID / 企业微信 CorpID / 钉钉 ClientID / Discord ApplicationID（不是密钥）。
     pub app_id: Option<String>,
     /// 平台侧自身 id（QQ 号）。
     pub self_id: Option<i64>,
+    /// 非密钥端点：OneBot WS 地址或 Webhook 回调地址；已脱敏。
+    #[serde(default)]
+    pub url: Option<String>,
+    /// 企业微信 AgentID。
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    /// 自建 API 根。
+    #[serde(default)]
+    pub api_base: Option<String>,
 }
 
 /// 一个人设读模型（`hbot.json` 的 `persona`，由 `bot_profile` 返回、`bot_persona_set` 写入）。

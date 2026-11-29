@@ -188,6 +188,28 @@ describe('HubBots', () => {
     fireEvent.click(screen.getByRole('button', { name: /返回列表/ }))
     expect(screen.getByRole('heading', { name: 'Bot 实例' })).toBeTruthy()
   })
+
+  it('新建 Bot 的平台下拉读取目录，并按平台渲染连接字段', async () => {
+    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
+    render(<HubBots page="bots" onNavigate={() => undefined} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '新建 Bot' }))
+    // 目录是异步读的；等一个只有目录里才有的平台出现。
+    expect(await screen.findByRole('option', { name: '企业微信' })).toBeTruthy()
+
+    const select = screen.getByLabelText('平台') as HTMLSelectElement
+    fireEvent.change(select, { target: { value: 'telegram' } })
+    expect(screen.getByLabelText(/Token/)).toBeTruthy()
+
+    fireEvent.change(select, { target: { value: 'wecom' } })
+    expect(screen.getByLabelText('企业微信 AgentID')).toBeTruthy()
+    expect(screen.getByLabelText(/回调加密 Key/)).toBeTruthy()
+    expect(screen.getByLabelText(/本机监听端口/)).toBeTruthy()
+
+    fireEvent.change(select, { target: { value: 'discord' } })
+    expect(screen.getByLabelText('AppID / ClientID')).toBeTruthy()
+    expect(screen.queryByLabelText('企业微信 AgentID')).toBeNull()
+  })
 })
 
 describe('HubLogs', () => {

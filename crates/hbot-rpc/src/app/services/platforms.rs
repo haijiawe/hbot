@@ -1,9 +1,8 @@
 //! 平台能力目录（`platform_catalog`）。
 //!
-//! 这是**目录**，不是“已支持平台列表”的同义词：`native` 的条目在本进程里真有适配器
-//! 实现（OneBot 11 / QQ 官方 / local），`catalog` 的条目只登记了目标协议与连接字段，
-//! 当前运行时不可用。把两者分开是为了让 UI 能说实话：用户能看到路线图，但不能建一个
-//! 连不上的 Bot。
+//! 这是**目录**：`native` 的条目在本进程里真有适配器实现，`catalog` 的条目只登记了
+//! 目标协议与连接字段、当前运行时不可用。批次 4 之后 9 个平台全部是 `native`，
+//! 但六个新平台的能力边界是“只发文本、附件显式拒绝”，note 必须如实写。
 //!
 //! 目录是静态数据，不联网、不读项目；新增适配器时同时改这里和 `bots_doc` 的平台白名单。
 
@@ -36,41 +35,60 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
             vec!["receive", "send", "inject"],
             "不连任何平台：消息由 `bot_inject` 或夹具注入，适合调试 handler。",
         ),
-        catalog_only(
+        native(
             "wecom",
             "企业微信",
-            vec!["corpId", "agentId", "secret"],
-            "目录可见、运行时不可用：还没有企业微信适配器；建 Bot 会被配置校验拒绝。",
+            "企业微信回调（AES-256-CBC）",
+            vec![
+                "appId",
+                "agentId",
+                "clientSecret",
+                "token",
+                "encryptKey",
+                "port",
+            ],
+            vec!["receive", "send", "health", "callback-verify"],
+            "只发文本；入站按 msg_signature 校验并解密 XML；不支持引用回复；不支持图片/文件。",
         ),
-        catalog_only(
+        native(
             "feishu",
             "飞书",
-            vec!["appId", "appSecret", "verificationToken"],
-            "目录可见、运行时不可用：还没有飞书事件订阅适配器；需要先做签名校验与回调路由。",
+            "飞书事件订阅 v1",
+            vec!["appId", "clientSecret", "token", "port"],
+            vec!["receive", "send", "health", "challenge"],
+            "只发文本；回调必须关闭 Encrypt Key（加密回调尚未实现）；不支持图片/文件。",
         ),
-        catalog_only(
+        native(
             "dingtalk",
             "钉钉",
-            vec!["clientId", "clientSecret"],
-            "目录可见、运行时不可用：还没有钉钉 Stream 模式适配器。",
+            "钉钉 Stream 模式",
+            vec!["appId", "clientSecret"],
+            vec!["receive", "send", "health", "ws-gateway"],
+            "只发文本；Stream 模式握手 + 心跳；单聊主动发送依赖会话 ID 即用户 ID，暂不支持引用回复。",
         ),
-        catalog_only(
+        native(
             "telegram",
             "Telegram",
-            vec!["botToken"],
-            "目录可见、运行时不可用：还没有 Telegram Bot API long-poll / webhook 适配器。",
+            "Telegram Bot API long-poll",
+            vec!["token", "apiBase"],
+            vec!["receive", "send", "health", "long-poll"],
+            "只发文本；long-poll 失败按 1/2/4…30s 退避；不支持图片/文件上传。",
         ),
-        catalog_only(
+        native(
             "discord",
             "Discord",
-            vec!["botToken", "applicationId"],
-            "目录可见、运行时不可用：还没有 Discord Gateway 适配器。",
+            "Discord Gateway v10",
+            vec!["appId", "token", "apiBase"],
+            vec!["receive", "send", "health", "ws-gateway", "heartbeat"],
+            "只发文本；Gateway Identify + 心跳；支持 message_reference 引用回复；不支持图片/文件。",
         ),
-        catalog_only(
+        native(
             "webhook",
             "通用 Webhook",
-            vec!["secret"],
-            "目录可见、运行时不可用：通用入站 webhook 需要先定义鉴权与重放窗口；`capabilities.webhook` 是另一套项目级路由表。",
+            "通用 HTTP 回调",
+            vec!["token", "port", "url"],
+            vec!["receive", "send", "health", "http-server", "hmac"],
+            "只发文本；入站 HMAC-SHA256 签名 + 5 分钟重放窗口；出站 POST callback URL 同签名；不支持图片/文件。",
         ),
     ]
 }
@@ -90,18 +108,6 @@ fn native(
         adapter: Some(adapter.to_owned()),
         connection_fields: fields.into_iter().map(str::to_owned).collect(),
         capabilities: capabilities.into_iter().map(str::to_owned).collect(),
-        note: note.to_owned(),
-    }
-}
-
-fn catalog_only(id: &str, name: &str, fields: Vec<&str>, note: &str) -> PlatformCatalogEntry {
-    PlatformCatalogEntry {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        status: "catalog".to_owned(),
-        adapter: None,
-        connection_fields: fields.into_iter().map(str::to_owned).collect(),
-        capabilities: Vec::new(),
         note: note.to_owned(),
     }
 }

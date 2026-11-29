@@ -93,9 +93,17 @@ export function formatDuration(seconds: number | null | undefined): string {
 export const PLATFORM_LABEL: Readonly<Record<string, string>> = {
   local: '本地',
   onebot: 'OneBot',
+  onebot11: 'OneBot 11',
   qq: 'QQ',
   'qq-official': 'QQ 官方',
+  qq_official: 'QQ 官方',
   generic: '通用',
+  webhook: '通用 Webhook',
+  telegram: 'Telegram',
+  feishu: '飞书',
+  wecom: '企业微信',
+  dingtalk: '钉钉',
+  discord: 'Discord',
 }
 
 export function platformLabel(platform: string): string {

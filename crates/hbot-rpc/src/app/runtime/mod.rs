@@ -30,7 +30,11 @@
 //! * [`AdapterFactory`]：[`PlatformRouter`] 是生产用的按平台路由，测试可注入假适配器。
 
 pub mod bots_doc;
+pub mod chat_bridge;
 pub mod config;
+pub mod dingtalk;
+pub mod discord;
+pub mod feishu;
 pub mod files;
 pub mod fingerprint_cache;
 pub mod jobs;
@@ -42,8 +46,11 @@ pub mod qq;
 pub mod sandbox_handler;
 pub mod send;
 pub mod sql;
+pub mod telegram;
 pub mod waits;
 pub mod webhook;
+pub mod webhook_adapter;
+pub mod wecom;
 
 use std::sync::Arc;
 
@@ -69,7 +76,17 @@ pub fn setup_failed(what: &str, detail: impl std::fmt::Display) -> HbotError {
 ///
 /// [`local`] 也在列表里：它不是"半成品平台"，而是产品闭环的一档 —— 没有真实平台时
 /// 也能 `bot_start` 成功、`bot_inject` 一条消息、把回复写进 run log（试跑，不联网）。
-pub const PLATFORMS: [&str; 3] = [onebot::PLATFORM, qq::PLATFORM, local::PLATFORM];
+pub const PLATFORMS: [&str; 9] = [
+    onebot::PLATFORM,
+    qq::PLATFORM,
+    local::PLATFORM,
+    webhook_adapter::PLATFORM,
+    telegram::PLATFORM,
+    feishu::PLATFORM,
+    wecom::PLATFORM,
+    dingtalk::PLATFORM,
+    discord::PLATFORM,
+];
 
 /// 允许的平台值 → 给人看的一句话（错误消息用，例如 "`onebot11`、`qq_official`、`local`"）。
 pub fn platform_list() -> String {
@@ -153,6 +170,12 @@ impl AdapterFactory for PlatformRouter {
         match resolve_platform(bot, config)? {
             onebot::PLATFORM => onebot::OneBotAdapterFactory.create(bot, config),
             qq::PLATFORM => qq::QqAdapterFactory.create(bot, config),
+            webhook_adapter::PLATFORM => webhook_adapter::WebhookAdapterFactory.create(bot, config),
+            telegram::PLATFORM => telegram::TelegramAdapterFactory.create(bot, config),
+            feishu::PLATFORM => feishu::FeishuAdapterFactory.create(bot, config),
+            wecom::PLATFORM => wecom::WecomAdapterFactory.create(bot, config),
+            dingtalk::PLATFORM => dingtalk::DingTalkAdapterFactory.create(bot, config),
+            discord::PLATFORM => discord::DiscordAdapterFactory.create(bot, config),
             // `local` 的回复要写进 run log，需要 store / events / clock 三个端口。
             // 这几个端口只有 `AppState` 有，所以**只能**经 `create_with` 装配：
             // 在这里静默造一个"不写日志"的适配器，会让 IDE 面板永远看不到回复，
@@ -255,5 +278,109 @@ pub fn conversation_kind_from_str(kind: &str) -> ConversationKind {
         "group" => ConversationKind::Group,
         "channel" => ConversationKind::Channel,
         _ => ConversationKind::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod factory_tests {
+    use super::*;
+
+    fn bot(platform: &str) -> Bot {
+        Bot {
+            id: hbot_core::BotId::from_uuid(uuid::Uuid::from_u128(1)),
+            project_id: hbot_store::ProjectId::from_uuid(uuid::Uuid::from_u128(2)),
+            name: "测试".to_owned(),
+            platform: platform.to_owned(),
+            config_json: "{}".to_owned(),
+            enabled: true,
+            created_at: 0,
+        }
+    }
+
+    fn config(platform: &str) -> BotConfig {
+        let mut config = BotConfig::new(if platform == onebot::PLATFORM {
+            "ws://127.0.0.1:3001"
+        } else {
+            ""
+        });
+        config.platform = Some(platform.to_owned());
+        match platform {
+            webhook_adapter::PLATFORM => {
+                config.access_token = Some("secret".to_owned());
+                config.port = Some(18080);
+            }
+            telegram::PLATFORM => config.access_token = Some("123:abc".to_owned()),
+            feishu::PLATFORM => {
+                config.app_id = Some("cli_x".to_owned());
+                config.client_secret = Some("secret".to_owned());
+                config.access_token = Some("verification".to_owned());
+                config.port = Some(18081);
+            }
+            wecom::PLATFORM => {
+                config.app_id = Some("corp".to_owned());
+                config.client_secret = Some("secret".to_owned());
+                config.access_token = Some("token".to_owned());
+                config.agent_id = Some("1000002".to_owned());
+                config.encrypt_key = Some("a".repeat(43));
+                config.port = Some(18082);
+            }
+            dingtalk::PLATFORM => {
+                config.app_id = Some("client".to_owned());
+                config.client_secret = Some("secret".to_owned());
+            }
+            discord::PLATFORM => {
+                config.app_id = Some("app".to_owned());
+                config.access_token = Some("token".to_owned());
+            }
+            qq::PLATFORM => {
+                config.app_id = Some("app".to_owned());
+                config.client_secret = Some("secret".to_owned());
+            }
+            _ => {}
+        }
+        config
+    }
+
+    #[test]
+    fn every_non_local_platform_routes_to_its_own_adapter() {
+        for platform in PLATFORMS
+            .iter()
+            .copied()
+            .filter(|platform| *platform != local::PLATFORM)
+        {
+            let adapter = PlatformRouter
+                .create(&bot(platform), &config(platform))
+                .unwrap_or_else(|error| panic!("{platform} 路由失败：{error}"));
+            assert_eq!(adapter.id(), platform, "{platform} 路由到了错误适配器");
+        }
+    }
+
+    #[test]
+    fn local_platform_is_not_created_without_runtime_ports() {
+        let error = match PlatformRouter.create(&bot(local::PLATFORM), &config(local::PLATFORM)) {
+            Ok(_) => panic!("local 必须经 create_with"),
+            Err(error) => error,
+        };
+        assert_eq!(error.code(), -32002);
+    }
+
+    #[test]
+    fn missing_credentials_are_rejected_by_the_adapter_factory() {
+        for platform in [
+            webhook_adapter::PLATFORM,
+            telegram::PLATFORM,
+            feishu::PLATFORM,
+            wecom::PLATFORM,
+            dingtalk::PLATFORM,
+            discord::PLATFORM,
+        ] {
+            let mut empty = BotConfig::new("");
+            empty.platform = Some(platform.to_owned());
+            let error = match PlatformRouter.create(&bot(platform), &empty) {
+                Ok(_) => panic!("{platform} 缺字段必须被适配器工厂拒绝"),
+                Err(error) => error,
+            };
+            assert_eq!(error.code(), -32002, "{platform} 缺字段必须 invalid");
+        }
     }
 }

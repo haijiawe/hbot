@@ -688,7 +688,7 @@ export function mockBotRuntime(): BotRuntimeView {
   }
 }
 
-/** mock 的平台目录：只列本项目真有的 3 个适配器，不假装其余 6 个可用。 */
+/** mock 的平台目录：9 个适配器与后端 `platform_catalog` 同形，能力边界如实写。 */
 export function mockPlatformCatalog() {
   return [
     {
@@ -717,6 +717,60 @@ export function mockPlatformCatalog() {
       connectionFields: [],
       capabilities: ['receive', 'send', 'inject'],
       note: '演示适配器：只由 bot_inject 注入消息，不连平台。',
+    },
+    {
+      id: 'webhook',
+      name: '通用 Webhook',
+      status: 'native',
+      adapter: '通用 HTTP 回调',
+      connectionFields: ['token', 'port', 'url'],
+      capabilities: ['receive', 'send', 'health', 'http-server', 'hmac'],
+      note: '演示适配器：只发文本；HMAC 签名 + 5 分钟重放窗口；不支持附件。',
+    },
+    {
+      id: 'telegram',
+      name: 'Telegram',
+      status: 'native',
+      adapter: 'Telegram Bot API long-poll',
+      connectionFields: ['token', 'apiBase'],
+      capabilities: ['receive', 'send', 'health', 'long-poll'],
+      note: '演示适配器：只发文本；long-poll 指数退避；不支持附件。',
+    },
+    {
+      id: 'feishu',
+      name: '飞书',
+      status: 'native',
+      adapter: '飞书事件订阅 v1',
+      connectionFields: ['appId', 'clientSecret', 'token', 'port'],
+      capabilities: ['receive', 'send', 'health', 'challenge'],
+      note: '演示适配器：只发文本；必须关闭 Encrypt Key；不支持附件。',
+    },
+    {
+      id: 'wecom',
+      name: '企业微信',
+      status: 'native',
+      adapter: '企业微信回调（AES-256-CBC）',
+      connectionFields: ['appId', 'agentId', 'clientSecret', 'token', 'encryptKey', 'port'],
+      capabilities: ['receive', 'send', 'health', 'callback-verify'],
+      note: '演示适配器：只发文本；XML 解密；不支持引用回复与附件。',
+    },
+    {
+      id: 'dingtalk',
+      name: '钉钉',
+      status: 'native',
+      adapter: '钉钉 Stream 模式',
+      connectionFields: ['appId', 'clientSecret'],
+      capabilities: ['receive', 'send', 'health', 'ws-gateway'],
+      note: '演示适配器：只发文本；Stream 握手 + 心跳；不支持引用回复与附件。',
+    },
+    {
+      id: 'discord',
+      name: 'Discord',
+      status: 'native',
+      adapter: 'Discord Gateway v10',
+      connectionFields: ['appId', 'token', 'apiBase'],
+      capabilities: ['receive', 'send', 'health', 'ws-gateway', 'heartbeat'],
+      note: '演示适配器：只发文本；支持 message_reference 引用；不支持附件。',
     },
   ]
 }

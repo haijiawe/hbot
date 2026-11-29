@@ -122,6 +122,15 @@ function createOrUpdateBot(
       next.appId = command.connection.appId.trim() || null
     }
     if (command.connection.selfId !== undefined && command.connection.selfId !== null) next.selfId = command.connection.selfId
+    if (command.connection.url !== undefined && command.connection.url !== null) {
+      next.url = command.connection.url.trim() || null
+    }
+    if (command.connection.agentId !== undefined && command.connection.agentId !== null) {
+      next.agentId = command.connection.agentId.trim() || null
+    }
+    if (command.connection.apiBase !== undefined && command.connection.apiBase !== null) {
+      next.apiBase = command.connection.apiBase.trim() || null
+    }
     mockState.botConnection = next
   }
   mockState.personaSource = 'bots'

@@ -533,7 +533,7 @@ async fn stop_is_clean_and_idempotent() {
 /// 未知平台：仍然 -32002，且消息里必须列出 `local`（用户得能发现这条路）。
 #[tokio::test]
 async fn unknown_platform_is_rejected_and_lists_local() {
-    let bots_json = format!(r#"{{"bots":[{{"id":"{BOT_UUID}","platform":"telegram"}}]}}"#);
+    let bots_json = format!(r#"{{"bots":[{{"id":"{BOT_UUID}","platform":"slack"}}]}}"#);
     let harness = Harness::new("unknown", echo_handler(), Some(&bots_json)).await;
 
     let (code, message) = error_of(&harness.start().await);
@@ -541,6 +541,12 @@ async fn unknown_platform_is_rejected_and_lists_local() {
     assert!(message.contains("local"), "错误消息应列出 local：{message}");
     assert!(message.contains("onebot11"), "{message}");
     assert!(message.contains("qq_official"), "{message}");
+    assert!(message.contains("webhook"), "{message}");
+    assert!(message.contains("telegram"), "{message}");
+    assert!(message.contains("feishu"), "{message}");
+    assert!(message.contains("wecom"), "{message}");
+    assert!(message.contains("dingtalk"), "{message}");
+    assert!(message.contains("discord"), "{message}");
     // 启动失败不许留下"运行中"的假象。
     assert!(!harness.state.bots().is_running(&harness.bot));
 }

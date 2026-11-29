@@ -11,17 +11,19 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import '../../styles/hub-pages.css'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
-import { getHostProcess, getBotProcessModel, listAdapters, createBot, setBotProcessMode } from '../../lib/hub-api'
+import { getHostProcess, getBotProcessModel, getPlatformCatalog, listAdapters, createBot, setBotProcessMode } from '../../lib/hub-api'
 import { downloadText } from '../../lib/download'
 import {
   listProjectRuntimes,
   stopProjectRuntime,
   type AdapterView,
+  type BotConnectionInput,
   type BotStatus,
   type BotProcessView,
   type BotSummary,
   type HostProcessView,
   type LogLine,
+  type PlatformCatalogEntry,
   type ProjectRuntimeView,
 } from '../../lib/ipc'
 import { openProject } from '../../lib/project-actions'
@@ -36,6 +38,7 @@ import {
   statusTone,
 } from '../../lib/project-facts'
 import { readRecentProjects } from '../../lib/recent-projects'
+import { CONNECTION_FIELD_META, FALLBACK_PLATFORM_FIELDS } from '../../lib/platform-fields'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { LoadingRows } from './loading-rows'
@@ -672,11 +675,30 @@ export function HubBots({ onNavigate }: HubPageProps) {
     token: '',
     appId: '',
     clientSecret: '',
+    port: '',
+    agentId: '',
+    encryptKey: '',
+    apiBase: '',
   })
+  const [catalog, setCatalog] = useState<PlatformCatalogEntry[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [processModel, setProcessModel] = useState<BotProcessView | null>(null)
   const [processBusy, setProcessBusy] = useState(false)
+  useEffect(() => {
+    let active = true
+    void getPlatformCatalog()
+      .then((entries) => {
+        if (active) setCatalog(entries)
+      })
+      .catch(() => {
+        // 目录读不到不影响列表；新建表单退回三个老平台，不臆造新平台的字段。
+        if (active) setCatalog([])
+      })
+    return () => {
+      active = false
+    }
+  }, [])
   useEffect(() => {
     let active = true
     void getBotProcessModel()
@@ -706,6 +728,25 @@ export function HubBots({ onNavigate }: HubPageProps) {
     return table
   }, [bots])
 
+  const platformOptions = useMemo(() => {
+    const native = (catalog ?? []).filter((entry) => entry.status === 'native')
+    if (native.length > 0) return native
+    return Object.keys(FALLBACK_PLATFORM_FIELDS).map((id) => ({
+      id,
+      name: platformLabel(id),
+      status: 'native',
+      adapter: null,
+      connectionFields: [...(FALLBACK_PLATFORM_FIELDS[id] ?? [])],
+      capabilities: [],
+      note: '平台目录暂不可读：只显示三个老平台。',
+    })) satisfies PlatformCatalogEntry[]
+  }, [catalog])
+  const platformFields = useMemo((): string[] => {
+    const entry = platformOptions.find((item) => item.id === form.platform)
+    if (entry) return entry.connectionFields
+    return [...(FALLBACK_PLATFORM_FIELDS[form.platform] ?? [])]
+  }, [platformOptions, form.platform])
+
   if (projectRoot === null) return <EmptyProject />
   if (detail) {
     return (
@@ -720,15 +761,41 @@ export function HubBots({ onNavigate }: HubPageProps) {
       setError('名称不能为空')
       return
     }
+    const fields = platformFields
+    const values: Record<string, string> = {
+      url: form.url,
+      token: form.token,
+      appId: form.appId,
+      clientSecret: form.clientSecret,
+      port: form.port,
+      agentId: form.agentId,
+      encryptKey: form.encryptKey,
+      apiBase: form.apiBase,
+    }
+    const text = (key: string) => {
+      const value = values[key]?.trim() ?? ''
+      return value.length > 0 ? value : undefined
+    }
+    const connection: BotConnectionInput | null =
+      fields.length === 0
+        ? null
+        : {
+            url: fields.includes('url') ? text('url') : undefined,
+            token: fields.includes('token') ? text('token') : undefined,
+            appId: fields.includes('appId') ? text('appId') : undefined,
+            clientSecret: fields.includes('clientSecret') ? text('clientSecret') : undefined,
+            agentId: fields.includes('agentId') ? text('agentId') : undefined,
+            encryptKey: fields.includes('encryptKey') ? text('encryptKey') : undefined,
+            apiBase: fields.includes('apiBase') ? text('apiBase') : undefined,
+            port: fields.includes('port') && form.port.trim() ? Number(form.port.trim()) : undefined,
+          }
+    if (fields.includes('port') && form.port.trim() && !Number.isInteger(Number(form.port))) {
+      setError('端口必须是整数')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
-      const connection =
-        form.platform === 'onebot11'
-          ? { url: form.url, token: form.token || null }
-          : form.platform === 'qq_official'
-            ? { appId: form.appId, clientSecret: form.clientSecret }
-            : null
       await createBot({
         name: form.name.trim(),
         platform: form.platform,
@@ -736,7 +803,18 @@ export function HubBots({ onNavigate }: HubPageProps) {
       })
       await refresh()
       setCreating(false)
-      setForm({ name: '', platform: 'local', url: '', token: '', appId: '', clientSecret: '' })
+      setForm({
+        name: '',
+        platform: 'local',
+        url: '',
+        token: '',
+        appId: '',
+        clientSecret: '',
+        port: '',
+        agentId: '',
+        encryptKey: '',
+        apiBase: '',
+      })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -846,50 +924,31 @@ export function HubBots({ onNavigate }: HubPageProps) {
                 value={form.platform}
                 onChange={(event) => setForm({ ...form, platform: event.target.value })}
               >
-                <option value="local">本地试跑</option>
-                <option value="onebot11">OneBot 11</option>
-                <option value="qq_official">QQ 官方</option>
+                {platformOptions.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                  </option>
+                ))}
               </select>
             </label>
-            {form.platform === 'onebot11' ? (
-              <>
-                <label>
-                  <span>正向 WebSocket 地址</span>
+            {platformFields.map((key) => {
+              const meta = CONNECTION_FIELD_META[key] ?? { label: key }
+              const value = (form as unknown as Record<string, string>)[key] ?? ''
+              return (
+                <label key={key}>
+                  <span>{meta.label}</span>
                   <input
-                    value={form.url}
-                    onChange={(event) => setForm({ ...form, url: event.target.value })}
-                    placeholder="ws://127.0.0.1:3001"
+                    type={meta.secret ? 'password' : meta.numeric ? 'number' : 'text'}
+                    inputMode={meta.numeric ? 'numeric' : undefined}
+                    value={value}
+                    placeholder={meta.placeholder}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, [key]: event.target.value }))
+                    }
                   />
                 </label>
-                <label>
-                  <span>Access Token（可空）</span>
-                  <input
-                    type="password"
-                    value={form.token}
-                    onChange={(event) => setForm({ ...form, token: event.target.value })}
-                  />
-                </label>
-              </>
-            ) : null}
-            {form.platform === 'qq_official' ? (
-              <>
-                <label>
-                  <span>AppID</span>
-                  <input
-                    value={form.appId}
-                    onChange={(event) => setForm({ ...form, appId: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>AppSecret</span>
-                  <input
-                    type="password"
-                    value={form.clientSecret}
-                    onChange={(event) => setForm({ ...form, clientSecret: event.target.value })}
-                  />
-                </label>
-              </>
-            ) : null}
+              )
+            })}
           </div>
           {error ? <p className="bd-form-error">{error}</p> : null}
           <div className="bd-form-actions">

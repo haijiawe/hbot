@@ -36,4 +36,16 @@ port?: number | null,
 /**
  * 分组/群号清单（展示与筛选用）。
  */
-groups?: Array<string> | null, };
+groups?: Array<string> | null, 
+/**
+ * 企业微信 AgentID（非密钥；字符串形态避免前端大整数丢精度）。
+ */
+agentId?: string | null, 
+/**
+ * 飞书 / 企业微信回调加密 Key（只写）。
+ */
+encryptKey?: string | null, 
+/**
+ * 自建 API 根（Telegram / 飞书 / 钉钉 / Discord 可选）。
+ */
+apiBase?: string | null, };

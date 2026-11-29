@@ -18,10 +18,22 @@ port: number | null,
  */
 groups: Array<string>, 
 /**
- * QQ 官方 AppID（不是密钥）。
+ * QQ 官方 AppID / 飞书 AppID / 企业微信 CorpID / 钉钉 ClientID / Discord ApplicationID（不是密钥）。
  */
 appId: string | null, 
 /**
  * 平台侧自身 id（QQ 号）。
  */
-selfId: number | null, };
+selfId: number | null, 
+/**
+ * 非密钥端点：OneBot WS 地址或 Webhook 回调地址；已脱敏。
+ */
+url: string | null, 
+/**
+ * 企业微信 AgentID。
+ */
+agentId: string | null, 
+/**
+ * 自建 API 根。
+ */
+apiBase: string | null, };

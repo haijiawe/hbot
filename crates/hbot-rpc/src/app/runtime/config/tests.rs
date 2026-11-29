@@ -171,7 +171,7 @@ fn unknown_platform_lists_the_allowed_values() {
     let dir = TempDir::new("unknown-platform");
     dir.write(
         r#"{"bots":[{"id":"22222222-2222-4222-8222-222222222222",
-                          "platform":"telegram","url":"ws://a:1"}]}"#,
+                          "platform":"slack","url":"ws://a:1"}]}"#,
     );
     let error = read_bot_config(dir.path(), &bot_id()).expect_err("must fail");
     assert_eq!(error.code(), -32002);
@@ -180,6 +180,28 @@ fn unknown_platform_lists_the_allowed_values() {
     assert!(message.contains("qq_official"), "{message}");
     // `local` 也是允许值：错误消息必须把它列出来，否则用户看不出"本地试跑"这条路存在。
     assert!(message.contains("local"), "{message}");
+    assert!(message.contains("webhook"), "{message}");
+    assert!(message.contains("telegram"), "{message}");
+    assert!(message.contains("feishu"), "{message}");
+    assert!(message.contains("wecom"), "{message}");
+    assert!(message.contains("dingtalk"), "{message}");
+    assert!(message.contains("discord"), "{message}");
+}
+
+/// `webhook` 的顶层 `url` 是出站 callback 地址，必须在读取时保留，不能当成“非 WS 平台”丢掉。
+#[test]
+fn webhook_entry_keeps_the_callback_url() {
+    let dir = TempDir::new("webhook");
+    dir.write(
+        r#"{"bots":[{"id":"22222222-2222-4222-8222-222222222222",
+                          "platform":"webhook","url":"https://example.test/hbot",
+                          "token":"WH-SECRET","port":18765}]}"#,
+    );
+    let config = read_bot_config(dir.path(), &bot_id()).expect("webhook entry must parse");
+    assert_eq!(config.effective_platform(), "webhook");
+    assert_eq!(config.ws_url.as_deref(), Some("https://example.test/hbot"));
+    assert_eq!(config.port, Some(18765));
+    assert_eq!(config.access_token.as_deref(), Some("WH-SECRET"));
 }
 
 /// `local` 是**唯一**不需要任何连接参数的平台：四个字段全缺也能解析（这就是它存在的理由）。

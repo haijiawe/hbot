@@ -13,11 +13,14 @@
 
 use std::path::Path;
 
+use hbot_bot::sanitize_endpoint;
 use hbot_core::{BotId, HbotError};
 use serde_json::{Map, Value, json};
 
 use crate::app::runtime::config::bots_file;
-use crate::app::runtime::{local, onebot, qq};
+use crate::app::runtime::{
+    dingtalk, discord, feishu, local, onebot, qq, telegram, webhook_adapter, wecom,
+};
 use crate::dto::{
     BotConnectionInput, BotConnectionView, BotKnowledgeRef, BotPersona, BotProfileConfig,
 };
@@ -419,16 +422,14 @@ fn validate_name(name: &str) -> Result<String, HbotError> {
 pub fn normalized_platform(platform: Option<&str>) -> Result<String, HbotError> {
     let platform = platform.map(str::trim).filter(|value| !value.is_empty());
     let platform = platform.unwrap_or(onebot::PLATFORM);
-    match platform {
-        onebot::PLATFORM | qq::PLATFORM | local::PLATFORM => Ok(platform.to_owned()),
-        other => Err(HbotError::invalid(format!(
-            "未知平台 `{other}`；允许的取值是 {}、{}、{}（不写等价于 `{}`）",
-            onebot::PLATFORM,
-            qq::PLATFORM,
-            local::PLATFORM,
-            onebot::PLATFORM
-        ))),
+    if crate::app::runtime::PLATFORMS.contains(&platform) {
+        return Ok(platform.to_owned());
     }
+    Err(HbotError::invalid(format!(
+        "未知平台 `{platform}`；允许的取值是 {}（不写等价于 `{}`）",
+        crate::app::runtime::platform_list(),
+        onebot::PLATFORM
+    )))
 }
 
 fn connection_map(
@@ -459,6 +460,9 @@ fn existing_connection(entry: &Value) -> Map<String, Value> {
             "account",
             "port",
             "groups",
+            "agentId",
+            "encryptKey",
+            "apiBase",
         ] {
             if connection.get(key).is_none()
                 && let Some(value) = object.get(key)
@@ -477,6 +481,9 @@ fn apply_connection(map: &mut Map<String, Value>, input: &BotConnectionInput) {
         ("token", input.token.as_deref()),
         ("appId", input.app_id.as_deref()),
         ("clientSecret", input.client_secret.as_deref()),
+        ("agentId", input.agent_id.as_deref()),
+        ("encryptKey", input.encrypt_key.as_deref()),
+        ("apiBase", input.api_base.as_deref()),
     ] {
         let Some(value) = value else { continue };
         let value = value.trim();
@@ -580,6 +587,21 @@ pub fn connection_view(entry: &Value) -> Result<BotConnectionView, HbotError> {
             .and_then(Value::as_str)
             .map(str::to_owned),
         self_id: connection.get("selfId").and_then(Value::as_i64),
+        url: connection
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|url| !url.trim().is_empty())
+            .map(|url| sanitize_endpoint(url.trim())),
+        agent_id: connection
+            .get("agentId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
+        api_base: connection
+            .get("apiBase")
+            .and_then(Value::as_str)
+            .map(|value| sanitize_endpoint(value.trim())),
     })
 }
 
@@ -702,6 +724,16 @@ fn validate_connection(platform: &str, connection: &Map<String, Value>) -> Resul
             check_len("connection.groups[]", group.trim(), 64)?;
         }
     }
+    for (key, max) in [
+        ("url", 2048),
+        ("agentId", 64),
+        ("encryptKey", 128),
+        ("apiBase", 2048),
+    ] {
+        if let Some(value) = connection.get(key).and_then(Value::as_str) {
+            check_len(&format!("connection.{key}"), value.trim(), max)?;
+        }
+    }
     match platform {
         onebot::PLATFORM => {
             if !has_text(connection, "url") {
@@ -717,10 +749,86 @@ fn validate_connection(platform: &str, connection: &Map<String, Value>) -> Resul
                 ));
             }
         }
+        webhook_adapter::PLATFORM => {
+            if !has_text(connection, "token") {
+                return Err(HbotError::invalid(
+                    "platform = webhook 时必须给 `token`（入站/出站 HMAC 密钥）",
+                ));
+            }
+            require_port(connection)?;
+        }
+        telegram::PLATFORM => {
+            if !has_text(connection, "token") {
+                return Err(HbotError::invalid(
+                    "platform = telegram 时必须给 `token`（BotFather 的 bot token）",
+                ));
+            }
+        }
+        feishu::PLATFORM => {
+            if !has_text(connection, "appId") || !has_text(connection, "clientSecret") {
+                return Err(HbotError::invalid(
+                    "platform = feishu 时必须同时给 `appId` 与 `clientSecret`",
+                ));
+            }
+            if !has_text(connection, "token") {
+                return Err(HbotError::invalid(
+                    "platform = feishu 时必须给 `token`（事件订阅 Verification Token）",
+                ));
+            }
+            require_port(connection)?;
+        }
+        wecom::PLATFORM => {
+            if !has_text(connection, "appId")
+                || !has_text(connection, "clientSecret")
+                || !has_text(connection, "token")
+                || !has_text(connection, "agentId")
+                || !has_text(connection, "encryptKey")
+            {
+                return Err(HbotError::invalid(
+                    "platform = wecom 时必须同时给 `appId`（CorpID）、`clientSecret`、`token`、\
+                     `agentId` 与 `encryptKey`",
+                ));
+            }
+            if connection
+                .get("agentId")
+                .and_then(Value::as_str)
+                .is_none_or(|id| id.trim().parse::<i64>().is_err())
+            {
+                return Err(HbotError::invalid("connection.agentId 必须是整数"));
+            }
+            require_port(connection)?;
+        }
+        dingtalk::PLATFORM => {
+            if !has_text(connection, "appId") || !has_text(connection, "clientSecret") {
+                return Err(HbotError::invalid(
+                    "platform = dingtalk 时必须同时给 `appId`（ClientID）与 `clientSecret`",
+                ));
+            }
+        }
+        discord::PLATFORM => {
+            if !has_text(connection, "appId") || !has_text(connection, "token") {
+                return Err(HbotError::invalid(
+                    "platform = discord 时必须同时给 `appId`（Application ID）与 `token`",
+                ));
+            }
+        }
         local::PLATFORM => {}
         other => {
             return Err(HbotError::invalid(format!("未知平台 `{other}`")));
         }
+    }
+    Ok(())
+}
+
+fn require_port(connection: &Map<String, Value>) -> Result<(), HbotError> {
+    if connection
+        .get("port")
+        .and_then(Value::as_u64)
+        .is_none_or(|port| !(1..=u64::from(u16::MAX)).contains(&port))
+    {
+        return Err(HbotError::invalid(
+            "该平台必须给 `port`（本机回调监听端口，1..=65535）",
+        ));
     }
     Ok(())
 }
@@ -1101,6 +1209,145 @@ mod tests {
         )
         .expect("project 模式可以再加一个");
         assert!(set_process_mode(&mut doc, PROCESS_MODE_BOT).is_err());
+    }
+
+    #[test]
+    fn six_new_platforms_accept_their_required_connection_fields() {
+        let cases: Vec<(&str, BotConnectionInput)> = vec![
+            (
+                "webhook",
+                BotConnectionInput {
+                    token: Some("secret".to_owned()),
+                    port: Some(18080),
+                    ..BotConnectionInput::default()
+                },
+            ),
+            (
+                "telegram",
+                BotConnectionInput {
+                    token: Some("123:abc".to_owned()),
+                    ..BotConnectionInput::default()
+                },
+            ),
+            (
+                "feishu",
+                BotConnectionInput {
+                    app_id: Some("cli_x".to_owned()),
+                    client_secret: Some("s".to_owned()),
+                    token: Some("v".to_owned()),
+                    port: Some(18081),
+                    ..BotConnectionInput::default()
+                },
+            ),
+            (
+                "wecom",
+                BotConnectionInput {
+                    app_id: Some("corp".to_owned()),
+                    client_secret: Some("s".to_owned()),
+                    token: Some("t".to_owned()),
+                    agent_id: Some("1000002".to_owned()),
+                    encrypt_key: Some("k".to_owned()),
+                    port: Some(18082),
+                    ..BotConnectionInput::default()
+                },
+            ),
+            (
+                "dingtalk",
+                BotConnectionInput {
+                    app_id: Some("client".to_owned()),
+                    client_secret: Some("s".to_owned()),
+                    ..BotConnectionInput::default()
+                },
+            ),
+            (
+                "discord",
+                BotConnectionInput {
+                    app_id: Some("app".to_owned()),
+                    token: Some("bot-token".to_owned()),
+                    ..BotConnectionInput::default()
+                },
+            ),
+        ];
+        for (index, (platform, connection)) in cases.iter().enumerate() {
+            let mut doc = empty_doc();
+            let id = BotId::from_uuid(uuid::Uuid::from_u128(index as u128 + 1));
+            create(
+                &mut doc,
+                id,
+                &format!("{platform} bot"),
+                Some(platform),
+                None,
+                Some(connection),
+            )
+            .unwrap_or_else(|error| panic!("{platform} 必填字段应通过：{error}"));
+            let view = connection_of(&doc, id)
+                .expect("读取投影")
+                .expect("条目存在");
+            if *platform == "wecom" {
+                assert_eq!(view.agent_id.as_deref(), Some("1000002"));
+                assert_eq!(view.port, Some(18082));
+            }
+            if *platform == "webhook" {
+                assert_eq!(view.port, Some(18080));
+            }
+        }
+    }
+
+    #[test]
+    fn six_new_platforms_reject_missing_required_fields() {
+        for (platform, connection) in [
+            ("webhook", BotConnectionInput::default()),
+            ("telegram", BotConnectionInput::default()),
+            ("feishu", BotConnectionInput::default()),
+            ("wecom", BotConnectionInput::default()),
+            ("dingtalk", BotConnectionInput::default()),
+            ("discord", BotConnectionInput::default()),
+        ] {
+            let mut doc = empty_doc();
+            let error = create(
+                &mut doc,
+                bot(),
+                "缺字段",
+                Some(platform),
+                None,
+                Some(&connection),
+            )
+            .expect_err(platform);
+            assert_eq!(error.code(), -32002, "{platform} 缺必填必须是 invalid");
+            assert_eq!(bot_count(&doc), 0, "{platform} 失败不能留下半条");
+        }
+    }
+
+    #[test]
+    fn encrypt_key_is_never_returned_in_the_connection_projection() {
+        let mut doc = empty_doc();
+        let connection = BotConnectionInput {
+            app_id: Some("corp".to_owned()),
+            client_secret: Some("secret".to_owned()),
+            token: Some("token".to_owned()),
+            agent_id: Some("1000002".to_owned()),
+            encrypt_key: Some("do-not-leak".to_owned()),
+            port: Some(18082),
+            ..BotConnectionInput::default()
+        };
+        create(
+            &mut doc,
+            bot(),
+            "企业微信",
+            Some("wecom"),
+            None,
+            Some(&connection),
+        )
+        .expect("合法");
+        let view = connection_of(&doc, bot()).expect("读取").expect("存在");
+        assert!(
+            !serde_json::to_string(&view)
+                .expect("序列化")
+                .contains("do-not-leak"),
+            "连接投影绝不能带 encryptKey"
+        );
+        assert_eq!(view.app_id.as_deref(), Some("corp"));
+        assert_eq!(view.agent_id.as_deref(), Some("1000002"));
     }
 
     #[test]

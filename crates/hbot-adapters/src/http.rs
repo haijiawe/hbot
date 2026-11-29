@@ -470,6 +470,70 @@ pub async fn http_fetch_full_with(
     fetch_with_mode(url, timeout, max_bytes, options, ReadMode::Full).await
 }
 
+/// 同 [`http_fetch_full_with`]，但允许指定请求方法与正文（给平台适配器发 JSON / 表单用）。
+///
+/// 安全约束与 GET 完全一致（SSRF、无 userinfo、不跟随 3xx、大小上限、超时）。
+/// `content_type` 为空时不写 `Content-Type`；正文长度由调用方负责上限。
+pub async fn http_request_full_with(
+    url: &str,
+    method: &str,
+    body: Option<&[u8]>,
+    content_type: Option<&str>,
+    timeout: Duration,
+    max_bytes: usize,
+    options: &FetchOptions,
+) -> Result<FullResponse, AdapterError> {
+    let method = method.trim().to_ascii_uppercase();
+    if method.is_empty()
+        || !method
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte == b'-')
+    {
+        return Err(AdapterError::unsupported(format!(
+            "invalid HTTP method `{method}`"
+        )));
+    }
+    if let Some(body) = body
+        && body.len() > max_bytes
+    {
+        return Err(AdapterError::limit(format!(
+            "request body {} exceeds {max_bytes} bytes",
+            body.len()
+        )));
+    }
+    if max_bytes == 0 {
+        return Err(AdapterError::unsupported(
+            "max_bytes must be greater than 0",
+        ));
+    }
+    let target = parse_target_with(url, &options.allowed_hosts, options.allow_private)?;
+    if timeout.is_zero() {
+        return Err(AdapterError::timeout("http request", timeout));
+    }
+    let body = body.unwrap_or_default();
+    let content_type = content_type
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    match tokio::time::timeout(
+        timeout,
+        fetch_inner_request(
+            &target,
+            max_bytes,
+            options,
+            ReadMode::Full,
+            &method,
+            body,
+            content_type.as_deref(),
+        ),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err(AdapterError::timeout("http request", timeout)),
+    }
+}
+
 /// 两档返回口径共用的入口：URL/超时/上限的校验只能有一份。
 async fn fetch_with_mode(
     url: &str,
@@ -501,6 +565,29 @@ async fn fetch_inner(
 ) -> Result<FullResponse, AdapterError> {
     // 先组装请求（含额外的头校验）：参数错就不该去解析 DNS、更不该建连接。
     let request = build_request(target, &options.headers)?;
+    send_request(target, &request, max_bytes, options, mode).await
+}
+
+async fn fetch_inner_request(
+    target: &HttpTarget,
+    max_bytes: usize,
+    options: &FetchOptions,
+    mode: ReadMode,
+    method: &str,
+    body: &[u8],
+    content_type: Option<&str>,
+) -> Result<FullResponse, AdapterError> {
+    let request = build_request_with(target, &options.headers, method, body, content_type)?;
+    send_request(target, &request, max_bytes, options, mode).await
+}
+
+async fn send_request(
+    target: &HttpTarget,
+    request: &[u8],
+    max_bytes: usize,
+    options: &FetchOptions,
+    mode: ReadMode,
+) -> Result<FullResponse, AdapterError> {
     let addresses = resolve(
         &target.host,
         target.port,
@@ -512,10 +599,10 @@ async fn fetch_inner(
     // 明文与 TLS 只在"拿到哪个流"这一步不同，之后的写请求/读响应完全共用：
     // 两种 scheme 的协议行为必须一致，否则 https 会悄悄多出/少掉一些限制。
     match target.scheme {
-        Scheme::Http => exchange(stream, &request, max_bytes, mode).await,
+        Scheme::Http => exchange(stream, request, max_bytes, mode).await,
         Scheme::Https => {
             let stream = wrap_tls(stream, &target.host, &options.extra_roots).await?;
-            exchange(stream, &request, max_bytes, mode).await
+            exchange(stream, request, max_bytes, mode).await
         }
     }
 }
@@ -527,14 +614,25 @@ async fn fetch_inner(
 fn build_request(
     target: &HttpTarget,
     extra_headers: &[(String, String)],
-) -> Result<String, AdapterError> {
+) -> Result<Vec<u8>, AdapterError> {
+    build_request_with(target, extra_headers, "GET", &[], None)
+}
+
+/// 组装任意方法的请求；GET 且无正文时与 [`build_request`] 输出逐字节相同。
+fn build_request_with(
+    target: &HttpTarget,
+    extra_headers: &[(String, String)],
+    method: &str,
+    body: &[u8],
+    content_type: Option<&str>,
+) -> Result<Vec<u8>, AdapterError> {
     let host_header = if target.port == target.scheme.default_port() {
         target.host.clone()
     } else {
         format!("{}:{}", target.host, target.port)
     };
-    let mut request = format!(
-        "GET {} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: {USER_AGENT}\r\n\
+    let mut head = format!(
+        "{method} {} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: {USER_AGENT}\r\n\
          Accept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
         target.path
     );
@@ -544,12 +642,33 @@ fn build_request(
                 "invalid request header `{name}`"
             )));
         }
-        request.push_str(name);
-        request.push_str(": ");
-        request.push_str(value);
-        request.push_str("\r\n");
+        // 调用方自己写 Content-Length 会与这里的真实长度打架，直接拒绝。
+        if name.eq_ignore_ascii_case("content-length") {
+            return Err(AdapterError::unsupported(
+                "Content-Length is set by the client and must not be supplied",
+            ));
+        }
+        head.push_str(name);
+        head.push_str(": ");
+        head.push_str(value);
+        head.push_str("\r\n");
     }
-    request.push_str("\r\n");
+    if let Some(content_type) = content_type {
+        if !is_valid_header_value(content_type) {
+            return Err(AdapterError::unsupported(
+                "invalid Content-Type header value",
+            ));
+        }
+        head.push_str("Content-Type: ");
+        head.push_str(content_type);
+        head.push_str("\r\n");
+    }
+    if !body.is_empty() || method != "GET" {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    head.push_str("\r\n");
+    let mut request = head.into_bytes();
+    request.extend_from_slice(body);
     Ok(request)
 }
 
@@ -588,7 +707,7 @@ fn is_valid_header_value(value: &str) -> bool {
 /// 写请求 + 读响应。泛型是为了让明文 `TcpStream` 与 TLS 流走**同一段**代码。
 async fn exchange<S>(
     mut stream: S,
-    request: &str,
+    request: &[u8],
     max_bytes: usize,
     mode: ReadMode,
 ) -> Result<FullResponse, AdapterError>
@@ -596,7 +715,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     stream
-        .write_all(request.as_bytes())
+        .write_all(request)
         .await
         .map_err(|err| AdapterError::transport(format!("http write failed: {err}")))?;
     stream

@@ -123,6 +123,14 @@ pub struct BotConfig {
     pub client_secret: Option<String>,
     /// bot 自己的平台上 id（QQ 号）。
     pub self_id: Option<i64>,
+    /// 回调监听端口（webhook / 飞书 / 企业微信）。
+    pub port: Option<u16>,
+    /// 企业微信 AgentID。
+    pub agent_id: Option<String>,
+    /// 飞书 / 企业微信回调加密 Key；日志里打码。
+    pub encrypt_key: Option<String>,
+    /// 自建 API 根（Telegram / 飞书 / 钉钉 / Discord）。
+    pub api_base: Option<String>,
     /// 展示名（`bots.name`）。缺省时调用方用项目目录名兜底。
     pub name: Option<String>,
     /// 平台标识（`bots.platform`）。`None` = 文件里没写，等价于 `onebot11`。
@@ -140,6 +148,10 @@ impl BotConfig {
             app_id: None,
             client_secret: None,
             self_id: None,
+            port: None,
+            agent_id: None,
+            encrypt_key: None,
+            api_base: None,
             name: None,
             platform: None,
             limits: Limits::default(),
@@ -158,6 +170,10 @@ impl BotConfig {
             app_id: Some(app_id.into()),
             client_secret: Some(client_secret.into()),
             self_id: None,
+            port: None,
+            agent_id: None,
+            encrypt_key: None,
+            api_base: None,
             name: None,
             platform: Some(qq::PLATFORM.to_owned()),
             limits: Limits::default(),
@@ -209,6 +225,13 @@ impl std::fmt::Debug for BotConfig {
                 &self.client_secret.as_ref().map(|_| "<redacted>"),
             )
             .field("self_id", &self.self_id)
+            .field("port", &self.port)
+            .field("agent_id", &self.agent_id)
+            .field(
+                "encrypt_key",
+                &self.encrypt_key.as_ref().map(|_| "<redacted>"),
+            )
+            .field("api_base", &self.api_base)
             .field("name", &self.name)
             .field("platform", &self.platform)
             .field("limits", &self.limits)

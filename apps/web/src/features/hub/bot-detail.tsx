@@ -14,8 +14,9 @@ import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { chatBot, deleteBot, getBotProfile, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setBotAutostart, setBotSecret, setPluginEnabled, testBotModel, uninstallPlugin, updateBot } from '../../lib/hub-api'
+import { chatBot, deleteBot, getBotProfile, getPlatformCatalog, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setBotAutostart, setBotSecret, setPluginEnabled, testBotModel, uninstallPlugin, updateBot } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
+import { CONNECTION_FIELD_META, FALLBACK_PLATFORM_FIELDS } from '../../lib/platform-fields'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
 import { CapabilitiesView } from '../workbench/capabilities-view'
@@ -478,6 +479,32 @@ function BotConfig({
       : String(profile.connection.port),
   )
   const [groups, setGroups] = useState(linesOf(profile.connection?.groups ?? []))
+  const [connectionUrl, setConnectionUrl] = useState(profile.connection?.url ?? '')
+  const [connectionAppId, setConnectionAppId] = useState(profile.connection?.appId ?? '')
+  const [connectionAgentId, setConnectionAgentId] = useState(profile.connection?.agentId ?? '')
+  const [connectionApiBase, setConnectionApiBase] = useState(profile.connection?.apiBase ?? '')
+  const [connectionSecrets, setConnectionSecrets] = useState({
+    token: '',
+    clientSecret: '',
+    encryptKey: '',
+  })
+  const [connectionFields, setConnectionFields] = useState<string[]>(
+    [...(FALLBACK_PLATFORM_FIELDS[profile.platform] ?? [])],
+  )
+  useEffect(() => {
+    let active = true
+    void getPlatformCatalog()
+      .then((entries) => {
+        const entry = entries.find((item) => item.id === profile.platform)
+        if (active && entry) setConnectionFields(entry.connectionFields)
+      })
+      .catch(() => {
+        // 目录读不到就保留旧平台回退；未知平台不画凭证输入框，避免写错键。
+      })
+    return () => {
+      active = false
+    }
+  }, [profile.platform])
   const [autostartBusy, setAutostartBusy] = useState(false)
   const [autostartError, setAutostartError] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState('')
@@ -513,6 +540,32 @@ function BotConfig({
       .then(setKnowledgeResult)
       .catch((reason: unknown) => setKnowledgeError(errorMessage(reason)))
       .finally(() => setKnowledgeBusy(false))
+  }
+
+  const secretField = (key: string): boolean =>
+    key === 'token' || key === 'clientSecret' || key === 'encryptKey'
+  const editableValue = (key: string): string | null => {
+    switch (key) {
+      case 'url':
+        return connectionUrl
+      case 'appId':
+        return connectionAppId
+      case 'agentId':
+        return connectionAgentId
+      case 'apiBase':
+        return connectionApiBase
+      case 'port':
+        return port
+      default:
+        return null
+    }
+  }
+  const setEditableValue = (key: string, value: string): void => {
+    if (key === 'url') setConnectionUrl(value)
+    else if (key === 'appId') setConnectionAppId(value)
+    else if (key === 'agentId') setConnectionAgentId(value)
+    else if (key === 'apiBase') setConnectionApiBase(value)
+    else if (key === 'port') setPort(value)
   }
 
   const save = async () => {
@@ -578,6 +631,13 @@ function BotConfig({
           account: account.trim(),
           port: parsedPort,
           groups: splitNames(groups),
+          url: connectionFields.includes('url') ? connectionUrl.trim() : undefined,
+          appId: connectionFields.includes('appId') ? connectionAppId.trim() : undefined,
+          agentId: connectionFields.includes('agentId') ? connectionAgentId.trim() : undefined,
+          apiBase: connectionFields.includes('apiBase') ? connectionApiBase.trim() : undefined,
+          token: connectionSecrets.token.trim() || undefined,
+          clientSecret: connectionSecrets.clientSecret.trim() || undefined,
+          encryptKey: connectionSecrets.encryptKey.trim() || undefined,
         },
         baseHash: profile.botsHash,
       })
@@ -765,11 +825,53 @@ function BotConfig({
         <div className="bd-secret-box__head">
           <div>
             <strong>接入元数据</strong>
-            <small>账号 / 端口 / 分组写进 <code>bots.json</code>；端口只做登记，不改变当前适配器连接方式。</small>
+            <small>
+              账号 / 端口 / 分组写进 <code>bots.json</code>；回调类平台（webhook / 飞书 /
+              企业微信）用端口监听，其余平台只登记。密钥留空表示保持原值。
+            </small>
           </div>
           <span className="bd-chip">{profile.autostart ? '随项目自动启动' : '手动启动'}</span>
         </div>
         <div className="bd-form-grid bd-form-grid--wide">
+          {connectionFields
+            .filter((key) => !secretField(key) && !['account', 'groups', 'port'].includes(key))
+            .map((key) => {
+              const meta = CONNECTION_FIELD_META[key]
+              const value = editableValue(key)
+              if (!meta || value === null) return null
+              return (
+                <label key={key}>
+                  <span>{meta.label}</span>
+                  <input
+                    value={value}
+                    onChange={(event) => setEditableValue(key, event.target.value)}
+                    placeholder={meta.placeholder}
+                  />
+                </label>
+              )
+            })}
+          {connectionFields
+            .filter((key) => secretField(key))
+            .map((key) => {
+              const meta = CONNECTION_FIELD_META[key]
+              const secretKey = key as 'token' | 'clientSecret' | 'encryptKey'
+              return (
+                <label key={key}>
+                  <span>{meta?.label ?? key}（留空不改）</span>
+                  <input
+                    type="password"
+                    value={connectionSecrets[secretKey]}
+                    onChange={(event) =>
+                      setConnectionSecrets((current) => ({
+                        ...current,
+                        [secretKey]: event.target.value,
+                      }))
+                    }
+                    placeholder="只写不读；留空保持原值"
+                  />
+                </label>
+              )
+            })}
           <label>
             <span>平台账号</span>
             <input value={account} onChange={(event) => setAccount(event.target.value)} placeholder="例如 10001" />

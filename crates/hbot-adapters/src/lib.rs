@@ -71,6 +71,7 @@ pub mod heartbeat;
 pub mod http;
 pub mod normalize;
 pub mod platforms;
+pub mod server;
 // TLS 配置是内部实现细节：对外只通过 `OneBotConfig` / `QqConfig` /
 // `FetchOptions` 暴露追加根证书。
 mod tls;
@@ -79,7 +80,8 @@ pub use clock::SystemClock;
 pub use error::AdapterError;
 pub use heartbeat::HeartbeatMetrics;
 pub use http::{
-    FetchOptions, HttpTarget, Scheme, http_fetch, http_fetch_with, is_blocked_ip, parse_target,
+    FetchOptions, HttpTarget, Scheme, http_fetch, http_fetch_with, http_request_full_with,
+    is_blocked_ip, parse_target,
 };
 pub use normalize::{NormalizedInbound, conversation_kind_str};
 pub use platforms::{local, onebot, qq};

@@ -198,9 +198,9 @@ fn qq_entry_without_client_secret_is_rejected() {
 #[test]
 fn unknown_platform_is_rejected_and_lists_allowed_values() {
     let dir = TempDir::new("unknown-platform");
-    // telegram 带一个看起来合法的 url：如果实现"静默降成 OneBot"，这里就解析成功了。
+    // slack 带一个看起来合法的 url：如果实现"静默降成 OneBot"，这里就解析成功了。
     dir.write_bots(&format!(
-        r#"{{"bots":[{{"id":"{BOT_UUID}","platform":"telegram",
+        r#"{{"bots":[{{"id":"{BOT_UUID}","platform":"slack",
              "url":"ws://127.0.0.1:3001"}}]}}"#
     ));
 
@@ -209,6 +209,11 @@ fn unknown_platform_is_rejected_and_lists_allowed_values() {
     let text = text_of(&error);
     assert!(text.contains(onebot::PLATFORM), "要列出 onebot11：{error}");
     assert!(text.contains(qq::PLATFORM), "要列出 qq_official：{error}");
+    for platform in [
+        "webhook", "telegram", "feishu", "wecom", "dingtalk", "discord",
+    ] {
+        assert!(text.contains(platform), "要列出 {platform}：{error}");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -285,7 +290,7 @@ async fn router_picks_the_adapter_by_platform() {
 
     // 未知平台：路由必须报错并列出允许值。默认工厂如果是硬编码的 OneBot，
     // 这里会得到"不是 onebot11"那句 —— 断言同时看两个平台名就能分辨。
-    let stored = seed_bot(&state, "telegram");
+    let stored = seed_bot(&state, "slack");
     // `Arc<dyn BotAdapter>` 没有 `Debug`，所以不用 `expect_err`，直接 match。
     let error = match factory.create(&stored, &BotConfig::new("ws://127.0.0.1:1")) {
         Ok(adapter) => panic!("未知平台不许造出适配器，实际拿到 id = `{}`", adapter.id()),
