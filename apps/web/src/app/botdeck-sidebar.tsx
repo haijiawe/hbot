@@ -6,6 +6,7 @@
  * 不在侧栏里再造一套文件树。
  */
 
+import { lazy, Suspense } from 'react'
 import { BotDeckIcon } from './botdeck-icons'
 import type { HubPage } from '../features/hub/hub-pages'
 import type { StudioPage } from '../features/studio/studio-pages'
@@ -14,8 +15,12 @@ import { BOT_STATUS_LABEL, isRunning } from '../lib/bot-action'
 import { projectName } from '../lib/project-facts'
 import { useRunStore } from '../stores/run-store'
 import { useWorkspaceStore } from '../stores/workspace-store'
-import { ExplorerView } from '../features/explorer/explorer-view'
 import type { BottomPanelTab } from '../lib/layout'
+
+// 文件树带着写操作弹窗，不再塞进首屏 entry；代码态第一次打开时再拉这一块。
+const ExplorerView = lazy(() =>
+  import('../features/explorer/explorer-view').then((module) => ({ default: module.ExplorerView })),
+)
 
 export type ShellView = 'hub' | 'studio' | 'project' | 'code'
 export type ShellMode = 'run' | 'dev'
@@ -340,7 +345,9 @@ function CodeSidebarContent({
         </button>
       ) : (
         <div className="bd-code-tree">
-          <ExplorerView />
+          <Suspense fallback={<p className="panel-empty">正在加载文件树…</p>}>
+            <ExplorerView />
+          </Suspense>
         </div>
       )}
     </div>

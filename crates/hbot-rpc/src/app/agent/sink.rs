@@ -123,6 +123,8 @@ impl TurnSink for EventTurnSink {
         // 一次请求一行：账本按会话把 token 加起来；不含密钥，只有计数。
         self.run_log
             .append("info", self.run_log_line(log::usage_line(&usage)));
+        // 会话自身的用量卡与账本分开：账本按日志短前缀聚合，不能拿它恢复会话。
+        self.session.record_usage(usage);
     }
 
     fn on_text_delta(&mut self, delta: &str) {

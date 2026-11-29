@@ -829,6 +829,22 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
   flex: 0 0 auto;
 }
 
+.bd-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.bd-select select {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+
 .bd-eyebrow {
   display: inline-flex;
   align-items: center;

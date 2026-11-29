@@ -71,12 +71,16 @@
 //! | `BotUpdate` | [`BotProfileView`]（只改给出的字段；`baseHash` 不匹配时 `-32003`） |
 //! | `BotDelete` | `null`（运行中先 `-32003`；删条目再删库行） |
 //! | `BotProfileSet` | [`BotProfileView`]（整份每 Bot profile 写回 `bots.json`） |
+//! | `BotSecretSet` | [`BotSecretStatusView`]（只写 key；不回显正文） |
+//! | `BotSecretStatus` | [`BotSecretStatusView`]（present / storage，不含 key） |
+//! | `BotModelTest` | [`BotModelTestView`]（用当前路由发一次最小探针） |
 //! | `HostProcess` | [`HostProcessView`]（宿主进程 PID / CPU / 内存；不是每 bot 一个进程） |
 //! | `AdapterList` | `Vec<`[`AdapterView`]`>`（当前项目每个 bot 一条；`connected` 来自适配器自报，`null` = 该平台没有连接概念） |
 //! | `InspectionSnapshot` | [`InspectionSnapshot`]（只读聚合：运行态 + 最近 200 条日志的错误/警告计数 + 确认/静默状态；不派发恢复） |
 //! | `InspectionAlertSet` | `null`（确认/静默写入 `inspection_alert_states`；`clear` 清掉两者） |
 //! | `StudioProject` | [`StudioProjectView`]（项目根 / 文件数 / 清单摘要 / Bot 摘要 + 运行态 + 上次工作面） |
 //! | `StudioSurfaceSet` | [`StudioSurfaceView`]（只写 `.hbot/studio.json` 的 `surface`；未知值 `-32002`，`baseHash` 冲突 `-32003`） |
+//! | `StudioProjectSet` | `null`（patch 写 `.hbot/studio.json` 的 brief/success/version/channels/limits/policy/plan/artifacts/checks；未知字段保留） |
 //! | `PlatformCatalog` | `Vec<`[`PlatformCatalogEntry`]`>`（`native` 真有适配器，`catalog` 只登记、运行时不可用） |
 //! | `KnowledgeSearch` | [`KnowledgeSearchResult`]（读 profile 登记的本地知识文件；无索引，按关键词打分） |
 //! | `EvaluationRun` | [`EvaluationReport`]（逐条查知识源、按 `expect` 片段判定；不按序号造结果） |
@@ -116,19 +120,23 @@ pub mod event;
 pub use command::Command;
 pub use common::{
     AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
-    AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionView,
-    ApiError, ApiKeyStorage, AppInfo, BotChatMessage, BotChatReply, BotConnectionInput,
-    BotKnowledgeRef, BotModelConfig, BotPersona, BotProcessView, BotProfileConfig, BotProfileView,
-    BotRuntimeView, BotSummary, BotToolPolicy, ConversationSummary, DebugBreakpoint, DebugScope,
-    DeployResult, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry,
-    DirListing, EditFile, EvaluationCaseResult, EvaluationReport, FileChangeKind, FileContent,
-    FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView,
-    InspectionAlertAction, InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView,
-    KnowledgeHit, KnowledgeSearchResult, KnowledgeSourceView, LogLevel, MetricsSummary,
-    PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView,
-    ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport,
-    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
-    StudioManifestView, StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView,
+    AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionUsage,
+    AgentSessionView, AgentToolList, AgentToolView, ApiError, ApiKeyStorage, AppInfo,
+    BotChatMessage, BotChatReply, BotConnectionInput, BotKnowledgeRef, BotModelConfig,
+    BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView, BotRuntimeView,
+    BotSecretStatusView, BotSummary, BotToolPolicy, ConversationSummary, DebugBreakpoint,
+    DebugScope, DeployResult, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity,
+    DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult, EvaluationReport,
+    FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
+    HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
+    InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView, InspectionSettingsPatch,
+    InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult,
+    KnowledgeSourceView, LogLevel, MetricsSummary, PlatformCatalogEntry, PluginCatalogEntryView,
+    PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult, ProjectSummary, ReleaseView,
+    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
+    SearchMatch, StackFrame, StepKind, StudioAgentStepView, StudioArtifactItem, StudioCheckItem,
+    StudioDerivedArtifactView, StudioDerivedCheckView, StudioLimitItem, StudioManifestView,
+    StudioPlanItem, StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView,
     WaitView,
 };
 pub use event::{AgentTurnState, Event};

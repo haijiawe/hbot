@@ -4,7 +4,9 @@
 //! `settings` / `knowledge` / `deploy` / `releases` 已有 trait 端口：命令层只做前置检查，
 //! 部署 HTTP 投递与发布制品读写都在可注入实现里。
 
+pub mod bot_secret;
 pub mod deploy;
+pub mod evaluations;
 pub mod knowledge;
 pub mod metrics;
 pub mod platforms;

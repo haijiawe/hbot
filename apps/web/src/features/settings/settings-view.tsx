@@ -18,6 +18,7 @@ import { useEffect, useState } from 'react'
 import '../../styles/settings.css'
 
 import type { HostSettingsPatch, HostSettingsView, MetricsSummary } from '../../lib/ipc'
+import { downloadText } from '../../lib/download'
 import { getHostSettings, getMetricsSummary, setHostSettings } from '../../lib/hub-api'
 import { runtimeMode } from '../../lib/ipc'
 import { errorMessage } from '../../lib/format'
@@ -105,6 +106,8 @@ interface HostForm {
   model: string
   provider: string
   maxSteps: string
+  promptPrice: string
+  completionPrice: string
   sandbox: string
   allowedPrograms: string
   /** 只写字段；空串 = 这次不改，非空 = 写入新 key。 */
@@ -119,6 +122,14 @@ function hostFormOf(settings: HostSettingsView): HostForm {
     model: settings.model ?? '',
     provider: settings.provider,
     maxSteps: String(settings.maxSteps),
+    promptPrice:
+      settings.promptPricePerMillion == null
+        ? ''
+        : String(settings.promptPricePerMillion),
+    completionPrice:
+      settings.completionPricePerMillion == null
+        ? ''
+        : String(settings.completionPricePerMillion),
     sandbox: settings.sandbox,
     allowedPrograms: settings.allowedPrograms.join(', '),
     apiKey: '',
@@ -161,15 +172,6 @@ function metricsCsv(summary: MetricsSummary): string {
 }
 
 /** 在浏览器/桌面壳里下载一份文本；文件名固定带日期，导出多次不会互相覆盖。 */
-function downloadText(filename: string, text: string): void {
-  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
-}
 
 /**
  * 把表单折成 `settings_set` 的补丁；`null` 表示本地就拦下了（并给出原因）。
@@ -183,6 +185,8 @@ function hostPatchOf(settings: HostSettingsView, form: HostForm): HostSettingsPa
     model: null,
     provider: null,
     maxSteps: null,
+    promptPricePerMillion: null,
+    completionPricePerMillion: null,
     sandbox: null,
     allowedPrograms: null,
     apiKey: null,
@@ -208,6 +212,28 @@ function hostPatchOf(settings: HostSettingsView, form: HostForm): HostSettingsPa
   const maxSteps = Number(maxStepsText)
   if (maxSteps === 0) return 'maxSteps 必须大于 0。'
   if (maxSteps !== settings.maxSteps) patch.maxSteps = maxSteps
+
+  for (const [label, key, text, current] of [
+    ['输入单价', 'promptPricePerMillion', form.promptPrice, settings.promptPricePerMillion],
+    [
+      '输出单价',
+      'completionPricePerMillion',
+      form.completionPrice,
+      settings.completionPricePerMillion,
+    ],
+  ] as const) {
+    const trimmed = text.trim()
+    if (!trimmed) continue
+    const price = Number(trimmed)
+    if (!Number.isFinite(price) || price < 0) {
+      return `${label}必须是大于等于 0 的数字（每百万 token）。`
+    }
+    // 只在真的改了时才写；0 表示“未配置单价”，不会把文件里的值抹成 null。
+    if (price !== (current ?? null)) {
+      if (key === 'promptPricePerMillion') patch.promptPricePerMillion = price
+      else patch.completionPricePerMillion = price
+    }
+  }
 
   const programs = parsePrograms(form.allowedPrograms)
   if (programs.join('\n') !== settings.allowedPrograms.join('\n')) {
@@ -487,6 +513,30 @@ export function SettingsView() {
               </label>
 
               <label className="settings__field">
+                <span>输入单价（每百万 token）</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={hostForm.promptPrice}
+                  placeholder="留空 / 0 = 未配置"
+                  onChange={(event) => updateHost({ promptPrice: event.target.value })}
+                />
+              </label>
+
+              <label className="settings__field">
+                <span>输出单价（每百万 token）</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={hostForm.completionPrice}
+                  placeholder="留空 / 0 = 未配置"
+                  onChange={(event) => updateHost({ completionPrice: event.target.value })}
+                />
+              </label>
+
+              <label className="settings__field">
                 <span>沙箱档</span>
                 <select
                   value={hostForm.sandbox}
@@ -605,6 +655,7 @@ export function SettingsView() {
                     downloadText(
                       `hbot-metrics-${new Date(metrics.generatedAt).toISOString().slice(0, 10)}.csv`,
                       metricsCsv(metrics),
+                      'text/csv;charset=utf-8',
                     )
                   }
                 >

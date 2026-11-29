@@ -5,7 +5,7 @@ mod support;
 use hbot_core::{ApprovalDecision, BotStatus};
 use hbot_rpc::dto::{
     AdapterView, DeviceSettings, HostSettingsPatch, InspectionAlertAction, InspectionAlertPhase,
-    InspectionBotView, InspectionSnapshot,
+    InspectionBotView, InspectionSettingsView, InspectionSnapshot,
 };
 use hbot_rpc::{
     AppInfo, BotRuntimeView, BotSummary, Command, DebugBreakpoint, DirEntry, FileContent, LogLevel,
@@ -375,6 +375,8 @@ fn device_and_settings_commands_use_camel_case_fields() {
                 model: Some("m".to_string()),
                 provider: Some("anthropic".to_string()),
                 max_steps: Some(9),
+                prompt_price_per_million: None,
+                completion_price_per_million: None,
                 sandbox: Some("read_only".to_string()),
                 allowed_programs: Some(vec!["git".to_string()]),
                 api_key: None,
@@ -387,6 +389,8 @@ fn device_and_settings_commands_use_camel_case_fields() {
                 "model": "m",
                 "provider": "anthropic",
                 "maxSteps": 9,
+                "promptPricePerMillion": null,
+                "completionPricePerMillion": null,
                 "sandbox": "read_only",
                 "allowedPrograms": ["git"],
                 "apiKey": null,
@@ -558,6 +562,8 @@ fn command_fields_never_serialize_as_snake_case() {
                 model: Some("m".to_string()),
                 provider: Some("openai".to_string()),
                 max_steps: Some(8),
+                prompt_price_per_million: None,
+                completion_price_per_million: None,
                 sandbox: Some("danger".to_string()),
                 allowed_programs: Some(vec!["git".to_string()]),
                 api_key: None,
@@ -905,10 +911,20 @@ fn inspection_snapshot_wire_shape_is_exact() {
             alert_phase: InspectionAlertPhase::Acknowledged,
             acknowledged_at: Some(at()),
             silenced_until: None,
+            error_threshold_hit: true,
+            warning_threshold_hit: false,
+            last_activity_age_sec: Some(12),
+            stale: false,
+            recovery_attempts: 2,
+            recovery_exhausted: false,
+            last_recovery_at: Some(at()),
+            next_recovery_at: None,
         }],
         running: 0,
         degraded: 1,
         failing: 1,
+        settings: InspectionSettingsView::default(),
+        recoveries: Vec::new(),
     };
 
     let value = serde_json::to_value(&snapshot).expect("ser");
@@ -926,7 +942,9 @@ fn inspection_snapshot_wire_shape_is_exact() {
             "degraded",
             "failing",
             "generatedAt",
+            "recoveries",
             "running",
+            "settings",
             "window"
         ],
         "InspectionSnapshot 的键集是契约"
@@ -948,18 +966,26 @@ fn inspection_snapshot_wire_shape_is_exact() {
             "botId",
             "consecutiveFailures",
             "degraded",
+            "errorThresholdHit",
+            "lastActivityAgeSec",
             "lastErrorAt",
             "lastLogAt",
+            "lastRecoveryAt",
             "name",
+            "nextRecoveryAt",
             "platform",
             "queueDepth",
             "recentErrors",
             "recentLogs",
             "recentWarnings",
+            "recoveryAttempts",
+            "recoveryExhausted",
             "restoredOutbound",
             "silencedUntil",
+            "stale",
             "status",
             "uptimeSec",
+            "warningThresholdHit",
         ],
         "InspectionBotView 的键集是契约"
     );

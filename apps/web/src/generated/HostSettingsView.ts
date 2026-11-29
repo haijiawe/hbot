@@ -32,6 +32,14 @@ provider: string,
  */
 maxSteps: number, 
 /**
+ * 每百万输入 token 的单价（用户配置；不是供应商实时报价）。
+ */
+promptPricePerMillion: number | null, 
+/**
+ * 每百万输出 token 的单价（用户配置；不是供应商实时报价）。
+ */
+completionPricePerMillion: number | null, 
+/**
  * 沙箱档（`read_only` / `workspace_write` / `danger`）。
  */
 sandbox: string, 

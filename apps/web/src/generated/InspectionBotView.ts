@@ -80,4 +80,36 @@ acknowledgedAt: Timestamp | null,
 /**
  * 静默截止时间；未静默为 `null`。
  */
-silencedUntil: Timestamp | null, };
+silencedUntil: Timestamp | null, 
+/**
+ * 最近窗口内 error 是否达到 `errorThreshold`。
+ */
+errorThresholdHit: boolean, 
+/**
+ * 最近窗口内 warn 是否达到 `warningThreshold`。
+ */
+warningThresholdHit: boolean, 
+/**
+ * 距最近一条日志的秒数；没有日志为 `null`。
+ */
+lastActivityAgeSec: number | null, 
+/**
+ * 是否超过 `maxLastActivityAgeSec`（阈值未配置时恒为 `false`）。
+ */
+stale: boolean, 
+/**
+ * 当前事件已尝试自动恢复的次数（来自恢复记录与本进程状态）。
+ */
+recoveryAttempts: number, 
+/**
+ * 是否已经用满 `maxAttempts`；用满后本次事件不再自动恢复。
+ */
+recoveryExhausted: boolean, 
+/**
+ * 最近一次自动恢复时间；从未有过为 `null`。
+ */
+lastRecoveryAt: Timestamp | null, 
+/**
+ * 冷却结束、允许下一次自动恢复的时间；未开启或不满足条件为 `null`。
+ */
+nextRecoveryAt: Timestamp | null, };

@@ -27,11 +27,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use writer::SessionWriter;
 
-use hbot_agent::{CancellationToken, ChatMessage};
+use hbot_agent::{CancellationToken, ChatMessage, Usage};
 use hbot_core::{Clock, HbotError, SessionId, SystemClock, Timestamp, ToolCall};
 use serde::{Deserialize, Serialize};
 
 use crate::app::services::secret;
+use crate::dto::AgentSessionUsage;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -88,6 +89,8 @@ struct SessionInner {
     tools: Vec<ToolCall>,
     /// 最后一轮是否被取消；`view` 会在回放末尾补一行系统提示，重启后仍可见。
     last_turn_cancelled: bool,
+    /// 本会话累计 token 与已收口回合数；旧会话文件没有时为 0。
+    usage: AgentSessionUsage,
 }
 
 /// 一个 Agent 会话。
@@ -128,6 +131,9 @@ struct PersistedSession {
     /// 最后一轮是否被取消；旧文件没有这个字段时视为未取消。
     #[serde(default)]
     last_turn_cancelled: bool,
+    /// 累计 token 与回合数；旧文件没有这个字段时按 0。
+    #[serde(default)]
+    usage: AgentSessionUsage,
 }
 
 impl PersistedSession {
@@ -141,6 +147,7 @@ impl PersistedSession {
             history_at: inner.history_at.clone(),
             tools: inner.tools.clone(),
             last_turn_cancelled: inner.last_turn_cancelled,
+            usage: inner.usage,
         }
     }
 }
@@ -168,6 +175,7 @@ impl SessionState {
             Timestamp::from_unix_millis(0),
             Vec::new(),
             false,
+            AgentSessionUsage::default(),
         )
     }
 
@@ -182,6 +190,7 @@ impl SessionState {
             Timestamp::from_unix_millis(0),
             Vec::new(),
             false,
+            AgentSessionUsage::default(),
         )
     }
 
@@ -204,6 +213,7 @@ impl SessionState {
             persisted.created_at,
             persisted.tools,
             persisted.last_turn_cancelled,
+            persisted.usage,
         )
         .with_updated_at(persisted.updated_at)
     }
@@ -219,6 +229,7 @@ impl SessionState {
         created_at: Timestamp,
         tools: Vec<ToolCall>,
         last_turn_cancelled: bool,
+        usage: AgentSessionUsage,
     ) -> Self {
         let updated_at = created_at;
         Self {
@@ -233,6 +244,7 @@ impl SessionState {
                 updated_at,
                 tools,
                 last_turn_cancelled,
+                usage,
             })),
             persist_path,
             writer: Mutex::new(None),
@@ -303,6 +315,7 @@ impl SessionState {
         inner.cancel = CancellationToken::new();
         inner.busy = false;
         inner.last_turn_cancelled = cancelled;
+        inner.usage.turns = inner.usage.turns.saturating_add(1);
         drop(inner);
         self.persist_current();
         // 回合结束后不再需要后台写线程：下一次工具卡会重新懒建，空闲会话不占线程。
@@ -324,6 +337,28 @@ impl SessionState {
         inner.updated_at = self.clock.now();
         // 不在这里复制整份历史：放锁后只通知后台“有新状态”，由写线程在写盘前
         // 读最新状态生成快照。
+        drop(inner);
+        self.schedule_tool_persist();
+    }
+
+    /// 累加一次 provider 用量，并异步落盘；没有网络回合时不调用。
+    pub fn record_usage(&self, usage: Usage) {
+        let total = if usage.total_tokens == 0 {
+            usage.prompt_tokens.saturating_add(usage.completion_tokens)
+        } else {
+            usage.total_tokens
+        };
+        let mut inner = lock(&self.inner);
+        inner.usage.prompt_tokens = inner
+            .usage
+            .prompt_tokens
+            .saturating_add(usage.prompt_tokens);
+        inner.usage.completion_tokens = inner
+            .usage
+            .completion_tokens
+            .saturating_add(usage.completion_tokens);
+        inner.usage.total_tokens = inner.usage.total_tokens.saturating_add(total);
+        inner.updated_at = self.clock.now();
         drop(inner);
         self.schedule_tool_persist();
     }
@@ -370,6 +405,7 @@ impl SessionState {
             updated_at: inner.updated_at,
             message_count: ui_message_count(&inner.history),
             busy: inner.busy,
+            usage: inner.usage,
         }
     }
 
@@ -398,6 +434,7 @@ impl SessionState {
             updated_at: inner.updated_at,
             messages,
             tools: inner.tools.clone(),
+            usage: inner.usage,
         }
     }
 

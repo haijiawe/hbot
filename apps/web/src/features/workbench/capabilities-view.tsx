@@ -16,8 +16,22 @@
  * 后者是清单读到了、但 `capabilities` 全空，两者给的下一步完全不同，不能合并。
  */
 
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import '../../styles/capabilities.css'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+
+const LazyCapabilitiesCatalog = lazy(async () => ({
+  default: (await import('./capabilities-catalog')).CapabilitiesCatalog,
+}))
+
+type CatalogTab = 'declared' | 'plugins' | 'platforms' | 'tools'
+
+const TAB_LABELS: Record<CatalogTab, string> = {
+  declared: '声明 / 授权',
+  plugins: '运行时插件',
+  platforms: '平台目录',
+  tools: 'Agent 工具',
+}
 
 /** 设备子能力的展示名（核心的 5 个 snake_case 值，`crates/hbot-core/src/device.rs:35-48`）。 */
 const DEVICE_LABELS: Record<string, string> = {
@@ -35,6 +49,7 @@ export function CapabilitiesView() {
   const refreshManifest = useWorkspaceStore((state) => state.refreshManifest)
   const openFile = useWorkspaceStore((state) => state.openFile)
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  const [tab, setTab] = useState<CatalogTab>('declared')
 
   useEffect(() => {
     if (projectRoot === null) return
@@ -57,13 +72,30 @@ export function CapabilitiesView() {
       <header className="wb-head">
         <div className="wb-eyebrow">MANIFEST</div>
         <h2 className="wb-title">能力</h2>
-        <span className="wb-pill">{pill}</span>
+        <span className="wb-pill">{tab === 'declared' ? pill : TAB_LABELS[tab]}</span>
         <div className="wb-actions">
-          <button className="wb-btn" type="button" onClick={() => void refreshManifest()} disabled={projectRoot === null}>
-            重读清单
-          </button>
+          {tab === 'declared' ? (
+            <button className="wb-btn" type="button" onClick={() => void refreshManifest()} disabled={projectRoot === null}>
+              重读清单
+            </button>
+          ) : null}
         </div>
       </header>
+      <nav className="wb-tabs" aria-label="能力分类">
+        {(Object.keys(TAB_LABELS) as CatalogTab[]).map((item) => (
+          <button
+            key={item}
+            type="button"
+            className={item === tab ? 'wb-tab wb-tab--active' : 'wb-tab'}
+            aria-pressed={item === tab}
+            onClick={() => setTab(item)}
+            disabled={projectRoot === null && item !== 'declared'}
+            title={projectRoot === null && item !== 'declared' ? '先打开项目再读目录' : undefined}
+          >
+            {TAB_LABELS[item]}
+          </button>
+        ))}
+      </nav>
       {projectRoot === null ? (
         <>
           <p className="wb-empty">先打开一个项目。</p>
@@ -73,6 +105,16 @@ export function CapabilitiesView() {
             </button>
           </div>
         </>
+      ) : tab !== 'declared' ? (
+        <Suspense
+          fallback={
+            <p className="wb-empty" role="status">
+              正在加载目录…
+            </p>
+          }
+        >
+          <LazyCapabilitiesCatalog tab={tab} />
+        </Suspense>
       ) : manifest === null && manifestError !== null ? (
         // 核心对坏清单是整体拒绝加载（deny_unknown_fields / 超限），这里必须报原因而不是显示"未声明"。
         <>

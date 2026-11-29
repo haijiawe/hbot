@@ -44,6 +44,7 @@ use crate::app::store_failed;
 
 mod config;
 mod runtime;
+mod secret;
 mod start;
 mod views;
 
@@ -52,6 +53,7 @@ use config::{
     bot_profile_set, bot_update,
 };
 use runtime::{bot_conversations, bot_jobs, bot_runtime, bot_tickets, bot_waits, log_level};
+use secret::{model_test, secret_set, secret_status};
 use start::start_inner;
 use views::{adapter_list, bot_list, bot_profile};
 
@@ -114,6 +116,9 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
             profile,
             base_hash,
         } => bot_profile_set(state, bot_id, profile, base_hash).await,
+        Command::BotSecretSet { bot_id, api_key } => secret_set(state, bot_id, api_key).await,
+        Command::BotSecretStatus { bot_id } => secret_status(state, bot_id).await,
+        Command::BotModelTest { bot_id } => model_test(state, bot_id).await,
         Command::BotPersonaSet {
             bot_id,
             persona,
@@ -143,20 +148,28 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
 /// 重复启动返回 -32003（conflict）。启动失败时释放占位、把失败落到库里并推事件，
 /// 然后把真错误返回给调用方（绝不"看起来起来了"）。
 pub async fn start(state: &Arc<AppState>, bot_id: BotId) -> Response {
+    match start_bot(state, bot_id).await {
+        Ok(()) => done(),
+        Err(error) => failed(error),
+    }
+}
+
+/// 启动一个 Bot，错误原样返回；供命令层和巡检 tick 共用，避免两条启动路径分叉。
+pub(crate) async fn start_bot(state: &Arc<AppState>, bot_id: BotId) -> Result<(), HbotError> {
     // 占位先于一切异步动作：两个并发 bot_start 里只有一个能走到下面，
     // 否则两条路径都会订阅同一个适配器（第二条会撞 "只能订阅一次"）并留下半个 runtime。
     if !state.bots().reserve(bot_id) {
-        return failed(HbotError::conflict(format!(
+        return Err(HbotError::conflict(format!(
             "bot {bot_id} 已在运行或正在启动：拒绝重复启动（-32003）"
         )));
     }
 
     match start_inner(state, bot_id).await {
-        Ok(()) => done(),
+        Ok(()) => Ok(()),
         Err(error) => {
             state.bots().release(&bot_id);
             report_start_failure(state, bot_id, &error.to_string()).await;
-            failed(error)
+            Err(error)
         }
     }
 }
@@ -370,7 +383,7 @@ pub async fn logs_tail(state: &AppState, bot_id: Option<BotId>, limit: usize) ->
     }
 }
 
-async fn load_bot(state: &AppState, bot_id: BotId) -> Result<Option<Bot>, HbotError> {
+pub(crate) async fn load_bot(state: &AppState, bot_id: BotId) -> Result<Option<Bot>, HbotError> {
     let store = Arc::clone(state.store());
     state
         .blocking(move || store.get_bot(&bot_id).map_err(store_failed))

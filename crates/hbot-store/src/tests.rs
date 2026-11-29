@@ -12,7 +12,7 @@ use crate::error::StoreError;
 use crate::migrations;
 use crate::models::{
     BOT_STATUS_RUNNING, BOT_STATUS_STOPPED, Bot, Conversation, InspectionAlertState, NewAgentLog,
-    NewLog, OUTBOUND_STATE_FAILED, OUTBOUND_STATE_SENT, is_valid_bot_status,
+    NewInspectionRecovery, NewLog, OUTBOUND_STATE_FAILED, OUTBOUND_STATE_SENT, is_valid_bot_status,
 };
 use crate::test_support::{
     TempDir, bot_id, bot_id_at, conversation_id, fixed_uuid, inbound_id, new_inbound,
@@ -84,6 +84,54 @@ fn inspection_alert_state_survives_reopen() {
         .list_inspection_alert_states(&project)
         .expect("重开后读告警状态");
     assert_eq!(rows, vec![(bot, state)], "确认/静默必须落到磁盘");
+}
+
+/// 迁移重复执行安全：多次打开只留一条记录，user_version 单调到最新。
+#[test]
+fn inspection_recoveries_roundtrip_and_survive_reopen() {
+    let dir = TempDir::new("inspection-recoveries");
+    let project = project_id();
+    let bot = bot_id();
+    let first = NewInspectionRecovery {
+        id: format!("{bot}:1700000000000:1"),
+        project_id: project,
+        bot_id: bot,
+        attempted_at: 1_700_000_000_000,
+        attempt: 1,
+        outcome: "failed".to_owned(),
+        error: Some("连接被拒".to_owned()),
+        notified: true,
+    };
+    let second = NewInspectionRecovery {
+        id: format!("{bot}:1700000001000:2"),
+        project_id: project,
+        bot_id: bot,
+        attempted_at: 1_700_000_001_000,
+        attempt: 2,
+        outcome: "started".to_owned(),
+        error: None,
+        notified: false,
+    };
+    {
+        let store = open_store(&dir);
+        store.insert_inspection_recovery(&first).expect("第一条");
+        store.insert_inspection_recovery(&second).expect("第二条");
+        let rows = store
+            .list_inspection_recoveries(&project, 10)
+            .expect("读恢复记录");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].id, second.id, "新的在前");
+        assert!(rows[0].error.is_none());
+        assert!(!rows[0].notified);
+        assert_eq!(rows[1].attempt, 1);
+        assert_eq!(rows[1].error.as_deref(), Some("连接被拒"));
+    }
+
+    let reopened = Store::open(dir.db_path()).expect("reopen store");
+    let rows = reopened
+        .list_inspection_recoveries(&project, 10)
+        .expect("重开后读恢复记录");
+    assert_eq!(rows.len(), 2, "恢复历史必须落盘");
 }
 
 /// 迁移重复执行安全：多次打开只留一条记录，user_version 单调到最新。

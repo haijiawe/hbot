@@ -52,7 +52,7 @@ mod sink;
 mod turn;
 
 pub(crate) use approvals::ApprovalInbox;
-pub use config::{ProviderConfig, SandboxConfig};
+pub use config::{ProviderConfig, SandboxConfig, normalize_base_url};
 pub(crate) use edits::EditRegistry;
 #[cfg(test)]
 pub(crate) use log::NullRunLogSink;
@@ -91,6 +91,13 @@ pub(crate) struct AgentManager {
     device: Option<Arc<crate::app::device::DeviceRegistry>>,
     /// 本地指标写入端口（H-01）。`None` 只出现在不接指标的测试装配。
     metrics: Option<Arc<crate::app::metrics::MetricSink>>,
+}
+
+impl AgentManager {
+    /// 只读会话表（工坊工作窗口汇总 Agent 步骤用）。
+    pub(crate) fn sessions(&self) -> &SessionRegistry {
+        &self.sessions
+    }
 }
 
 #[cfg(test)]

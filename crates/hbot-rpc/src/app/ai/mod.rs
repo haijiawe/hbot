@@ -47,6 +47,10 @@ use hbot_core::redact::redact_text;
 use crate::app::agent::config::ProviderConfig;
 use crate::app::runtime::bots_doc;
 
+mod bot_route;
+
+pub use bot_route::{profile_of, resolve as resolve_route};
+
 /// 一次补全的发请求预算。
 ///
 /// 比 `hbot-code` 的 `DEFAULT_CALL_TIMEOUT`（30 s）略短：让"沙箱侧超时"永远比
@@ -70,6 +74,8 @@ pub trait AiSource: Send + Sync {
 /// 用 `agent.json` / `HBOT_LLM_*` 的 provider 配置支撑的 [`AiSource`]。
 pub struct HostAiSource {
     data_dir: std::path::PathBuf,
+    /// `Some` 表示这是某个 Bot 的 `ctx.ai`：路由会先看 Bot 端点 + key。
+    bot_id: Option<BotId>,
     /// provider 实例（连同连接池）缓存，按 `(provider, base_url, model, api_key 指纹)`
     /// 复用。用 `Mutex` 而不是 `OnceLock`：用户能在设置页换模型，换完要立刻生效。
     cached: Mutex<Option<CachedProvider>>,
@@ -77,30 +83,46 @@ pub struct HostAiSource {
 
 /// 缓存的一条 provider 与其配置指纹。
 struct CachedProvider {
-    /// `(provider, base_url, model)` —— 三者任一变了就要重建。
-    identity: (LlmProvider, String, String),
+    /// `(provider, base_url, model, api_key 指纹)` —— 任一变了就要重建。
+    identity: (LlmProvider, String, String, String),
     provider: Arc<dyn Provider>,
 }
 
 impl HostAiSource {
-    /// 用数据目录（里面放着 `agent.json`）造工厂。
+    /// 用数据目录（里面放着 `agent.json`）造项目级工厂。
+    #[cfg(test)]
     #[must_use]
     pub fn new(data_dir: impl Into<std::path::PathBuf>) -> Self {
         Self {
             data_dir: data_dir.into(),
+            bot_id: None,
+            cached: Mutex::new(None),
+        }
+    }
+
+    /// 造一个绑定 Bot 的工厂：Bot 端点 + key 优先，缺一项回落项目级。
+    #[must_use]
+    pub fn for_bot(data_dir: impl Into<std::path::PathBuf>, bot_id: BotId) -> Self {
+        Self {
+            data_dir: data_dir.into(),
+            bot_id: Some(bot_id),
             cached: Mutex::new(None),
         }
     }
 
     /// 现读配置；配置不全（或合法但无法建 provider）就返回 `None`。
-    fn config(&self) -> Option<ProviderConfig> {
+    fn config(&self, root: &Path) -> Option<ProviderConfig> {
         // 读配置是同步 IO，调用点（`SandboxHandler::worker`）已经在 `spawn_blocking`
         // 或等价的阻塞上下文里，这里不再包一层。
-        match ProviderConfig::resolve(&self.data_dir) {
-            Ok(config) => Some(config),
+        let profile = self.bot_id.and_then(|bot_id| profile_of(root, bot_id));
+        match resolve_route(&self.data_dir, root, self.bot_id, profile.as_ref()) {
+            Ok(Some(route)) => Some(route.config),
+            Ok(None) => {
+                tracing::debug!("没有可用的模型配置，ctx.ai 将报 HBOT_AI_UNAVAILABLE");
+                None
+            }
             Err(error) => {
-                // 不是错误，是"还没配"：`HBOT_AI_UNAVAILABLE` 由沙箱侧报。
-                tracing::debug!(error = %error, "没有可用的模型配置，ctx.ai 将报 HBOT_AI_UNAVAILABLE");
+                tracing::debug!(error = %error, "Bot 模型路由不可用，ctx.ai 将回落/报 HBOT_AI_UNAVAILABLE");
                 None
             }
         }
@@ -112,6 +134,7 @@ impl HostAiSource {
             config.provider(),
             config.base_url().to_owned(),
             config.model().to_owned(),
+            key_fingerprint(config.api_key()),
         );
         let mut cached = self
             .cached
@@ -134,13 +157,18 @@ impl HostAiSource {
     }
 }
 
+/// key 的不可逆指纹，只用于 provider 缓存 identity；不写日志、不进错误。
+fn key_fingerprint(api_key: &str) -> String {
+    blake3::hash(api_key.as_bytes()).to_hex()[..16].to_owned()
+}
+
 impl AiSource for HostAiSource {
     fn client(&self, root: &Path) -> Option<Arc<dyn AiClient>> {
         // 读不到清单 = 全不声明（fail-closed）。**不缓存**：热重载要能换声明。
         let declared = hbot_code::manifest::load(root)
             .map(|manifest| manifest.capabilities.ai())
             .unwrap_or(false);
-        let config = self.config()?;
+        let config = self.config(root)?;
         let provider = match self.provider(&config) {
             Ok(provider) => provider,
             Err(reason) => {

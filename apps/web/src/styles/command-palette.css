@@ -235,6 +235,13 @@ button.directory-browser__entry:hover {
   display: flex;
   justify-content: flex-end;
 }
+.project-dialog__error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .project-dialog__actions {
   display: flex;
   justify-content: flex-end;

@@ -77,6 +77,12 @@ pub struct BotModelConfig {
     /// 采样温度；`None` = 跟随宿主。有效范围 0.0..=2.0。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,
+    /// 这个 Bot 自己的模型端点；`None` = 跟随宿主 `agent.json` 的 `baseUrl`。
+    ///
+    /// 必须与 [`BotProfileView::api_key_present`] 同时存在才走 Bot 级路由：只有端点
+    /// 没有 Bot 自己的 key 时仍回落宿主配置，不把宿主的 key 发到别的端点。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
 }
 
 /// 一条知识源引用。`path` 是项目内相对路径，不允许绝对路径或 `..`。
@@ -220,6 +226,16 @@ pub struct BotProfileView {
     pub manifest_hash: Option<String>,
     /// `bots.json` 的内容哈希；写每 Bot 配置时作为 `baseHash`。
     pub bots_hash: Option<String>,
+    /// 这个 Bot 是否有落在系统密钥库里的 API key；任何读模型都不回显 key 正文。
+    ///
+    /// 为 `true` 时 `profile.model.baseUrl` 也必须有值，才会走 Bot 级模型端点。
+    #[serde(default)]
+    pub api_key_present: bool,
+    /// key 的存储形态：`dpapi` / `file` / `missing` / `corrupt`。
+    ///
+    /// `file` 表示当前平台没有系统级加密，key 以明文落在数据目录；UI 必须如实提示。
+    #[serde(default)]
+    pub api_key_storage: String,
 }
 
 /// Bot 详情「对话」页签的一条消息（只由 UI 持有，不落库）。
@@ -244,6 +260,34 @@ pub struct BotChatReply {
     pub prompt_tokens: u64,
     /// 输出 token（provider 没给时为 0）。
     pub completion_tokens: u64,
+}
+
+/// 每 Bot API key 的只写入口与状态读模型。
+///
+/// 正文永远不进入这个结构；`present` 只表示“系统密钥库里有一份可解开的 key”。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotSecretStatusView {
+    /// 是否存在可用的 key。
+    pub present: bool,
+    /// `dpapi` / `file` / `missing` / `corrupt`。
+    pub storage: String,
+}
+
+/// 一次 Bot 模型探针的结果。
+///
+/// 只证明“这个 Bot 当前路由能完成一次最小补全”，不代表平台消息链路健康。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotModelTestView {
+    /// 实际请求的模型名。
+    pub model: String,
+    /// `bot`（Bot 自己的端点 + key）/ `project`（宿主 `agent.json`）。
+    pub source: String,
+    /// 从发请求到拿到回复的耗时（毫秒）。
+    pub latency_ms: u64,
+    /// 模型回复正文（会截断到 200 字符，只用于确认连通）。
+    pub reply: String,
 }
 
 /// 项目进程模式（`bot_process_model` / `bot_process_mode_set` 的 `data`）。

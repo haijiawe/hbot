@@ -337,6 +337,17 @@ impl SessionRegistry {
         lock(&self.sessions).keys().copied().collect()
     }
 
+    /// 所有会话的回放视图（含刚写出的磁盘会话）。
+    ///
+    /// 这是只读聚合入口，供工坊工作窗口汇总 Agent 工具步骤；不返回内存句柄，
+    /// 避免调用方绕过会话锁。
+    pub fn views(&self) -> Vec<crate::dto::AgentSessionView> {
+        self.load_unknown_sessions_from_disk();
+        let sessions: Vec<Arc<SessionState>> =
+            lock(&self.sessions).values().map(Arc::clone).collect();
+        sessions.iter().map(|session| session.view()).collect()
+    }
+
     /// 取消所有正在跑的回合，返回取消了几个。
     pub fn cancel_all(&self) -> usize {
         let sessions: Vec<Arc<SessionState>> =

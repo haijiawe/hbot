@@ -38,17 +38,12 @@ afterEach(() => {
 })
 
 describe('COMMAND_SPECS', () => {
-  it('覆盖 73 条命令，生成物里的未使用 wire 命令只有 4 条', () => {
+  it('覆盖 83 条命令，生成物里的未使用 wire 命令只剩 app_info', () => {
     expect(ALL_WIRE_COMMANDS_COVERED).toBe(true)
     expect(COMMAND_INPUTS_MATCH_WIRE).toBe(true)
     expect(COMMAND_OUTPUTS_MATCH_WIRE).toBe(true)
-    expect(Object.keys(COMMAND_SPECS)).toHaveLength(73)
-    expect(UNUSED_WIRE_COMMANDS).toEqual([
-      'app_info',
-      'file_create',
-      'file_rename',
-      'file_delete',
-    ])
+    expect(Object.keys(COMMAND_SPECS)).toHaveLength(83)
+    expect(UNUSED_WIRE_COMMANDS).toEqual(['app_info'])
   })
 
   it('E-04：生成物 Command.ts 的 wire 判别值能被运行时注册表反查', () => {
@@ -69,7 +64,7 @@ describe('COMMAND_SPECS', () => {
     expect([...wireTypes].sort()).toEqual([...runtimeTypes].sort())
   })
 
-  it('custom 只有 7 条：本地递归 / 哈希 / 会话 ID / 返回值归一', () => {
+  it('custom 只有 8 条：本地递归 / 哈希 / 会话 ID / 返回值归一', () => {
     const custom = Object.entries(COMMAND_SPECS)
       .filter(([, spec]) => spec.mode === 'custom')
       .map(([command]) => command)
@@ -78,6 +73,7 @@ describe('COMMAND_SPECS', () => {
       'workspace.tree',
       'fs.read',
       'fs.write',
+      'file.create',
       'agent.send',
       'project.open',
       'project.create',
@@ -85,12 +81,14 @@ describe('COMMAND_SPECS', () => {
     ].sort())
   })
 
-  it('void 的 18 条都按真实“成功无 data”登记', () => {
+  it('void 的 20 条都按真实“成功无 data”登记', () => {
     const voidCommands = Object.entries(COMMAND_SPECS)
       .filter(([, spec]) => spec.mode === 'void')
       .map(([command]) => command)
 
     expect(voidCommands).toEqual([
+      'file.rename',
+      'file.delete',
       'search.start',
       'search.cancel',
       'bot.delete',

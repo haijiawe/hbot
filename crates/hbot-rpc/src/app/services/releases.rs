@@ -20,19 +20,25 @@
 //! 指纹只覆盖 id / name / platform 的登记身份，**不覆盖 token / clientSecret /
 //! url / appId / limits**，避免发布包成为凭据的离线校验器。
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-use hbot_core::{HbotError, Timestamp};
+use hbot_core::{BotStatus, HbotError, Timestamp, ToolCallStatus};
 use serde::{Deserialize, Serialize};
 
 use crate::app::AppState;
 use crate::app::handlers::bots::collect_summaries;
 use crate::app::runtime::config::DeclaredBot;
+use crate::app::services::evaluations;
 use crate::app::studio_state;
 use crate::dto::{
-    ReleaseView, Response, StudioManifestView, StudioProjectBotView, StudioProjectView,
-    StudioSurfaceView,
+    ReleaseView, Response, StudioAgentStepView, StudioDerivedArtifactView, StudioDerivedCheckView,
+    StudioManifestView, StudioProjectBotView, StudioProjectView, StudioSurfaceView,
 };
+
+const MAX_AGENT_STEPS: usize = 30;
+const MAX_DERIVED_ARTIFACTS: usize = 80;
+const MAX_DERIVED_CHECKS: usize = 40;
 
 /// `bots.json` 指纹只投射登记身份，不投射凭据。
 #[derive(Serialize)]
@@ -107,6 +113,18 @@ pub async fn project(state: &AppState) -> Response {
                 "manifestError": error.to_string(),
                 "bots": [],
                 "surface": studio.surface,
+                "brief": studio.brief,
+                "success": studio.success,
+                "version": studio.version,
+                "channels": studio.channels,
+                "limits": studio.limits,
+                "policy": studio.policy,
+                "plan": studio.plan,
+                "artifacts": studio.artifacts,
+                "checks": studio.checks,
+                "agentSteps": [],
+                "derivedArtifacts": [],
+                "derivedChecks": [],
                 "studioHash": studio.hash,
                 "studioError": studio.error,
             }));
@@ -128,6 +146,9 @@ pub async fn project(state: &AppState) -> Response {
     let project_name = manifest
         .as_ref()
         .map_or_else(|| project_name(&root), |manifest| manifest.name.clone());
+    let agent_steps = collect_agent_steps(state);
+    let derived_artifacts = collect_derived_artifacts(state, &root);
+    let derived_checks = collect_derived_checks(&root, &bots, now);
     let view = StudioProjectView {
         project_root: root.display().to_string(),
         project_name,
@@ -136,10 +157,205 @@ pub async fn project(state: &AppState) -> Response {
         manifest_error,
         bots,
         surface: studio.surface,
+        brief: studio.brief,
+        success: studio.success,
+        version: studio.version,
+        channels: studio.channels,
+        limits: studio.limits,
+        policy: studio.policy,
+        plan: studio.plan,
+        artifacts: studio.artifacts,
+        checks: studio.checks,
+        agent_steps,
+        derived_artifacts,
+        derived_checks,
         studio_hash: studio.hash,
         studio_error: studio.error,
     };
     json_ok(view)
+}
+
+/// Agent 最近执行步骤：来自已落盘工具历史，最多 30 条，最新在前。
+fn collect_agent_steps(state: &AppState) -> Vec<StudioAgentStepView> {
+    let mut steps = Vec::new();
+    for session in state.agent().sessions().views() {
+        for tool in session.tools {
+            let detail = tool_step_detail(&tool);
+            steps.push(StudioAgentStepView {
+                id: tool.id,
+                session_id: session.session_id.to_string(),
+                title: tool.name.clone(),
+                status: tool_status_wire(tool.status).to_owned(),
+                detail,
+                at: tool.finished_at.unwrap_or(tool.created_at),
+            });
+        }
+    }
+    steps.sort_by_key(|step| std::cmp::Reverse(step.at.unix_millis()));
+    steps.truncate(MAX_AGENT_STEPS);
+    steps
+}
+
+fn tool_status_wire(status: ToolCallStatus) -> &'static str {
+    match status {
+        ToolCallStatus::Pending => "pending",
+        ToolCallStatus::AwaitingApproval => "awaiting_approval",
+        ToolCallStatus::Running => "running",
+        ToolCallStatus::Succeeded => "succeeded",
+        ToolCallStatus::Failed => "failed",
+        ToolCallStatus::Cancelled => "cancelled",
+    }
+}
+
+fn tool_step_detail(tool: &hbot_core::ToolCall) -> String {
+    if let Some(path) = tool.args.get("path").and_then(serde_json::Value::as_str) {
+        return path.to_owned();
+    }
+    match tool.status {
+        ToolCallStatus::Failed => "执行失败".to_owned(),
+        ToolCallStatus::Cancelled => "已取消".to_owned(),
+        ToolCallStatus::Running => "执行中".to_owned(),
+        ToolCallStatus::AwaitingApproval => "等待审批".to_owned(),
+        ToolCallStatus::Pending => "等待执行".to_owned(),
+        ToolCallStatus::Succeeded => "完成".to_owned(),
+    }
+}
+
+/// 自动制品：本地发布版本 + Agent 成功写过/改过的项目文件。
+fn collect_derived_artifacts(state: &AppState, root: &Path) -> Vec<StudioDerivedArtifactView> {
+    let mut items = Vec::new();
+    let base = releases_root(state, root);
+    match state.releases().list(&base) {
+        Ok(releases) => {
+            for release in releases {
+                items.push(StudioDerivedArtifactView {
+                    id: format!("release-{}", release.version),
+                    path: String::new(),
+                    kind: "release".to_owned(),
+                    source: "release_list".to_owned(),
+                    note: format!(
+                        "{} 个文件 · {} 字节 · {}",
+                        release.file_count, release.size_bytes, release.artifact_hash
+                    ),
+                    at: release.created_at,
+                });
+            }
+        }
+        Err(error) => tracing::warn!(%error, "读取发布版本失败，工坊自动制品按空处理"),
+    }
+
+    let mut by_path: BTreeMap<String, StudioDerivedArtifactView> = BTreeMap::new();
+    for session in state.agent().sessions().views() {
+        for tool in session.tools {
+            if tool.status != ToolCallStatus::Succeeded
+                || (tool.name != "write_file" && tool.name != "edit_file")
+            {
+                continue;
+            }
+            let Some(path) = tool.args.get("path").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            if path.trim().is_empty() {
+                continue;
+            }
+            let candidate = StudioDerivedArtifactView {
+                id: format!("agent-edit-{}", tool.id),
+                path: path.to_owned(),
+                kind: "agent-edit".to_owned(),
+                source: "agent".to_owned(),
+                note: format!("Agent · {}", tool.name),
+                at: tool.finished_at.unwrap_or(tool.created_at),
+            };
+            match by_path.get(path) {
+                Some(existing) if existing.at >= candidate.at => {}
+                _ => {
+                    by_path.insert(path.to_owned(), candidate);
+                }
+            }
+        }
+    }
+    items.extend(by_path.into_values());
+    items.sort_by_key(|item| std::cmp::Reverse(item.at.unix_millis()));
+    items.truncate(MAX_DERIVED_ARTIFACTS);
+    items
+}
+
+/// 自动检查：当前运行健康态 + `.hbot/evaluations.json` 里最近一次真实评测。
+fn collect_derived_checks(
+    root: &Path,
+    bots: &[StudioProjectBotView],
+    _now: Timestamp,
+) -> Vec<StudioDerivedCheckView> {
+    let mut items = Vec::new();
+    for bot in bots {
+        let runtime = &bot.runtime;
+        let status = if runtime.degraded == Some(true) || runtime.status == BotStatus::Degraded {
+            "fail"
+        } else if runtime.status == BotStatus::Running {
+            "pass"
+        } else {
+            "unknown"
+        };
+        let mut detail = format!("运行态：{}", bot_status_word(runtime.status));
+        if let Some(failures) = runtime.consecutive_failures
+            && failures > 0
+        {
+            detail.push_str(&format!("；连续失败 {failures} 次"));
+        }
+        items.push(StudioDerivedCheckView {
+            id: format!("health-{}", runtime.bot_id),
+            name: format!("健康 · {}", runtime.name),
+            status: status.to_owned(),
+            source: "health".to_owned(),
+            detail,
+            at: runtime.started_at.unwrap_or(bot.summary.updated_at),
+        });
+    }
+
+    for saved in evaluations::load(root) {
+        let name = bots
+            .iter()
+            .find(|bot| bot.summary.bot_id == saved.bot_id)
+            .map(|bot| bot.summary.name.as_str())
+            .unwrap_or("未知 Bot");
+        let status = if saved.total == 0 {
+            "unknown"
+        } else if saved.failed == 0 {
+            "pass"
+        } else {
+            "fail"
+        };
+        let detail = if saved.total == 0 {
+            "没有用例，未验证".to_owned()
+        } else {
+            format!(
+                "通过 {}/{}；失败 {}",
+                saved.passed, saved.total, saved.failed
+            )
+        };
+        items.push(StudioDerivedCheckView {
+            id: format!("evaluation-{}", saved.bot_id),
+            name: format!("评测 · {name}"),
+            status: status.to_owned(),
+            source: "evaluation".to_owned(),
+            detail,
+            at: saved.at,
+        });
+    }
+
+    items.sort_by_key(|item| std::cmp::Reverse(item.at.unix_millis()));
+    items.truncate(MAX_DERIVED_CHECKS);
+    items
+}
+
+fn bot_status_word(status: BotStatus) -> &'static str {
+    match status {
+        BotStatus::Stopped => "已停止",
+        BotStatus::Starting => "启动中",
+        BotStatus::Running => "运行中",
+        BotStatus::Stopping => "停止中",
+        BotStatus::Degraded => "降级",
+    }
 }
 
 /// 写工坊当前工作面（`studio_surface_set`）。
@@ -177,7 +393,63 @@ pub async fn set_surface(state: &AppState, surface: String, base_hash: Option<St
                 }
             };
             let text = studio_state::with_surface(&existing, &write_surface)?;
-            let written = workspace.write_file(
+            let written = workspace.write_internal_file(
+                Path::new(studio_state::STUDIO_FILE),
+                &text,
+                base_hash.as_deref(),
+            )?;
+            Ok(written.hash)
+        })
+        .await;
+    match written {
+        Ok(studio_hash) => json_ok(StudioSurfaceView {
+            surface,
+            studio_hash,
+        }),
+        Err(error) => failed(error),
+    }
+}
+
+/// 写工坊项目元数据（`studio_project_set`）。
+///
+/// patch 语义：只覆盖给出的字段；数组是整份替换，不是追加。未知字段保留。
+/// `baseHash` 由 workspace 做乐观并发校验，外部改过就 `-32003`，不覆盖。
+pub async fn set_project(
+    state: &AppState,
+    patch: studio_state::ProjectPatch,
+    base_hash: Option<String>,
+) -> Response {
+    let patch = match studio_state::normalize_project_patch(patch) {
+        Ok(patch) => patch,
+        Err(error) => return failed(error),
+    };
+    let Some(root) = state.project_root() else {
+        return failed(HbotError::invalid(
+            "没有打开的项目：工坊元数据只能写进当前项目",
+        ));
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let surface = studio_state::read(&root).surface;
+    let written = state
+        .blocking(move || -> Result<String, HbotError> {
+            let path = root.join(studio_state::STUDIO_FILE);
+            let existing = match std::fs::read(&path) {
+                Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    serde_json::Value::Null
+                }
+                Err(error) => {
+                    return Err(HbotError::invalid(format!(
+                        "读取 {} 失败：{error}",
+                        studio_state::STUDIO_FILE
+                    )));
+                }
+            };
+            let text = studio_state::with_project(&existing, &patch)?;
+            let written = workspace.write_internal_file(
                 Path::new(studio_state::STUDIO_FILE),
                 &text,
                 base_hash.as_deref(),
@@ -816,5 +1088,75 @@ mod tests {
         let response = super::publish(&state).await;
         assert!(matches!(response, Response::Ok { .. }));
         assert_eq!(service.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn project_aggregates_agent_steps_artifacts_and_evaluations_without_touching_manual_plan()
+    {
+        let (_dir, state, project) =
+            crate::app::test_support::async_temp_state_with_project().await;
+        std::fs::write(
+            project.join(hbot_code::manifest::MANIFEST_FILE),
+            r#"{"name":"demo","platform":{"kind":"onebot11","ws":"ws://127.0.0.1:3001"}}"#,
+        )
+        .expect("写清单");
+        std::fs::create_dir_all(project.join("src")).expect("建 src");
+        std::fs::write(project.join("src/main.ts"), "export {}").expect("写入入口");
+        std::fs::create_dir_all(project.join(".hbot")).expect("建 .hbot");
+        std::fs::write(
+            project.join(".hbot/studio.json"),
+            r#"{"surface":"workbench","plan":[{"id":"manual-1","title":"人工计划","status":"doing","note":""}]}"#,
+        )
+        .expect("写工坊状态");
+
+        let session_id = hbot_core::SessionId::from_uuid(
+            uuid::Uuid::parse_str("33333333-3333-4333-8333-333333333333").expect("session uuid"),
+        );
+        let session = state.agent().sessions().get_or_create(session_id);
+        session.record_tool(hbot_core::ToolCall {
+            id: "tool-1".to_owned(),
+            session_id,
+            name: "write_file".to_owned(),
+            args: serde_json::json!({"path":"src/main.ts"}),
+            result: Some(serde_json::json!({"ok":true})),
+            status: hbot_core::ToolCallStatus::Succeeded,
+            approval: None,
+            created_at: Timestamp::from_unix_millis(10),
+            finished_at: Some(Timestamp::from_unix_millis(20)),
+        });
+
+        let report = crate::dto::EvaluationReport {
+            bot_id: hbot_core::BotId::from_uuid(
+                uuid::Uuid::parse_str("44444444-4444-4444-8444-444444444444").expect("bot uuid"),
+            ),
+            total: 2,
+            passed: 2,
+            failed: 0,
+            cases: Vec::new(),
+        };
+        evaluations::record(
+            &project,
+            &state.workspace().expect("工作区"),
+            &report,
+            Timestamp::from_unix_millis(30),
+        )
+        .expect("记录评测摘要");
+
+        let response = super::project(&state).await;
+        let Response::Ok { data: Some(data) } = response else {
+            panic!("studio_project 必须成功，实际 {response:?}");
+        };
+        let view: StudioProjectView = serde_json::from_value(data).expect("解析工坊视图");
+        assert_eq!(view.plan.len(), 1, "自动汇总不能写回人工计划");
+        assert_eq!(view.plan[0].title, "人工计划");
+        assert_eq!(view.agent_steps.len(), 1);
+        assert_eq!(view.agent_steps[0].title, "write_file");
+        assert_eq!(view.agent_steps[0].detail, "src/main.ts");
+        assert!(view.derived_artifacts.iter().any(|item| {
+            item.path == "src/main.ts" && item.kind == "agent-edit" && item.source == "agent"
+        }));
+        assert!(view.derived_checks.iter().any(|item| {
+            item.source == "evaluation" && item.status == "pass" && item.detail.contains("2/2")
+        }));
     }
 }

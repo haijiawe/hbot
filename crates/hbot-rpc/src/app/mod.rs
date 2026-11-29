@@ -43,6 +43,7 @@ pub mod events;
 pub mod files;
 pub mod handlers;
 pub mod ids;
+pub mod inspection;
 mod metrics;
 pub mod runtime;
 pub mod search;
@@ -102,6 +103,10 @@ pub struct AppState {
     adapter_factory: Arc<dyn runtime::AdapterFactory>,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGenerator>,
+    /// 巡检自动恢复的内存事件计数；历史尝试仍以 `inspection_recoveries` 为准。
+    recovery_memos: std::sync::Mutex<std::collections::HashMap<BotId, inspection::RecoveryMemo>>,
+    /// 巡检常驻 tick；项目打开时启动，shutdown/切项目时停止。
+    inspection_loop: inspection::InspectionLoop,
 }
 
 /// 项目内 `.hbot/` 放数据库、日志、`agent.json`、DPAPI 的 `agent.key` 与会话文件。
@@ -272,6 +277,8 @@ impl AppState {
             adapter_factory: Arc::new(runtime::PlatformRouter),
             clock,
             ids,
+            recovery_memos: std::sync::Mutex::new(std::collections::HashMap::new()),
+            inspection_loop: inspection::InspectionLoop::new(),
         };
         total.done();
         Ok(state)
@@ -407,6 +414,27 @@ impl AppState {
         &self.events
     }
 
+    /// 巡检自动恢复的内存计数表；只由 `app::inspection::run_tick` 读写。
+    pub(crate) fn recovery_memos(
+        &self,
+    ) -> &std::sync::Mutex<std::collections::HashMap<BotId, inspection::RecoveryMemo>> {
+        &self.recovery_memos
+    }
+
+    /// 巡检常驻 tick 的生命周期器。
+    pub fn inspection_loop(&self) -> &inspection::InspectionLoop {
+        &self.inspection_loop
+    }
+
+    /// 测试/诊断用：立即跑一轮自动恢复 tick，不等 10 秒周期。
+    ///
+    /// 生产路径仍由 `InspectionLoop` 启动；这个入口只暴露给 `test-support`，
+    /// 让“停掉 Bot → 开自动恢复 → tick 拉起”能被真实集成测试闭环。
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn run_inspection_tick_once(self: &Arc<Self>) {
+        inspection::run_tick(self).await;
+    }
+
     /// 正在跑的搜索登记表（`search_cancel` 用它把取消落到搜索线程上）。
     pub fn searches(&self) -> &search::SearchRegistry {
         &self.searches
@@ -478,6 +506,7 @@ impl AppState {
     /// 而"Ctrl-C 之后什么都没保存"正是最难解释的一类现象。走命令层的
     /// `stop_with_reason` 还能顺带注销 webhook、取消未完成作业与等待。
     pub async fn shutdown(&self) {
+        self.inspection_loop.stop();
         crate::app::handlers::bots::stop_all_with_reason(self, hbot_core::StopReason::Shutdown)
             .await;
     }

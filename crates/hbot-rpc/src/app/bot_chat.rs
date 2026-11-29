@@ -16,7 +16,6 @@ use hbot_agent::{CancellationToken, ChatMessage, CompletionRequest};
 use hbot_core::{BotId, HbotError};
 
 use crate::app::AppState;
-use crate::app::agent::config::ProviderConfig;
 use crate::app::agent::default_provider_factory;
 use crate::app::ai::bot_system_prompt;
 use crate::app::runtime::bots_doc;
@@ -87,19 +86,28 @@ pub async fn chat(
         .await?;
 
     let data_dir = state.data_dir().to_path_buf();
-    let config = state
-        .blocking(move || ProviderConfig::resolve(&data_dir))
-        .await?;
+    let root_for_route = root.clone();
+    let profile_for_route = profile.clone();
+    let route = state
+        .blocking(move || {
+            crate::app::ai::resolve_route(
+                &data_dir,
+                &root_for_route,
+                Some(bot_id),
+                profile_for_route.as_ref(),
+            )
+        })
+        .await?
+        .ok_or_else(|| {
+            HbotError::invalid(
+                "没有可用的模型配置：请先配置项目 agent.json，或给这个 Bot 填端点 + API key",
+            )
+        })?;
+    let config = route.config;
+    let model = config.model().to_owned();
     let system = bot_system_prompt(&root, bot_id).unwrap_or_else(|| {
         "你是一个配置在 HBot 项目里的 Bot。回答要简短、具体；不知道就直说。".to_owned()
     });
-    let model = profile
-        .as_ref()
-        .and_then(|profile| profile.model.model.as_deref())
-        .map(str::trim)
-        .filter(|model| !model.is_empty())
-        .unwrap_or_else(|| config.model())
-        .to_owned();
     let temperature = profile
         .as_ref()
         .and_then(|profile| profile.model.temperature);
@@ -120,7 +128,12 @@ pub async fn chat(
     let mut sink = NullSink;
     let completion =
         match tokio::time::timeout(CHAT_TIMEOUT, provider.complete(request, &mut sink)).await {
-            Ok(result) => result?,
+            Ok(result) => result.map_err(|error| {
+                HbotError::internal(format!(
+                    "Bot 对话失败：{}",
+                    hbot_core::redact::redact_text(&error.to_string())
+                ))
+            })?,
             Err(_) => {
                 cancel.cancel();
                 return Err(HbotError::internal("Bot 对话超时：模型没有在 60 秒内返回"));

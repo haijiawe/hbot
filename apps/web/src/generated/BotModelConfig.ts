@@ -18,4 +18,11 @@ model?: string | null,
 /**
  * 采样温度；`None` = 跟随宿主。有效范围 0.0..=2.0。
  */
-temperature?: number | null, };
+temperature?: number | null, 
+/**
+ * 这个 Bot 自己的模型端点；`None` = 跟随宿主 `agent.json` 的 `baseUrl`。
+ *
+ * 必须与 [`BotProfileView::api_key_present`] 同时存在才走 Bot 级路由：只有端点
+ * 没有 Bot 自己的 key 时仍回落宿主配置，不把宿主的 key 发到别的端点。
+ */
+baseUrl?: string | null, };

@@ -1,17 +1,27 @@
 /**
- * 巡检页（`inspection_snapshot` + `inspection_alert_set`）。
+ * 巡检页（`inspection_snapshot` + `inspection_alert_set` + `inspection_settings_*`）。
  *
  * 聚合每个 Bot 的运行指标 + 最近 200 条日志的错误/警告计数；告警确认/静默
- * 会落到 `inspection_alert_states`，重启后仍在。没有自动恢复：恢复动作只有
- * 行尾真实的 `bot_start`，以及把告警重新打开。页面每 5s 重读一次；不认识的
- * 字段（PID / 端口 / 延迟 / 适配器心跳）不画。
+ * 会落到 `inspection_alert_states`，重启后仍在。阈值/通知/自动恢复写
+ * `.hbot/inspection.json`；自动恢复由核心常驻 tick 执行，这里只展示真实恢复记录，
+ * 不把“按钮”伪装成恢复动作。
  */
 
 import { useEffect, useState } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, statusDotClass } from '../../lib/bot-action'
-import { getInspectionSnapshot, setInspectionAlert } from '../../lib/hub-api'
-import type { InspectionAlertAction, InspectionSnapshot } from '../../lib/ipc'
+import {
+  getInspectionSnapshot,
+  setInspectionAlert,
+  setInspectionSettings,
+} from '../../lib/hub-api'
+import type {
+  InspectionAlertAction,
+  InspectionBotView,
+  InspectionSettingsPatch,
+  InspectionSettingsView,
+  InspectionSnapshot,
+} from '../../lib/ipc'
 import { dispatch } from '../../lib/ipc'
 import { formatDuration, formatTime, platformLabel } from '../../lib/project-facts'
 
@@ -134,6 +144,13 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
             <InspectionKpi label="生成于" value={formatTime(snapshot.generatedAt)} tone="plain" />
           </div>
 
+          <InspectionSettingsCard
+            key={snapshot.settings.hash}
+            settings={snapshot.settings}
+            bots={snapshot.bots}
+            onSaved={refresh}
+            onError={setError}
+          />
           {snapshot.bots.length === 0 ? (
             <div className="bd-card bd-card--center">
               这个项目还没有 Bot。{'\u00a0'}
@@ -251,11 +268,57 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
             </section>
           )}
 
+          <section className="bd-card bd-table-card">
+            <div className="bd-section__head">
+              <div>
+                <h2>自动恢复记录</h2>
+                <p>最多 50 条；只记真实尝试，不补“已恢复”行</p>
+              </div>
+            </div>
+            {snapshot.recoveries.length === 0 ? (
+              <p className="bd-note" style={{ padding: '0 16px 14px' }}>
+                还没有自动恢复尝试。开启上方「自动恢复」后，核心 tick 只在冷却结束、次数未用满时真的调用
+                <code>bot_start</code>，并在这里留下结果。
+              </p>
+            ) : (
+              <table className="bd-table">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>Bot</th>
+                    <th>第几次</th>
+                    <th>结果</th>
+                    <th>站内通知</th>
+                    <th>原因</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapshot.recoveries.map((row, index) => (
+                    <tr key={`${row.botId}:${row.attemptedAt}:${row.attempt}:${index}`}>
+                      <td data-label="时间">{formatTime(row.attemptedAt)}</td>
+                      <td data-label="Bot">{row.name}</td>
+                      <td data-label="第几次">{row.attempt}</td>
+                      <td data-label="结果">
+                        {row.outcome === 'started' ? (
+                          <span className="bd-num">已拉起</span>
+                        ) : (
+                          <span className="bd-num bd-num--bad">失败</span>
+                        )}
+                      </td>
+                      <td data-label="站内通知">{row.notified ? '已投递' : '未投递'}</td>
+                      <td data-label="原因">{row.error ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
           <p className="bd-note">
             口径：<code>failing</code> = 连续失败 &gt; 0 或窗口内有 <code>error</code> 行；
             「确认 / 静默」写入 SQLite，不改变 <code>failing</code> 计数；新的 error 会把告警重新打开。
-            「重启」只对没在跑的 Bot 出现（运行中的 `bot_start` 是冲突）；没有自动恢复。
-            适配器心跳、单 Bot PID / 端口 / 延迟仍没有核心读模型，这页不显示；连接数只在「平台接入」按适配器真实信号展示。
+            自动恢复由核心常驻 tick 执行：开关关闭、Bot 被排除、队列还有活动回合或冷却未到都不动手；
+            次数用满后保持停止，不无限重拉。适配器心跳、单 Bot PID / 端口 / 延迟仍没有核心读模型，这页不显示。
             <button type="button" className="bd-link" onClick={() => onNavigate('logs')}>
               看原始日志
             </button>
@@ -263,6 +326,209 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
         </>
       )}
     </div>
+  )
+}
+
+/** 阈值 / 通知 / 自动恢复设置；保存后由父组件重读快照，避免本地状态与核心分叉。 */
+function InspectionSettingsCard({
+  settings,
+  bots,
+  onSaved,
+  onError,
+}: {
+  settings: InspectionSettingsView
+  bots: InspectionBotView[]
+  onSaved: () => void
+  onError: (message: string) => void
+}) {
+  const [errorThreshold, setErrorThreshold] = useState(String(settings.errorThreshold))
+  const [warningThreshold, setWarningThreshold] = useState(String(settings.warningThreshold))
+  const [maxAge, setMaxAge] = useState(
+    settings.maxLastActivityAgeSec === null ? '' : String(settings.maxLastActivityAgeSec),
+  )
+  const [notify, setNotify] = useState(settings.notify)
+  const [autoEnabled, setAutoEnabled] = useState(settings.autoRecovery.enabled)
+  const [maxAttempts, setMaxAttempts] = useState(String(settings.autoRecovery.maxAttempts))
+  const [cooldown, setCooldown] = useState(String(settings.autoRecovery.cooldownSec))
+  const [requireIdle, setRequireIdle] = useState(settings.autoRecovery.requireNoActiveTurn)
+  const [disabled, setDisabled] = useState<Set<string>>(
+    () => new Set(settings.perBotDisabled),
+  )
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+
+  const toggleDisabled = (botId: string) => {
+    setDisabled((current) => {
+      const next = new Set(current)
+      if (next.has(botId)) next.delete(botId)
+      else next.add(botId)
+      return next
+    })
+  }
+
+  const save = () => {
+    const errorThresholdValue = Number(errorThreshold)
+    const warningThresholdValue = Number(warningThreshold)
+    const maxAgeValue = maxAge.trim() === '' ? 0 : Number(maxAge)
+    const maxAttemptsValue = Number(maxAttempts)
+    const cooldownValue = Number(cooldown)
+    if (!Number.isInteger(errorThresholdValue) || !Number.isInteger(warningThresholdValue)) {
+      setMessage('阈值必须是整数')
+      return
+    }
+    if (!Number.isInteger(maxAgeValue) || maxAgeValue < 0) {
+      setMessage('无活动阈值必须是非负整数秒；0 = 关闭')
+      return
+    }
+    if (!Number.isInteger(maxAttemptsValue) || !Number.isInteger(cooldownValue)) {
+      setMessage('次数和冷却必须是整数')
+      return
+    }
+    const patch: InspectionSettingsPatch = {
+      errorThreshold: errorThresholdValue,
+      warningThreshold: warningThresholdValue,
+      maxLastActivityAgeSec: maxAgeValue,
+      notify,
+      autoRecovery: {
+        enabled: autoEnabled,
+        maxAttempts: maxAttemptsValue,
+        cooldownSec: cooldownValue,
+        requireNoActiveTurn: requireIdle,
+      },
+      perBotDisabled: [...disabled].sort(),
+    }
+    setBusy(true)
+    setMessage(null)
+    void setInspectionSettings(patch, settings.hash === '' ? null : settings.hash)
+      .then(() => {
+        setMessage('已保存')
+        onSaved()
+      })
+      .catch((reason: unknown) => {
+        const text = reason instanceof Error ? reason.message : String(reason)
+        setMessage(text)
+        onError(text)
+      })
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <section className="bd-card">
+      <div className="bd-section__head">
+        <div>
+          <h2>阈值与自动恢复</h2>
+          <p>写 `.hbot/inspection.json`；自动恢复默认关闭</p>
+        </div>
+      </div>
+      <div className="bd-form-grid">
+        <label>
+          错误阈值（窗口内）
+          <input
+            type="number"
+            min={1}
+            max={1000}
+            value={errorThreshold}
+            onChange={(event) => setErrorThreshold(event.target.value)}
+          />
+        </label>
+        <label>
+          警告阈值（窗口内）
+          <input
+            type="number"
+            min={1}
+            max={1000}
+            value={warningThreshold}
+            onChange={(event) => setWarningThreshold(event.target.value)}
+          />
+        </label>
+        <label>
+          最长无活动（秒，空/0 = 不判）
+          <input
+            type="number"
+            min={0}
+            max={2592000}
+            value={maxAge}
+            onChange={(event) => setMaxAge(event.target.value)}
+          />
+        </label>
+        <div className="bd-check-row">
+          <input
+            type="checkbox"
+            aria-label="投递站内通知"
+            checked={notify}
+            onChange={(event) => setNotify(event.target.checked)}
+          />
+          <span>投递站内通知</span>
+        </div>
+        <div className="bd-check-row">
+          <input
+            type="checkbox"
+            aria-label="自动恢复"
+            checked={autoEnabled}
+            onChange={(event) => setAutoEnabled(event.target.checked)}
+          />
+          <span>自动恢复（核心 tick 调用 bot_start）</span>
+        </div>
+        <label>
+          同一事件最多尝试
+          <input
+            type="number"
+            min={1}
+            max={20}
+            value={maxAttempts}
+            onChange={(event) => setMaxAttempts(event.target.value)}
+          />
+        </label>
+        <label>
+          冷却（秒）
+          <input
+            type="number"
+            min={5}
+            max={3600}
+            value={cooldown}
+            onChange={(event) => setCooldown(event.target.value)}
+          />
+        </label>
+        <div className="bd-check-row">
+          <input
+            type="checkbox"
+            aria-label="还有活动回合时不拉起"
+            checked={requireIdle}
+            onChange={(event) => setRequireIdle(event.target.checked)}
+          />
+          <span>还有活动回合时不拉起</span>
+        </div>
+      </div>
+      {bots.length > 0 ? (
+        <div className="bd-form-grid bd-form-grid--wide">
+          <div>
+            <span>排除在自动恢复之外的 Bot</span>
+            <div className="bd-check-list">
+              {bots.map((bot) => (
+                <label key={bot.botId} className="bd-check-row">
+                  <input
+                    type="checkbox"
+                    checked={disabled.has(bot.botId)}
+                    onChange={() => toggleDisabled(bot.botId)}
+                  />
+                  <span>{bot.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {message !== null ? (
+        <p className={message === '已保存' ? 'bd-note' : 'bd-form-error'} style={{ padding: '0 16px 10px' }}>
+          {message}
+        </p>
+      ) : null}
+      <div className="bd-form-actions">
+        <button type="button" className="bd-btn" onClick={save} disabled={busy}>
+          {busy ? '保存中…' : '保存巡检设置'}
+        </button>
+      </div>
+    </section>
   )
 }
 

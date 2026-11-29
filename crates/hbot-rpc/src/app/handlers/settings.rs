@@ -86,6 +86,8 @@ mod tests {
             model: None,
             provider: None,
             max_steps: None,
+            prompt_price_per_million: None,
+            completion_price_per_million: None,
             sandbox: None,
             allowed_programs: None,
             api_key: None,

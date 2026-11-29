@@ -92,6 +92,15 @@ vi.mock('../../lib/hub-api', async (importOriginal) => {
         },
       ],
       surface: 'workbench',
+      brief: '',
+      success: '',
+      version: '',
+      channels: [],
+      limits: [],
+      policy: '',
+      plan: [],
+      artifacts: [],
+      checks: [],
       studioHash: 'studio-1',
       studioError: null,
     })),
@@ -160,8 +169,15 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('工坊工作面', () => {
-  it('蓝图从清单、权限、预算与 Bot 列表推导，不画流程图', () => {
-    render(<BlueprintSurface onOpenCode={() => undefined} />)
+  it('蓝图从清单、权限、预算与 Bot 列表推导，不画流程图', async () => {
+    const snapshot = await vi.mocked(getStudioProject)()
+    render(
+      <BlueprintSurface
+        onOpenCode={() => undefined}
+        snapshot={snapshot}
+        onReload={async () => {}}
+      />,
+    )
 
     expect(screen.getByText('蓝图摘要')).toBeTruthy()
     expect(screen.getByText('模型调用')).toBeTruthy()
@@ -252,7 +268,7 @@ describe('工坊工作面', () => {
     expect(screen.getByText('4.0 kB')).toBeTruthy()
     expect(screen.getByText('3.5%')).toBeTruthy()
     expect(screen.getByText('队列')).toBeTruthy()
-    expect(screen.getByText(/运行中/)).toBeTruthy()
+    expect(screen.getAllByText(/运行中/).length).toBeGreaterThan(0)
   })
 
   it('切工作面时把选择写回项目，而不是只留在本地 state', async () => {

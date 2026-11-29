@@ -7,6 +7,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setInspectionSettings } from '../../lib/hub-api'
 import { HubInspection } from './hub-inspection'
 
 const state = vi.hoisted(() => ({
@@ -38,11 +39,48 @@ vi.mock('../../lib/hub-api', () => ({
         alertPhase: state.phase,
         acknowledgedAt: state.acknowledgedAt,
         silencedUntil: state.silencedUntil,
+        errorThresholdHit: true,
+        warningThresholdHit: false,
+        lastActivityAgeSec: 0,
+        stale: false,
+        recoveryAttempts: 0,
+        recoveryExhausted: false,
+        lastRecoveryAt: null,
+        nextRecoveryAt: null,
       },
     ],
     running: 0,
     degraded: 1,
     failing: 1,
+    settings: {
+      errorThreshold: 1,
+      warningThreshold: 5,
+      maxLastActivityAgeSec: null,
+      notify: true,
+      autoRecovery: {
+        enabled: false,
+        maxAttempts: 3,
+        cooldownSec: 60,
+        requireNoActiveTurn: true,
+      },
+      perBotDisabled: [],
+      hash: 'mock-hash',
+    },
+    recoveries: [],
+  })),
+  setInspectionSettings: vi.fn(async () => ({
+    errorThreshold: 1,
+    warningThreshold: 5,
+    maxLastActivityAgeSec: null,
+    notify: true,
+    autoRecovery: {
+      enabled: false,
+      maxAttempts: 3,
+      cooldownSec: 60,
+      requireNoActiveTurn: true,
+    },
+    perBotDisabled: [],
+    hash: 'mock-hash',
   })),
   setInspectionAlert: vi.fn(
     async (_botId: string, action: 'ack' | 'silence' | 'clear', minutes: number | null) => {
@@ -83,5 +121,22 @@ describe('HubInspection 告警处置', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '静默 1h' }))
     await waitFor(() => expect(screen.getByText(/静默至/)).toBeTruthy())
+  })
+
+  it('保存自动恢复设置时带上旧 hash，不回写前端猜测的状态', async () => {
+    render(<HubInspection onNavigate={() => undefined} />)
+
+    const toggle = await screen.findByRole('checkbox', { name: '自动恢复' })
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: '保存巡检设置' }))
+
+    await waitFor(() =>
+      expect(vi.mocked(setInspectionSettings)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          autoRecovery: expect.objectContaining({ enabled: true }),
+        }),
+        'mock-hash',
+      ),
+    )
   })
 })

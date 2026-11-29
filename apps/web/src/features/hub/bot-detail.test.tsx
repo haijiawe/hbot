@@ -101,4 +101,32 @@ describe('BotDetail', () => {
     expect(screen.getAllByText('知识回答').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '停用' })).toBeTruthy()
   })
+
+  it('配置页签可写独立端点与只写密钥，并能测试连接 / 清除', async () => {
+    render(<BotDetail bot={{ ...bot, botId: 'demo-bot' }} onBack={() => undefined} />)
+
+    screen.getByRole('tab', { name: '配置' }).click()
+    expect(await screen.findByRole('heading', { name: '每 Bot 配置' })).toBeTruthy()
+
+    fireEvent.change(screen.getByPlaceholderText('https://api.example.com/v1'), {
+      target: { value: ' https://bot.example.com/v1/ ' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('空 = 跟随宿主，例如 doubao'), { target: { value: 'bot-model' } })
+    screen.getByRole('button', { name: '保存配置' }).click()
+    expect(await screen.findByText('已写入 bots.json')).toBeTruthy()
+
+    const keyInput = screen.getByLabelText('Bot API Key')
+    fireEvent.change(keyInput, { target: { value: 'sk-ui-test' } })
+    screen.getByRole('button', { name: '保存密钥' }).click()
+    expect(await screen.findByText(/已保存 API key/)).toBeTruthy()
+    expect((keyInput as HTMLInputElement).value).toBe('')
+    expect(screen.getByText('独立端点生效')).toBeTruthy()
+
+    screen.getByRole('button', { name: '测试连接' }).click()
+    expect(await screen.findByText(/连通：bot-model · Bot 独立端点/)).toBeTruthy()
+
+    screen.getByRole('button', { name: '清除' }).click()
+    expect(await screen.findByText(/已清除这个 Bot 的 API key/)).toBeTruthy()
+    expect(screen.getByText('跟随项目配置')).toBeTruthy()
+  })
 })

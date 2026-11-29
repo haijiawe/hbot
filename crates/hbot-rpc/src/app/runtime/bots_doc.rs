@@ -273,6 +273,22 @@ pub fn delete(doc: &mut Value, bot_id: BotId) -> Result<bool, HbotError> {
     Ok(bots.len() != before)
 }
 
+/// 写盘前把每 Bot 覆盖项里的字符串去掉首尾空白；空串归一为 `None`。
+///
+/// `baseUrl` 不做归一化之外的改写，实际合法性仍由 [`validate_profile`] 判断；这样
+/// `bots.json` 里不会留下 `" baseUrl": " https://... "` 这种看不出问题的脏值。
+pub fn normalize_profile(mut profile: BotProfileConfig) -> BotProfileConfig {
+    let normalized = |value: Option<String>| {
+        value
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+    };
+    profile.model.provider = normalized(profile.model.provider);
+    profile.model.model = normalized(profile.model.model);
+    profile.model.base_url = normalized(profile.model.base_url);
+    profile
+}
+
 /// 每 Bot profile 的校验；错误文本直接面向用户。
 pub fn validate_profile(profile: &BotProfileConfig) -> Result<(), HbotError> {
     if let Some(persona) = &profile.persona {
@@ -289,7 +305,16 @@ pub fn validate_profile(profile: &BotProfileConfig) -> Result<(), HbotError> {
         )));
     }
     if let Some(value) = profile.model.provider.as_deref() {
-        check_len("profile.model.provider", value.trim(), 120)?;
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            check_len("profile.model.provider", trimmed, 120)?;
+            hbot_agent::provider::LlmProvider::from_name(trimmed).map_err(|raw| {
+                HbotError::invalid(format!(
+                    "profile.model.provider 只能是 {}，当前是 `{raw}`",
+                    hbot_agent::provider::LlmProvider::allowed_names()
+                ))
+            })?;
+        }
     }
     if let Some(value) = profile.model.model.as_deref() {
         check_len("profile.model.model", value.trim(), 120)?;
@@ -300,6 +325,14 @@ pub fn validate_profile(profile: &BotProfileConfig) -> Result<(), HbotError> {
         return Err(HbotError::invalid(format!(
             "profile.model.temperature 必须在 0..=2 之间，收到 {temperature}"
         )));
+    }
+    if let Some(value) = profile.model.base_url.as_deref() {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            check_len("profile.model.baseUrl", trimmed, 512)?;
+            crate::app::agent::normalize_base_url(trimmed)
+                .map_err(|error| HbotError::invalid(format!("{error}（写回时请修正或清空）")))?;
+        }
     }
     if profile.knowledge.len() > 24 {
         return Err(HbotError::invalid("profile.knowledge 最多 24 项"));
@@ -594,6 +627,53 @@ mod tests {
                 deny: vec!["run_command".to_owned()],
             },
         }
+    }
+
+    #[test]
+    fn profile_base_url_must_be_http_without_userinfo() {
+        let mut candidate = profile();
+        candidate.model.base_url = Some("https://api.example.com/v1/".to_owned());
+        validate_profile(&candidate).expect("合法端点");
+
+        candidate.model.base_url = Some("http://user:pass@api.example.com".to_owned());
+        assert!(validate_profile(&candidate).is_err(), "userinfo 必须拒绝");
+
+        candidate.model.base_url = Some("ftp://api.example.com".to_owned());
+        assert!(validate_profile(&candidate).is_err(), "非 http(s) 必须拒绝");
+
+        candidate.model.base_url = Some("   ".to_owned());
+        validate_profile(&candidate).expect("空白等价于没配");
+    }
+
+    #[test]
+    fn profile_provider_must_be_a_known_upstream() {
+        let mut candidate = profile();
+        candidate.model.provider = Some("openai".to_owned());
+        validate_profile(&candidate).expect("合法 provider");
+        candidate.model.provider = Some("openai-compatible".to_owned());
+        assert!(
+            validate_profile(&candidate).is_err(),
+            "未知 provider 必须拒绝"
+        );
+    }
+
+    #[test]
+    fn normalize_profile_trims_and_blanks_to_none() {
+        let mut candidate = profile();
+        candidate.model.provider = Some(" openai ".to_owned());
+        candidate.model.model = Some("  doubao  ".to_owned());
+        candidate.model.base_url = Some(" https://api.example.com/v1/ ".to_owned());
+        let normalized = normalize_profile(candidate);
+        assert_eq!(normalized.model.provider.as_deref(), Some("openai"));
+        assert_eq!(normalized.model.model.as_deref(), Some("doubao"));
+        assert_eq!(
+            normalized.model.base_url.as_deref(),
+            Some("https://api.example.com/v1/")
+        );
+
+        let mut blank = profile();
+        blank.model.base_url = Some("   ".to_owned());
+        assert_eq!(normalize_profile(blank).model.base_url, None);
     }
 
     #[test]

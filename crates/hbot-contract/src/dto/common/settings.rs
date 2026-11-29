@@ -20,7 +20,7 @@ pub enum ApiKeyStorage {
 /// 这是 `<data_dir>/agent.json` 的**安全投影**：`apiKey` 只返回“是否存在”，
 /// 永不回显；被环境变量覆盖的字段把变量名列出来，但不把环境变量的值读出来。
 /// `baseUrl` / `model` 等文件字段即使没配也允许为空，设置页可以逐步补齐。
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HostSettingsView {
     /// `agent.json` 的绝对路径（只读展示）。
@@ -33,6 +33,12 @@ pub struct HostSettingsView {
     pub provider: String,
     /// 单轮最大步数（文件没写时是宿主默认值）。
     pub max_steps: u32,
+    /// 每百万输入 token 的单价（用户配置；不是供应商实时报价）。
+    #[serde(default)]
+    pub prompt_price_per_million: Option<f64>,
+    /// 每百万输出 token 的单价（用户配置；不是供应商实时报价）。
+    #[serde(default)]
+    pub completion_price_per_million: Option<f64>,
     /// 沙箱档（`read_only` / `workspace_write` / `danger`）。
     pub sandbox: String,
     /// 命令白名单（空数组 = 一个都不许）。
@@ -54,7 +60,7 @@ pub struct HostSettingsView {
 /// [`HostSettingsView::api_key_present`] 与 [`HostSettingsView::api_key_storage`]，
 /// 不回显值。Windows 上写入 DPAPI 的 `agent.key`；非 Windows 没有系统密钥保护，
 /// 会明确退回 `agent.json` 明文。
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HostSettingsPatch {
     /// 新 `baseUrl`；必须是 http(s) 地址。
@@ -65,6 +71,10 @@ pub struct HostSettingsPatch {
     pub provider: Option<String>,
     /// 新单轮最大步数；必须大于 0。
     pub max_steps: Option<u32>,
+    /// 每百万输入 token 的单价；`Some(0)` 表示配置为 0，不是清除。
+    pub prompt_price_per_million: Option<f64>,
+    /// 每百万输出 token 的单价；`Some(0)` 表示配置为 0，不是清除。
+    pub completion_price_per_million: Option<f64>,
     /// 新沙箱档。
     pub sandbox: Option<String>,
     /// 新命令白名单；整份替换，不是增量合并。
@@ -100,6 +110,103 @@ pub enum InspectionAlertAction {
     Silence,
     /// 清除确认与静默，回到按日志/运行状态判定。
     Clear,
+}
+
+/// 巡检自动恢复的配置（全部可关；关闭时不产生任何恢复记录）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectionAutoRecoveryView {
+    /// 总开关；默认关闭。
+    pub enabled: bool,
+    /// 同一事件最多尝试几次；达到后停止并保持 `exhausted`。
+    pub max_attempts: u32,
+    /// 两次尝试之间的最小间隔（秒），也是“成功后重新计次”的观察窗口。
+    pub cooldown_sec: u64,
+    /// 队列里还有活动回合时先不拉起，避免抢同一个 Bot 的会话。
+    pub require_no_active_turn: bool,
+}
+
+impl Default for InspectionAutoRecoveryView {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_attempts: 3,
+            cooldown_sec: 60,
+            require_no_active_turn: true,
+        }
+    }
+}
+
+/// 巡检设置（`.hbot/inspection.json` 的安全投影）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectionSettingsView {
+    /// 最近日志窗口内 error 达到这个数就命中（默认 1）。
+    pub error_threshold: u32,
+    /// 最近日志窗口内 warn 达到这个数就命中（默认 5）。
+    pub warning_threshold: u32,
+    /// 最近一次活动超过这个时长算“长时间无活动”；`null` = 不判。
+    pub max_last_activity_age_sec: Option<u64>,
+    /// 是否投递站内通知；关闭时恢复历史仍记录 `notified = false`。
+    pub notify: bool,
+    /// 自动恢复配置。
+    pub auto_recovery: InspectionAutoRecoveryView,
+    /// 明确排除在自动恢复之外的 Bot。
+    pub per_bot_disabled: Vec<BotId>,
+    /// 当前文件的 blake3（64 个十六进制字符）；文件不存在为空串。
+    pub hash: String,
+}
+
+impl Default for InspectionSettingsView {
+    fn default() -> Self {
+        Self {
+            error_threshold: 1,
+            warning_threshold: 5,
+            max_last_activity_age_sec: None,
+            notify: true,
+            auto_recovery: InspectionAutoRecoveryView::default(),
+            per_bot_disabled: Vec::new(),
+            hash: String::new(),
+        }
+    }
+}
+
+/// `inspection_settings_set` 的可写字段；`None` = 这次不改。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectionSettingsPatch {
+    /// 新的 error 阈值；`None` = 不改。
+    pub error_threshold: Option<u32>,
+    /// 新的 warn 阈值；`None` = 不改。
+    pub warning_threshold: Option<u32>,
+    /// 最长无活动秒数；`0` 或 `null` 都表示关闭该判定。
+    pub max_last_activity_age_sec: Option<u64>,
+    /// 是否发站内通知；`None` = 不改。
+    pub notify: Option<bool>,
+    /// 整份替换自动恢复配置；`None` = 不改。
+    pub auto_recovery: Option<InspectionAutoRecoveryView>,
+    /// 整份替换，不是增量合并。
+    pub per_bot_disabled: Option<Vec<BotId>>,
+}
+
+/// 一次自动恢复尝试的只读回放（来源是 `inspection_recoveries` 真实行）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectionRecoveryView {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 展示名；Bot 已被删除时退回 id。
+    pub name: String,
+    /// 尝试时间。
+    pub attempted_at: Timestamp,
+    /// 本次事件里的第几次尝试。
+    pub attempt: u32,
+    /// `started` / `failed`。
+    pub outcome: String,
+    /// 失败原因；成功为 `null`。
+    pub error: Option<String>,
+    /// 是否投递了站内通知。
+    pub notified: bool,
 }
 
 /// 巡检里的一个 Bot（`inspection_snapshot` 的 `bots` 元素）。
@@ -143,6 +250,22 @@ pub struct InspectionBotView {
     pub acknowledged_at: Option<Timestamp>,
     /// 静默截止时间；未静默为 `null`。
     pub silenced_until: Option<Timestamp>,
+    /// 最近窗口内 error 是否达到 `errorThreshold`。
+    pub error_threshold_hit: bool,
+    /// 最近窗口内 warn 是否达到 `warningThreshold`。
+    pub warning_threshold_hit: bool,
+    /// 距最近一条日志的秒数；没有日志为 `null`。
+    pub last_activity_age_sec: Option<u64>,
+    /// 是否超过 `maxLastActivityAgeSec`（阈值未配置时恒为 `false`）。
+    pub stale: bool,
+    /// 当前事件已尝试自动恢复的次数（来自恢复记录与本进程状态）。
+    pub recovery_attempts: u32,
+    /// 是否已经用满 `maxAttempts`；用满后本次事件不再自动恢复。
+    pub recovery_exhausted: bool,
+    /// 最近一次自动恢复时间；从未有过为 `null`。
+    pub last_recovery_at: Option<Timestamp>,
+    /// 冷却结束、允许下一次自动恢复的时间；未开启或不满足条件为 `null`。
+    pub next_recovery_at: Option<Timestamp>,
 }
 
 /// 巡检快照（`inspection_snapshot` 的 `data`）。
@@ -165,6 +288,10 @@ pub struct InspectionSnapshot {
     pub degraded: u64,
     /// 有连续失败或最近 error 的 Bot 数。
     pub failing: u64,
+    /// 当前生效的巡检设置（含阈值、通知开关与自动恢复配置）。
+    pub settings: InspectionSettingsView,
+    /// 最近的自动恢复记录；新的在前，最多 50 条。
+    pub recoveries: Vec<InspectionRecoveryView>,
 }
 
 /// 某个 bot 已登记的会话（`bot_conversations` 的 `data` 元素）。

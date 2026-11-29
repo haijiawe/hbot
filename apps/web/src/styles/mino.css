@@ -867,6 +867,29 @@
   color: var(--fg-dim);
 }
 
+.agent__usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent__usage-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fg-dim);
+}
+
+.agent__usage-cost {
+  color: var(--fg-dim);
+}
+
 .agent__suggest {
   display: flex;
   flex-wrap: wrap;

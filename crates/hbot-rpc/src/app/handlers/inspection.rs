@@ -1,9 +1,11 @@
-//! `inspection_snapshot`：巡检聚合；`inspection_alert_set`：确认/静默持久化。
+//! `inspection_snapshot`：巡检聚合；`inspection_alert_set`：确认/静默持久化；
+//! `inspection_settings_get/set`：阈值、通知与自动恢复配置。
 //!
-//! 数据源只有四样：`collect_summaries`（bot 列表 + 活跃状态）、本进程 registry 的
+//! 数据源只有五样：`collect_summaries`（bot 列表 + 活跃状态）、本进程 registry 的
 //! `BotSnapshot`（运行指标）、`Store::list_logs`（每个 bot 最近 200 行）、
-//! `Store::list_inspection_alert_states`（本项目已保存的确认/静默时间点）。
-//! 没有自动恢复动作：页面回答“哪个 Bot 在抖”，并让人可以确认或暂时静默。
+//! `Store::list_inspection_alert_states`（本项目已保存的确认/静默时间点）、
+//! `Store::list_inspection_recoveries`（真实自动恢复尝试）。快照本身不派发恢复；
+//! 常驻 tick 由 `project_open` 启动，见本文件 `InspectionLoop`。
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,6 +14,9 @@ use hbot_core::{BotId, HbotError, ProjectId, Timestamp};
 use hbot_store::{InspectionAlertState, Store};
 
 use crate::app::handlers::bots::{collect_summaries, runtime_for_summary};
+use crate::app::inspection::{
+    InspectionSettingsPatch, read_settings, recovery_views, write_settings,
+};
 use crate::app::{AppState, store_failed};
 use crate::dto::{
     Command, InspectionAlertAction, InspectionAlertPhase, InspectionBotView, InspectionSnapshot,
@@ -20,6 +25,9 @@ use crate::dto::{
 
 /// 每个 Bot 参与统计的最近日志条数。与 `LOG_TAIL_LIMIT` 无关：巡检只看最近一屏。
 const INSPECTION_LOG_WINDOW: u32 = 200;
+
+/// 快照里展示的最近恢复记录条数。
+const RECOVERY_HISTORY_LIMIT: u32 = 50;
 
 /// 静默分钟数的上限：一天。超过一天不该用“静默”表达，应该直接修根因。
 const MAX_SILENCE_MINUTES: u32 = 1_440;
@@ -33,15 +41,67 @@ pub async fn handle(state: &AppState, command: Command) -> Response {
             action,
             silence_minutes,
         } => inspection_alert_set(state, bot_id, action, silence_minutes).await,
+        Command::InspectionSettingsGet => inspection_settings_get(state).await,
+        Command::InspectionSettingsSet { patch, base_hash } => {
+            inspection_settings_set(state, patch, base_hash).await
+        }
         other => crate::app::handlers::failed(HbotError::internal(format!(
             "inspection 命令层收到不认识的命令：{other:?}"
         ))),
     }
 }
 
+async fn inspection_settings_get(state: &AppState) -> Response {
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return crate::app::handlers::failed(error),
+    };
+    match state.blocking(move || read_settings(&workspace)).await {
+        Ok(settings) => match serde_json::to_value(settings) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => crate::app::handlers::failed(HbotError::internal(format!(
+                "inspection_settings_get 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => crate::app::handlers::failed(error),
+    }
+}
+
+async fn inspection_settings_set(
+    state: &AppState,
+    patch: InspectionSettingsPatch,
+    base_hash: Option<String>,
+) -> Response {
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return crate::app::handlers::failed(error),
+    };
+    match state
+        .blocking(move || write_settings(&workspace, &patch, base_hash.as_deref()))
+        .await
+    {
+        Ok(settings) => match serde_json::to_value(settings) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => crate::app::handlers::failed(HbotError::internal(format!(
+                "inspection_settings_set 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => crate::app::handlers::failed(error),
+    }
+}
+
 async fn inspection_snapshot(state: &AppState) -> Response {
     let summaries = match collect_summaries(state).await {
         Ok(summaries) => summaries,
+        Err(error) => return crate::app::handlers::failed(error),
+    };
+
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return crate::app::handlers::failed(error),
+    };
+    let settings = match state.blocking(move || read_settings(&workspace)).await {
+        Ok(settings) => settings,
         Err(error) => return crate::app::handlers::failed(error),
     };
 
@@ -52,7 +112,7 @@ async fn inspection_snapshot(state: &AppState) -> Response {
     };
 
     let bot_ids: Vec<BotId> = summaries.iter().map(|summary| summary.bot_id).collect();
-    let (log_stats, alert_states) = match state
+    let (log_stats, alert_states, recoveries) = match state
         .blocking(move || {
             let mut stats = HashMap::new();
             for bot_id in bot_ids {
@@ -85,7 +145,13 @@ async fn inspection_snapshot(state: &AppState) -> Response {
                 None => Vec::new(),
             };
             let states: HashMap<BotId, InspectionAlertState> = states.into_iter().collect();
-            Ok((stats, states))
+            let recoveries = match project_id {
+                Some(project_id) => store
+                    .list_inspection_recoveries(&project_id, RECOVERY_HISTORY_LIMIT)
+                    .map_err(store_failed)?,
+                None => Vec::new(),
+            };
+            Ok((stats, states, recoveries))
         })
         .await
     {
@@ -94,6 +160,17 @@ async fn inspection_snapshot(state: &AppState) -> Response {
     };
 
     let now = state.clock().now();
+    let now_ms = now.unix_millis();
+    let names: HashMap<BotId, String> = summaries
+        .iter()
+        .map(|summary| (summary.bot_id, summary.name.clone()))
+        .collect();
+    let recovery_history = recovery_views(&recoveries, &names);
+    let mut latest_recovery: HashMap<BotId, &crate::dto::InspectionRecoveryView> = HashMap::new();
+    for recovery in &recovery_history {
+        latest_recovery.entry(recovery.bot_id).or_insert(recovery);
+    }
+
     let mut bots = Vec::with_capacity(summaries.len());
     let mut running = 0_u64;
     let mut degraded = 0_u64;
@@ -107,7 +184,8 @@ async fn inspection_snapshot(state: &AppState) -> Response {
             .unwrap_or((0, 0, 0, None, None));
         let is_degraded = runtime.degraded.unwrap_or(false);
         let is_failing = runtime.consecutive_failures.unwrap_or(0) > 0 || recent_errors > 0;
-        if runtime.status == hbot_core::BotStatus::Running {
+        let is_running = runtime.status == hbot_core::BotStatus::Running;
+        if is_running {
             running += 1;
         }
         if is_degraded {
@@ -118,9 +196,39 @@ async fn inspection_snapshot(state: &AppState) -> Response {
         }
 
         let saved = alert_states.get(&summary.bot_id);
-        let phase = alert_phase(is_failing, last_error_at, saved, now.unix_millis());
+        let phase = alert_phase(is_failing, last_error_at, saved, now_ms);
         let acknowledged_at = saved.and_then(|state| state.acked_at);
         let silenced_until = saved.and_then(|state| state.silenced_until);
+
+        let last_activity_age_sec = last_log_at.map(|at| {
+            u64::try_from(now_ms.saturating_sub(at).max(0))
+                .unwrap_or(u64::MAX)
+                .saturating_div(1_000)
+        });
+        let stale = settings
+            .max_last_activity_age_sec
+            .is_some_and(|max_age| last_activity_age_sec.is_some_and(|age| age > max_age));
+        let latest = latest_recovery.get(&summary.bot_id).copied();
+        // 运行中的 Bot 已经把上一次事件结束掉；恢复次数不沿用旧事件。
+        let recovery_attempts = if is_running {
+            0
+        } else {
+            latest.map_or(0, |recovery| recovery.attempt)
+        };
+        let recovery_exhausted = !is_running
+            && latest.is_some_and(|recovery| {
+                recovery.outcome == "failed"
+                    && recovery.attempt >= settings.auto_recovery.max_attempts
+            });
+        let memo = crate::app::inspection::RecoveryMemo {
+            attempts: recovery_attempts,
+            last_attempt_at: latest.map(|recovery| recovery.attempted_at.unix_millis()),
+        };
+        let next_at = if is_running {
+            None
+        } else {
+            crate::app::inspection::next_recovery_at(&settings, &summary.bot_id, &memo)
+        };
 
         bots.push(InspectionBotView {
             bot_id: summary.bot_id,
@@ -140,6 +248,14 @@ async fn inspection_snapshot(state: &AppState) -> Response {
             alert_phase: phase,
             acknowledged_at: acknowledged_at.map(Timestamp::from_unix_millis),
             silenced_until: silenced_until.map(Timestamp::from_unix_millis),
+            error_threshold_hit: recent_errors >= u64::from(settings.error_threshold),
+            warning_threshold_hit: recent_warnings >= u64::from(settings.warning_threshold),
+            last_activity_age_sec,
+            stale,
+            recovery_attempts,
+            recovery_exhausted,
+            last_recovery_at: latest.map(|recovery| recovery.attempted_at),
+            next_recovery_at: next_at,
         });
     }
 
@@ -150,6 +266,8 @@ async fn inspection_snapshot(state: &AppState) -> Response {
         running,
         degraded,
         failing,
+        settings,
+        recoveries: recovery_history,
     };
 
     match serde_json::to_value(snapshot) {
@@ -290,7 +408,7 @@ fn alert_phase(
 }
 
 /// 当前项目的登记行；从没 `bot_start` 过时返回 `Ok(None)`，不是错误。
-async fn project_id_for_state(state: &AppState) -> Result<Option<ProjectId>, HbotError> {
+pub(crate) async fn project_id_for_state(state: &AppState) -> Result<Option<ProjectId>, HbotError> {
     let Some(root) = state.project_root() else {
         return Ok(None);
     };

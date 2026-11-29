@@ -21,7 +21,7 @@ import { dispatch } from '../../lib/ipc'
 import { isAtBottom } from '../../lib/log-window'
 import { useAgentStore } from '../../stores/agent-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
-import { AgentPanel, shouldFollow } from './agent-panel'
+import { AgentPanel, sessionCostText, shouldFollow } from './agent-panel'
 
 vi.mock('../../lib/ipc', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/ipc')>()
@@ -191,14 +191,17 @@ describe('Agent 栏：会话历史', () => {
   it('面板先于项目挂载时，打开项目后会重新读取会话列表', async () => {
     render(<AgentPanel />)
     expect(vi.mocked(dispatch)).toHaveBeenCalledWith({ type: 'agent_sessions' })
-    const initialCalls = vi.mocked(dispatch).mock.calls.length
+    const sessionsCalls = () =>
+      vi
+        .mocked(dispatch)
+        .mock.calls.filter(([command]) => (command as { type?: string }).type === 'agent_sessions')
+        .length
+    const initialCalls = sessionsCalls()
 
     act(() => useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' }))
 
-    await waitFor(() =>
-      expect(vi.mocked(dispatch).mock.calls.length).toBeGreaterThan(initialCalls),
-    )
-    expect(vi.mocked(dispatch)).toHaveBeenLastCalledWith({ type: 'agent_sessions' })
+    await waitFor(() => expect(sessionsCalls()).toBeGreaterThan(initialCalls))
+    expect(vi.mocked(dispatch)).toHaveBeenCalledWith({ type: 'agent_sessions' })
   })
 
   it('下拉列出已落盘会话，删除当前会话后回到新会话', async () => {
@@ -213,6 +216,7 @@ describe('Agent 栏：会话历史', () => {
             updatedAt: 1,
             messageCount: 2,
             busy: false,
+            usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, turns: 0 },
           },
         ],
         messages: [{ id: 'm1', role: 'user', text: '旧消息', at: 1 }],
@@ -228,6 +232,62 @@ describe('Agent 栏：会话历史', () => {
     await waitFor(() => expect(useAgentStore.getState().sessionId).toBeNull())
     expect(select.value).toBe('')
     expect(screen.queryByRole('button', { name: '删除当前会话' })).toBeNull()
+  })
+})
+
+describe('Agent 栏：本会话用量', () => {
+  const usage = { promptTokens: 1_000_000, completionTokens: 200_000, totalTokens: 1_200_000, turns: 2 }
+
+  it('没有配置单价时明确显示“未配置单价”，不冒充 0 成本', () => {
+    expect(sessionCostText(usage, null, null)).toBe('未配置单价')
+    expect(sessionCostText(usage, 0, 0)).toBe('未配置单价')
+  })
+
+  it('按用户自填的每百万单价估算，输入与输出分别计费', () => {
+    expect(sessionCostText(usage, 3, 15)).toBe('估算 6')
+    expect(sessionCostText(usage, 3, null)).toBe('估算 3')
+  })
+
+  it('恢复会话后展示已落盘的用量与回合数', async () => {
+    vi.mocked(dispatch).mockResolvedValueOnce({
+      sessionId: 'session-old',
+      title: '旧会话',
+      updatedAt: 1,
+      messages: [],
+      tools: [],
+      usage,
+    })
+    await act(async () => {
+      await useAgentStore.getState().openSession('session-old')
+    })
+    render(<AgentPanel />)
+    expect(screen.getByText('1,000,000 输入')).toBeTruthy()
+    expect(screen.getByText('2 回合')).toBeTruthy()
+  })
+})
+
+describe('Agent 栏：清理历史会话', () => {
+  it('必须先预演再确认；空规则本地拦下，预演结果原样展示', async () => {
+    const user = userEvent.setup()
+    vi.mocked(dispatch).mockImplementation(async (command) => {
+      if ((command as { type?: string }).type === 'agent_sessions_prune') {
+        return { dryRun: true, candidates: 2, removed: [], skippedBusy: 1 }
+      }
+      return null
+    })
+    render(<AgentPanel />)
+    await user.click(screen.getByRole('button', { name: '清理历史会话' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '清理历史会话' })
+    expect(dialog).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: '预演' }))
+    expect(screen.getByRole('alert').textContent).toContain('至少填写一条')
+
+    await user.type(screen.getByLabelText('最多保留条数'), '5')
+    await user.click(screen.getByRole('button', { name: '预演' }))
+    expect(screen.getByRole('status').textContent).toContain('命中 2 个')
+    expect(screen.getByRole('status').textContent).toContain('运行中跳过 1 个')
   })
 })
 

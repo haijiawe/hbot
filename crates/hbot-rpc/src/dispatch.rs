@@ -101,20 +101,29 @@ impl Dispatcher {
         match &command {
             Command::AppInfo => crate::app::handlers::system::app_info(state),
             Command::ProjectOpen { path } => {
-                crate::app::handlers::system::project_open(state, path.clone()).await
+                let response =
+                    crate::app::handlers::system::project_open(state, path.clone()).await;
+                if matches!(response, Response::Ok { .. }) {
+                    state.inspection_loop().start(state);
+                }
+                response
             }
             Command::ProjectCreate {
                 path,
                 name,
                 template,
             } => {
-                crate::app::handlers::system::project_create(
+                let response = crate::app::handlers::system::project_create(
                     state,
                     path.clone(),
                     name.clone(),
                     template.clone(),
                 )
-                .await
+                .await;
+                if matches!(response, Response::Ok { .. }) {
+                    state.inspection_loop().start(state);
+                }
+                response
             }
             Command::HostProcess => crate::app::handlers::system::host_process(),
             Command::DirList { .. } => crate::app::handlers::dirs::handle(state, command).await,
@@ -139,6 +148,9 @@ impl Dispatcher {
             | Command::BotUpdate { .. }
             | Command::BotDelete { .. }
             | Command::BotProfileSet { .. }
+            | Command::BotSecretSet { .. }
+            | Command::BotSecretStatus { .. }
+            | Command::BotModelTest { .. }
             | Command::BotPersonaSet { .. }
             | Command::BotChat { .. }
             | Command::BotProcessModel
@@ -149,7 +161,10 @@ impl Dispatcher {
             | Command::BotWaits { .. }
             | Command::BotTickets { .. }
             | Command::LogsTail { .. } => crate::app::handlers::bots::handle(state, command).await,
-            Command::InspectionSnapshot | Command::InspectionAlertSet { .. } => {
+            Command::InspectionSnapshot
+            | Command::InspectionAlertSet { .. }
+            | Command::InspectionSettingsGet
+            | Command::InspectionSettingsSet { .. } => {
                 crate::app::handlers::inspection::handle(state, command).await
             }
             Command::StudioProject => crate::app::services::releases::project(state).await,
@@ -161,12 +176,40 @@ impl Dispatcher {
                 )
                 .await
             }
+            Command::StudioProjectSet {
+                brief,
+                success,
+                version,
+                channels,
+                limits,
+                policy,
+                plan,
+                artifacts,
+                checks,
+                base_hash,
+            } => {
+                crate::app::services::releases::set_project(
+                    state,
+                    crate::app::studio_state::ProjectPatch {
+                        brief: brief.clone(),
+                        success: success.clone(),
+                        version: version.clone(),
+                        channels: channels.clone(),
+                        limits: limits.clone(),
+                        policy: policy.clone(),
+                        plan: plan.clone(),
+                        artifacts: artifacts.clone(),
+                        checks: checks.clone(),
+                    },
+                    base_hash.clone(),
+                )
+                .await
+            }
             Command::PlatformCatalog
             | Command::KnowledgeSearch { .. }
             | Command::EvaluationRun { .. }
-            | Command::AgentRunLedger { .. } => {
-                crate::app::handlers::catalog::handle(state, command).await
-            }
+            | Command::AgentRunLedger { .. }
+            | Command::AgentToolList => crate::app::handlers::catalog::handle(state, command).await,
             Command::PluginList
             | Command::PluginCatalog
             | Command::PluginInstall { .. }
@@ -404,6 +447,12 @@ mod tests {
                 profile: crate::dto::BotProfileConfig::default(),
                 base_hash: None,
             },
+            Command::BotSecretSet {
+                bot_id: parse(BOT),
+                api_key: "sk-test".to_owned(),
+            },
+            Command::BotSecretStatus { bot_id: parse(BOT) },
+            Command::BotModelTest { bot_id: parse(BOT) },
             Command::BotConversations { bot_id: parse(BOT) },
             Command::BotJobs {
                 bot_id: parse(BOT),
@@ -484,6 +533,18 @@ mod tests {
                 surface: "workbench".to_owned(),
                 base_hash: None,
             },
+            Command::StudioProjectSet {
+                brief: None,
+                success: None,
+                version: None,
+                channels: None,
+                limits: None,
+                policy: None,
+                plan: None,
+                artifacts: None,
+                checks: None,
+                base_hash: None,
+            },
             Command::PlatformCatalog,
             Command::KnowledgeSearch {
                 bot_id: parse(BOT),
@@ -495,6 +556,18 @@ mod tests {
                 path: None,
             },
             Command::AgentRunLedger { limit: 10 },
+            Command::AgentToolList,
+            Command::InspectionSnapshot,
+            Command::InspectionAlertSet {
+                bot_id: parse(BOT),
+                action: crate::dto::InspectionAlertAction::Ack,
+                silence_minutes: None,
+            },
+            Command::InspectionSettingsGet,
+            Command::InspectionSettingsSet {
+                patch: crate::dto::InspectionSettingsPatch::default(),
+                base_hash: None,
+            },
         ]
     }
 
@@ -503,7 +576,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            53,
+            62,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

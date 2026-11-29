@@ -19,10 +19,12 @@
  */
 
 import type {
+  BotModelTestView,
   BotPersona,
   BotProcessView,
   BotProfileConfig,
   BotProfileView,
+  BotSecretStatusView,
   DebugBreakpoint,
   DeviceSettings,
   DeviceStatus,
@@ -31,6 +33,9 @@ import type {
   FixtureRunReport,
   HostProcessView,
   HostSettingsView,
+  InspectionRecoveryView,
+  InspectionSettingsPatch,
+  InspectionSettingsView,
   InspectionSnapshot,
   JobView,
   MetricsSummary,
@@ -42,6 +47,10 @@ import type {
   ReplayReport,
   RunLog,
   SavedFixture,
+  StudioArtifactItem,
+  StudioCheckItem,
+  StudioLimitItem,
+  StudioPlanItem,
   StudioProjectView,
   TicketView,
   WaitView,
@@ -216,6 +225,17 @@ export const mockState = {
   /** 本轮启动时刻；停止后为 `null`，对应真机"没有 supervisor 就没有 uptime"。 */
   startedAt: null as number | null,
   surface: 'workbench',
+  /** 工坊元数据版本：每次写成功 +1，用来让 mock hash 变化并触发重读。 */
+  studioRevision: 0,
+  studioBrief: '',
+  studioSuccess: '',
+  studioVersion: '',
+  studioChannels: [] as string[],
+  studioLimits: [] as StudioLimitItem[],
+  studioPolicy: '',
+  studioPlan: [] as StudioPlanItem[],
+  studioArtifacts: [] as StudioArtifactItem[],
+  studioChecks: [] as StudioCheckItem[],
   processMode: 'project',
   persona: initialPersona as BotPersona | null,
   manifestHash: 'mock-manifest-hash',
@@ -224,14 +244,37 @@ export const mockState = {
   profileConfig: {
     persona: initialPersona,
     systemPrompt: '只回答演示项目里的问题。',
-    model: { provider: null, model: null, temperature: null },
+    model: { provider: null, model: null, temperature: null, baseUrl: null },
     knowledge: [],
     tools: [],
     permissions: { allow: [], deny: [] },
   } as BotProfileConfig,
+  botApiKeyPresent: false,
+  botApiKeyStorage: 'missing' as string,
   alertAckedAt: null as number | null,
   alertSilencedUntil: null as number | null,
   alertUpdatedAt: null as number | null,
+  /**
+   * 浏览器 mock 的巡检设置：与真机 `.hbot/inspection.json` 同一形状。
+   * `hash` 用修订号模拟，保存后换新值；旧 hash 再写会被拒绝。
+   */
+  inspectionSettings: {
+    errorThreshold: 1,
+    warningThreshold: 5,
+    maxLastActivityAgeSec: null,
+    notify: true,
+    autoRecovery: {
+      enabled: false,
+      maxAttempts: 3,
+      cooldownSec: 60,
+      requireNoActiveTurn: true,
+    },
+    perBotDisabled: [],
+    hash: 'mock-inspection-1',
+  } as InspectionSettingsView,
+  inspectionSettingsRevision: 1,
+  /** mock 的真实恢复记录；没有自动恢复时不编行。 */
+  inspectionRecoveries: [] as InspectionRecoveryView[],
   /**
    * 浏览器 mock 的宿主设置：形状与 `settings_get` 的安全投影逐字段对齐。
    * 真机读的是 `<data_dir>/agent.json`；mock 没有磁盘，只保留一份内存值。
@@ -242,6 +285,8 @@ export const mockState = {
     model: null,
     provider: 'openai',
     maxSteps: 40,
+    promptPricePerMillion: null,
+    completionPricePerMillion: null,
     sandbox: 'workspace_write',
     allowedPrograms: [],
     apiKeyPresent: false,
@@ -519,6 +564,71 @@ export function assertWritable(path: string): void {
   }
 }
 
+/**
+ * 从当前 `FILES` 重新生成文件树。
+ *
+ * 之前 `workspace.tree` 直接返回静态 `TREE`；文件 CRUD 接上后，树必须跟着内存
+ * 文件表变化，否则新建/重命名/删除在浏览器 mock 里看起来"成功了但树没动"。
+ */
+export function buildMockTree(): FileNode[] {
+  type MutableNode = FileNode & { children?: MutableNode[] }
+  const root: MutableNode[] = []
+
+  for (const path of [...FILES.keys()].sort()) {
+    const segments = path.split('/')
+    let level = root
+    segments.forEach((segment, index) => {
+      const currentPath = segments.slice(0, index + 1).join('/')
+      const isFile = index === segments.length - 1
+      let node = level.find((item) => item.path === currentPath)
+      if (node === undefined) {
+        node = isFile
+          ? { name: segment, path: currentPath, kind: 'file' }
+          : { name: segment, path: currentPath, kind: 'dir', children: [] }
+        level.push(node)
+      }
+      if (!isFile) {
+        if (node.children === undefined) node.children = []
+        level = node.children as MutableNode[]
+      }
+    })
+  }
+
+  return root as FileNode[]
+}
+
+/** mock 的新建文件：目标已存在报冲突，不覆盖。 */
+export function mockCreateFile(path: string, content: string): { path: string; content: string; version: number } {
+  const normalized = assertInsideProject(path)
+  assertWritable(normalized)
+  if (FILES.has(normalized)) throw new Error(`文件已存在：${normalized}`)
+  FILES.set(normalized, content)
+  VERSIONS.set(normalized, 1)
+  return { path: normalized, content, version: 1 }
+}
+
+/** mock 的重命名 / 移动：源必须存在，目标必须不存在。 */
+export function mockRenameFile(from: string, to: string): void {
+  const source = assertInsideProject(from)
+  const target = assertInsideProject(to)
+  assertWritable(target)
+  if (!FILES.has(source)) throw new Error(`文件不存在：${source}`)
+  if (FILES.has(target)) throw new Error(`文件已存在：${target}`)
+  FILES.set(target, FILES.get(source) as string)
+  VERSIONS.set(target, versionOf(source))
+  FILES.delete(source)
+  VERSIONS.delete(source)
+}
+
+/** mock 的删除：只保留移入回收站这一档，与当前核心一致。 */
+export function mockDeleteFile(path: string): void {
+  const normalized = assertInsideProject(path)
+  assertWritable(normalized)
+  if (!FILES.has(normalized)) throw new Error(`文件不存在：${normalized}`)
+  FILES.delete(normalized)
+  VERSIONS.delete(normalized)
+}
+
 /** mock outbox 计数器：只随启停增长，别在每次查询时编随机数。 */
 export const mockOutbox = { sent: 0, retried: 0, failed: 0 }
 
@@ -734,9 +844,70 @@ export function mockStudioProject(): StudioProjectView {
     manifestError: null,
     bots: [{ summary: mockBotSummary(), runtime }],
     surface: mockState.surface,
-    studioHash: `mock-studio-${mockState.surface}`,
+    brief: mockState.studioBrief,
+    success: mockState.studioSuccess,
+    version: mockState.studioVersion,
+    channels: mockState.studioChannels,
+    limits: mockState.studioLimits,
+    policy: mockState.studioPolicy,
+    plan: mockState.studioPlan,
+    artifacts: mockState.studioArtifacts,
+    checks: mockState.studioChecks,
+    agentSteps: [],
+    derivedArtifacts: mockReleases.map((release) => ({
+      id: `release-${release.version}`,
+      path: '',
+      kind: 'release',
+      source: 'release_list',
+      note: `${release.fileCount} 个文件 · ${release.sizeBytes} 字节 · ${release.artifactHash}`,
+      at: release.createdAt,
+    })),
+    derivedChecks: [
+      {
+        id: `health-${runtime.botId}`,
+        name: `健康 · ${runtime.name}`,
+        status: runtime.status === 'running' ? 'pass' : 'unknown',
+        source: 'health',
+        detail: `运行态：${runtime.status}`,
+        at: runtime.startedAt ?? Date.now(),
+      },
+    ],
+    studioHash: mockStudioHash(),
     studioError: null,
   }
+}
+
+function mockStudioHash(): string {
+  return `mock-studio-${mockState.surface}-${mockState.studioRevision}`
+}
+
+/**
+ * mock 的 `studio_project_set`：patch 语义与核心一致，`null`/缺省不改。
+ *
+ * 只做形状与明显越界的拒绝；真实长度/状态校验以核心为准，mock 不另造一套规则表。
+ */
+export function mockSetStudioProject(patch: {
+  brief?: string | null
+  success?: string | null
+  version?: string | null
+  channels?: string[] | null
+  limits?: StudioLimitItem[] | null
+  policy?: string | null
+  plan?: StudioPlanItem[] | null
+  artifacts?: StudioArtifactItem[] | null
+  checks?: StudioCheckItem[] | null
+}): { surface: string; studioHash: string } {
+  if (patch.brief != null) mockState.studioBrief = patch.brief.trim()
+  if (patch.success != null) mockState.studioSuccess = patch.success.trim()
+  if (patch.version != null) mockState.studioVersion = patch.version.trim()
+  if (patch.channels != null) mockState.studioChannels = patch.channels.map((item) => item.trim()).filter(Boolean)
+  if (patch.limits != null) mockState.studioLimits = patch.limits.map((item) => ({ ...item }))
+  if (patch.policy != null) mockState.studioPolicy = patch.policy.trim()
+  if (patch.plan != null) mockState.studioPlan = patch.plan.map((item) => ({ ...item }))
+  if (patch.artifacts != null) mockState.studioArtifacts = patch.artifacts.map((item) => ({ ...item }))
+  if (patch.checks != null) mockState.studioChecks = patch.checks.map((item) => ({ ...item }))
+  mockState.studioRevision += 1
+  return { surface: mockState.surface, studioHash: mockStudioHash() }
 }
 
 export function mockPublishRelease(): ReleaseView {
@@ -776,6 +947,25 @@ export function mockRollbackRelease(version: string): ReleaseView {
   return release
 }
 
+/** mock 的 key 状态：只做 present/storage，正文从不进内存。 */
+export function mockBotSecretStatus(): BotSecretStatusView {
+  return {
+    present: mockState.botApiKeyPresent,
+    storage: mockState.botApiKeyStorage,
+  }
+}
+
+/** mock 的模型探针：有 Bot 端点 + key 报 `bot`，否则报 `project`。 */
+export function mockBotModelTest(): BotModelTestView {
+  const baseUrl = mockState.profileConfig.model.baseUrl?.trim() ?? ''
+  return {
+    model: mockState.profileConfig.model.model?.trim() || 'mock-model',
+    source: baseUrl.length > 0 && mockState.botApiKeyPresent ? 'bot' : 'project',
+    latencyMs: 1,
+    reply: 'OK',
+  }
+}
+
 /** mock 的项目级资料：身份来自 demo bot，人设来自上面的内存状态。 */
 export function mockBotProfile(): BotProfileView {
   return {
@@ -794,6 +984,8 @@ export function mockBotProfile(): BotProfileView {
     manifestError: null,
     manifestHash: mockState.manifestHash,
     botsHash: mockState.botsHash,
+    apiKeyPresent: mockState.botApiKeyPresent,
+    apiKeyStorage: mockState.botApiKeyStorage,
   }
 }
 
@@ -813,6 +1005,56 @@ export function setMockStatus(status: BotStatus): void {
   mockState.status = status
   mockState.updatedAt = Date.now()
   mockState.startedAt = status === 'running' ? Date.now() : null
+}
+
+/** mock 的巡检设置读模型；与真机一样返回带 hash 的完整视图。 */
+export function mockInspectionSettings(): InspectionSettingsView {
+  return {
+    ...mockState.inspectionSettings,
+    autoRecovery: { ...mockState.inspectionSettings.autoRecovery },
+    perBotDisabled: [...mockState.inspectionSettings.perBotDisabled],
+    hash: `mock-inspection-${mockState.inspectionSettingsRevision}`,
+  }
+}
+
+/**
+ * mock 的巡检设置写入：patch 语义（`null`/缺省不改），旧 hash 冲突时抛错。
+ *
+ * 这里不做核心那套完整长度/范围校验；边界以 Rust 单测为准，mock 只拦明显越界，
+ * 免得浏览器演示能写进真机不会接受的值。
+ */
+export function mockSetInspectionSettings(
+  patch: InspectionSettingsPatch,
+  baseHash: string | null,
+): InspectionSettingsView {
+  const current = mockInspectionSettings()
+  if (baseHash !== null && baseHash !== current.hash) {
+    throw new Error(`巡检设置已被修改（expected ${baseHash}, found ${current.hash}）；刷新后再改`)
+  }
+  const next: InspectionSettingsView = {
+    ...current,
+    errorThreshold: patch.errorThreshold ?? current.errorThreshold,
+    warningThreshold: patch.warningThreshold ?? current.warningThreshold,
+    maxLastActivityAgeSec:
+      patch.maxLastActivityAgeSec === undefined
+        ? current.maxLastActivityAgeSec
+        : patch.maxLastActivityAgeSec === 0
+          ? null
+          : patch.maxLastActivityAgeSec,
+    notify: patch.notify ?? current.notify,
+    autoRecovery: patch.autoRecovery
+      ? { ...patch.autoRecovery }
+      : { ...current.autoRecovery },
+    perBotDisabled: patch.perBotDisabled
+      ? [...patch.perBotDisabled]
+      : [...current.perBotDisabled],
+  }
+  mockState.inspectionSettingsRevision += 1
+  mockState.inspectionSettings = {
+    ...next,
+    hash: `mock-inspection-${mockState.inspectionSettingsRevision}`,
+  }
+  return mockInspectionSettings()
 }
 
 /**
@@ -841,6 +1083,10 @@ export function mockInspectionSnapshot(): InspectionSnapshot {
       alertPhase = 'open'
     }
   }
+  const settings = mockInspectionSettings()
+  const latest = [...mockState.inspectionRecoveries]
+    .sort((a, b) => b.attemptedAt - a.attemptedAt)
+    .find((row) => row.botId === BOT_ID)
   return {
     generatedAt: now,
     window: 200,
@@ -863,11 +1109,34 @@ export function mockInspectionSnapshot(): InspectionSnapshot {
         alertPhase,
         acknowledgedAt: mockState.alertAckedAt,
         silencedUntil: mockState.alertSilencedUntil,
+        errorThresholdHit: recentErrors >= settings.errorThreshold,
+        warningThresholdHit: recentWarnings >= settings.warningThreshold,
+        lastActivityAgeSec:
+          lastLogAt === null ? null : Math.max(0, Math.floor((now - lastLogAt) / 1000)),
+        stale:
+          settings.maxLastActivityAgeSec !== null &&
+          lastLogAt !== null &&
+          now - lastLogAt > settings.maxLastActivityAgeSec * 1000,
+        recoveryAttempts: latest?.attempt ?? 0,
+        recoveryExhausted:
+          latest !== undefined &&
+          latest.outcome === 'failed' &&
+          latest.attempt >= settings.autoRecovery.maxAttempts,
+        lastRecoveryAt: latest?.attemptedAt ?? null,
+        nextRecoveryAt:
+          settings.autoRecovery.enabled &&
+          latest !== undefined &&
+          !latest.outcome.startsWith('started') &&
+          latest.attempt < settings.autoRecovery.maxAttempts
+            ? latest.attemptedAt + settings.autoRecovery.cooldownSec * 1000
+            : null,
       },
     ],
     running: runtime.status === 'running' ? 1 : 0,
     degraded: runtime.degraded === true ? 1 : 0,
     failing: failing ? 1 : 0,
+    settings,
+    recoveries: [...mockState.inspectionRecoveries].sort((a, b) => b.attemptedAt - a.attemptedAt),
   }
 }
 

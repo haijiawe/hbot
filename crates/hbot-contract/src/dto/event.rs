@@ -134,6 +134,22 @@ pub enum Event {
         at: Timestamp,
     },
 
+    /// 巡检自动恢复的一次尝试（站内通知；开关关闭时不发）。
+    #[serde(rename = "inspection.notice")]
+    InspectionNotice {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 本次事件里的第几次尝试。
+        attempt: u32,
+        /// `started` / `failed`。
+        outcome: String,
+        /// 失败原因；成功为 `None`。
+        #[serde(default)]
+        error: Option<String>,
+        /// 尝试时间。
+        at: Timestamp,
+    },
+
     /// 项目目录变化（文件监听，已去抖）。
     #[serde(rename = "project.changed")]
     ProjectChanged {

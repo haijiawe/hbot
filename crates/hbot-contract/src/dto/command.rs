@@ -333,6 +333,35 @@ pub enum Command {
         base_hash: Option<String>,
     },
 
+    /// 写这个 Bot 的 API key（`bot_secret_set`）。
+    ///
+    /// 只进不出：`data` 是 [`BotSecretStatusView`](super::BotSecretStatusView)，只返回
+    /// `present` / `storage`。空串表示清除；Windows 落 DPAPI，其它平台落下数据目录内的
+    /// 明文文件并由 `storage: "file"` 如实标记。
+    BotSecretSet {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 新 key；空串清除。正文不写日志、不进错误。
+        api_key: String,
+    },
+
+    /// 读这个 Bot 的 key 状态（`bot_secret_status`）。
+    ///
+    /// `data` 是 [`BotSecretStatusView`](super::BotSecretStatusView)；不回显正文。
+    BotSecretStatus {
+        /// Bot ID。
+        bot_id: BotId,
+    },
+
+    /// 用这个 Bot 当前的模型路由发一次最小探针（`bot_model_test`）。
+    ///
+    /// 如果 Bot 端点与自己的 key 都存在就走 Bot 级路由，否则回落宿主 `agent.json`。
+    /// 只发固定短 prompt，不带工具、不写文件；失败原样报错。
+    BotModelTest {
+        /// Bot ID。
+        bot_id: BotId,
+    },
+
     /// 把人设写回当前项目的 `hbot.json`（`bot_persona_set`）。
     ///
     /// 写入前校验字段长度与空项；`baseHash` 用于拒绝覆盖外部改动，缺省时使用
@@ -420,6 +449,43 @@ pub enum Command {
         base_hash: Option<String>,
     },
 
+    /// 写工坊项目元数据（`studio_project_set`）。
+    ///
+    /// patch 语义：`None` 的字段不改；给出的字段整份替换（数组不是增量追加）。
+    /// 所有字段写进 `.hbot/studio.json`，未知字段保留。`baseHash` 冲突 `-32003`。
+    StudioProjectSet {
+        /// 项目简述；`None` 不改，空串清空。
+        #[serde(default)]
+        brief: Option<String>,
+        /// 验收标准；`None` 不改，空串清空。
+        #[serde(default)]
+        success: Option<String>,
+        /// 项目版本说明；`None` 不改，空串清空。
+        #[serde(default)]
+        version: Option<String>,
+        /// 渠道说明（整份替换，最多 12 项）。
+        #[serde(default)]
+        channels: Option<Vec<String>>,
+        /// 项目预算说明（整份替换，最多 24 行）。
+        #[serde(default)]
+        limits: Option<Vec<super::StudioLimitItem>>,
+        /// 项目策略说明；`None` 不改。
+        #[serde(default)]
+        policy: Option<String>,
+        /// 计划步骤（整份替换）。
+        #[serde(default)]
+        plan: Option<Vec<super::StudioPlanItem>>,
+        /// 制品登记（整份替换）。
+        #[serde(default)]
+        artifacts: Option<Vec<super::StudioArtifactItem>>,
+        /// 检查项（整份替换；手工维护，不自动执行）。
+        #[serde(default)]
+        checks: Option<Vec<super::StudioCheckItem>>,
+        /// 期望的 `.hbot/studio.json` 内容哈希；`None` 表示不检查。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
     /// 读平台能力目录（`platform_catalog`）。
     ///
     /// `data` 是 [`PlatformCatalogEntry`](super::PlatformCatalogEntry) 数组。项目无关，
@@ -460,6 +526,13 @@ pub enum Command {
         /// 最多返回多少个会话。
         limit: u32,
     },
+
+    /// 读取本轮 Agent 会装配的工具表（`agent_tool_list`）。
+    ///
+    /// `data` 是 [`AgentToolList`](super::AgentToolList)：内置工具按注册顺序在前，随后是
+    /// 已启用且清单合法的运行时插件工具。只读；没有项目 `-32002`。它不执行任何工具，
+    /// 也不代表运行时已授权（沙箱、审批、设备能力仍在调用时判）。
+    AgentToolList,
 
     /// 列出已安装的运行时插件（`plugin_list`）。
     ///
@@ -556,6 +629,24 @@ pub enum Command {
         /// 静默分钟数；只有 `silence` 需要。
         #[serde(default)]
         silence_minutes: Option<u32>,
+    },
+
+    /// 读巡检设置（`inspection_settings_get`）。
+    ///
+    /// `data` 是 [`InspectionSettingsView`](super::InspectionSettingsView)。文件不存在时返回
+    /// 默认值，不替用户创建文件；没有项目 `-32002`。
+    InspectionSettingsGet,
+
+    /// 改巡检设置（`inspection_settings_set`）。
+    ///
+    /// `patch` 里 `null` 字段不修改；`baseHash` 与当前文件不一致时 `-32003`，不覆盖别人
+    /// 刚写的内容。`data` 是写入后的完整视图（含新 hash）。
+    InspectionSettingsSet {
+        /// 本次要改的字段。
+        patch: super::InspectionSettingsPatch,
+        /// 读到的旧 hash；`null` 表示跳过冲突检测（仅首次写入用）。
+        #[serde(default)]
+        base_hash: Option<String>,
     },
 
     /// 列出某个 bot 已登记的会话。
@@ -836,6 +927,9 @@ impl Command {
             Self::BotUpdate { .. } => "bot_update",
             Self::BotDelete { .. } => "bot_delete",
             Self::BotProfileSet { .. } => "bot_profile_set",
+            Self::BotSecretSet { .. } => "bot_secret_set",
+            Self::BotSecretStatus { .. } => "bot_secret_status",
+            Self::BotModelTest { .. } => "bot_model_test",
             Self::BotPersonaSet { .. } => "bot_persona_set",
             Self::BotChat { .. } => "bot_chat",
             Self::BotProcessModel => "bot_process_model",
@@ -844,10 +938,12 @@ impl Command {
             Self::InspectionSnapshot => "inspection_snapshot",
             Self::StudioProject => "studio_project",
             Self::StudioSurfaceSet { .. } => "studio_surface_set",
+            Self::StudioProjectSet { .. } => "studio_project_set",
             Self::PlatformCatalog => "platform_catalog",
             Self::KnowledgeSearch { .. } => "knowledge_search",
             Self::EvaluationRun { .. } => "evaluation_run",
             Self::AgentRunLedger { .. } => "agent_run_ledger",
+            Self::AgentToolList => "agent_tool_list",
             Self::PluginList => "plugin_list",
             Self::PluginCatalog => "plugin_catalog",
             Self::PluginInstall { .. } => "plugin_install",
@@ -860,6 +956,8 @@ impl Command {
             Self::ReleaseDeploy { .. } => "release_deploy",
             Self::AdapterList => "adapter_list",
             Self::InspectionAlertSet { .. } => "inspection_alert_set",
+            Self::InspectionSettingsGet => "inspection_settings_get",
+            Self::InspectionSettingsSet { .. } => "inspection_settings_set",
             Self::BotConversations { .. } => "bot_conversations",
             Self::BotJobs { .. } => "bot_jobs",
             Self::BotWaits { .. } => "bot_waits",

@@ -474,7 +474,7 @@ function wireArgs(command: Command, spec: { readonly wire: string; readonly null
 }
 
 /**
- * 7 条需要本地适配的命令。
+ * 8 条需要本地适配的命令。
  *
  * `CustomTauriCommandType` 由 registry 的 `mode: 'custom'` 反向推导；这里漏一条
  * 会在 `const unhandled: never = command` 处编译失败，不需要再维护第二份名单。
@@ -489,6 +489,16 @@ async function dispatchCustomTauri(
       return readFile(command.path)
     case 'fs.write':
       return writeFile(command.path, command.content)
+    case 'file.create': {
+      // wire 返回 `FileContent`（内容 + hash），UI 的 `ReadFileResult` 还带路径与版本；
+      // 这里统一成打开文件时用的形状，版本沿用 M0 的 0。
+      const data = await callWire<FileContent>('file_create', {
+        type: 'file_create',
+        path: command.path,
+        content: command.content,
+      })
+      return { path: command.path, content: data.content, version: 0 }
+    }
     case 'agent.send':
       return agentSend(command.text, command.sessionId)
     case 'project.open':
@@ -536,7 +546,7 @@ async function dispatchCustomTauri(
  * 把 M0 手写命令翻译成 wire 命令。
  *
  * 65 条同形命令由 `command-registry.ts` 的表驱动；只有 registry 标记为 `custom`
- * 的 7 条会进入上面的专门适配。返回值故意是 `unknown`：具体类型由 `ipc.ts` 的
+ * 的 8 条会进入上面的专门适配。返回值故意是 `unknown`：具体类型由 `ipc.ts` 的
  * `CommandOutputs` 收窄，这里只保证**形状按契约**。
  */
 export async function dispatchViaTauri(command: Command): Promise<unknown> {

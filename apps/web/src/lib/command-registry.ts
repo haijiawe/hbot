@@ -16,8 +16,7 @@
  * `WireAliases`。归一后不是合法 wire 名就是 `never`，所以 `bot.start` 写成
  * `bot_stop` 这种“入参形状一样、命令串了”的错误也会在 `tsc` 失败。
  *
- * 表里没有 `app_info` / `file_create` / `file_rename` / `file_delete`：它们由
- * Rust 侧或其他消费方使用，Web IDE 当前没有对应动作。`ALL_WIRE_COMMANDS_COVERED`
+ * 表里没有 `app_info`：它由 Rust 侧使用，Web IDE 当前没有对应动作。`ALL_WIRE_COMMANDS_COVERED`
  * 会把"新 wire 命令既没接、也没登记为未使用"变成类型错误，逼着这里显式决定。
  *
  * `COMMAND_INPUTS_MATCH_WIRE` / `COMMAND_OUTPUTS_MATCH_WIRE` 再把手写的
@@ -83,7 +82,7 @@ export interface CommandSpec<K extends CommandType> {
 }
 
 /**
- * 73 条 UI 命令的 wire 表。
+ * 80 条 UI 命令的 wire 表。
  *
  * 顺序按 `CommandInputs` 的命令表来，便于对照；新增命令时先在这里登记，
  * 类型检查会指出 `ipc-tauri.ts` / `ipc-mock.ts` 还缺哪一边。
@@ -92,6 +91,9 @@ export const COMMAND_SPECS = {
   'workspace.tree': { wire: 'file_list', mode: 'custom' },
   'fs.read': { wire: 'file_read', mode: 'custom' },
   'fs.write': { wire: 'file_write', mode: 'custom' },
+  'file.create': { wire: 'file_create', mode: 'custom' },
+  'file.rename': { wire: 'file_rename', mode: 'void' },
+  'file.delete': { wire: 'file_delete', mode: 'void' },
   'search.start': { wire: 'search_start', mode: 'void' },
   'search.cancel': { wire: 'search_cancel', mode: 'void' },
   diagnostics: { wire: 'diagnostics', mode: 'data' },
@@ -104,6 +106,9 @@ export const COMMAND_SPECS = {
   'bot.update': { wire: 'bot_update', mode: 'data', nullable: ['name', 'platform', 'profile', 'connection', 'baseHash'] },
   'bot.delete': { wire: 'bot_delete', mode: 'void', nullable: ['baseHash'] },
   'bot.profile-set': { wire: 'bot_profile_set', mode: 'data', nullable: ['baseHash'] },
+  'bot.secret-set': { wire: 'bot_secret_set', mode: 'data' },
+  'bot.secret-status': { wire: 'bot_secret_status', mode: 'data' },
+  'bot.model-test': { wire: 'bot_model_test', mode: 'data' },
   host_process: { wire: 'host_process', mode: 'data' },
   adapter_list: { wire: 'adapter_list', mode: 'data' },
   'bot.start': { wire: 'bot_start', mode: 'void' },
@@ -116,10 +121,16 @@ export const COMMAND_SPECS = {
   inspection_snapshot: { wire: 'inspection_snapshot', mode: 'data' },
   studio_project: { wire: 'studio_project', mode: 'data' },
   studio_surface_set: { wire: 'studio_surface_set', mode: 'data', nullable: ['baseHash'] },
+  studio_project_set: {
+    wire: 'studio_project_set',
+    mode: 'data',
+    nullable: ['brief', 'success', 'version', 'channels', 'limits', 'policy', 'plan', 'artifacts', 'checks', 'baseHash'],
+  },
   platform_catalog: { wire: 'platform_catalog', mode: 'data' },
   knowledge_search: { wire: 'knowledge_search', mode: 'data' },
   evaluation_run: { wire: 'evaluation_run', mode: 'data', nullable: ['path'] },
   agent_run_ledger: { wire: 'agent_run_ledger', mode: 'data' },
+  agent_tool_list: { wire: 'agent_tool_list', mode: 'data' },
   plugin_list: { wire: 'plugin_list', mode: 'data' },
   plugin_catalog: { wire: 'plugin_catalog', mode: 'data' },
   plugin_install: { wire: 'plugin_install', mode: 'data' },
@@ -140,6 +151,12 @@ export const COMMAND_SPECS = {
     wire: 'inspection_alert_set',
     mode: 'void',
     nullable: ['silenceMinutes'],
+  },
+  inspection_settings_get: { wire: 'inspection_settings_get', mode: 'data' },
+  inspection_settings_set: {
+    wire: 'inspection_settings_set',
+    mode: 'data',
+    nullable: ['baseHash'],
   },
   settings_get: { wire: 'settings_get', mode: 'data' },
   metrics_summary: { wire: 'metrics_summary', mode: 'data' },
@@ -189,9 +206,6 @@ export type CustomTauriCommandType = {
 /** 当前 Web IDE 不消费的 wire 命令：加新命令时必须在这里显式决定。 */
 export const UNUSED_WIRE_COMMANDS = [
   'app_info',
-  'file_create',
-  'file_rename',
-  'file_delete',
 ] as const satisfies readonly Exclude<
   WireCommand['type'],
   (typeof COMMAND_SPECS)[CommandType]['wire']

@@ -73,4 +73,16 @@ manifestHash: string | null,
 /**
  * `bots.json` 的内容哈希；写每 Bot 配置时作为 `baseHash`。
  */
-botsHash: string | null, };
+botsHash: string | null, 
+/**
+ * 这个 Bot 是否有落在系统密钥库里的 API key；任何读模型都不回显 key 正文。
+ *
+ * 为 `true` 时 `profile.model.baseUrl` 也必须有值，才会走 Bot 级模型端点。
+ */
+apiKeyPresent: boolean, 
+/**
+ * key 的存储形态：`dpapi` / `file` / `missing` / `corrupt`。
+ *
+ * `file` 表示当前平台没有系统级加密，key 以明文落在数据目录；UI 必须如实提示。
+ */
+apiKeyStorage: string, };

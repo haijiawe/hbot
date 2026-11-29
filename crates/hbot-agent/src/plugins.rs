@@ -120,7 +120,8 @@ try {
 }
 "#;
 
-const PLUGIN_ID_PREFIX: &str = "plugin__";
+/// 插件工具在 Agent 工具表里的名字前缀；`plugin__<plugin>__<tool>`。
+pub const PLUGIN_ID_PREFIX: &str = "plugin__";
 
 /// 插件工具的风险类别；决定审批提示与最低沙箱档。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

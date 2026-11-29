@@ -129,13 +129,14 @@ pub(crate) fn delete_api_key(data_dir: &Path) -> Result<(), HbotError> {
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), HbotError> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), HbotError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| {
             HbotError::internal(format!("创建 `{}` 失败：{error}", parent.display()))
         })?;
     }
-    let tmp = path.with_extension("key.tmp");
+    // 唯一临时名：API key 与多个 Bot key 可能并发写，固定 `key.tmp` 会互相覆盖。
+    let tmp = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
     fs::write(&tmp, bytes)
         .map_err(|error| HbotError::internal(format!("写 `{}` 失败：{error}", tmp.display())))?;
     match fs::rename(&tmp, path) {

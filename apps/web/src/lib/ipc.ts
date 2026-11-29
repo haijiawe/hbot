@@ -24,9 +24,11 @@ import type {
   BotChatMessage as BotChatMessageDto,
   BotChatReply as BotChatReplyDto,
   BotConnectionInput as BotConnectionInputDto,
+  BotModelTestView as BotModelTestViewDto,
   BotPersona as BotPersonaDto,
   BotProfileConfig as BotProfileConfigDto,
   BotProfileView as BotProfileViewDto,
+  BotSecretStatusView as BotSecretStatusViewDto,
   BotProcessView as BotProcessViewDto,
   BotRuntimeView as BotRuntimeViewDto,
   BotStatus as BotStatusDto,
@@ -46,6 +48,10 @@ import type {
   InspectionBotView as InspectionBotViewDto,
   InspectionSnapshot as InspectionSnapshotDto,
   InspectionAlertAction as InspectionAlertActionDto,
+  InspectionAutoRecoveryView as InspectionAutoRecoveryViewDto,
+  InspectionRecoveryView as InspectionRecoveryViewDto,
+  InspectionSettingsPatch as InspectionSettingsPatchDto,
+  InspectionSettingsView as InspectionSettingsViewDto,
   JobView as JobViewDto,
   MetricsSummary as MetricsSummaryDto,
   ProjectOpenResult as ProjectOpenResultDto,
@@ -62,8 +68,14 @@ import type {
   PluginInvokeResult as PluginInvokeResultDto,
   PluginView as PluginViewDto,
   AgentRunLedger as AgentRunLedgerDto,
+  AgentToolList as AgentToolListDto,
+  AgentToolView as AgentToolViewDto,
   StudioProjectView as StudioProjectViewDto,
   StudioSurfaceView as StudioSurfaceViewDto,
+  StudioLimitItem as StudioLimitItemDto,
+  StudioPlanItem as StudioPlanItemDto,
+  StudioArtifactItem as StudioArtifactItemDto,
+  StudioCheckItem as StudioCheckItemDto,
   TicketView as TicketViewDto,
   WaitView as WaitViewDto,
 } from '../generated'
@@ -136,6 +148,12 @@ export type BotRuntimeView = BotRuntimeViewDto
 /** 一个 Bot 的项目级资料（`bot_profile` / `bot_persona_set` 的 `data`；生成物，勿手改）。 */
 export type BotProfileView = BotProfileViewDto
 
+/** 每 Bot key 的只写状态（`bot_secret_set` / `bot_secret_status` 的 `data`）；不含正文。 */
+export type BotSecretStatusView = BotSecretStatusViewDto
+
+/** 一次 Bot 模型探针结果（`bot_model_test` 的 `data`）。 */
+export type BotModelTestView = BotModelTestViewDto
+
 /** 清单里的 `persona` 读模型；只描述身份与边界，不授予能力。 */
 export type BotPersona = BotPersonaDto
 
@@ -201,6 +219,15 @@ export type InspectionSnapshot = InspectionSnapshotDto
 /** 工坊项目页的聚合读模型（`studio_project` 的 `data`；生成物，勿手改）。 */
 export type StudioProjectView = StudioProjectViewDto
 
+/** 工坊预算说明的一行；不是运行时限额。 */
+export type StudioLimitItem = StudioLimitItemDto
+/** 工坊计划的一步。 */
+export type StudioPlanItem = StudioPlanItemDto
+/** 工坊制品登记。 */
+export type StudioArtifactItem = StudioArtifactItemDto
+/** 工坊检查项（手工维护，不自动执行）。 */
+export type StudioCheckItem = StudioCheckItemDto
+
 /** 写入后的工坊工作面与文件哈希（`studio_surface_set` 的 `data`）。 */
 export type StudioSurfaceView = StudioSurfaceViewDto
 
@@ -216,6 +243,11 @@ export type EvaluationReport = EvaluationReportDto
 /** Agent 运行账本（按日志里的会话短前缀聚合）。 */
 export type AgentRunLedger = AgentRunLedgerDto
 
+/** Agent 回合会装配的工具表（内置 + 已启用插件；只读）。 */
+export type AgentToolList = AgentToolListDto
+
+export type AgentToolView = AgentToolViewDto
+
 /** 本地发布版本（`release_*` 的 `data`；不是远端发布记录）。 */
 export type ReleaseView = ReleaseViewDto
 
@@ -224,6 +256,18 @@ export type InspectionBotView = InspectionBotViewDto
 
 /** 告警处置动作（`inspection_alert_set` 的 `action`）。 */
 export type InspectionAlertAction = InspectionAlertActionDto
+
+/** 自动恢复的总开关与冷却/次数配置（`.hbot/inspection.json`）。 */
+export type InspectionAutoRecoveryView = InspectionAutoRecoveryViewDto
+
+/** 巡检设置读模型；`hash` 用于冲突检测，不落盘。 */
+export type InspectionSettingsView = InspectionSettingsViewDto
+
+/** 巡检设置 patch；`null`/缺省 = 不改。 */
+export type InspectionSettingsPatch = InspectionSettingsPatchDto
+
+/** 一次真实自动恢复尝试（来源 `inspection_recoveries`）。 */
+export type InspectionRecoveryView = InspectionRecoveryViewDto
 
 /**
  * 某个 bot 已登记的会话（`bot_conversations` 的 `data` 元素；生成物，勿手改）。
@@ -310,6 +354,12 @@ export interface CommandInputs {
   'workspace.tree': { root?: string }
   'fs.read': { path: string }
   'fs.write': { path: string; content: string }
+  /** 新建文件（wire `file_create`）；目标已存在时核心报冲突，不覆盖。 */
+  'file.create': { path: string; content: string }
+  /** 重命名 / 移动文件（wire `file_rename`）。 */
+  'file.rename': { from: string; to: string }
+  /** 删除文件（wire `file_delete`）；当前只把 `toTrash` 打开，永久删除没有实现。 */
+  'file.delete': { path: string; toTrash: boolean }
   /**
    * 开始一次全局搜索。
    *
@@ -345,6 +395,12 @@ export interface CommandInputs {
    * `manifestError` 有值、`persona` 为 `null`，不会伪造默认人设。
    */
   'bot.profile': { botId: string }
+  /** 写这个 Bot 的 API key（wire `bot_secret_set`）；空串清除，只回 present/storage。 */
+  'bot.secret-set': { botId: string; apiKey: string }
+  /** 读这个 Bot 的 key 状态（wire `bot_secret_status`）；正文永不返回。 */
+  'bot.secret-status': { botId: string }
+  /** 用这个 Bot 当前路由发一次最小探针（wire `bot_model_test`）。 */
+  'bot.model-test': { botId: string }
   /** 在 Bot 详情试聊一次（wire `bot_chat`）；按 profile 人设，history 由 UI 携带。 */
   'bot.chat': { botId: string; messages: BotChatMessageDto[] }
   /** 新建一个配置化 Bot（写 `bots.json`，不启动）。 */
@@ -439,11 +495,31 @@ export interface CommandInputs {
     action: InspectionAlertAction
     silenceMinutes?: number | null
   }
+  /** 读巡检设置（wire `inspection_settings_get`）；文件不存在返回默认值。 */
+  inspection_settings_get: Record<never, never>
+  /** 改巡检设置（wire `inspection_settings_set`）；旧 hash 冲突 -32003。 */
+  inspection_settings_set: {
+    patch: InspectionSettingsPatch
+    baseHash?: string | null
+  }
   /** 读工坊项目聚合快照（wire `studio_project`）；没有打开项目时 -32002。 */
   studio_project: Record<never, never>
   /** 写工坊当前工作面（wire `studio_surface_set`）；未知值 -32002，`baseHash` 冲突 -32003。 */
   studio_surface_set: {
     surface: string
+    baseHash?: string | null
+  }
+  /** 写工坊项目元数据（wire `studio_project_set`）；patch 语义，`null`/缺省不改。 */
+  studio_project_set: {
+    brief?: string | null
+    success?: string | null
+    version?: string | null
+    channels?: string[] | null
+    limits?: StudioLimitItemDto[] | null
+    policy?: string | null
+    plan?: StudioPlanItemDto[] | null
+    artifacts?: StudioArtifactItemDto[] | null
+    checks?: StudioCheckItemDto[] | null
     baseHash?: string | null
   }
   /** 平台能力目录（wire `platform_catalog`）；项目无关、不联网。 */
@@ -463,6 +539,8 @@ export interface CommandInputs {
   agent_run_ledger: {
     limit: number
   }
+  /** 读本轮 Agent 工具表（wire `agent_tool_list`）；无输入。 */
+  agent_tool_list: Record<never, never>
   /** 读项目进程模式（wire `bot_process_model`）；一项目一 runtime 进程。 */
   bot_process_model: Record<never, never>
   /** 写进程模式（wire `bot_process_mode_set`）；`bot` 模式要求项目恰好一个 Bot。 */
@@ -652,6 +730,10 @@ export interface CommandOutputs {
   'workspace.tree': FileNode[]
   'fs.read': ReadFileResult
   'fs.write': WriteFileResult
+  /** 新建后的内容；UI 只需要路径与版本，版本沿用 M0 的 0。 */
+  'file.create': ReadFileResult
+  'file.rename': null
+  'file.delete': null
   /** 搜"启停"只回 `data: null`；命中见 `file.search` 事件（上面的说明）。 */
   'search.start': null
   'search.cancel': null
@@ -661,6 +743,9 @@ export interface CommandOutputs {
   /** 单个 bot 的运行指标；未运行时的可空字段见 `BotRuntimeView`。 */
   'bot.runtime': BotRuntimeViewDto
   'bot.profile': BotProfileViewDto
+  'bot.secret-set': BotSecretStatusViewDto
+  'bot.secret-status': BotSecretStatusViewDto
+  'bot.model-test': BotModelTestViewDto
   'bot.chat': BotChatReplyDto
   'bot.create': BotProfileViewDto
   'bot.update': BotProfileViewDto
@@ -687,13 +772,20 @@ export interface CommandOutputs {
   inspection_snapshot: InspectionSnapshotDto
   /** 告警处置只回"命令已接受"（`data: null`）；状态看下一次 `inspection_snapshot`。 */
   inspection_alert_set: null
+  /** 巡检设置读模型（含 hash，用于冲突检测）。 */
+  inspection_settings_get: InspectionSettingsViewDto
+  /** 写入后的完整设置视图（含新 hash）。 */
+  inspection_settings_set: InspectionSettingsViewDto
   /** 工坊项目聚合快照；没有项目时命令失败（不是返回空对象）。 */
   studio_project: StudioProjectViewDto
   studio_surface_set: StudioSurfaceViewDto
+  studio_project_set: StudioSurfaceViewDto
   platform_catalog: PlatformCatalogEntryDto[]
   knowledge_search: KnowledgeSearchResultDto
   evaluation_run: EvaluationReportDto
   agent_run_ledger: AgentRunLedgerDto
+  /** Agent 工具表只读视图；不含执行结果。 */
+  agent_tool_list: AgentToolListDto
   /** 发布返回新版本记录；制品在应用数据区，不在项目里。 */
   release_publish: ReleaseViewDto
   bot_process_model: BotProcessViewDto

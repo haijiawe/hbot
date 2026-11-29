@@ -13,6 +13,7 @@ use crate::app::AppState;
 use crate::app::handlers::{done, failed};
 use crate::app::runtime::bots_doc;
 use crate::app::runtime::config::BOTS_FILE;
+use crate::app::services::bot_secret;
 use crate::app::store_failed;
 use crate::dto::{BotConnectionInput, BotPersona, BotProfileConfig, Response};
 
@@ -121,6 +122,7 @@ pub async fn bot_create(
     base_hash: Option<String>,
 ) -> Response {
     let bot_id = state.ids().bot_id();
+    let profile = profile.map(bots_doc::normalize_profile);
     let result = write_bots(state, base_hash, move |doc| {
         bots_doc::create(
             doc,
@@ -148,6 +150,7 @@ pub async fn bot_update(
     connection: Option<BotConnectionInput>,
     base_hash: Option<String>,
 ) -> Response {
+    let profile = profile.map(bots_doc::normalize_profile);
     let result = write_bots(state, base_hash, move |doc| {
         bots_doc::update(
             doc,
@@ -184,7 +187,19 @@ pub async fn bot_delete(state: &AppState, bot_id: BotId, base_hash: Option<Strin
         .blocking(move || store.delete_bot(&bot_id).map_err(store_failed))
         .await
     {
-        Ok(_) => done(),
+        Ok(_) => {
+            // 删登记后清掉这个 Bot 的 key 文件；清不掉只记日志，不让已删的 Bot“复活”。
+            if let Some(root) = state.project_root() {
+                let data_dir = state.data_dir().to_path_buf();
+                if let Err(error) = state
+                    .blocking(move || bot_secret::remove(&data_dir, &root, bot_id))
+                    .await
+                {
+                    tracing::warn!(%error, %bot_id, "删除 Bot 后清理 API key 失败");
+                }
+            }
+            done()
+        }
         Err(error) => failed(error),
     }
 }
@@ -196,6 +211,7 @@ pub async fn bot_profile_set(
     profile: BotProfileConfig,
     base_hash: Option<String>,
 ) -> Response {
+    let profile = bots_doc::normalize_profile(profile);
     if let Err(error) = bots_doc::validate_profile(&profile) {
         return failed(error);
     }

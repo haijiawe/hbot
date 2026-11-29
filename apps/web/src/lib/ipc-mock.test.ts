@@ -20,8 +20,8 @@ import {
 } from './ipc-mock'
 
 describe('MOCK_HANDLERS', () => {
-  it('73 条 UI 命令都有 handler，和 registry 的键完全一致', () => {
-    expect(Object.keys(MOCK_HANDLERS)).toHaveLength(73)
+  it('83 条 UI 命令都有 handler，和 registry 的键完全一致', () => {
+    expect(Object.keys(MOCK_HANDLERS)).toHaveLength(83)
     expect(Object.keys(MOCK_HANDLERS).sort()).toEqual(Object.keys(COMMAND_SPECS).sort())
   })
 })
@@ -40,6 +40,51 @@ describe('mockDispatch：project.open', () => {
     if (!Array.isArray(tree)) throw new Error('workspace.tree 应该回文件树数组')
     expect(tree.length).toBeGreaterThan(0)
     expect((tree as FileNode[]).some((node) => node.name === 'hbot.json')).toBe(true)
+  })
+})
+
+describe('mockDispatch：文件 CRUD', () => {
+  const CREATED = 'src/explorer-probe.ts'
+  const RENAMED = 'src/explorer-probe-renamed.ts'
+
+  function flatten(nodes: FileNode[]): string[] {
+    return nodes.flatMap((node) => [node.path, ...(node.children ? flatten(node.children) : [])])
+  }
+
+  it('新建后能读到内容、文件树里出现，并且重复新建按冲突拒绝', async () => {
+    await mockDispatch({ type: 'file.create', path: CREATED, content: 'export const probe = 1\n' })
+
+    await expect(mockDispatch({ type: 'fs.read', path: CREATED })).resolves.toMatchObject({
+      path: CREATED,
+      content: 'export const probe = 1\n',
+    })
+    const tree = await mockDispatch({ type: 'workspace.tree' })
+    if (!Array.isArray(tree)) throw new Error('workspace.tree 应该回文件树数组')
+    expect(flatten(tree as FileNode[])).toContain(CREATED)
+
+    await expect(
+      mockDispatch({ type: 'file.create', path: CREATED, content: '覆盖' }),
+    ).rejects.toThrow('文件已存在')
+  })
+
+  it('重命名后旧路径消失、新路径可读，文件树同步', async () => {
+    await mockDispatch({ type: 'file.rename', from: CREATED, to: RENAMED })
+
+    await expect(mockDispatch({ type: 'fs.read', path: RENAMED })).resolves.toMatchObject({ path: RENAMED })
+    await expect(mockDispatch({ type: 'fs.read', path: CREATED })).rejects.toThrow('文件不存在')
+    const tree = await mockDispatch({ type: 'workspace.tree' })
+    if (!Array.isArray(tree)) throw new Error('workspace.tree 应该回文件树数组')
+    expect(flatten(tree as FileNode[])).toContain(RENAMED)
+    expect(flatten(tree as FileNode[])).not.toContain(CREATED)
+  })
+
+  it('删除后读不到，文件树里也不残留', async () => {
+    await mockDispatch({ type: 'file.delete', path: RENAMED, toTrash: true })
+
+    await expect(mockDispatch({ type: 'fs.read', path: RENAMED })).rejects.toThrow('文件不存在')
+    const tree = await mockDispatch({ type: 'workspace.tree' })
+    if (!Array.isArray(tree)) throw new Error('workspace.tree 应该回文件树数组')
+    expect(flatten(tree as FileNode[])).not.toContain(RENAMED)
   })
 })
 

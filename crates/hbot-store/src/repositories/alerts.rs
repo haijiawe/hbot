@@ -7,7 +7,7 @@ use rusqlite::{Connection, params};
 
 use crate::error::Result;
 use crate::ids::{BotId, ProjectId};
-use crate::models::InspectionAlertState;
+use crate::models::{InspectionAlertState, InspectionRecovery, NewInspectionRecovery};
 
 pub(crate) fn upsert(
     conn: &Connection,
@@ -68,4 +68,74 @@ pub(crate) fn list_for_project(
         states.push((bot_id, state));
     }
     Ok(states)
+}
+
+/// 追加一条恢复尝试；`(id)` 冲突按调用方错误处理，不静默覆盖。
+pub(crate) fn insert_recovery(conn: &Connection, recovery: &NewInspectionRecovery) -> Result<()> {
+    conn.execute(
+        "INSERT INTO inspection_recoveries
+             (id, project_id, bot_id, attempted_at, attempt, outcome, error, notified)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            recovery.id,
+            recovery.project_id.to_string(),
+            recovery.bot_id.to_string(),
+            recovery.attempted_at,
+            recovery.attempt,
+            recovery.outcome,
+            recovery.error,
+            recovery.notified as i64
+        ],
+    )?;
+    Ok(())
+}
+
+/// 读项目最近的恢复尝试；新的在前。`limit` 由 SQL 夹在 1..=500。
+pub(crate) fn list_recoveries(
+    conn: &Connection,
+    project_id: &ProjectId,
+    limit: u32,
+) -> Result<Vec<InspectionRecovery>> {
+    let limit = i64::from(limit.clamp(1, 500));
+    let mut statement = conn.prepare(
+        "SELECT id, bot_id, attempted_at, attempt, outcome, error, notified
+           FROM inspection_recoveries
+          WHERE project_id = ?1
+          ORDER BY attempted_at DESC
+          LIMIT ?2",
+    )?;
+    let rows = statement.query_map(params![project_id.to_string(), limit], |row| {
+        let bot_id: String = row.get(1)?;
+        Ok((
+            row.get::<_, String>(0)?,
+            bot_id,
+            row.get::<_, i64>(2)?,
+            row.get::<_, u32>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, Option<String>>(5)?,
+            row.get::<_, i64>(6)? > 0,
+        ))
+    })?;
+    let mut recoveries = Vec::new();
+    for row in rows {
+        let (id, bot_id, attempted_at, attempt, outcome, error, notified) = row?;
+        let bot_id = bot_id
+            .parse()
+            .map_err(|_| crate::error::StoreError::Invalid {
+                field: "inspection_recoveries.bot_id",
+                value: bot_id.clone(),
+                allowed: &["UUID"],
+            })?;
+        recoveries.push(InspectionRecovery {
+            id,
+            project_id: *project_id,
+            bot_id,
+            attempted_at,
+            attempt,
+            outcome,
+            error,
+            notified,
+        });
+    }
+    Ok(recoveries)
 }

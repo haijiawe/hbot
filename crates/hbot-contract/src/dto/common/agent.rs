@@ -1,6 +1,53 @@
 use hbot_core::*;
 use serde::{Deserialize, Serialize};
 
+/// 一个会话累计的 token 与回合数（`AgentSessionSummary` / `AgentSessionView.usage`）。
+///
+/// 计数来自 provider 的 `Usage` 回调，按请求累加；`turns` 只在 `end_turn` 成功收口时
+/// 加一（取消/失败也算一次真实回合，但不是“成功对话”）。旧会话文件没有 `usage`
+/// 时按 0 处理，不伪造估算。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSessionUsage {
+    /// 累计输入 token。
+    pub prompt_tokens: u64,
+    /// 累计输出 token。
+    pub completion_tokens: u64,
+    /// 累计总 token。
+    pub total_tokens: u64,
+    /// 已收口的回合数。
+    pub turns: u32,
+}
+
+/// Agent 工具表里的一行（`agent_tool_list`）。
+///
+/// 只读视图：`builtin` 来自核心默认工具集，`plugin` 来自 `.hbot/plugins` 里**已启用且清单合法**的
+/// 插件；停用或坏清单不会出现在这张表里。`name` 是模型看到的唯一名（插件工具形如
+/// `plugin__<plugin>__<tool>`）。这里只说明“这一轮会装配什么”，不代表运行时一定可用
+/// （命令/网络/设备仍要过沙箱、审批与能力声明）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentToolView {
+    /// 模型看到的工具名。
+    pub name: String,
+    /// `builtin` / `plugin`。
+    pub source: String,
+    /// 一句话说明。
+    pub description: String,
+    /// 风险类别：`read` / `write` / `command` / `network` / `external`。
+    pub risk: String,
+}
+
+/// 一次 Agent 工具表读取的结果。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentToolList {
+    /// 按注册顺序排列的工具。
+    pub tools: Vec<AgentToolView>,
+    /// 读取时的说明（例如插件目录不存在），不是错误。
+    pub note: Option<String>,
+}
+
 /// 会话列表里的一行（`agent_sessions`）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -15,6 +62,9 @@ pub struct AgentSessionSummary {
     pub message_count: u32,
     /// 本进程里是否正在跑一轮；重启后从持久化加载的会话恒为 `false`。
     pub busy: bool,
+    /// 本会话累计 token 与回合数（旧会话为 0）。
+    #[serde(default)]
+    pub usage: AgentSessionUsage,
 }
 
 /// 会话列表的游标：把上一页最后一行的 `updated_at` 与 `session_id` 原样带回
@@ -80,4 +130,7 @@ pub struct AgentSessionView {
     pub messages: Vec<AgentSessionMessage>,
     /// 工具调用历史（按完成顺序）。
     pub tools: Vec<ToolCall>,
+    /// 本会话累计 token 与回合数（旧会话为 0）。
+    #[serde(default)]
+    pub usage: AgentSessionUsage,
 }

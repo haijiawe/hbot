@@ -203,6 +203,42 @@ impl Workspace {
         }
     }
 
+    /// 解析一个**内部写入**路径：允许 `.hbot/`，父目录可以尚不存在。
+    ///
+    /// 只给核心自己的状态文件（如 `.hbot/studio.json`）用；模型与 UI 的
+    /// [`Workspace::write_file`] 仍走 [`Access::New`]，不能借这个入口写 `.hbot/`。
+    /// 返回值的父目录若已存在会先规范化并确认在根内；尚不存在时只校验最深的
+    /// 已存在祖先，实际创建目录后由调用方再解析一次。
+    pub(crate) fn resolve_internal_write_target(&self, rel: &Path) -> Result<PathBuf, HbotError> {
+        let normalized = self.normalized_rel(rel, Access::Internal)?;
+        let joined = self.join_normalized(&normalized);
+        let parent = joined
+            .parent()
+            .ok_or_else(|| HbotError::invalid("path has no parent directory"))?;
+        let name = joined
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or_else(|| HbotError::invalid("path has no file name"))?;
+
+        let mut existing = parent;
+        while !existing.exists() {
+            existing = existing
+                .parent()
+                .ok_or_else(|| HbotError::invalid("path has no existing ancestor"))?;
+        }
+        let canonical = self.canonical_within(existing, Access::Internal, "parent directory")?;
+        if !canonical.is_dir() {
+            return Err(HbotError::invalid(format!(
+                "parent `{}` is not a directory",
+                self.display_path(&canonical)
+            )));
+        }
+        if !parent.exists() {
+            return Ok(joined);
+        }
+        Ok(canonical.join(name))
+    }
+
     /// 解析一个**待写入**的相对路径，允许父目录尚不存在。
     ///
     /// 与 [`Workspace::resolve_new`] 的差别只有一条：缺失的父目录不再报

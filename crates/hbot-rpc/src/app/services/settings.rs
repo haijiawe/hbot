@@ -111,6 +111,21 @@ pub(crate) fn read(data_dir: &Path) -> Result<HostSettingsView, HbotError> {
             ));
         }
     }
+    for (label, price) in [
+        ("promptPricePerMillion", raw.prompt_price_per_million),
+        (
+            "completionPricePerMillion",
+            raw.completion_price_per_million,
+        ),
+    ] {
+        if let Some(value) = price
+            && (!value.is_finite() || value < 0.0)
+        {
+            warnings.push(format!(
+                "{label} 必须是大于等于 0 的有限数字；当前文件里是 `{value}`"
+            ));
+        }
+    }
 
     let env_overrides = env_overrides();
     let env_key = env_present(ENV_API_KEY);
@@ -157,6 +172,8 @@ pub(crate) fn read(data_dir: &Path) -> Result<HostSettingsView, HbotError> {
         model: raw.model,
         provider,
         max_steps,
+        prompt_price_per_million: raw.prompt_price_per_million,
+        completion_price_per_million: raw.completion_price_per_million,
         sandbox,
         allowed_programs: raw.allowed_programs.unwrap_or_default(),
         api_key_present: env_key || secret_file || plaintext_key,
@@ -213,6 +230,28 @@ pub(crate) fn write(
             return Err(HbotError::invalid("maxSteps 必须大于 0"));
         }
         object.insert("maxSteps".to_owned(), serde_json::json!(max_steps));
+    }
+
+    for (label, key, value) in [
+        (
+            "promptPricePerMillion",
+            "promptPricePerMillion",
+            patch.prompt_price_per_million,
+        ),
+        (
+            "completionPricePerMillion",
+            "completionPricePerMillion",
+            patch.completion_price_per_million,
+        ),
+    ] {
+        if let Some(price) = value {
+            if !price.is_finite() || price < 0.0 {
+                return Err(HbotError::invalid(format!(
+                    "{label} 必须是大于等于 0 的有限数字，当前是 `{price}`"
+                )));
+            }
+            object.insert(key.to_owned(), serde_json::json!(price));
+        }
     }
 
     if let Some(sandbox) = &patch.sandbox {
@@ -376,6 +415,8 @@ struct RawAgentFile {
     api_key: Option<String>,
     model: Option<String>,
     max_steps: Option<u32>,
+    prompt_price_per_million: Option<f64>,
+    completion_price_per_million: Option<f64>,
     sandbox: Option<String>,
     allowed_programs: Option<Vec<String>>,
     provider: Option<String>,
@@ -607,6 +648,41 @@ mod tests {
             ..HostSettingsPatch::default()
         };
         assert!(write(dir.path(), &bad_program).is_err());
+    }
+
+    #[test]
+    fn price_fields_roundtrip_and_reject_negative() {
+        let dir = TempDir::new("settings-prices");
+        let patch = HostSettingsPatch {
+            prompt_price_per_million: Some(3.5),
+            completion_price_per_million: Some(15.0),
+            ..HostSettingsPatch::default()
+        };
+        let view = write(dir.path(), &patch).expect("write prices");
+        assert_eq!(view.prompt_price_per_million, Some(3.5));
+        assert_eq!(view.completion_price_per_million, Some(15.0));
+        let reread = read(dir.path()).expect("read prices");
+        assert_eq!(reread.prompt_price_per_million, Some(3.5));
+        assert_eq!(reread.completion_price_per_million, Some(15.0));
+
+        let zero = HostSettingsPatch {
+            prompt_price_per_million: Some(0.0),
+            ..HostSettingsPatch::default()
+        };
+        let view = write(dir.path(), &zero).expect("zero is a configured value");
+        assert_eq!(view.prompt_price_per_million, Some(0.0));
+
+        let negative = HostSettingsPatch {
+            completion_price_per_million: Some(-1.0),
+            ..HostSettingsPatch::default()
+        };
+        assert!(write(dir.path(), &negative).is_err());
+        assert_eq!(
+            read(dir.path())
+                .expect("unchanged")
+                .completion_price_per_million,
+            Some(15.0)
+        );
     }
 
     #[test]

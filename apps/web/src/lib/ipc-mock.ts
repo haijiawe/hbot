@@ -25,7 +25,10 @@ import {
   MOCK_TICKETS,
   FILES,
   VERSIONS,
-  TREE,
+  buildMockTree,
+  mockCreateFile,
+  mockRenameFile,
+  mockDeleteFile,
   mockProjects,
   mockRunLogs,
   MOCK_RUN_LOG_LIMIT,
@@ -48,11 +51,16 @@ import {
   mockFindPlugin,
   mockInvokePluginTool,
   mockStudioProject,
+  mockSetStudioProject,
   mockPublishRelease,
   mockRollbackRelease,
   mockBotProfile,
+  mockBotSecretStatus,
+  mockBotModelTest,
   mockHostProcess,
   mockInspectionSnapshot,
+  mockInspectionSettings,
+  mockSetInspectionSettings,
   mockMetricsSummary,
   setMockStatus,
   injectedReplyLines,
@@ -101,7 +109,7 @@ function createOrUpdateBot(
 const voidHandler = (): null => null
 
 /**
- * 73 条 UI 命令的 mock 处理器。
+ * 76 条 UI 命令的 mock 处理器。
  *
  * `satisfies MockHandlers` 是编译期闸门：`CommandType` 新增一条命令时，这里没有
  * 对应 handler 会直接报错，而不是落到运行时的「未实现的命令」。`ipc-mock.ts`
@@ -110,8 +118,8 @@ const voidHandler = (): null => null
 export const MOCK_HANDLERS = {
   'workspace.tree': () =>
     // 只有一条演示项目（见 `MockProject` 的注释）：无论 `project_open` 打开的是哪个
-    // 路径，树都来自 `TREE`。真机上这里由核心按"当前 project 根"现扫。
-    structuredClone(TREE),
+    // 路径，树都来自当前内存文件表。真机上这里由核心按"当前 project 根"现扫。
+    buildMockTree(),
 
   'fs.read': (command) => {
     const path = assertInsideProject(command.path)
@@ -127,6 +135,19 @@ export const MOCK_HANDLERS = {
     const version = versionOf(path) + 1
     VERSIONS.set(path, version)
     return { path, version }
+  },
+
+  'file.create': (command) => mockCreateFile(command.path, command.content),
+
+  'file.rename': (command) => {
+    mockRenameFile(command.from, command.to)
+    return null
+  },
+
+  'file.delete': (command) => {
+    // 永久删除在核心还没有实现；mock 也不提供第二档语义。
+    mockDeleteFile(command.path)
+    return null
   },
 
   'search.start': (command) => {
@@ -187,6 +208,30 @@ export const MOCK_HANDLERS = {
       completionTokens: 12,
     }
     return reply
+  },
+
+  'bot.secret-set': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_secret_set: 未知 bot（${command.botId}）`)
+    const key = command.apiKey.trim()
+    if (key.length === 0) {
+      mockState.botApiKeyPresent = false
+      mockState.botApiKeyStorage = 'missing'
+    } else {
+      mockState.botApiKeyPresent = true
+      // 浏览器没有 DPAPI；如实模拟“明文文件”这一档。
+      mockState.botApiKeyStorage = 'file'
+    }
+    return mockBotSecretStatus()
+  },
+
+  'bot.secret-status': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_secret_status: 未知 bot（${command.botId}）`)
+    return mockBotSecretStatus()
+  },
+
+  'bot.model-test': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_model_test: 未知 bot（${command.botId}）`)
+    return mockBotModelTest()
   },
 
   'bot.profile-set': (command) => {
@@ -333,14 +378,20 @@ export const MOCK_HANDLERS = {
 
   // 巡检快照：与真机同口径的只读聚合，数据来自同一个 mockState.status / mockRunLogs。
   inspection_snapshot: () => mockInspectionSnapshot(),
+  inspection_settings_get: () => mockInspectionSettings(),
+  inspection_settings_set: (command) =>
+    mockSetInspectionSettings(command.patch, command.baseHash ?? null),
 
   // 工坊项目聚合：mock 的项目只有一套演示文件，所以这里从同一份 FILES / bot 状态拼。
   studio_project: () => mockStudioProject(),
 
   studio_surface_set: (command) => {
     mockState.surface = command.surface
-    return { surface: mockState.surface, studioHash: `mock-studio-${mockState.surface}` }
+    mockState.studioRevision += 1
+    return { surface: mockState.surface, studioHash: `mock-studio-${mockState.surface}-${mockState.studioRevision}` }
   },
+
+  studio_project_set: (command) => mockSetStudioProject(command),
 
   platform_catalog: () => mockPlatformCatalog(),
 
@@ -358,6 +409,32 @@ export const MOCK_HANDLERS = {
   },
 
   agent_run_ledger: () => ({ entries: [], scanned: 0 }),
+
+  agent_tool_list: () => ({
+    tools: [
+      ...['read_file', 'write_file', 'edit_file', 'list_dir', 'create_dir', 'search', 'run_command', 'http_fetch', 'read_screen', 'operate_screen', 'read_log_tail'].map(
+        (name) => ({
+          name,
+          source: 'builtin',
+          description: `内置工具 ${name}（mock 只给名字）`,
+          risk: ['read_file', 'list_dir', 'search', 'read_screen'].includes(name)
+            ? 'read'
+            : 'write',
+        }),
+      ),
+      ...mockPlugins
+        .filter((plugin) => plugin.enabled && plugin.valid)
+        .flatMap((plugin) =>
+          plugin.tools.map((tool) => ({
+            name: `plugin__${plugin.id}__${tool.id}`,
+            source: 'plugin',
+            description: tool.description,
+            risk: tool.risk,
+          })),
+        ),
+    ],
+    note: '浏览器 mock：内置工具按名字列出；真机按本轮 SandboxConfig 与插件目录装配。',
+  }),
 
   plugin_list: () =>
     mockPlugins.map((plugin) => ({ ...plugin, tools: plugin.tools.map((tool) => ({ ...tool })) })),
@@ -496,6 +573,18 @@ export const MOCK_HANDLERS = {
     if (patch.maxSteps !== null) {
       if (patch.maxSteps <= 0) throw new Error('maxSteps 必须大于 0')
       next.maxSteps = patch.maxSteps
+    }
+    if (patch.promptPricePerMillion !== null) {
+      if (!Number.isFinite(patch.promptPricePerMillion) || patch.promptPricePerMillion < 0) {
+        throw new Error('promptPricePerMillion 必须是大于等于 0 的有限数字')
+      }
+      next.promptPricePerMillion = patch.promptPricePerMillion
+    }
+    if (patch.completionPricePerMillion !== null) {
+      if (!Number.isFinite(patch.completionPricePerMillion) || patch.completionPricePerMillion < 0) {
+        throw new Error('completionPricePerMillion 必须是大于等于 0 的有限数字')
+      }
+      next.completionPricePerMillion = patch.completionPricePerMillion
     }
     if (patch.sandbox !== null) {
       if (!['read_only', 'workspace_write', 'danger'].includes(patch.sandbox)) {

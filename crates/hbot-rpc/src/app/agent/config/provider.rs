@@ -19,6 +19,34 @@ pub const ENV_MAX_STEPS: &str = "HBOT_LLM_MAX_STEPS";
 /// 上游协议的环境变量名（`openai` / `anthropic`，缺省 `openai`）。
 pub const ENV_PROVIDER: &str = "HBOT_LLM_PROVIDER";
 
+/// 规范化并校验模型端点。
+///
+/// 只接受 `http://` / `https://`，拒绝空主机、userinfo（`@`）、空白、反斜杠、查询与
+/// fragment；允许保留路径前缀（例如 `https://host/v1`），并去掉尾部 `/`。宿主设置、
+/// 每 Bot `baseUrl` 与路由装配共用这一条，避免三处判据漂移。
+pub fn normalize_base_url(raw: &str) -> Result<String, HbotError> {
+    let trimmed = raw.trim();
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or_else(|| {
+            HbotError::invalid(format!("baseUrl 必须是 http(s) 地址，当前是 `{trimmed}`"))
+        })?;
+    let authority = rest.split('/').next().unwrap_or_default();
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.contains('\\')
+        || rest.contains('?')
+        || rest.contains('#')
+        || authority.chars().any(char::is_whitespace)
+    {
+        return Err(HbotError::invalid(format!(
+            "baseUrl 必须是 http(s) 地址且不能带 userinfo/空白/查询/fragment，当前是 `{trimmed}`"
+        )));
+    }
+    Ok(trimmed.trim_end_matches('/').to_owned())
+}
+
 /// 一轮对话可用的 provider 配置（已解析、已校验）。
 #[derive(Clone)]
 pub struct ProviderConfig {
@@ -62,12 +90,7 @@ impl ProviderConfig {
             return Err(HbotError::invalid(MISSING_CONFIG_MESSAGE));
         };
 
-        let base_url = base_url.trim().trim_end_matches('/').to_string();
-        if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
-            return Err(HbotError::invalid(format!(
-                "baseUrl 必须是 http(s) 地址，当前是 `{base_url}`"
-            )));
-        }
+        let base_url = normalize_base_url(&base_url)?;
         if model.trim().is_empty() {
             return Err(HbotError::invalid(MISSING_CONFIG_MESSAGE));
         }
@@ -129,6 +152,32 @@ impl ProviderConfig {
     /// 单轮最大步数。
     pub fn max_steps(&self) -> u32 {
         self.max_steps
+    }
+    /// 从已解析的字段构造一份配置（每 Bot 级路由用）。
+    ///
+    /// `api_key` 允许为空串（本地推理常见）；`base_url` 与 `model` 必须非空。
+    pub(crate) fn from_parts(
+        base_url: &str,
+        api_key: &str,
+        model: &str,
+        max_steps: u32,
+        provider: LlmProvider,
+    ) -> Result<Self, HbotError> {
+        let base_url = normalize_base_url(base_url)?;
+        let model = model.trim();
+        if model.is_empty() {
+            return Err(HbotError::invalid(MISSING_CONFIG_MESSAGE));
+        }
+        if max_steps == 0 {
+            return Err(HbotError::invalid("maxSteps 必须大于 0"));
+        }
+        Ok(Self {
+            base_url,
+            api_key: api_key.trim().to_owned(),
+            model: model.to_owned(),
+            max_steps,
+            provider,
+        })
     }
 }
 

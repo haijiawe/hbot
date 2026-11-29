@@ -269,6 +269,38 @@ pub struct InspectionAlertState {
     pub updated_at: i64,
 }
 
+/// 巡检自动恢复的一次真实尝试（`inspection_recoveries` 行）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectionRecovery {
+    /// 稳定 id；不作为业务主键暴露给 UI。
+    pub id: String,
+    pub project_id: ProjectId,
+    pub bot_id: BotId,
+    /// 尝试时刻（Unix 毫秒）。
+    pub attempted_at: i64,
+    /// 当前事件里的第几次尝试（从 1 开始）。
+    pub attempt: u32,
+    /// `started` / `failed`。
+    pub outcome: String,
+    /// 失败原因；成功为 `None`。
+    pub error: Option<String>,
+    /// 是否已经把站内通知投递出去（开关关闭时是 `false`）。
+    pub notified: bool,
+}
+
+/// 写入一条巡检恢复尝试。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewInspectionRecovery {
+    pub id: String,
+    pub project_id: ProjectId,
+    pub bot_id: BotId,
+    pub attempted_at: i64,
+    pub attempt: u32,
+    pub outcome: String,
+    pub error: Option<String>,
+    pub notified: bool,
+}
+
 /// `logs` 的 Agent 日志插入参数：没有 bot 归属，落库时 `bot_id = NULL`、`source = 'agent'`。
 ///
 /// 单独一个类型而不是给 [`NewLog`] 加 `source`/`Option<BotId>`：`hbot-bot` 与

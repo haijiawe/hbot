@@ -10,21 +10,23 @@
 
 | 文件 | 做什么 |
 |---|---|
-| `explorer-view.tsx` | 视图容器（空状态、刷新、新建 / 重命名入口） |
-| `file-tree.tsx` | 递归树节点与懒加载目录 |
+| `explorer-view.tsx` | 视图容器（空状态、刷新、新建 / 重命名 / 删除入口与弹窗） |
+| `file-tree.tsx` | 递归树节点、展开目录、选中态 |
 
 ## 数据来源
 
 | 来源 | 用途 |
 |---|---|
-| `stores/workspace-store.ts` | 树、展开状态、当前文件 |
-| `lib/ipc.ts` | `files.list` / `files.create` / `files.rename` / `files.remove` |
+| `stores/workspace-store.ts` | 树、标签/缓冲区、当前文件 |
+| `lib/file-api.ts` | `file.create` / `file.rename` / `file.delete`（wire `file_create` / `file_rename` / `file_delete`） |
 
 ## 约定
 
 - 树里不显示 `.git/` 与 `.hbot/`（路径守卫在 Rust 侧也拒）。
 - 删除是"移进 `.hbot/trash`"，UI 文案不要说"永久删除"。
+- 新建不覆盖：目标已存在时核心报 `-32003`，UI 原样展示。
+- 重命名成功后同步标签/缓冲区（`workspaceStore.renameTab`），不留幽灵标签。
 
 ## 测试
 
-没有独立测试文件：树的行为由 `workspace-store.tabs.test.ts` 与手工验收覆盖。
+`explorer-view.test.tsx` 覆盖新建、重命名、删除三个写操作；`file-api.test.ts` 覆盖路径预检与默认落点。

@@ -109,6 +109,26 @@ line: string,
 /**
  * 产生时间。
  */
+at: Timestamp, } | { "type": "inspection.notice", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 本次事件里的第几次尝试。
+ */
+attempt: number, 
+/**
+ * `started` / `failed`。
+ */
+outcome: string, 
+/**
+ * 失败原因；成功为 `None`。
+ */
+error: string | null, 
+/**
+ * 尝试时间。
+ */
 at: Timestamp, } | { "type": "project.changed", 
 /**
  * 变化文件的项目内相对路径。

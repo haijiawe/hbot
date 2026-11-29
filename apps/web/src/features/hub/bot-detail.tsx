@@ -14,7 +14,7 @@ import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { chatBot, deleteBot, getBotProfile, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setPluginEnabled, uninstallPlugin, updateBot } from '../../lib/hub-api'
+import { chatBot, deleteBot, getBotProfile, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setBotSecret, setPluginEnabled, testBotModel, uninstallPlugin, updateBot } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
@@ -38,7 +38,7 @@ const TABS: readonly { id: DetailTab; label: string }[] = [
 const EMPTY_PROFILE: BotProfileConfig = {
   persona: null,
   systemPrompt: '',
-  model: { provider: null, model: null, temperature: null },
+  model: { provider: null, model: null, temperature: null, baseUrl: null },
   knowledge: [],
   tools: [],
   permissions: { allow: [], deny: [] },
@@ -470,6 +470,10 @@ function BotConfig({
   const [systemPrompt, setSystemPrompt] = useState(initial.systemPrompt)
   const [provider, setProvider] = useState(initial.model.provider ?? '')
   const [model, setModel] = useState(initial.model.model ?? '')
+  const [baseUrl, setBaseUrl] = useState(initial.model.baseUrl ?? '')
+  const [apiKey, setApiKey] = useState('')
+  const [secretNote, setSecretNote] = useState<string | null>(null)
+  const [probe, setProbe] = useState<string | null>(null)
   const [temperature, setTemperature] = useState(
     initial.model.temperature === null || initial.model.temperature === undefined
       ? ''
@@ -542,6 +546,7 @@ function BotConfig({
         provider: provider.trim() || null,
         model: model.trim() || null,
         temperature: parsedTemperature,
+        baseUrl: baseUrl.trim() || null,
       },
       knowledge: refs,
       tools: splitNames(tools),
@@ -558,8 +563,8 @@ function BotConfig({
         baseHash: profile.botsHash,
       })
       onSaved(view)
-      await refresh()
       setNote('已写入 bots.json')
+      await refresh()
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
@@ -580,6 +585,51 @@ function BotConfig({
       setBusy(false)
     }
   }
+
+  const saveSecret = async (clear: boolean) => {
+    setBusy(true)
+    setError(null)
+    setSecretNote(null)
+    try {
+      const status = await setBotSecret(profile.botId, clear ? '' : apiKey)
+      setApiKey('')
+      const view = await getBotProfile(profile.botId)
+      onSaved(view)
+      setSecretNote(
+        clear
+          ? '已清除这个 Bot 的 API key；现在会回落项目 agent.json。'
+          : status.present
+            ? `已保存 API key（存储：${status.storage === 'dpapi' ? 'Windows DPAPI' : '本机文件'}）。正文不会再回显。`
+            : '没有保存：输入为空。',
+      )
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runProbe = async () => {
+    setBusy(true)
+    setError(null)
+    setProbe(null)
+    try {
+      const result = await testBotModel(profile.botId)
+      setProbe(
+        `连通：${result.model} · ${result.source === 'bot' ? 'Bot 独立端点' : '项目 agent.json'} · ${result.latencyMs} ms · 回复「${result.reply}」`,
+      )
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const secretLabel = profile.apiKeyPresent
+    ? `已配置（${profile.apiKeyStorage === 'dpapi' ? 'Windows DPAPI' : profile.apiKeyStorage === 'file' ? '本机明文文件' : profile.apiKeyStorage}）`
+    : profile.apiKeyStorage === 'corrupt'
+      ? '密钥文件损坏，无法解密'
+      : '未配置'
 
   return (
     <section className="bd-card">
@@ -613,12 +663,71 @@ function BotConfig({
         </label>
         <label>
           <span>模型（空 = 跟随宿主）</span>
-          <input value={model} onChange={(event) => setModel(event.target.value)} />
+          <input value={model} onChange={(event) => setModel(event.target.value)} placeholder="空 = 跟随宿主，例如 doubao" />
+        </label>
+        <label>
+          <span>Base URL（空 = 跟随宿主）</span>
+          <input
+            value={baseUrl}
+            onChange={(event) => setBaseUrl(event.target.value)}
+            placeholder="https://api.example.com/v1"
+          />
         </label>
         <label>
           <span>Temperature（0–2，空 = 跟随宿主）</span>
           <input value={temperature} onChange={(event) => setTemperature(event.target.value)} />
         </label>
+      </div>
+      <div className="bd-secret-box">
+        <div className="bd-secret-box__head">
+          <div>
+            <strong>模型 API Key</strong>
+            <small>
+              当前：{secretLabel}。只写不读：保存后界面只显示状态，正文不会回显。
+            </small>
+          </div>
+          <span className="bd-chip">{baseUrl.trim() && profile.apiKeyPresent ? '独立端点生效' : '跟随项目配置'}</span>
+        </div>
+        {baseUrl.trim() && !profile.apiKeyPresent ? (
+          <p className="bd-note">
+            只有端点、没有这个 Bot 自己的 key：运行时会回落项目 <code>agent.json</code>，
+            不会把项目 key 发到这个端点。
+          </p>
+        ) : null}
+        <div className="bd-secret-box__row">
+          <input
+            type="password"
+            value={apiKey}
+            onChange={(event) => setApiKey(event.target.value)}
+            placeholder="粘贴 API key（保存后清空输入）"
+            aria-label="Bot API Key"
+            autoComplete="off"
+          />
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm bd-btn--primary"
+            onClick={() => void saveSecret(false)}
+            disabled={busy || apiKey.trim().length === 0}
+          >
+            保存密钥
+          </button>
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            onClick={() => void saveSecret(true)}
+            disabled={busy || !profile.apiKeyPresent}
+          >
+            清除
+          </button>
+          <button type="button" className="bd-btn bd-btn--sm" onClick={() => void runProbe()} disabled={busy}>
+            测试连接
+          </button>
+        </div>
+        {secretNote ? <p className="bd-form-success">{secretNote}</p> : null}
+        {probe ? <p className="bd-form-success">{probe}</p> : null}
+        <p className="bd-note">
+          密钥只在本机有效，项目移动后会失效；Windows 用 DPAPI，其它平台以本机文件存储并如实标注。
+        </p>
       </div>
       <div className="bd-form-stack">
         <label>
@@ -882,7 +991,7 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
           <div className="bd-card bd-card--center">正在读取配置…</div>
         ) : (
           <BotConfig
-            key={`${profile.botId}-${profile.botsHash ?? 'none'}`}
+            key={profile.botId}
             profile={profile}
             onSaved={(view) => setProfile(view)}
             onDeleted={onBack}

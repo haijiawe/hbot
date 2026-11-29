@@ -7,10 +7,12 @@ import type { FileNode } from '../../lib/ipc'
 interface FileTreeProps {
   nodes: FileNode[]
   activePath: string | null
+  selectedPath?: string | null
   onOpenFile: (path: string) => void
+  onSelect?: (node: FileNode) => void
 }
 
-export function FileTree({ nodes, activePath, onOpenFile }: FileTreeProps) {
+export function FileTree({ nodes, activePath, selectedPath = null, onOpenFile, onSelect }: FileTreeProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set(['src']))
 
   function toggle(path: string): void {
@@ -31,8 +33,10 @@ export function FileTree({ nodes, activePath, onOpenFile }: FileTreeProps) {
           depth={0}
           expanded={expanded}
           activePath={activePath}
+          selectedPath={selectedPath}
           onToggle={toggle}
           onOpenFile={onOpenFile}
+          onSelect={onSelect}
         />
       ))}
     </ul>
@@ -44,22 +48,29 @@ interface TreeItemProps {
   depth: number
   expanded: ReadonlySet<string>
   activePath: string | null
+  selectedPath?: string | null
   onToggle: (path: string) => void
   onOpenFile: (path: string) => void
+  onSelect?: (node: FileNode) => void
 }
 
-function TreeItem({ node, depth, expanded, activePath, onToggle, onOpenFile }: TreeItemProps) {
+function TreeItem({ node, depth, expanded, activePath, selectedPath = null, onToggle, onOpenFile, onSelect }: TreeItemProps) {
   const isDir = node.kind === 'dir'
   const isOpen = expanded.has(node.path)
   const isActive = !isDir && node.path === activePath
+  const isSelected = node.path === selectedPath
 
   return (
-    <li className="tree__item" role="treeitem" aria-selected={isActive} aria-expanded={isDir ? isOpen : undefined}>
+    <li className="tree__item" role="treeitem" aria-selected={isActive || isSelected} aria-expanded={isDir ? isOpen : undefined}>
       <button
         type="button"
-        className={`tree__row${isActive ? ' tree__row--active' : ''}`}
+        className={`tree__row${isActive ? ' tree__row--active' : ''}${isSelected ? ' tree__row--selected' : ''}`}
         style={{ paddingLeft: `${(depth + 1) * 12}px` }}
-        onClick={() => (isDir ? onToggle(node.path) : onOpenFile(node.path))}
+        onClick={() => {
+          onSelect?.(node)
+          if (isDir) onToggle(node.path)
+          else onOpenFile(node.path)
+        }}
         aria-label={`${isDir ? (isOpen ? '折叠目录' : '展开目录') : '打开文件'} ${node.path}`}
       >
         <span className="tree__caret" aria-hidden="true">
@@ -76,8 +87,10 @@ function TreeItem({ node, depth, expanded, activePath, onToggle, onOpenFile }: T
               depth={depth + 1}
               expanded={expanded}
               activePath={activePath}
+              selectedPath={selectedPath}
               onToggle={onToggle}
               onOpenFile={onOpenFile}
+              onSelect={onSelect}
             />
           ))}
         </ul>

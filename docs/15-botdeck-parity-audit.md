@@ -31,18 +31,19 @@
 | 页面/面 | BotDeck 有 | hbot 现状 | 优先级 |
 |---|---|---|---|
 | 启动台概览 | 四 KPI + 消息曲线 + 平台分布 | 四 KPI（在线/接入/状态/文件）+ Bot 卡 + 宿主指标；**没有消息曲线/平台分布** | P2（平台分布可由 `bot.platform` 真算；消息曲线无计数来源，不造假） |
-| Bot 实例 | 新建/删除/搜索/账号/端口/分组/自启 | 状态筛选 + 启停；无新建/删除/搜索 | **P0**（M1 的 CRUD 一起做） |
+| Bot 实例 | 新建/删除/搜索/账号/端口/分组/自启 | 搜索/新建/删除已接真实命令；账号/端口/分组/自启仍缺 | **P1 剩余**（批次 3B） |
 | Bot 详情 | 5 页签 `run/config/chat/plugins/logs` | `overview/config/chat/plugins/capabilities/board/conversations/logs`；config/chat/plugins 均已接真实后端，多出的 capabilities/board/conversations 是 hbot 自有真实面 | 已对齐（2026-11-27） |
-| Bot 资料 | 每 Bot persona/systemPrompt/模型/知识/工具/权限/接入 | 每 Bot profile 7 字段可编辑；`persona`/`systemPrompt` 已进入 `ctx.ai` 提示词；模型只覆盖模型名/温度，接入仍是 `bots.json` | P0 剩余：每 Bot 独立 baseUrl/key 未做 |
-| 角色库 | 选角色 → 生成/套用到 Bot | 已能从启动侧进入 `StudioRoleLibrary`；仍写项目级 `persona` | P0 收口（M1 改 per-Bot） |
-| 能力中心 | Agent 工具目录 + 平台能力库 + 插件目录 | 只显示 `hbot.json` 的声明/授权/装配 | P1（M3） |
-| 平台接入 | 9 平台目录 + adapter action/control/events | 3 个生产适配器 + 健康读模型 | P1（M3，先补目录与缺口提示，不伪造 9 个实现） |
-| 工坊项目 | brief/success/version/channels/limits/policy/surface 可编辑 | `StudioProjectView` 只有 root/name/fileCount/manifest/bots；8 面多为只读派生 | **P0**（M2） |
-| 工作窗口 | plan/artifacts/checks/run ledger | 健康检查 + Bot 登记 + 文件数 | P1（M3） |
-| 巡检 | 阈值/实例覆盖/通知/投递记录/自动恢复 | KPI + 日志计数 + 确认/静默 + 手动重启 | P1（M3，自动恢复需状态机，不能只改 status） |
-| Agent 面板 | plan 步骤/usage/cost/review/next/ledger/restore | 流式/工具卡/审批/Diff/取消/会话恢复；无 usage/cost/ledger/restore | P1（M3） |
-| 全局日志 | 全部实例 + Bot 筛选 + 下载 | 当前选中 Bot + 清空 | P2 |
-| 会话分页 | 参考本身是内存列表 | 后端 `agent_sessions_page/prune` 已有；UI 已接“更多”游标；prune UI 未接 | P2（prune 入口） |
+| Bot 资料 | 每 Bot persona/systemPrompt/模型/知识/工具/权限/接入 | 每 Bot profile 可编辑；每 Bot `baseUrl` + API key（DPAPI/文件，读模型不回显）+ 连通性探针已接 | 已对齐（批次 1C）；未用真实模型网络请求验收 |
+| 角色库 | 选角色 → 生成/套用到 Bot | 已能从启动侧进入 `StudioRoleLibrary`，并可写回指定 Bot 的 profile | 已对齐（M1） |
+| 能力中心 | Agent 工具目录 + 平台能力库 + 插件目录 | 四 tab：声明、插件、平台目录、Agent 工具（内置/插件 + 风险） | 已对齐（批次 2D）；只列本轮装配，不等于运行时授权 |
+| 平台接入 | 9 平台目录 + adapter action/control/events | 9 条目录（3 native / 6 catalog）+ 健康读模型 | 目录已对齐；6 个 catalog 适配器仍在批次 4 |
+| 工坊项目 | brief/success/version/channels/limits/policy/surface 可编辑 | `StudioProjectView` 已扩到 brief/success/version/channels/limits/policy/plan/artifacts/checks；前六项可编辑并持久化 | 已对齐（批次 1B） |
+| 工作窗口 | plan/artifacts/checks/run ledger | 人工 plan/artifacts/checks 可编辑；新增只读自动汇总（Agent 工具步骤、发布/写文件制品、健康/评测检查） | 已对齐（批次 2A）；没有结构化 plan 事件，步骤来自工具历史 |
+| 巡检 | 阈值/实例覆盖/通知/投递记录/自动恢复 | 阈值/实例覆盖/通知开关/自动恢复状态机已落地；投递记录并入恢复行 `notified`，没有独立渠道表 | 部分对齐（批次 2B）；事件尚未被 Web 消费 |
+| Agent 面板 | plan 步骤/usage/cost/review/next/ledger/restore | 流式/工具卡/审批/Diff/取消/会话恢复；新增 usage/费用估算/清理弹层；账本已有命令 | 部分对齐（批次 2C/2E）；cost 依赖用户自填单价，restore 只恢复已落盘会话 |
+| 全局日志 | 全部实例 + Bot 筛选 + 下载 | `全部 Bot` 合并视图 + 单 Bot 筛选 + 下载当前缓冲 | 已对齐（批次 2E）；下载不是数据库全量 |
+| 会话分页 | 参考本身是内存列表 | 后端 `agent_sessions_page/prune` 已有；UI 已接“更多”游标 + 清理弹层（先预演再删除） | 已对齐（批次 2E） |
+| 资源管理器 | —（hbot 自有面） | 新建/重命名/删除已接真实命令；路径预检、目录保护、标签/缓冲区同步 | 已对齐（批次 1A） |
 
 ### 2.1 本轮已修的“承诺内缺口”
 
@@ -51,6 +52,26 @@
   `agentStore` 增加 `sessionsHasMore` / `sessionsLoadingMore` / `loadMoreSessions()`；
   历史下拉出现“更多”，按 `updatedAt + sessionId` 游标追加并去重。
 - 文档口径：`docs/13` 的 79/942 与 `docs/12` 的“完整迁移已收口”不再混用任务口径和功能口径。
+
+### 2.2 批次 1–2 落地与真实边界（2026-11-29）
+
+批次 1（P0）与批次 2（P1）代码已落地并通过全量闸门：
+
+| 批次 | 已落地 | 已知边界 |
+|---|---|---|
+| 1A 文件树 CRUD | `file.create/rename/delete`、路径预检、目录保护、标签/缓冲区同步、Explorer lazy 分包 | 删除不再固定 `toTrash`；没有回收站撤销 |
+| 1B 工坊元数据 | brief/success/version/channels/limits/policy 可编辑；`.hbot/studio.json` 原子写 + `baseHash` 冲突；`write_internal_file` 修复 `.hbot/` 不可写 | 保存返回 surface + hash，前端必须再 `getStudioProject()` |
+| 1C 每 Bot 模型端点 | `base_url`、DPAPI/文件 key、状态/清除/探针、Bot 级路由回落项目级 | 未用真实模型网络断言两 Bot 打各自端点；`bot_delete` 已补 key 清理 |
+| 2A 自动汇总 | Agent 工具步骤 30、制品 80、检查 40；评测摘要 `.hbot/evaluations.json` | “Agent plan”实为工具历史步骤，不是结构化 plan 事件 |
+| 2B 巡检 | 阈值/实例覆盖/通知/自动恢复 + `InspectionNotice` 事件 + `0013` 迁移 | 投递记录并入恢复行；Web 未消费事件；maxAttempts 语义仍需确认 |
+| 2C usage/cost | 会话 token/回合累计、单价配置、面板费用估算 | 没有真实 provider 跑一轮验累计；restore 只恢复已落盘会话 |
+| 2D 能力中心 | 插件/平台/Agent 工具目录 + `agent_tool_list` | 只列本轮装配，不代表运行时授权；插件坏/停用不进表 |
+| 2E 日志/清理 | 全部 Bot 合并、下载当前缓冲、会话清理先预演再删 | 下载不是数据库全量；弹层确认删除副作用尚未端到端测试 |
+
+闸门实测（2026-11-29）：`cargo test --workspace --tests` 125 targets / 2254 passed / 17 ignored / 0 failed；
+`fmt`、`clippy -D warnings`、`gen --check`（119 文件）、`deps`（0 违规）全绿；
+`npm -C apps/web run check` 全绿，首屏 JS `389664 / 400000 B`、gzip `124289 / 130000 B`、CSS `59939 / 60000 B`。
+新增能力目录与清理弹层均改为 lazy chunk；首屏 CSS 只剩 61 B 余量，后续 UI 必须先拆样式再进。
 
 ---
 
@@ -84,6 +105,7 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 - 旧项目级 persona 迁移：保留兼容读取，首次写 per-Bot profile 时回填。
 - 前端：Bot 实例新建/删除/搜索；Bot 详情 `config/chat/plugins`；角色库套用到指定 Bot。
 - **进度（2026-11-27）**：数据模型 + `bot_create/update/delete/profile_set` + `bots.json` 原子写/冲突检测 + `bot_profile` 读模型 + Bot 实例新建/删除/搜索 + 详情 `config` 编辑 + 角色库写 per-Bot profile 已落地；`bot_chat` 与详情「对话」页签已接真实模型（历史只由 UI 持有，不落会话库）；每 Bot `persona` / `systemPrompt` 已通过 `BotScopedAiSource` 进入 `ctx.ai` 的 system 段（每 Bot 优先，旧项目回落项目级 `persona`）。`bot_chat` 与 `ctx.ai` 都只读 profile，不授予工具或沙箱能力。
+- **补充（2026-11-29，批次 1C）**：每 Bot `model.baseUrl` 与 API key（Windows DPAPI / 其它平台 `file` 0600；任何读模型不回显正文）、`bot_secret_set/status`、`bot_model_test` 已落地；Bot 级端点+key 同时存在才走 Bot 路由，缺一项回落项目 `agent.json`，都有端点/key 但无模型名时明确报错不猜。`bot_delete` 现在会同步清理 key 文件。
 
 ### M2（任务 #108）工坊项目 surface 持久化
 
@@ -91,6 +113,7 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 - `studio_surface_set` 持久化；8 个 surface 从“只读派生”变“可编辑状态”。
 - 迁移：旧项目从 manifest/文件推导一次，之后以持久化状态为准。
 - **进度（2026-11-27）**：`surface` 已持久化到 `.hbot/studio.json`（`studio_surface_set`，未知值 -32002、`baseHash` 冲突 -32003、未知字段保留、损坏文件回落 `workbench` 并带 `studioError`）；项目页切换工作面即写回，打开项目时恢复上次工作面。brief/success/version/channels/limits/policy 仍是只读派生。
+- **补充（2026-11-29，批次 1B/2A）**：brief/success/version/channels/limits/policy 已可编辑，`studio_project_set` 走 `.hbot/studio.json` 原子写与 `baseHash` 冲突；工作窗口增加只读自动汇总（Agent 工具步骤、发布/写文件制品、健康/评测检查）与评测计数摘要。
 
 ### M3（任务 #106）平台、知识、评测与 Agent 账本
 
@@ -100,6 +123,7 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 - Agent 账本：run ledger、usage/cost、restore；审批/审计仍按完整动作。
 - 巡检：阈值、实例覆盖、通知、投递记录、自动恢复状态机。
 - **进度（2026-11-27）**：平台 9 条目录（3 `native` / 6 `catalog`，目录可见但建 Bot 仍被配置校验拒绝）、知识检索（只读 profile 登记的项目内文本，关键词打分 + CJK bigram，路径越界/不可读进 `sources.error`）、知识评测（`.hbot/eval/cases.json` 逐条真查、按 `expect` 片段判定）、Agent 运行账本（`source='agent'` 日志按会话短前缀聚合工具成功/失败、轮失败/取消与 token）已落地；巡检自动恢复与 usage/cost 仍按下面的边界未做（成本没有价目表，账本只给 token）。
+- **补充（2026-11-29，批次 2A–2E）**：巡检阈值/实例覆盖/通知/自动恢复（10s tick 真实拉起、恢复记录表 `0013`）、会话 usage 累计与用户自填单价费用估算、能力中心四 tab + `agent_tool_list`、全局日志合并/下载、会话清理预演均已落地。仍缺：独立通知投递表、Web 消费 `InspectionNotice`、真实 provider 验 usage、6 个 catalog 平台适配器（批次 4）。
 
 ### M4（任务 #109）运行时插件、每 Bot 进程、远端部署
 

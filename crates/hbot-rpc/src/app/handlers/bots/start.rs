@@ -89,7 +89,10 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
         // isolate 现读清单与 `agent.json`；没配模型时沙箱侧报 `HBOT_AI_UNAVAILABLE`。
         // 外层按 Bot 补人设：每 Bot profile 优先，旧项目回落到项目级 `persona`。
         ai: Some(Arc::new(crate::app::ai::BotScopedAiSource::new(
-            Arc::new(crate::app::ai::HostAiSource::new(state.data_dir())),
+            Arc::new(crate::app::ai::HostAiSource::for_bot(
+                state.data_dir(),
+                bot_id,
+            )),
             bot_id,
             Some(Arc::new(crate::app::metrics::MetricSink::new(
                 Arc::clone(state.store()),

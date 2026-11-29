@@ -221,6 +221,23 @@ pub async fn bot_profile(state: &AppState, bot_id: BotId) -> Response {
         Err(error) => (None, None, None, Vec::new(), Some(error.to_string())),
     };
     let bot_persona = profile.as_ref().and_then(|profile| profile.persona.clone());
+    let secret_status = {
+        let data_dir = state.data_dir().to_path_buf();
+        let root_for_key = root.clone();
+        state
+            .blocking(move || {
+                Ok::<_, hbot_core::HbotError>(crate::app::services::bot_secret::status(
+                    &data_dir,
+                    &root_for_key,
+                    bot_id,
+                ))
+            })
+            .await
+            .unwrap_or_else(|_| crate::dto::BotSecretStatusView {
+                present: false,
+                storage: "corrupt".to_owned(),
+            })
+    };
     // 生效人设：每 Bot profile 优先；没有才回落到项目级 persona。
     let (persona, persona_source) = match (bot_persona, project_persona) {
         (Some(persona), _) => (Some(persona), Some("bots".to_owned())),
@@ -244,6 +261,8 @@ pub async fn bot_profile(state: &AppState, bot_id: BotId) -> Response {
         manifest_error,
         manifest_hash,
         bots_hash,
+        api_key_present: secret_status.present,
+        api_key_storage: secret_status.storage,
     };
     match serde_json::to_value(view) {
         Ok(value) => Response::with_data(value),

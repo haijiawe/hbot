@@ -8,15 +8,21 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EmptyProject, HubBots, HubOverview, HubPlatforms } from './hub-pages'
+import { EmptyProject, HubBots, HubLogs, HubOverview, HubPlatforms } from './hub-pages'
 import { HubInspection } from './hub-inspection'
 import { RECENT_PROJECTS_STORAGE_KEY } from '../../lib/recent-projects'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 
+const INITIAL_RUN_STORE = useRunStore.getState()
+
+vi.mock('../run/run-log', () => ({ RunLog: () => null }))
+
 beforeEach(() => {
   localStorage.clear()
   useWorkspaceStore.setState({ projectRoot: null, projectDialog: null })
+  // 恢复被单个用例改掉的 action（例如 HubBots 会把 selectBot 换成 noop）。
+  useRunStore.setState(INITIAL_RUN_STORE, true)
   useRunStore.setState({
     bots: [],
     runtimes: {},
@@ -184,12 +190,36 @@ describe('HubBots', () => {
   })
 })
 
+describe('HubLogs', () => {
+  it('日志范围含“全部 Bot”，空视图禁用下载', () => {
+    useRunStore.setState({
+      bots: [
+        { botId: 'b1', name: '客服', platform: 'napcat', status: 'stopped', updatedAt: 0 },
+        { botId: 'b2', name: '助手', platform: 'napcat', status: 'stopped', updatedAt: 0 },
+      ],
+      botId: 'b1',
+      logs: [],
+    })
+    render(<HubLogs />)
+
+    const select = screen.getByLabelText('日志范围') as HTMLSelectElement
+    expect(select.value).toBe('b1')
+    expect(screen.getByRole('option', { name: '全部 Bot' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: '客服' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: '下载当前日志' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(select, { target: { value: '' } })
+    expect(useRunStore.getState().botId).toBe('')
+  })
+})
+
 describe('HubInspection', () => {
   it('渲染真实快照计数；没有告警时不画确认/静默按钮', async () => {
     render(<HubInspection onNavigate={() => undefined} />)
 
     // mock 后端（浏览器 dev 路径）有一条 `演示 bot`，快照来自同一份 mock 状态。
-    expect(await screen.findByText('演示 bot')).toBeTruthy()
+    // 设置卡的“排除自动恢复”也会列出 Bot 名，所以这里按“至少一处”断言。
+    expect((await screen.findAllByText('演示 bot')).length).toBeGreaterThan(0)
     expect(screen.getByText(/错误 0/)).toBeTruthy()
     expect(screen.getByText(/告警可确认或静默/)).toBeTruthy()
     expect(screen.getByRole('button', { name: '重启' })).toBeTruthy()

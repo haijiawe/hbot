@@ -52,6 +52,13 @@ import { ReplayPanel } from '../replay/replay-panel'
 import { STUDIO_ROLES, STUDIO_TEMPLATES } from './studio-catalog'
 import { StudioCatalogHead } from './studio-catalog-head'
 import { StudioRoleLibrary } from './role-library'
+import {
+  StudioArtifactEditor,
+  StudioAutoSummary,
+  StudioBriefEditor,
+  StudioCheckEditor,
+  StudioPlanEditor,
+} from './studio-meta'
 
 // 测试与旧调用点从工坊主文件取角色库；实现已拆到 role-library.tsx。
 export { StudioRoleLibrary } from './role-library'
@@ -367,9 +374,13 @@ function StudioTemplateLibrary({ onBack }: { onBack: () => void }) {
 function WorkbenchSurface({
   onOpenCode,
   snapshotBots,
+  snapshot,
+  onReload,
 }: {
   onOpenCode: (path?: string) => void
   snapshotBots: StudioProjectBotView[]
+  snapshot: StudioProjectView | null
+  onReload: () => Promise<void>
 }) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const files = useWorkspaceStore((state) => state.files)
@@ -522,6 +533,19 @@ function WorkbenchSurface({
 
       <TicketsBoard botId={ticketBotId} botName={ticketBotName} />
 
+      {snapshot === null ? (
+        <section className="bd-card">
+          <p className="bd-inline-empty">正在读取工坊元数据；读不到时不显示空表单。</p>
+        </section>
+      ) : (
+        <>
+          <StudioPlanEditor snapshot={snapshot} onReload={onReload} />
+          <StudioArtifactEditor snapshot={snapshot} onReload={onReload} onOpenCode={onOpenCode} />
+          <StudioCheckEditor snapshot={snapshot} onReload={onReload} />
+          <StudioAutoSummary snapshot={snapshot} onOpenCode={onOpenCode} />
+        </>
+      )}
+
       <section className="bd-card">
         <header className="bd-card__head">
           <div><h2>工程摘要</h2><p>文件树里真实的文件数量与入口。</p></div>
@@ -586,7 +610,15 @@ function EngineeringSurface({ onOpenCode }: { onOpenCode: (path?: string) => voi
   )
 }
 
-export function BlueprintSurface({ onOpenCode }: { onOpenCode: (path?: string) => void }) {
+export function BlueprintSurface({
+  onOpenCode,
+  snapshot,
+  onReload,
+}: {
+  onOpenCode: (path?: string) => void
+  snapshot: StudioProjectView | null
+  onReload: () => Promise<void>
+}) {
   const health = useBotHealth()
   const files = useWorkspaceStore((state) => state.files)
   const bots = useRunStore((state) => state.bots)
@@ -685,6 +717,14 @@ export function BlueprintSurface({ onOpenCode }: { onOpenCode: (path?: string) =
           </div>
         </dl>
       </section>
+
+      {snapshot === null ? (
+        <section className="bd-card">
+          <p className="bd-inline-empty">正在读取工坊元数据；读不到时不显示空表单。</p>
+        </section>
+      ) : (
+        <StudioBriefEditor snapshot={snapshot} onReload={onReload} />
+      )}
 
       <section className="bd-card">
         <header className="bd-card__head">
@@ -1240,6 +1280,11 @@ export function StudioProjectPage({
     void setStudioSurface(next, snapshot?.studioHash ?? null).catch(() => undefined)
   }
 
+  async function reloadSnapshot(): Promise<void> {
+    const next = await getStudioProject()
+    setSnapshot(next)
+  }
+
   return (
     <div className="bd-page bd-page--project">
       <nav className="bd-breadcrumb" aria-label="面包屑">
@@ -1306,7 +1351,12 @@ export function StudioProjectPage({
 
       <div className="bd-surface">
         {activeSurface === 'workbench' ? (
-          <WorkbenchSurface onOpenCode={onOpenCode} snapshotBots={snapshot?.bots ?? []} />
+          <WorkbenchSurface
+            onOpenCode={onOpenCode}
+            snapshotBots={snapshot?.bots ?? []}
+            snapshot={snapshot}
+            onReload={reloadSnapshot}
+          />
         ) : null}
         {activeSurface === 'capability' ? (
           <>
@@ -1322,7 +1372,9 @@ export function StudioProjectPage({
           </section>
         ) : null}
         {activeSurface === 'engineering' ? <EngineeringSurface onOpenCode={onOpenCode} /> : null}
-        {activeSurface === 'blueprint' ? <BlueprintSurface onOpenCode={onOpenCode} /> : null}
+        {activeSurface === 'blueprint' ? (
+          <BlueprintSurface onOpenCode={onOpenCode} snapshot={snapshot} onReload={reloadSnapshot} />
+        ) : null}
         {activeSurface === 'orchestration' ? <OrchestrationSurface /> : null}
         {activeSurface === 'evaluation' ? <EvaluationSurface /> : null}
         {activeSurface === 'release' ? <ReleaseSurface onOpenCode={onOpenCode} /> : null}

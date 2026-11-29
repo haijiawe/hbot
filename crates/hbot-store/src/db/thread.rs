@@ -200,6 +200,22 @@ pub(super) fn store_loop(connection: Connection, receiver: Receiver<StoreOp>) {
                     repositories::alerts::upsert(&connection, &project_id, &bot_id, &state),
                 );
             }
+            StoreOp::InsertInspectionRecovery { recovery, reply } => {
+                reply_send(
+                    reply,
+                    repositories::alerts::insert_recovery(&connection, &recovery),
+                );
+            }
+            StoreOp::ListInspectionRecoveries {
+                project_id,
+                limit,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::alerts::list_recoveries(&connection, &project_id, limit),
+                );
+            }
             StoreOp::InsertDeviceSession { session, reply } => {
                 reply_send(
                     reply,

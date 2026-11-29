@@ -5,6 +5,7 @@
  */
 
 import type { AgentSessionMessage } from "./AgentSessionMessage";
+import type { AgentSessionUsage } from "./AgentSessionUsage";
 import type { SessionId } from "./SessionId";
 import type { Timestamp } from "./Timestamp";
 import type { ToolCall } from "./ToolCall";
@@ -29,4 +30,8 @@ messages: Array<AgentSessionMessage>,
 /**
  * 工具调用历史（按完成顺序）。
  */
-tools: Array<ToolCall>, };
+tools: Array<ToolCall>, 
+/**
+ * 本会话累计 token 与回合数（旧会话为 0）。
+ */
+usage: AgentSessionUsage, };

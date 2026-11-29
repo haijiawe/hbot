@@ -1,6 +1,8 @@
 use super::*;
 
-use crate::models::{MetricsAggregate, NewMetric};
+use crate::models::{
+    InspectionAlertState, InspectionRecovery, MetricsAggregate, NewInspectionRecovery, NewMetric,
+};
 
 /// 单次请求的回复通道（容量 1：一对一应答）。
 pub(super) type Reply<T> = SyncSender<Result<T>>;
@@ -155,6 +157,17 @@ pub(super) enum StoreOp {
         bot_id: BotId,
         state: InspectionAlertState,
         reply: Reply<()>,
+    },
+    /// 追加一条巡检自动恢复的真实尝试。
+    InsertInspectionRecovery {
+        recovery: NewInspectionRecovery,
+        reply: Reply<()>,
+    },
+    /// 读最近的巡检恢复记录。
+    ListInspectionRecoveries {
+        project_id: ProjectId,
+        limit: u32,
+        reply: Reply<Vec<InspectionRecovery>>,
     },
     /// 插入一条设备会话，返回落库后的行（读回，不回显入参）。
     InsertDeviceSession {

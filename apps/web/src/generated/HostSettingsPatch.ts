@@ -28,6 +28,14 @@ provider: string | null,
  */
 maxSteps: number | null, 
 /**
+ * 每百万输入 token 的单价；`Some(0)` 表示配置为 0，不是清除。
+ */
+promptPricePerMillion: number | null, 
+/**
+ * 每百万输出 token 的单价；`Some(0)` 表示配置为 0，不是清除。
+ */
+completionPricePerMillion: number | null, 
+/**
  * 新沙箱档。
  */
 sandbox: string | null, 

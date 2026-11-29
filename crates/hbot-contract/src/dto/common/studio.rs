@@ -34,10 +34,128 @@ pub struct ReleaseView {
     pub bots_count: u32,
 }
 
-/// 一个工坊项目页的聚合读模型（`studio_project` 的 `data`）。
+/// 工坊项目预算说明的一行（`.hbot/studio.json` 的 `limits`）。
 ///
-/// 只聚合**已经在核心里有真源**的字段：项目根 / 文件数、清单摘要、Bot 摘要与
-/// 运行态。评测、发布等面继续用各自的命令，不把不同刷新频率的数据硬塞进一张快照。
+/// **不是运行时限额**：它只是项目自己的预算说明，后端不改写、不执行；真正的
+/// 权限与预算仍以 `hbot.json` 的 `permissions` 为准。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioLimitItem {
+    /// 预算项名，例如 `日 token` / `并发会话`。
+    pub key: String,
+    /// 预算值（自由文本；后端不解析成数字）。
+    pub value: String,
+}
+
+/// 工坊计划的一步（`.hbot/studio.json` 的 `plan`）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioPlanItem {
+    /// 稳定 id（UI 生成；同一项目内唯一）。
+    pub id: String,
+    /// 步骤标题。
+    pub title: String,
+    /// `todo` / `doing` / `done` / `blocked`。
+    pub status: String,
+    /// 备注。
+    pub note: String,
+}
+
+/// 工坊制品登记（`.hbot/studio.json` 的 `artifacts`）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioArtifactItem {
+    /// 稳定 id。
+    pub id: String,
+    /// 项目内相对路径。
+    pub path: String,
+    /// 制品类型，例如 `release` / `source` / `fixture`。
+    pub kind: String,
+    /// 备注。
+    pub note: String,
+}
+
+/// 工坊检查项（`.hbot/studio.json` 的 `checks`）。
+///
+/// **手工维护**：这些状态不是执行结果，后端没有 runner；UI 必须写清“手工维护”。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioCheckItem {
+    /// 稳定 id。
+    pub id: String,
+    /// 检查项名。
+    pub name: String,
+    /// `unknown` / `pass` / `fail` / `skip`。
+    pub status: String,
+    /// 详情。
+    pub detail: String,
+}
+
+/// 一个 Agent 执行步骤的只读投影（`StudioProjectView.agentSteps`）。
+///
+/// 来源是已落盘的工具调用历史，不是另造一份“计划”：每个步骤就是一次真实工具调用，
+/// `status` 取 `ToolCallStatus` 的 wire 值。它**不写回** `.hbot/studio.json`，因此不会
+/// 覆盖人工维护的 `plan`。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioAgentStepView {
+    /// 工具调用 id（同一会话内稳定）。
+    pub id: String,
+    /// 所属 Agent 会话。
+    pub session_id: String,
+    /// 工具名，例如 `write_file` / `edit_file`。
+    pub title: String,
+    /// `pending` / `awaiting_approval` / `running` / `succeeded` / `failed` / `cancelled`。
+    pub status: String,
+    /// 只读摘要；只放项目内相对路径或状态说明，不放参数正文。
+    pub detail: String,
+    /// 结束时间；未结束时用开始时间。
+    pub at: Timestamp,
+}
+
+/// 自动汇总的制品（`StudioProjectView.derivedArtifacts`）。
+///
+/// 来源只有 `release_list` 的真实版本记录与 Agent 成功写文件的工具历史；
+/// `path` 为空表示不是项目文件（例如本地发布版本），UI 不应把它当可打开路径。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioDerivedArtifactView {
+    /// 稳定 id。
+    pub id: String,
+    /// 项目内相对路径；发布版本等非文件制品为空串。
+    pub path: String,
+    /// `release` / `agent-edit`。
+    pub kind: String,
+    /// 来源标签，例如 `release_list` / `agent`。
+    pub source: String,
+    /// 一行摘要。
+    pub note: String,
+    /// 来源记录时间。
+    pub at: Timestamp,
+}
+
+/// 自动汇总的检查结果（`StudioProjectView.derivedChecks`）。
+///
+/// 健康检查来自当前 `bot_runtime` 读模型；评测来自 `evaluation_run` 成功后的
+/// `.hbot/evaluations.json` 摘要。没有 runner 的检查不会在这里伪造 `pass`。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioDerivedCheckView {
+    /// 稳定 id。
+    pub id: String,
+    /// 检查项名。
+    pub name: String,
+    /// `unknown` / `pass` / `fail`。
+    pub status: String,
+    /// 来源标签，例如 `health` / `evaluation`。
+    pub source: String,
+    /// 一行证据说明。
+    pub detail: String,
+    /// 记录时间。
+    pub at: Timestamp,
+}
+
+/// 一个工坊项目页的聚合读模型（`studio_project` 的 `data`）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioProjectView {
@@ -55,6 +173,42 @@ pub struct StudioProjectView {
     pub bots: Vec<StudioProjectBotView>,
     /// 上次在工坊里停留的工作面（`.hbot/studio.json` 持久化）；没有记录时为 `workbench`。
     pub surface: String,
+    /// 项目简述（`.hbot/studio.json`）；旧文件没有时为空串。
+    #[serde(default)]
+    pub brief: String,
+    /// 验收标准。
+    #[serde(default)]
+    pub success: String,
+    /// 项目版本说明。
+    #[serde(default)]
+    pub version: String,
+    /// 渠道说明（列表，不按逗号拆）。
+    #[serde(default)]
+    pub channels: Vec<String>,
+    /// 项目预算说明。
+    #[serde(default)]
+    pub limits: Vec<StudioLimitItem>,
+    /// 项目策略说明。
+    #[serde(default)]
+    pub policy: String,
+    /// 计划步骤。
+    #[serde(default)]
+    pub plan: Vec<StudioPlanItem>,
+    /// 制品登记。
+    #[serde(default)]
+    pub artifacts: Vec<StudioArtifactItem>,
+    /// 检查项（手工维护）。
+    #[serde(default)]
+    pub checks: Vec<StudioCheckItem>,
+    /// Agent 工具步骤（只读；来自已落盘的工具历史）。
+    #[serde(default)]
+    pub agent_steps: Vec<StudioAgentStepView>,
+    /// 自动汇总的制品（release 版本 + Agent 文件变更）。
+    #[serde(default)]
+    pub derived_artifacts: Vec<StudioDerivedArtifactView>,
+    /// 自动汇总的检查（健康态 + 最近一次评测）。
+    #[serde(default)]
+    pub derived_checks: Vec<StudioDerivedCheckView>,
     /// 工作室状态文件的内容哈希；写 `studio_surface_set` 时作为 `baseHash`。
     pub studio_hash: Option<String>,
     /// 工作室状态文件读取错误；没有文件或成功时为 `null`。

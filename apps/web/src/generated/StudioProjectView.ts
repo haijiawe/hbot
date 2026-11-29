@@ -2,12 +2,16 @@
 
 /**
  * 一个工坊项目页的聚合读模型（`studio_project` 的 `data`）。
- *
- * 只聚合**已经在核心里有真源**的字段：项目根 / 文件数、清单摘要、Bot 摘要与
- * 运行态。评测、发布等面继续用各自的命令，不把不同刷新频率的数据硬塞进一张快照。
  */
 
+import type { StudioAgentStepView } from "./StudioAgentStepView";
+import type { StudioArtifactItem } from "./StudioArtifactItem";
+import type { StudioCheckItem } from "./StudioCheckItem";
+import type { StudioDerivedArtifactView } from "./StudioDerivedArtifactView";
+import type { StudioDerivedCheckView } from "./StudioDerivedCheckView";
+import type { StudioLimitItem } from "./StudioLimitItem";
 import type { StudioManifestView } from "./StudioManifestView";
+import type { StudioPlanItem } from "./StudioPlanItem";
 import type { StudioProjectBotView } from "./StudioProjectBotView";
 
 export type StudioProjectView = { 
@@ -39,6 +43,54 @@ bots: Array<StudioProjectBotView>,
  * 上次在工坊里停留的工作面（`.hbot/studio.json` 持久化）；没有记录时为 `workbench`。
  */
 surface: string, 
+/**
+ * 项目简述（`.hbot/studio.json`）；旧文件没有时为空串。
+ */
+brief: string, 
+/**
+ * 验收标准。
+ */
+success: string, 
+/**
+ * 项目版本说明。
+ */
+version: string, 
+/**
+ * 渠道说明（列表，不按逗号拆）。
+ */
+channels: Array<string>, 
+/**
+ * 项目预算说明。
+ */
+limits: Array<StudioLimitItem>, 
+/**
+ * 项目策略说明。
+ */
+policy: string, 
+/**
+ * 计划步骤。
+ */
+plan: Array<StudioPlanItem>, 
+/**
+ * 制品登记。
+ */
+artifacts: Array<StudioArtifactItem>, 
+/**
+ * 检查项（手工维护）。
+ */
+checks: Array<StudioCheckItem>, 
+/**
+ * Agent 工具步骤（只读；来自已落盘的工具历史）。
+ */
+agentSteps: Array<StudioAgentStepView>, 
+/**
+ * 自动汇总的制品（release 版本 + Agent 文件变更）。
+ */
+derivedArtifacts: Array<StudioDerivedArtifactView>, 
+/**
+ * 自动汇总的检查（健康态 + 最近一次评测）。
+ */
+derivedChecks: Array<StudioDerivedCheckView>, 
 /**
  * 工作室状态文件的内容哈希；写 `studio_surface_set` 时作为 `baseHash`。
  */

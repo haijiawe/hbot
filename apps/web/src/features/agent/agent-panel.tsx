@@ -21,8 +21,8 @@
  *    （`welcomeMessage()`），没有路径能把它清成空数组（详见消息列表里的注释）。
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ToolCall } from '../../generated'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import type { AgentSessionUsage, ToolCall } from '../../generated'
 import { agentSuggestions } from '../../lib/agent-suggestions'
 import { basename } from '../../lib/paths'
 import { formatClock } from '../../lib/format'
@@ -33,6 +33,11 @@ import { useWorkspaceStore } from '../../stores/workspace-store'
 import { acceptEditInEditor, undoEditInEditor } from './accept-edit'
 import { ApprovalCard } from './approval-card'
 import { DiffCard } from './diff-card'
+
+// 入口预算只够面板本体；弹层代码和样式在用户点开时才拉。
+const LazySessionPruneDialog = lazy(async () => ({
+  default: (await import('./session-prune-dialog')).SessionPruneDialog,
+}))
 
 /**
  * 是否继续跟随（"用户还停在底部吗"）。
@@ -48,6 +53,24 @@ export function shouldFollow(
   scrollHeight: number,
 ): boolean {
   return isAtBottom(scrollTop, scrollHeight, clientHeight)
+}
+
+/** 本会话用量的短文案：没有价格时明说“未配置单价”，不拿 0 冒充免费。 */
+export function sessionCostText(
+  usage: AgentSessionUsage,
+  promptPricePerMillion: number | null,
+  completionPricePerMillion: number | null,
+): string {
+  const hasPrompt = promptPricePerMillion != null && promptPricePerMillion > 0
+  const hasCompletion = completionPricePerMillion != null && completionPricePerMillion > 0
+  if (!hasPrompt && !hasCompletion) return '未配置单价'
+  const cost =
+    (usage.promptTokens / 1_000_000) * (hasPrompt ? promptPricePerMillion : 0) +
+    (usage.completionTokens / 1_000_000) * (hasCompletion ? completionPricePerMillion : 0)
+  // 单价可能是用户自定义货币；只给数字，不强行加 ¥/$。
+  const text = cost.toFixed(6)
+  const trimmed = text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text
+  return `估算 ${trimmed}`
 }
 
 /** 工具卡里参数的短摘要：完整 JSON 只在展开时看，列表不被一页参数撑爆。 */
@@ -93,6 +116,7 @@ export function AgentPanel() {
   const sessionId = useAgentStore((state) => state.sessionId)
   const sessions = useAgentStore((state) => state.sessions)
   const messages = useAgentStore((state) => state.messages)
+  const usage = useAgentStore((state) => state.usage)
   const draft = useAgentStore((state) => state.draft)
   const sending = useAgentStore((state) => state.sending)
   const cancelling = useAgentStore((state) => state.cancelling)
@@ -120,6 +144,31 @@ export function AgentPanel() {
   const activePath = useWorkspaceStore((state) => state.activePath)
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const { health, manifest, entryPath } = useBotHealth()
+  const [prices, setPrices] = useState<{
+    prompt: number | null
+    completion: number | null
+  }>({ prompt: null, completion: null })
+  const [pruneOpen, setPruneOpen] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    // 入口块预算只够壳与 Agent 面板；hub-api 是首屏 lazy chunk，单价按需拉。
+    void import('../../lib/hub-api')
+      .then(({ getHostSettings }) => getHostSettings())
+      .then((settings) => {
+        if (!alive || !settings) return
+        setPrices({
+          prompt: settings.promptPricePerMillion,
+          completion: settings.completionPricePerMillion,
+        })
+      })
+      .catch(() => {
+        // 价格只是用量卡的附加信息；设置读不到时继续显示 token，不把面板弄红。
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   useEffect(() => {
     // 面板可能先于项目挂载（启动台还没打开项目时没有项目库，`agent_sessions`
@@ -239,6 +288,18 @@ export function AgentPanel() {
         </p>
       ) : null}
 
+      {usage !== null ? (
+        <p className="agent__usage" title="本会话累计；旧会话没有记录时显示 0">
+          <span className="agent__usage-label">本会话</span>
+          <span>{usage.promptTokens.toLocaleString()} 输入</span>
+          <span>{usage.completionTokens.toLocaleString()} 输出</span>
+          <span>{usage.turns} 回合</span>
+          <span className="agent__usage-cost">
+            {sessionCostText(usage, prices.prompt, prices.completion)}
+          </span>
+        </p>
+      ) : null}
+
       <div className="agent__sessions">
         <label className="agent__session-label">
           <span>历史会话</span>
@@ -295,6 +356,16 @@ export function AgentPanel() {
             {sessionsLoadingMore ? '加载中…' : '更多'}
           </button>
         ) : null}
+        <button
+          type="button"
+          className="button button--ghost agent__session-prune"
+          aria-label="清理历史会话"
+          title="按条数/天数清理已落盘会话；先预演再删除"
+          disabled={sending || cancelling}
+          onClick={() => setPruneOpen(true)}
+        >
+          清理…
+        </button>
       </div>
 
       <div
@@ -453,6 +524,17 @@ export function AgentPanel() {
           </button>
         </div>
       </form>
+      {pruneOpen ? (
+        <Suspense fallback={null}>
+          <LazySessionPruneDialog
+            onClose={() => setPruneOpen(false)}
+            onDone={(result) => {
+              if (sessionId !== null && result.removed.includes(sessionId)) newSession()
+              void loadSessions()
+            }}
+          />
+        </Suspense>
+      ) : null}
     </section>
   )
 }

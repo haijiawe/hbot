@@ -853,6 +853,47 @@
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
 
+.bd-secret-box {
+  margin: 4px 16px 12px;
+  padding: 12px;
+  border: 1px solid var(--bd-line);
+  border-radius: 8px;
+  background: var(--bd-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bd-secret-box__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bd-secret-box__head strong {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
+.bd-secret-box__head small {
+  color: var(--bd-muted);
+  font-size: 11px;
+}
+
+.bd-secret-box__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bd-secret-box__row input {
+  flex: 1 1 260px;
+  min-width: 200px;
+}
+
 .bd-form-stack {
   display: flex;
   flex-direction: column;
@@ -880,10 +921,83 @@
   font-size: 11px;
 }
 
+.bd-form-stack input {
+  padding: 6px 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: 7px;
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font: inherit;
+  font-size: 11px;
+}
+
 .bd-form-success {
   margin: 0 16px 10px;
   color: #2f7a4f;
   font-size: 11px;
+}
+
+/* 工坊元数据列表编辑器：行内输入不靠逗号分隔；每行都有删除入口。 */
+.bd-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0 0;
+  border-top: 1px dashed var(--bd-line);
+}
+
+.bd-meta-list__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+}
+
+.bd-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bd-meta-row input,
+.bd-meta-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: 7px;
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font: inherit;
+  font-size: 11px;
+}
+
+.bd-meta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--bd-line);
+  border-radius: 7px;
+  background: var(--bd-surface);
+}
+
+.bd-meta-card > input,
+.bd-meta-card > textarea {
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: 7px;
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font: inherit;
+  font-size: 11px;
+}
+
+.bd-meta-card > textarea {
+  min-height: 40px;
+  resize: vertical;
 }
 
 .bd-btn--danger {

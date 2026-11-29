@@ -10,6 +10,7 @@
  */
 
 import type {
+  CommandInputs,
   AdapterView,
   BotChatMessage,
   BotChatReply,
@@ -17,11 +18,15 @@ import type {
   BotPersona,
   BotProfileConfig,
   BotProfileView,
+  BotModelTestView,
+  BotSecretStatusView,
   BotProcessView,
   HostProcessView,
   HostSettingsPatch,
   HostSettingsView,
   InspectionAlertAction,
+  InspectionSettingsPatch,
+  InspectionSettingsView,
   InspectionSnapshot,
   MetricsSummary,
   ReleaseView,
@@ -31,6 +36,7 @@ import type {
   KnowledgeSearchResult,
   EvaluationReport,
   AgentRunLedger,
+  AgentToolList,
   DeployResult,
   PluginCatalogEntryView,
   PluginInvokeResult,
@@ -48,8 +54,22 @@ export function getBotProfile(botId: string): Promise<BotProfileView> {
   return dispatch({ type: 'bot.profile', botId })
 }
 
-/** 在 Bot 详情试聊一次；历史由调用方携带，后端不落会话库。 */
-export function chatBot(botId: string, messages: BotChatMessage[]): Promise<BotChatReply> {
+/** 写这个 Bot 的模型 API key；空串清除。返回只含 present/storage 的状态。 */
+export function setBotSecret(botId: string, apiKey: string): Promise<BotSecretStatusView> {
+  return dispatch({ type: 'bot.secret-set', botId, apiKey })
+}
+
+/** 读 key 状态；正文永不进 UI。 */
+export function getBotSecretStatus(botId: string): Promise<BotSecretStatusView> {
+  return dispatch({ type: 'bot.secret-status', botId })
+}
+
+/** 用这个 Bot 当前路由发一次最小探针，确认真能连通。 */
+export function testBotModel(botId: string): Promise<BotModelTestView> {
+  return dispatch({ type: 'bot.model-test', botId })
+}
+
+/** 在 Bot 详情试聊一次；历史由调用方携带，后端不落会话库。 */export function chatBot(botId: string, messages: BotChatMessage[]): Promise<BotChatReply> {
   return dispatch({ type: 'bot.chat', botId, messages })
 }
 
@@ -133,6 +153,19 @@ export function setInspectionAlert(
   return dispatch({ type: 'inspection_alert_set', botId, action, silenceMinutes })
 }
 
+/** 读巡检设置（阈值、通知、自动恢复）；文件不存在时后端返回默认值。 */
+export function getInspectionSettings(): Promise<InspectionSettingsView> {
+  return dispatch({ type: 'inspection_settings_get' })
+}
+
+/** 改巡检设置；`baseHash` 用读到的 hash，冲突时后端拒绝 `-32003`。 */
+export function setInspectionSettings(
+  patch: InspectionSettingsPatch,
+  baseHash: string | null,
+): Promise<InspectionSettingsView> {
+  return dispatch({ type: 'inspection_settings_set', patch, baseHash })
+}
+
 /** 工坊项目页的聚合快照：项目根 / 文件数 / 清单摘要 / Bot 摘要 + 运行态。 */
 export function getStudioProject(): Promise<StudioProjectView> {
   return dispatch({ type: 'studio_project' })
@@ -144,6 +177,13 @@ export function setStudioSurface(
   baseHash: string | null = null,
 ): Promise<StudioSurfaceView> {
   return dispatch({ type: 'studio_surface_set', surface, baseHash })
+}
+
+/** 写工坊项目元数据（patch 语义；`null`/缺省字段不改）。 */
+export function patchStudioProject(
+  patch: CommandInputs['studio_project_set'],
+): Promise<StudioSurfaceView> {
+  return dispatch({ type: 'studio_project_set', ...patch })
 }
 
 /** 平台能力目录：`native` 真有适配器，`catalog` 只登记、运行时不可用。 */
@@ -171,6 +211,11 @@ export function runEvaluation(
 /** Agent 运行账本：从 `source = 'agent'` 的日志按会话短前缀聚合。 */
 export function getAgentRunLedger(limit = 20): Promise<AgentRunLedger> {
   return dispatch({ type: 'agent_run_ledger', limit })
+}
+
+/** 本轮 Agent 会装配的工具表（内置 + 已启用插件）；只读，不执行。 */
+export function listAgentTools(): Promise<AgentToolList> {
+  return dispatch({ type: 'agent_tool_list' })
 }
 
 /** 本地发布版本列表（从新到旧）；不是远端发布。 */

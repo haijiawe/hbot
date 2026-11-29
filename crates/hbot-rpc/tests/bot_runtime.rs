@@ -25,7 +25,7 @@ use hbot_rpc::Dispatcher;
 use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{
     AdapterView, BotPersona, BotProfileView, BotRuntimeView, Command, Event, HostProcessView,
-    Response,
+    InspectionAutoRecoveryView, InspectionSettingsPatch, Response,
 };
 use hbot_rpc::test_support::runtime::AdapterFactory;
 use hbot_rpc::test_support::runtime::config::BotConfig;
@@ -608,6 +608,82 @@ async fn start_twice_is_conflict() {
         })
         .await;
     assert_eq!(error_code(&unknown), Some(-32001));
+
+    harness.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auto_recovery_tick_really_restarts_a_stopped_bot_once() {
+    let harness = Harness::new(
+        "inspection-recovery",
+        HANDLER_REPLY,
+        Some(&Harness::config_json()),
+        false,
+    )
+    .await;
+    let mut events = harness.state.events().subscribe();
+
+    assert_ok(&harness.start().await);
+    wait_for_status(&mut events, BotStatus::Running).await;
+    assert_ok(&harness.stop().await);
+    wait_for_status(&mut events, BotStatus::Stopped).await;
+
+    let settings = harness
+        .dispatcher
+        .dispatch(Command::InspectionSettingsSet {
+            patch: InspectionSettingsPatch {
+                error_threshold: None,
+                warning_threshold: None,
+                max_last_activity_age_sec: None,
+                notify: Some(true),
+                auto_recovery: Some(InspectionAutoRecoveryView {
+                    enabled: true,
+                    max_attempts: 2,
+                    cooldown_sec: 5,
+                    require_no_active_turn: true,
+                }),
+                per_bot_disabled: None,
+            },
+            base_hash: None,
+        })
+        .await;
+    assert_ok(&settings);
+
+    let before = harness.factory.created();
+    harness.state.run_inspection_tick_once().await;
+    assert_eq!(
+        harness.factory.created(),
+        before + 1,
+        "开启自动恢复后，tick 必须真的重新创建适配器并拉起 Bot"
+    );
+
+    let root = harness
+        .state
+        .project_root()
+        .expect("打开项目后一定有根")
+        .to_string_lossy()
+        .into_owned();
+    let project = harness
+        .store()
+        .get_project_by_path(&root)
+        .expect("查项目")
+        .expect("bot_start 必须登记项目行");
+    let rows = harness
+        .store()
+        .list_inspection_recoveries(&project.id, 10)
+        .expect("读恢复记录");
+    assert_eq!(rows.len(), 1, "一次真实尝试只留一条记录");
+    assert_eq!(rows[0].bot_id, harness.bot);
+    assert_eq!(rows[0].outcome, "started");
+    assert!(rows[0].notified, "notify=true 时必须标记站内通知已投递");
+
+    let before_second = harness.factory.created();
+    harness.state.run_inspection_tick_once().await;
+    assert_eq!(
+        harness.factory.created(),
+        before_second,
+        "冷却未到不得重复拉起（也不能靠假记录冒充第二次尝试）"
+    );
 
     harness.shutdown().await;
 }

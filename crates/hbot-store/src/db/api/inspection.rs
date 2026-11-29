@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::models::{InspectionRecovery, NewInspectionRecovery};
 
 impl Store {
     /// 读整个项目的巡检告警状态；只存“确认/静默”时间点，不存日志内容。
@@ -24,6 +25,26 @@ impl Store {
             project_id,
             bot_id,
             state,
+            reply,
+        })
+    }
+
+    /// 追加一条自动恢复尝试；写入失败由调用方处理，不冒充成功。
+    pub fn insert_inspection_recovery(&self, recovery: &NewInspectionRecovery) -> Result<()> {
+        let recovery = recovery.clone();
+        self.submit(|reply| StoreOp::InsertInspectionRecovery { recovery, reply })
+    }
+
+    /// 读最近的自动恢复记录（新的在前）。
+    pub fn list_inspection_recoveries(
+        &self,
+        project_id: &ProjectId,
+        limit: u32,
+    ) -> Result<Vec<InspectionRecovery>> {
+        let project_id = *project_id;
+        self.submit(|reply| StoreOp::ListInspectionRecoveries {
+            project_id,
+            limit,
             reply,
         })
     }

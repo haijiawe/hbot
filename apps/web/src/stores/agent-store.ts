@@ -15,6 +15,7 @@ import { create } from 'zustand'
 import type {
   AgentSessionCursor,
   AgentSessionSummary,
+  AgentSessionUsage,
   EditFile,
   RiskLevel,
   ToolCall,
@@ -68,6 +69,8 @@ export interface AgentState {
   sessionsHasMore: boolean
   /** 正在追加下一页历史。 */
   sessionsLoadingMore: boolean
+  /** 本会话累计 token 与回合数；`null` = 还没有已落盘的会话或旧会话没记录。 */
+  usage: AgentSessionUsage | null
   messages: AgentMessage[]
   draft: string
   /** 消息命令在途（`agent_send` 已接受，回合还没收口）。 */
@@ -177,6 +180,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
   sessions: [],
   sessionsHasMore: false,
   sessionsLoadingMore: false,
+  usage: null,
   messages: [welcomeMessage()],
   draft: '',
   sending: false,
@@ -203,6 +207,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
     }
     set({
       sessionId: null,
+      usage: null,
       messages: [welcomeMessage()],
       draft: '',
       step: 0,
@@ -260,10 +265,17 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
     try {
       const sessions = await dispatch({ type: 'agent_sessions' })
       if (Array.isArray(sessions)) {
-        set({
-          sessions,
-          // 只有第一页满了才显示“加载更多”；后端单页上限与这里一致。
-          sessionsHasMore: sessions.length >= SESSION_PAGE_SIZE,
+        set((current) => {
+          const currentSummary = sessions.find(
+            (item) => item.sessionId === current.sessionId,
+          )
+          return {
+            sessions,
+            // 只有第一页满了才显示“加载更多”；后端单页上限与这里一致。
+            sessionsHasMore: sessions.length >= SESSION_PAGE_SIZE,
+            // 回合收口后只刷新列表也能让用量卡跟上，不必等下一次切换会话。
+            ...(currentSummary ? { usage: currentSummary.usage } : {}),
+          }
         })
       }
     } catch (error) {
@@ -330,6 +342,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
       }))
       set({
         sessionId,
+        usage: view.usage,
         messages: [welcomeMessage(), ...restored],
         tools: view.tools,
         sending: false,
@@ -360,6 +373,7 @@ export const useAgentStore = create<AgentState>()((set, get) => ({
         ...(current.sessionId === sessionId
           ? {
               sessionId: null,
+              usage: null,
               messages: [welcomeMessage()],
               tools: [],
               step: 0,

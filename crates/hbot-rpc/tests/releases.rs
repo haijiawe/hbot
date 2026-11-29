@@ -133,6 +133,129 @@ async fn studio_project_returns_real_manifest_file_count_and_bots() {
 }
 
 #[tokio::test]
+async fn studio_project_set_merges_metadata_and_rejects_stale_base_hash() {
+    let harness = Harness::new("studio-set", true).await;
+    std::fs::create_dir_all(harness.project.join(".hbot")).expect("mkdir");
+    std::fs::write(
+        harness.project.join(".hbot/studio.json"),
+        r#"{"surface":"workbench","unknown":{"keep":true}}"#,
+    )
+    .expect("write studio.json");
+
+    let before = assert_ok(&harness.dispatcher.dispatch(Command::StudioProject).await).clone();
+    let before: StudioProjectView = serde_json::from_value(before).expect("StudioProjectView");
+
+    let response = harness
+        .dispatcher
+        .dispatch(Command::StudioProjectSet {
+            brief: Some("  项目简述  ".to_owned()),
+            success: Some("验收".to_owned()),
+            version: Some("v1".to_owned()),
+            channels: Some(vec!["客服群".to_owned(), "官网".to_owned()]),
+            limits: Some(vec![hbot_rpc::dto::StudioLimitItem {
+                key: "日 token".to_owned(),
+                value: "200k".to_owned(),
+            }]),
+            policy: Some("先人工确认".to_owned()),
+            plan: Some(vec![hbot_rpc::dto::StudioPlanItem {
+                id: "p1".to_owned(),
+                title: "第一步".to_owned(),
+                status: "doing".to_owned(),
+                note: String::new(),
+            }]),
+            artifacts: Some(vec![hbot_rpc::dto::StudioArtifactItem {
+                id: "a1".to_owned(),
+                path: "src/main.ts".to_owned(),
+                kind: "source".to_owned(),
+                note: String::new(),
+            }]),
+            checks: Some(vec![hbot_rpc::dto::StudioCheckItem {
+                id: "c1".to_owned(),
+                name: "启动".to_owned(),
+                status: "unknown".to_owned(),
+                detail: String::new(),
+            }]),
+            base_hash: before.studio_hash.clone(),
+        })
+        .await;
+
+    let data = assert_ok(&response);
+    assert_eq!(data["surface"], "workbench");
+    assert!(
+        data["studioHash"]
+            .as_str()
+            .is_some_and(|hash| !hash.is_empty())
+    );
+
+    let written: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(harness.project.join(".hbot/studio.json")).expect("read"),
+    )
+    .expect("json");
+    assert_eq!(written["brief"], "项目简述");
+    assert_eq!(written["channels"], json!(["客服群", "官网"]));
+    assert_eq!(written["plan"][0]["status"], "doing");
+    assert_eq!(written["unknown"]["keep"], true, "未知字段必须保留");
+
+    let after = assert_ok(&harness.dispatcher.dispatch(Command::StudioProject).await).clone();
+    let after: StudioProjectView = serde_json::from_value(after).expect("StudioProjectView");
+    assert_eq!(after.brief, "项目简述");
+    assert_eq!(after.success, "验收");
+    assert_eq!(after.plan.len(), 1);
+    assert_eq!(after.artifacts[0].path, "src/main.ts");
+
+    let stale = harness
+        .dispatcher
+        .dispatch(Command::StudioProjectSet {
+            brief: Some("不应写入".to_owned()),
+            success: None,
+            version: None,
+            channels: None,
+            limits: None,
+            policy: None,
+            plan: None,
+            artifacts: None,
+            checks: None,
+            base_hash: Some("stale-hash".to_owned()),
+        })
+        .await;
+    assert_eq!(error_code(&stale), -32003);
+}
+
+#[tokio::test]
+async fn studio_surface_set_writes_internal_state_and_preserves_unknown_fields() {
+    let harness = Harness::new("studio-surface", false).await;
+    std::fs::create_dir_all(harness.project.join(".hbot")).expect("mkdir");
+    std::fs::write(
+        harness.project.join(".hbot/studio.json"),
+        r#"{"surface":"workbench","brief":"保留","unknown":{"keep":true}}"#,
+    )
+    .expect("write studio.json");
+
+    let before = assert_ok(&harness.dispatcher.dispatch(Command::StudioProject).await).clone();
+    let before: StudioProjectView = serde_json::from_value(before).expect("StudioProjectView");
+    let response = harness
+        .dispatcher
+        .dispatch(Command::StudioSurfaceSet {
+            surface: "release".to_owned(),
+            base_hash: before.studio_hash.clone(),
+        })
+        .await;
+    assert_eq!(assert_ok(&response)["surface"], "release");
+
+    let written: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(harness.project.join(".hbot/studio.json")).expect("read"),
+    )
+    .expect("json");
+    assert_eq!(written["surface"], "release");
+    assert_eq!(written["brief"], "保留");
+    assert_eq!(written["unknown"]["keep"], true);
+
+    let after = assert_ok(&harness.dispatcher.dispatch(Command::StudioProject).await).clone();
+    let after: StudioProjectView = serde_json::from_value(after).expect("StudioProjectView");
+    assert_eq!(after.surface, "release");
+}
+
+#[tokio::test]
 async fn studio_project_without_project_is_rejected() {
     let dir = TempDir::new("studio-empty");
     let state = AppState::open(

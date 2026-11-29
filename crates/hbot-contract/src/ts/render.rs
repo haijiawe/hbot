@@ -15,20 +15,24 @@ use ts_rs::{Config, TS};
 use super::{GeneratedFile, HEADER, INDEX_FILE, TsGenError};
 use crate::dto::{
     AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
-    AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionView,
-    AgentTurnState, ApiError, ApiKeyStorage, AppInfo, BotChatMessage, BotChatReply,
-    BotConnectionInput, BotKnowledgeRef, BotModelConfig, BotPersona, BotProcessView,
-    BotProfileConfig, BotProfileView, BotRuntimeView, BotSummary, BotToolPolicy, Command,
-    ConversationSummary, DebugBreakpoint, DebugScope, DeployResult, DeviceSettings, DeviceStatus,
-    Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
-    EvaluationReport, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport,
-    HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
-    InspectionAlertPhase, InspectionBotView, InspectionSnapshot, JobView, KnowledgeHit,
-    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, MetricsSummary, PlatformCatalogEntry,
-    PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult,
-    ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel,
-    RunLog, SavedFixture, SearchMatch, StackFrame, StepKind, StudioManifestView,
-    StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView, WaitView,
+    AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionUsage,
+    AgentSessionView, AgentToolList, AgentToolView, AgentTurnState, ApiError, ApiKeyStorage,
+    AppInfo, BotChatMessage, BotChatReply, BotConnectionInput, BotKnowledgeRef, BotModelConfig,
+    BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView, BotRuntimeView,
+    BotSecretStatusView, BotSummary, BotToolPolicy, Command, ConversationSummary, DebugBreakpoint,
+    DebugScope, DeployResult, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity,
+    DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult, EvaluationReport, Event,
+    FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
+    HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
+    InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView, InspectionSettingsPatch,
+    InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult,
+    KnowledgeSourceView, LogLevel, MetricsSummary, PlatformCatalogEntry, PluginCatalogEntryView,
+    PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult, ProjectSummary, ReleaseView,
+    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
+    SearchMatch, StackFrame, StepKind, StudioAgentStepView, StudioArtifactItem, StudioCheckItem,
+    StudioDerivedArtifactView, StudioDerivedCheckView, StudioLimitItem, StudioManifestView,
+    StudioPlanItem, StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView,
+    WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -60,7 +64,10 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         AgentTurnState,
         // Agent 会话历史：列表 / 回放（`agent_sessions` / `agent_session_load`）。
         AgentSessionSummary,
+        AgentSessionUsage,
         AgentSessionView,
+        AgentToolList,
+        AgentToolView,
         AgentSessionMessage,
         AgentSessionMessageRole,
         // 游标分页与保留清理：新增命令的入参/结果。
@@ -108,10 +115,22 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         InspectionBotView,
         InspectionAlertPhase,
         InspectionAlertAction,
+        InspectionSettingsView,
+        InspectionSettingsPatch,
+        InspectionAutoRecoveryView,
+        InspectionRecoveryView,
         // 工坊项目聚合读模型（`studio_project`）。
         StudioProjectView,
         StudioManifestView,
         StudioProjectBotView,
+        StudioLimitItem,
+        StudioPlanItem,
+        StudioArtifactItem,
+        StudioCheckItem,
+        // 工作窗口自动汇总：Agent 工具步骤 / 制品 / 检查（只读，不写回 studio.json）。
+        StudioAgentStepView,
+        StudioDerivedArtifactView,
+        StudioDerivedCheckView,
         // `studio_surface_set` 的返回。
         StudioSurfaceView,
         // 平台能力目录：native 与 catalog 必须一眼分开。
@@ -130,6 +149,10 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         // Bot 详情试聊（UI 持有历史，后端不落会话库）。
         BotChatMessage,
         BotChatReply,
+        // 每 Bot 密钥只写入口与状态（只回 present/storage，不回显 key）。
+        BotSecretStatusView,
+        // 每 Bot 模型连通性探针结果。
+        BotModelTestView,
         PluginToolView,
         PluginView,
         PluginCatalogEntryView,

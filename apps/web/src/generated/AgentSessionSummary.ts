@@ -4,6 +4,7 @@
  * 会话列表里的一行（`agent_sessions`）。
  */
 
+import type { AgentSessionUsage } from "./AgentSessionUsage";
 import type { SessionId } from "./SessionId";
 import type { Timestamp } from "./Timestamp";
 
@@ -27,4 +28,8 @@ messageCount: number,
 /**
  * 本进程里是否正在跑一轮；重启后从持久化加载的会话恒为 `false`。
  */
-busy: boolean, };
+busy: boolean, 
+/**
+ * 本会话累计 token 与回合数（旧会话为 0）。
+ */
+usage: AgentSessionUsage, };

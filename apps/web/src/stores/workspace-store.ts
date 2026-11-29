@@ -200,6 +200,8 @@ export interface WorkspaceState {
   /** 核心推来 `diagnostics` 事件时并入当前列表。 */
   ingestEvent: (event: CoreEvent) => void
   closeTab: (path: string) => void
+  /** 文件重命名/移动成功后同步标签、缓冲区和光标（不重新读盘）。 */
+  renameTab: (from: string, to: string) => void
   activateTab: (path: string) => void
   updateContent: (path: string, content: string) => void
   /** 编辑器光标移动后调用（节流由调用方负责，这里只存）。 */
@@ -550,7 +552,45 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
         const neighbour = tabs[index] ?? tabs[index - 1] ?? null
         activePath = neighbour ? neighbour.path : null
       }
-      return { ...state, tabs, contents, saved, cursors, activePath }
+      const docPath = state.docPath === path ? (activePath ?? '') : state.docPath
+      return { ...state, tabs, contents, saved, cursors, activePath, docPath }
+    })
+  },
+
+  renameTab(from, to) {
+    if (from === to) return
+    set((state) => {
+      const tab = state.tabs.find((item) => item.path === from)
+      if (tab === undefined) return state
+      // 目标已经被别的标签占着：调用方应先关掉/拒绝，不在这里静默覆盖用户的缓冲区。
+      if (state.tabs.some((item) => item.path === to && item.path !== from)) return state
+
+      const contents = { ...state.contents }
+      const saved = { ...state.saved }
+      const cursors = { ...state.cursors }
+      const content = contents[from]
+      const savedContent = saved[from]
+      const cursor = cursors[from]
+      if (content !== undefined) {
+        contents[to] = content
+        delete contents[from]
+      }
+      if (savedContent !== undefined) {
+        saved[to] = savedContent
+        delete saved[from]
+      }
+      if (cursor !== undefined) {
+        cursors[to] = cursor
+        delete cursors[from]
+      }
+      return {
+        tabs: state.tabs.map((item) => (item.path === from ? { ...item, path: to } : item)),
+        contents,
+        saved,
+        cursors,
+        activePath: state.activePath === from ? to : state.activePath,
+        docPath: state.docPath === from ? to : state.docPath,
+      }
     })
   },
 

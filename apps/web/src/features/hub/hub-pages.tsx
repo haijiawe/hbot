@@ -12,6 +12,7 @@ import '../../styles/hub-pages.css'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { getHostProcess, getBotProcessModel, listAdapters, createBot, setBotProcessMode } from '../../lib/hub-api'
+import { downloadText } from '../../lib/download'
 import {
   listProjectRuntimes,
   stopProjectRuntime,
@@ -20,6 +21,7 @@ import {
   type BotProcessView,
   type BotSummary,
   type HostProcessView,
+  type LogLine,
   type ProjectRuntimeView,
 } from '../../lib/ipc'
 import { openProject } from '../../lib/project-actions'
@@ -943,12 +945,34 @@ export function HubBots({ onNavigate }: HubPageProps) {
   )
 }
 
+/** 当前日志视图的纯文本导出：时间、级别、来源、原文；不带任何隐藏字段。 */
+function logsAsText(lines: LogLine[], scope: string): string {
+  const header = `# hbot 运行日志\n# 视图：${scope}\n# 行数：${lines.length}（只含当前视图缓冲，不是数据库全量）\n\n`
+  return (
+    header +
+    lines
+      .map(
+        (line) =>
+          `${new Date(line.at).toISOString()} ${line.level.toUpperCase()} [${line.source}] ${line.message}`,
+      )
+      .join('\n')
+  )
+}
+
 export function HubLogs() {
   const bots = useRunStore((state) => state.bots)
   const botId = useRunStore((state) => state.botId)
+  const logs = useRunStore((state) => state.logs)
   const loadLogs = useRunStore((state) => state.loadLogs)
   const clearLogs = useRunStore((state) => state.clearLogs)
+  const selectBot = useRunStore((state) => state.selectBot)
   const selected = bots.find((bot) => bot.botId === botId)
+
+  function downloadCurrent(): void {
+    const scope = selected ? `${selected.name}（${selected.botId}）` : '全部 Bot'
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+    downloadText(`hbot-logs-${stamp}.log`, logsAsText(logs, scope))
+  }
 
   return (
     <div className="bd-page bd-page--logs">
@@ -960,12 +984,36 @@ export function HubLogs() {
           </span>
           <h1 className="bd-title">运行日志</h1>
           <p className="bd-sub">
-            {selected ? `${selected.name} · ${selected.botId}` : '当前没有选中 Bot'}
+            {selected ? `${selected.name} · ${selected.botId}` : '全部 Bot · 合并视图（含 Agent 行）'}
           </p>
         </div>
         <div className="bd-page__actions">
+          <label className="bd-select">
+            <span>日志范围</span>
+            <select
+              aria-label="日志范围"
+              value={botId}
+              onChange={(event) => selectBot(event.target.value)}
+            >
+              <option value="">全部 Bot</option>
+              {bots.map((bot) => (
+                <option key={bot.botId} value={bot.botId}>
+                  {bot.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <button type="button" className="bd-btn" onClick={() => void loadLogs()}>
             刷新
+          </button>
+          <button
+            type="button"
+            className="bd-btn"
+            onClick={downloadCurrent}
+            disabled={logs.length === 0}
+            title="导出当前视图里的日志；不是数据库全量"
+          >
+            下载当前日志
           </button>
           <button type="button" className="bd-btn" onClick={clearLogs}>
             清空视图

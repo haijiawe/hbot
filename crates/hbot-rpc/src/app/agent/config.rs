@@ -30,6 +30,7 @@ mod sandbox;
 
 pub use provider::{
     ENV_API_KEY, ENV_BASE_URL, ENV_MAX_STEPS, ENV_MODEL, ENV_PROVIDER, ProviderConfig,
+    normalize_base_url,
 };
 pub use retention::SessionRetentionConfig;
 pub use sandbox::{ENV_ALLOW_SHELL, ENV_ALLOWED_PROGRAMS, ENV_SANDBOX, SandboxConfig};

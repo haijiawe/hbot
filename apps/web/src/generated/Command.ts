@@ -21,9 +21,14 @@ import type { DeviceSettings } from "./DeviceSettings";
 import type { EditId } from "./EditId";
 import type { HostSettingsPatch } from "./HostSettingsPatch";
 import type { InspectionAlertAction } from "./InspectionAlertAction";
+import type { InspectionSettingsPatch } from "./InspectionSettingsPatch";
 import type { SearchId } from "./SearchId";
 import type { SessionId } from "./SessionId";
 import type { StepKind } from "./StepKind";
+import type { StudioArtifactItem } from "./StudioArtifactItem";
+import type { StudioCheckItem } from "./StudioCheckItem";
+import type { StudioLimitItem } from "./StudioLimitItem";
+import type { StudioPlanItem } from "./StudioPlanItem";
 
 export type Command = { "type": "app_info" } | { "type": "project_open", 
 /**
@@ -267,7 +272,23 @@ profile: BotProfileConfig,
 /**
  * 期望的 `bots.json` 内容哈希；`None` 表示使用已记住的哈希。
  */
-baseHash: string | null, } | { "type": "bot_persona_set", 
+baseHash: string | null, } | { "type": "bot_secret_set", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 新 key；空串清除。正文不写日志、不进错误。
+ */
+apiKey: string, } | { "type": "bot_secret_status", 
+/**
+ * Bot ID。
+ */
+botId: BotId, } | { "type": "bot_model_test", 
+/**
+ * Bot ID。
+ */
+botId: BotId, } | { "type": "bot_persona_set", 
 /**
  * Bot ID。
  */
@@ -304,6 +325,46 @@ surface: string,
 /**
  * 期望的 `.hbot/studio.json` 内容哈希；`None` 表示不检查。
  */
+baseHash: string | null, } | { "type": "studio_project_set", 
+/**
+ * 项目简述；`None` 不改，空串清空。
+ */
+brief: string | null, 
+/**
+ * 验收标准；`None` 不改，空串清空。
+ */
+success: string | null, 
+/**
+ * 项目版本说明；`None` 不改，空串清空。
+ */
+version: string | null, 
+/**
+ * 渠道说明（整份替换，最多 12 项）。
+ */
+channels: Array<string> | null, 
+/**
+ * 项目预算说明（整份替换，最多 24 行）。
+ */
+limits: Array<StudioLimitItem> | null, 
+/**
+ * 项目策略说明；`None` 不改。
+ */
+policy: string | null, 
+/**
+ * 计划步骤（整份替换）。
+ */
+plan: Array<StudioPlanItem> | null, 
+/**
+ * 制品登记（整份替换）。
+ */
+artifacts: Array<StudioArtifactItem> | null, 
+/**
+ * 检查项（整份替换；手工维护，不自动执行）。
+ */
+checks: Array<StudioCheckItem> | null, 
+/**
+ * 期望的 `.hbot/studio.json` 内容哈希；`None` 表示不检查。
+ */
 baseHash: string | null, } | { "type": "platform_catalog" } | { "type": "knowledge_search", 
 /**
  * 要检索的 Bot。
@@ -328,7 +389,7 @@ path: string | null, } | { "type": "agent_run_ledger",
 /**
  * 最多返回多少个会话。
  */
-limit: number, } | { "type": "plugin_list" } | { "type": "plugin_catalog" } | { "type": "plugin_install", 
+limit: number, } | { "type": "agent_tool_list" } | { "type": "plugin_list" } | { "type": "plugin_catalog" } | { "type": "plugin_install", 
 /**
  * 插件 id（目录名，必须与清单 `id` 一致）。
  */
@@ -380,7 +441,15 @@ action: InspectionAlertAction,
 /**
  * 静默分钟数；只有 `silence` 需要。
  */
-silenceMinutes: number | null, } | { "type": "bot_conversations", 
+silenceMinutes: number | null, } | { "type": "inspection_settings_get" } | { "type": "inspection_settings_set", 
+/**
+ * 本次要改的字段。
+ */
+patch: InspectionSettingsPatch, 
+/**
+ * 读到的旧 hash；`null` 表示跳过冲突检测（仅首次写入用）。
+ */
+baseHash: string | null, } | { "type": "bot_conversations", 
 /**
  * Bot ID。
  */

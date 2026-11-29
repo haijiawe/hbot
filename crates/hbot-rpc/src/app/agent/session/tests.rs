@@ -43,6 +43,7 @@ fn insert_session(
         history_at: Vec::new(),
         tools: Vec::new(),
         last_turn_cancelled: false,
+        usage: Default::default(),
     };
     let session = Arc::new(SessionState::from_persisted(
         path,
@@ -59,10 +60,37 @@ fn second_turn_is_rejected_while_the_first_is_running() {
     let (_token, history) = session.begin_turn("你好").expect("第一轮");
     assert_eq!(history.len(), 1);
     assert!(session.is_busy());
-
     let error = session.begin_turn("又一句").expect_err("并发必须被拒");
     assert_eq!(error.code(), -32002);
     assert_eq!(session.history_len(), 1, "被拒的那句不该进历史");
+}
+
+#[test]
+fn usage_accumulates_across_provider_calls_and_counts_turns() {
+    let session = SessionState::new();
+    session.begin_turn("你好").expect("第一轮");
+
+    let usage = Usage {
+        prompt_tokens: 100,
+        completion_tokens: 20,
+        total_tokens: 120,
+    };
+    session.record_usage(usage);
+    let second = Usage {
+        prompt_tokens: 30,
+        completion_tokens: 5,
+        ..Default::default()
+    };
+    // total 缺省时按输入 + 输出补齐，不让会话账少记。
+    session.record_usage(second);
+    session.end_turn(None, false);
+
+    let summary = session.summary();
+    assert_eq!(summary.usage.prompt_tokens, 130);
+    assert_eq!(summary.usage.completion_tokens, 25);
+    assert_eq!(summary.usage.total_tokens, 155);
+    assert_eq!(summary.usage.turns, 1);
+    assert_eq!(session.view().usage.total_tokens, 155);
 }
 
 #[test]
@@ -226,6 +254,7 @@ fn summaries_keep_the_newest_sessions_up_to_the_list_limit() {
                 history_at: Vec::new(),
                 tools: Vec::new(),
                 last_turn_cancelled: false,
+                usage: Default::default(),
             };
             let session = SessionState::from_persisted(
                 PathBuf::from(format!("session-{index}.json")),

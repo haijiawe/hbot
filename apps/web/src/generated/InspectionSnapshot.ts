@@ -9,6 +9,8 @@
  */
 
 import type { InspectionBotView } from "./InspectionBotView";
+import type { InspectionRecoveryView } from "./InspectionRecoveryView";
+import type { InspectionSettingsView } from "./InspectionSettingsView";
 import type { Timestamp } from "./Timestamp";
 
 export type InspectionSnapshot = { 
@@ -35,4 +37,12 @@ degraded: number,
 /**
  * 有连续失败或最近 error 的 Bot 数。
  */
-failing: number, };
+failing: number, 
+/**
+ * 当前生效的巡检设置（含阈值、通知开关与自动恢复配置）。
+ */
+settings: InspectionSettingsView, 
+/**
+ * 最近的自动恢复记录；新的在前，最多 50 条。
+ */
+recoveries: Array<InspectionRecoveryView>, };

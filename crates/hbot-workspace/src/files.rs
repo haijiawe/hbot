@@ -168,6 +168,82 @@ impl Workspace {
         })
     }
 
+    /// 核心内部状态写入：与 [`Workspace::write_file`] 同样原子、同样的乐观并发校验，
+    /// 但允许 `.hbot/`（只用于 `.hbot/studio.json` 这类核心自有文件）。
+    ///
+    /// 普通文件与模型工具仍必须走 [`Workspace::write_file`]；这个入口不对外开放
+    /// `.hbot/` 的读写能力。父目录按需创建，创建后重新解析一次以拒绝 `.hbot` 被
+    /// 符号链接到根外的情况。
+    pub fn write_internal_file(
+        &self,
+        rel: &Path,
+        content: &str,
+        expected_hash: Option<&str>,
+    ) -> Result<FileContent, HbotError> {
+        let _guard = self.lock_writes()?;
+        let path = self.resolve_internal_write_target(rel)?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| HbotError::invalid("path has no parent directory"))?
+            .to_path_buf();
+        if path.is_dir() {
+            return Err(HbotError::invalid(format!(
+                "`{}` is a directory",
+                self.display_path(&path)
+            )));
+        }
+
+        if let Some(expected) = expected_hash {
+            let current = match fs::read(&path) {
+                Ok(bytes) => Some(hash_bytes(&bytes)),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+                Err(err) => return Err(io_error(self.root(), "file", &path, err)),
+            };
+            match current {
+                Some(actual) if actual.eq_ignore_ascii_case(expected) => {}
+                Some(actual) => {
+                    return Err(HbotError::conflict(format!(
+                        "file `{}` changed on disk (expected hash {expected}, found {actual})",
+                        self.display_path(&path)
+                    )));
+                }
+                None => {
+                    return Err(HbotError::conflict(format!(
+                        "file `{}` does not exist, but hash {expected} was supplied",
+                        self.display_path(&path)
+                    )));
+                }
+            }
+        }
+
+        if !parent.is_dir() {
+            fs::create_dir_all(&parent)
+                .map_err(|err| io_error(self.root(), "parent directory", &parent, err))?;
+        }
+        // 目录创建后再解析一次：如果 `.hbot` 是符号链接且指到根外，这里会拒绝。
+        let path = self.resolve_internal_write_target(rel)?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| HbotError::invalid("path has no parent directory"))?
+            .to_path_buf();
+        if let Ok(meta) = fs::symlink_metadata(&path)
+            && meta.file_type().is_symlink()
+        {
+            return Err(HbotError::invalid(format!(
+                "`{}` is a symlink; refusing to write through internal state paths",
+                self.display_path(&path)
+            )));
+        }
+
+        let tmp = parent.join(format!(".hbot-tmp-{}", uuid::Uuid::new_v4()));
+        write_atomic(self.root(), &tmp, &path, content.as_bytes())?;
+        Ok(FileContent {
+            content: content.to_owned(),
+            hash: hash_bytes(content.as_bytes()),
+            size: content.len() as u64,
+        })
+    }
+
     /// 列出目录条目：目录在前，再按名字排序；跳过策略里配置的名字（默认 `.hbot`）、
     /// `.git/`、临时文件与逃逸的符号链接。不可读/非 UTF-8 的条目跳过并记 `tracing`。
     pub fn list_dir(&self, rel: &Path) -> Result<Vec<DirEntryInfo>, HbotError> {
@@ -573,6 +649,38 @@ mod tests {
             .read_file(Path::new("latin1.txt"), MAX_READ_BYTES)
             .expect_err("non-UTF-8 must be rejected");
         assert!(matches!(err, HbotError::Invalid { .. }), "got {err:?}");
+    }
+
+    /// 内部状态写入是唯一允许 `.hbot/` 的入口；普通写入仍必须拒绝。
+    #[test]
+    fn internal_write_allows_dot_hbot_but_regular_write_does_not() {
+        let temp = TestDir::new("internal-dot-hbot");
+        let workspace = temp.workspace();
+        let written = workspace
+            .write_internal_file(Path::new(".hbot/studio.json"), "{}", None)
+            .expect("internal write");
+        assert_eq!(
+            fs::read_to_string(temp.path().join(".hbot/studio.json")).unwrap(),
+            "{}"
+        );
+        assert_eq!(written.hash, hash_bytes(b"{}"));
+
+        let regular = workspace
+            .write_file(Path::new(".hbot/studio.json"), "{}", None)
+            .expect_err("regular write must reject .hbot");
+        assert!(
+            matches!(regular, HbotError::Invalid { .. }),
+            "got {regular:?}"
+        );
+
+        let escape = workspace
+            .write_internal_file(Path::new(".hbot/../escape.txt"), "x", None)
+            .expect_err("internal write must still reject ..");
+        assert!(
+            matches!(escape, HbotError::Invalid { .. }),
+            "got {escape:?}"
+        );
+        assert!(!temp.path().join("escape.txt").exists());
     }
 
     /// 越界写入被拒，且**不留临时文件**（旧版这里还断言「父目录必须已存在」，那是
