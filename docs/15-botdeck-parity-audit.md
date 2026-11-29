@@ -101,7 +101,7 @@ UI 命令 86 条，Rust `sample_commands` 64 条；`hub-pages` 34.48 kB、`bot-d
 | 钉钉 | Stream 模式 `connections/open` 换 endpoint/ticket；WS 收帧后 ACK；`oauth2/accessToken` 缓存；单聊 `batchSend` 用 `senderStaffId`；`reply_to` 用入站缓存的 `sessionWebhook`；`media/upload` 后图片/文件模板发送 | 路由表是进程内内存，重启后首次主动单聊发送会明确失败（不会拿 conversationId 冒充 userId）；没有确认原生引用卡片；附件扩展名按钉钉 media 限制（图片 jpg/gif/png/bmp，文件 doc/docx/xls/xlsx/ppt/pptx/zip/pdf/rar） |
 | Discord | Gateway v10：`/gateway/bot` 或固定地址；`op:10 Hello` → `op:2 Identify` → 心跳；`MESSAGE_CREATE` 归一化；消息 POST 用 `payload_json` + `files[0]` multipart，支持 `message_reference` | 附件只走 REST 发送；Gateway 重连期间没有补发队列 |
 
-运行时接入：`BotConfig` 增 `port/agentId/encryptKey/apiBase`；`bots_doc` 按平台校验必填字段并脱敏回读；`PlatformRouter` 从 3 个扩到 9 个平台；`platform_catalog` 六条全部改 `native` 并写明真实能力。Web 新建 Bot 的平台下拉与连接字段完全由 `platform_catalog.connection_fields` 驱动；Bot 详情可编辑非密钥连接字段与重设密钥（留空不改）。
+运行时接入：`BotConfig` 增 `port/agentId/encryptKey/apiBase`；`bots_doc` 按平台校验必填字段并脱敏回读；`PlatformRouter` 从 3 个扩到 10 个平台；`platform_catalog` 六条全部改 `native` 并写明真实能力。Web 新建 Bot 的平台下拉与连接字段完全由 `platform_catalog.connection_fields` 驱动；Bot 详情可编辑非密钥连接字段与重设密钥（留空不改）。第 10 个平台 `custom` 是项目内自定义 Bot 运行时，见 [19-custom-bot-runtime.md](19-custom-bot-runtime.md)。
 
 集成测试（`crates/hbot-adapters/tests/platforms_http.rs`，14 个 loopback 用例）：webhook 真监听 + HMAC 入站/出站、坏签名 401 不产事件、webhook base64 附件与签名、Telegram 假 long-poll 入站/出站、Telegram multipart 图片、飞书 challenge 与坏签名、飞书加密回调解密与坏密文 400、飞书上传 image_key 后发 image、企业微信 XML 加密回调解密、企业微信上传 media_id 后发 image、钉钉 Stream 换 endpoint/ticket 后真实 WS 握手 + CALLBACK ACK、钉钉单聊 `senderStaffId` 与 `sessionWebhook` 回复 + 图片 `sampleImageMsg`、Discord Gateway Hello/Identify/MESSAGE_CREATE、Discord `payload_json + files[0]` 文件上传。真实凭据 smoke 在 `tests/platforms_real.rs`，需要 env 变量，未用真实凭据跑过。
 

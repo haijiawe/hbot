@@ -20,6 +20,7 @@
 | 改代码前确认落点 | [03-directory.md](03-directory.md) + 各目录的 README.md |
 | 改能力面（6 组能力 / 4 类 bot） | [07-bot-runtime-blueprint.md](07-bot-runtime-blueprint.md) |
 | 加插件式扩展 | [10-plugin-model.md](10-plugin-model.md) |
+| 在项目里加自定义 Bot（游戏 SDK / 私有协议 / 任意有状态服务） | [19-custom-bot-runtime.md](19-custom-bot-runtime.md) |
 | 把 BotDeck 启动台/工坊和 hbot 代码编辑器合成一个壳 | [12-hub-ui-migration.md](12-hub-ui-migration.md) |
 | 做实时动作游戏 / 游戏运行时共享层 | [18-game-runtime-shared-layer.md](18-game-runtime-shared-layer.md) + [plans/2026-11-28-game-runtime-execution.md](plans/2026-11-28-game-runtime-execution.md)（未实现，留给未来） |
 
@@ -48,6 +49,7 @@
 | [16-runtime-plugins-process-and-deploy.md](16-runtime-plugins-process-and-deploy.md) | 运行时插件、进程模式与 `hbot.deploy/v1` 部署边界 |
 | [17-mvp-acceptance-evidence.md](17-mvp-acceptance-evidence.md) | MVP 验收证据与当前通过/未通过项 |
 | [18-game-runtime-shared-layer.md](18-game-runtime-shared-layer.md) | 游戏运行时共享层设计（**未实现**）：帧流、相对鼠标、动作调度、本地 IPC、GameProfile、adapter 边界；行为树不做主循环；只狼 P0 |
+| [19-custom-bot-runtime.md](19-custom-bot-runtime.md) | 自定义 Bot 运行时（`custom` 平台）：项目内 `bot.json` 清单、`pluginNode` 外部进程、stdio JSONL 协议、安全边界与最小脚本 |
 | [plans/2026-11-28-game-runtime-execution.md](plans/2026-11-28-game-runtime-execution.md) | 共享层执行计划（**未开工**）：M0–M8、验收指标、停工条件、只狼/蔚蓝/鬼泣 5/街霸 6 训练模式测试矩阵 |
 | [previews/botdeck-single-shell.html](previews/botdeck-single-shell.html) | 单壳静态预览：`?view=studio` 看工坊，`?view=project` 看工坊项目，`?view=code` 看代码编辑面，`?view=hub` 看启动台；`?studio=templates\|roles` 看只读目录；不接后端 |
 | [HANDOFF.md](HANDOFF.md) | 交接快照：当前 HEAD、闸门数字、剩余清单、卡住的外部条件 |
