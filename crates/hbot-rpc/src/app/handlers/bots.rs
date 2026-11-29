@@ -37,6 +37,7 @@ use serde_json::json;
 
 use crate::app::AppState;
 use crate::app::handlers::{done, failed, ok_data, unimplemented};
+use crate::app::runtime::bots_doc;
 use crate::app::runtime::config::BotConfig;
 use crate::app::runtime::onebot::PLATFORM;
 use crate::app::runtime::{conversation_kind_from_str, conversation_kind_str};
@@ -49,8 +50,8 @@ mod start;
 mod views;
 
 use config::{
-    bot_create, bot_delete, bot_persona_set, bot_process_mode_set, bot_process_model,
-    bot_profile_set, bot_update,
+    bot_autostart_set, bot_create, bot_delete, bot_persona_set, bot_process_mode_set,
+    bot_process_model, bot_profile_set, bot_update,
 };
 use runtime::{bot_conversations, bot_jobs, bot_runtime, bot_tickets, bot_waits, log_level};
 use secret::{model_test, secret_set, secret_status};
@@ -111,6 +112,11 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
             .await
         }
         Command::BotDelete { bot_id, base_hash } => bot_delete(state, bot_id, base_hash).await,
+        Command::BotAutostartSet {
+            bot_id,
+            autostart,
+            base_hash,
+        } => bot_autostart_set(state, bot_id, autostart, base_hash).await,
         Command::BotProfileSet {
             bot_id,
             profile,
@@ -140,6 +146,43 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
         Command::BotWaits { bot_id, limit } => bot_waits(state, bot_id, limit).await,
         Command::BotTickets { bot_id, limit } => bot_tickets(state, bot_id, limit).await,
         other => unimplemented(other.kind()),
+    }
+}
+
+/// 项目打开后启动 `bots.json` 顶层 `autostart` 清单里的 Bot。
+///
+/// 失败只写日志、不阻塞项目打开；已经在跑/正在启动的 Bot 直接跳过。
+pub(crate) async fn autostart_project(state: &Arc<AppState>) {
+    let Some(root) = state.project_root() else {
+        return;
+    };
+    let ids = state
+        .blocking(move || Ok::<_, HbotError>(bots_doc::autostart_bots(&bots_doc::read_doc(&root)?)))
+        .await
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return;
+    }
+    let enabled: Vec<BotId> = {
+        let store = Arc::clone(state.store());
+        let ids_for_store = ids.clone();
+        state
+            .blocking(move || {
+                let bots = store.list_bots().map_err(store_failed)?;
+                Ok::<_, HbotError>(
+                    bots.into_iter()
+                        .filter(|bot| bot.enabled && ids_for_store.contains(&bot.id))
+                        .map(|bot| bot.id)
+                        .collect(),
+                )
+            })
+            .await
+            .unwrap_or_default()
+    };
+    for bot_id in enabled {
+        if let Err(error) = start_bot(state, bot_id).await {
+            tracing::warn!(%error, %bot_id, "自动启动 Bot 失败（不影响项目打开）");
+        }
     }
 }
 

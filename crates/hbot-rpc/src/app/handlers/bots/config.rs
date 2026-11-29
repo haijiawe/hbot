@@ -228,6 +228,23 @@ pub async fn bot_profile_set(
     }
 }
 
+/// `bot_autostart_set`：写 `bots.json` 顶层 `autostart` 清单，返回最新 profile。
+pub async fn bot_autostart_set(
+    state: &AppState,
+    bot_id: BotId,
+    autostart: bool,
+    base_hash: Option<String>,
+) -> Response {
+    let result = write_bots(state, base_hash, move |doc| {
+        bots_doc::set_autostart(doc, bot_id, autostart)
+    })
+    .await;
+    match result {
+        Ok(()) => bot_profile(state, bot_id).await,
+        Err(error) => failed(error),
+    }
+}
+
 /// `bot_persona_set`：校验人设后写回 `hbot.json`，再返回新的资料视图。
 pub async fn bot_persona_set(
     state: &AppState,

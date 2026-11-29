@@ -38,12 +38,12 @@ afterEach(() => {
 })
 
 describe('COMMAND_SPECS', () => {
-  it('覆盖 83 条命令，生成物里的未使用 wire 命令只剩 app_info', () => {
+  it('覆盖 86 条命令，生成物里的 wire 命令全部有 UI 落点', () => {
     expect(ALL_WIRE_COMMANDS_COVERED).toBe(true)
     expect(COMMAND_INPUTS_MATCH_WIRE).toBe(true)
     expect(COMMAND_OUTPUTS_MATCH_WIRE).toBe(true)
-    expect(Object.keys(COMMAND_SPECS)).toHaveLength(83)
-    expect(UNUSED_WIRE_COMMANDS).toEqual(['app_info'])
+    expect(Object.keys(COMMAND_SPECS)).toHaveLength(86)
+    expect(UNUSED_WIRE_COMMANDS).toEqual([])
   })
 
   it('E-04：生成物 Command.ts 的 wire 判别值能被运行时注册表反查', () => {

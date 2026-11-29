@@ -19,6 +19,7 @@
  */
 
 import type {
+  BotConnectionView,
   BotModelTestView,
   BotPersona,
   BotProcessView,
@@ -33,6 +34,8 @@ import type {
   FixtureRunReport,
   HostProcessView,
   HostSettingsView,
+  AppInfo,
+  MetricsTimeline,
   InspectionRecoveryView,
   InspectionSettingsPatch,
   InspectionSettingsView,
@@ -251,6 +254,16 @@ export const mockState = {
   } as BotProfileConfig,
   botApiKeyPresent: false,
   botApiKeyStorage: 'missing' as string,
+  /** mock 的连接元数据：只存可回显部分，token/secret 不落内存。 */
+  botConnection: {
+    account: '10001',
+    port: 3001,
+    groups: ['123456'],
+    appId: null,
+    selfId: 10001,
+  } as BotConnectionView,
+  /** 是否随项目打开自动启动。 */
+  botAutostart: false,
   alertAckedAt: null as number | null,
   alertSilencedUntil: null as number | null,
   alertUpdatedAt: null as number | null,
@@ -986,6 +999,37 @@ export function mockBotProfile(): BotProfileView {
     botsHash: mockState.botsHash,
     apiKeyPresent: mockState.botApiKeyPresent,
     apiKeyStorage: mockState.botApiKeyStorage,
+    connection: { ...mockState.botConnection, groups: [...mockState.botConnection.groups] },
+    autostart: mockState.botAutostart,
+  }
+}
+
+/**
+ * mock 的启动台消息曲线：给最近 6 个真实小时桶，形状与 `metrics_timeline` 一致。
+ * 只造有消息的桶（与真机“没数据不补 0 点”同口径）。
+ */
+export function mockMetricsTimeline(hours: number): MetricsTimeline {
+  const now = Date.now()
+  const bucketMs = 60 * 60 * 1000
+  const since = now - Math.max(1, Math.min(168, hours)) * bucketMs
+  const base = Math.floor(now / bucketMs) * bucketMs
+  const points = [5, 4, 3, 2, 1, 0].map((offset, index) => ({
+    at: base - offset * bucketMs,
+    inbound: [0, 2, 1, 4, 3, 6][index] ?? 0,
+    outbound: [0, 1, 2, 1, 2, 3][index] ?? 0,
+  }))
+  return { generatedAt: now, since, bucketMs, points }
+}
+
+/** mock 的关于信息：版本来自构建号固定值，数据目录明确标为浏览器 mock。 */
+export function mockAppInfo(): AppInfo {
+  return {
+    name: 'hbot',
+    version: '0.1.0',
+    build: 'mock-build',
+    license: 'Apache-2.0',
+    platform: 'web-mock',
+    dataDir: '（浏览器 mock 无 data_dir）',
   }
 }
 

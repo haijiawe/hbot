@@ -12,9 +12,17 @@ export type AppInfo = {
  */
 name: string, 
 /**
- * 版本号（`CARGO_PKG_VERSION` + 构建号）。
+ * 版本号（`CARGO_PKG_VERSION`）。
  */
 version: string, 
+/**
+ * 构建号：编译时 `HBOT_BUILD_ID` 覆盖，否则回落为版本号。
+ */
+build: string, 
+/**
+ * 许可证标识（本项目是 Apache-2.0）。
+ */
+license: string, 
 /**
  * 目标平台（`windows` / `macos` / `linux`）。
  */

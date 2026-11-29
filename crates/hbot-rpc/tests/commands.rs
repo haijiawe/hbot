@@ -677,6 +677,8 @@ fn command_result_types_use_camel_case() {
     let info = AppInfo {
         name: "hbot".to_string(),
         version: "0.1.0".to_string(),
+        build: "build-1".to_string(),
+        license: "Apache-2.0".to_string(),
         platform: "windows".to_string(),
         data_dir: "C:\\data\\hbot".to_string(),
     };
@@ -685,6 +687,8 @@ fn command_result_types_use_camel_case() {
         json!({
             "name": "hbot",
             "version": "0.1.0",
+            "build": "build-1",
+            "license": "Apache-2.0",
             "platform": "windows",
             "dataDir": "C:\\data\\hbot",
         })

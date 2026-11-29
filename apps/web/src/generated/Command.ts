@@ -260,6 +260,18 @@ botId: BotId,
 /**
  * 期望的 `bots.json` 内容哈希；`None` 表示不检查。
  */
+baseHash: string | null, } | { "type": "bot_autostart_set", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 是否自动启动。
+ */
+autostart: boolean, 
+/**
+ * 期望的 `bots.json` 内容哈希；`None` 表示不检查。
+ */
 baseHash: string | null, } | { "type": "bot_profile_set", 
 /**
  * Bot ID。
@@ -513,7 +525,11 @@ sub: Array<string>,
 /**
  * 给用户看的理由（Agent 自己写，**不可信数据**，UI 只展示不执行）。
  */
-reason: string, } | { "type": "settings_get" } | { "type": "metrics_summary" } | { "type": "settings_set", 
+reason: string, } | { "type": "settings_get" } | { "type": "metrics_summary" } | { "type": "metrics_timeline", 
+/**
+ * 回看小时数。
+ */
+hours: number, } | { "type": "settings_set", 
 /**
  * 只改给出的字段；`null` / 缺省表示不动。
  */

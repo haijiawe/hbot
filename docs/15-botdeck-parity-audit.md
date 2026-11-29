@@ -30,8 +30,8 @@
 
 | 页面/面 | BotDeck 有 | hbot 现状 | 优先级 |
 |---|---|---|---|
-| 启动台概览 | 四 KPI + 消息曲线 + 平台分布 | 四 KPI（在线/接入/状态/文件）+ Bot 卡 + 宿主指标；**没有消息曲线/平台分布** | P2（平台分布可由 `bot.platform` 真算；消息曲线无计数来源，不造假） |
-| Bot 实例 | 新建/删除/搜索/账号/端口/分组/自启 | 搜索/新建/删除已接真实命令；账号/端口/分组/自启仍缺 | **P1 剩余**（批次 3B） |
+| 启动台概览 | 四 KPI + 消息曲线 + 平台分布 | 四 KPI + Bot 卡 + 宿主指标 + 24 小时消息曲线（真实 inbound/outbound 分桶）+ 平台分布（按 `bot.platform` 真算） | 已对齐（批次 3A）；曲线只画有消息的桶，不补 0 |
+| Bot 实例 | 新建/删除/搜索/账号/端口/分组/自启 | 搜索/新建/删除已接真实命令；账号/端口/分组 + 随项目自动启动已接 `bots.json` | 已对齐（批次 3B）；端口只做登记，不改变当前适配器连接方式 |
 | Bot 详情 | 5 页签 `run/config/chat/plugins/logs` | `overview/config/chat/plugins/capabilities/board/conversations/logs`；config/chat/plugins 均已接真实后端，多出的 capabilities/board/conversations 是 hbot 自有真实面 | 已对齐（2026-11-27） |
 | Bot 资料 | 每 Bot persona/systemPrompt/模型/知识/工具/权限/接入 | 每 Bot profile 可编辑；每 Bot `baseUrl` + API key（DPAPI/文件，读模型不回显）+ 连通性探针已接 | 已对齐（批次 1C）；未用真实模型网络请求验收 |
 | 角色库 | 选角色 → 生成/套用到 Bot | 已能从启动侧进入 `StudioRoleLibrary`，并可写回指定 Bot 的 profile | 已对齐（M1） |
@@ -72,6 +72,21 @@
 `fmt`、`clippy -D warnings`、`gen --check`（119 文件）、`deps`（0 违规）全绿；
 `npm -C apps/web run check` 全绿，首屏 JS `389664 / 400000 B`、gzip `124289 / 130000 B`、CSS `59939 / 60000 B`。
 新增能力目录与清理弹层均改为 lazy chunk；首屏 CSS 只剩 61 B 余量，后续 UI 必须先拆样式再进。
+
+### 2.3 批次 3 落地与真实边界（2026-11-29）
+
+批次 3（P2）代码已落地并通过全量闸门：
+
+| 批次 | 已落地 | 已知边界 |
+|---|---|---|
+| 3A 启动台 | `metrics_timeline`（1–168 小时按小时分桶，只返回有消息的桶）；`MetricPoint/MetricsTimeline` 契约；启动台 24 小时入站/出站柱状图 + 平台分布（按 `bot.platform` 真算） | 只有 store repository 测试与 Web 图表测试，没有 handler/命令层集成测试；消息曲线不补 0 点 |
+| 3B Bot 接入 | `account/port/groups` 进入 `bots.json` 并脱敏回读；`bot_autostart_set`；项目打开成功后后台执行 `autostart_project` | 端口只做登记，不改变当前适配器连接方式；自动启动只有 `bots_doc` 单测，没有真实启动集成测试；启动失败只 `tracing::warn!` |
+| 3C 关于页 | `app_info` 增加 `build`、`license`；设置页只读展示产品/版本/构建号/许可证/平台/数据目录 | 只读，没有更新检查入口 |
+
+闸门实测（2026-11-29 批次 3）：`cargo test --workspace --tests` 125 targets / 2257 passed / 17 ignored / 0 failed；
+`fmt`、`clippy -D warnings`、`gen --check`（122 文件 + 3 示例）、`deps`（0 违规）全绿；
+`npm -C apps/web run check` 全绿（88 个测试文件 / 1002 tests），首屏 JS `392990 / 400000 B`、gzip `125153 / 130000 B`、CSS `59939 / 60000 B`；
+UI 命令 86 条，Rust `sample_commands` 64 条；`hub-pages` 34.48 kB、`bot-detail` 29.97 kB、`settings-view` 16.45 kB。
 
 ---
 
@@ -124,6 +139,7 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 - 巡检：阈值、实例覆盖、通知、投递记录、自动恢复状态机。
 - **进度（2026-11-27）**：平台 9 条目录（3 `native` / 6 `catalog`，目录可见但建 Bot 仍被配置校验拒绝）、知识检索（只读 profile 登记的项目内文本，关键词打分 + CJK bigram，路径越界/不可读进 `sources.error`）、知识评测（`.hbot/eval/cases.json` 逐条真查、按 `expect` 片段判定）、Agent 运行账本（`source='agent'` 日志按会话短前缀聚合工具成功/失败、轮失败/取消与 token）已落地；巡检自动恢复与 usage/cost 仍按下面的边界未做（成本没有价目表，账本只给 token）。
 - **补充（2026-11-29，批次 2A–2E）**：巡检阈值/实例覆盖/通知/自动恢复（10s tick 真实拉起、恢复记录表 `0013`）、会话 usage 累计与用户自填单价费用估算、能力中心四 tab + `agent_tool_list`、全局日志合并/下载、会话清理预演均已落地。仍缺：独立通知投递表、Web 消费 `InspectionNotice`、真实 provider 验 usage、6 个 catalog 平台适配器（批次 4）。
+- **补充（2026-11-29，批次 3A–3C）**：启动台 24 小时入站/出站消息曲线与平台分布、Bot `account/port/groups` 元数据与随项目自动启动、`app_info` 构建号/许可证与设置页关于块已落地。消息曲线只有 repository 单测，自动启动只有 `bots_doc` 单测；端口不进入适配器运行时。
 
 ### M4（任务 #109）运行时插件、每 Bot 进程、远端部署
 

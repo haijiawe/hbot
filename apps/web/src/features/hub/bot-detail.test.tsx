@@ -6,7 +6,7 @@
  * 这里重复 mock 只会把“页面结构”和“数据链路”混成一条脆断言。
  */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BotRuntimeView, BotSummary } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
@@ -128,5 +128,26 @@ describe('BotDetail', () => {
     screen.getByRole('button', { name: '清除' }).click()
     expect(await screen.findByText(/已清除这个 Bot 的 API key/)).toBeTruthy()
     expect(screen.getByText('跟随项目配置')).toBeTruthy()
+  })
+
+  it('配置页签回填账号 / 端口 / 分组，并能切换自动启动', async () => {
+    render(<BotDetail bot={{ ...bot, botId: 'demo-bot' }} onBack={() => undefined} />)
+
+    screen.getByRole('tab', { name: '配置' }).click()
+    expect(await screen.findByText('接入元数据')).toBeTruthy()
+    expect(screen.getByDisplayValue('10001')).toBeTruthy()
+    expect(screen.getByDisplayValue('3001')).toBeTruthy()
+    expect(screen.getByText('手动启动')).toBeTruthy()
+
+    fireEvent.change(screen.getByDisplayValue('10001'), { target: { value: '20002' } })
+    fireEvent.change(screen.getByDisplayValue('3001'), { target: { value: '3002' } })
+    screen.getByRole('button', { name: '保存配置' }).click()
+    expect(await screen.findByText('已写入 bots.json')).toBeTruthy()
+    expect(screen.getByDisplayValue('20002')).toBeTruthy()
+    expect(screen.getByDisplayValue('3002')).toBeTruthy()
+
+    screen.getByRole('button', { name: '随项目自动启动' }).click()
+    await waitFor(() => expect(screen.getByRole('button', { name: '关闭自动启动' })).toBeTruthy())
+    expect(screen.getByText('随项目自动启动')).toBeTruthy()
   })
 })

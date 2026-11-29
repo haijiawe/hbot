@@ -1,7 +1,8 @@
 use super::*;
 
 use crate::models::{
-    InspectionAlertState, InspectionRecovery, MetricsAggregate, NewInspectionRecovery, NewMetric,
+    InspectionAlertState, InspectionRecovery, MessageBucket, MetricsAggregate,
+    NewInspectionRecovery, NewMetric,
 };
 
 /// 单次请求的回复通道（容量 1：一对一应答）。
@@ -79,6 +80,12 @@ pub(super) enum StoreOp {
     MetricsSummary {
         since: i64,
         reply: Reply<MetricsAggregate>,
+    },
+    MessageTimeline {
+        since: i64,
+        until: i64,
+        bucket_ms: u64,
+        reply: Reply<Vec<MessageBucket>>,
     },
     UpdateBotStatus {
         id: BotId,

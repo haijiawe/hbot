@@ -157,6 +157,31 @@ pub struct BotConnectionInput {
     /// 平台侧自身 id（QQ 号）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub self_id: Option<i64>,
+    /// 平台账号（展示/分组用；不替代 `self_id`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// 本地监听/接入端口（1..=65535）；只保存，不改变适配器当前连接方式。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// 分组/群号清单（展示与筛选用）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<String>>,
+}
+
+/// 连接参数的只读投影：只出现在 UI 需要编辑的账号/端口/分组，绝不带 token / secret。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotConnectionView {
+    /// 平台账号。
+    pub account: Option<String>,
+    /// 端口。
+    pub port: Option<u16>,
+    /// 分组/群号清单。
+    pub groups: Vec<String>,
+    /// QQ 官方 AppID（不是密钥）。
+    pub app_id: Option<String>,
+    /// 平台侧自身 id（QQ 号）。
+    pub self_id: Option<i64>,
 }
 
 /// 一个人设读模型（`hbot.json` 的 `persona`，由 `bot_profile` 返回、`bot_persona_set` 写入）。
@@ -236,6 +261,12 @@ pub struct BotProfileView {
     /// `file` 表示当前平台没有系统级加密，key 以明文落在数据目录；UI 必须如实提示。
     #[serde(default)]
     pub api_key_storage: String,
+    /// 连接参数的脱敏投影（账号 / 端口 / 分组 / AppID / selfId）；不含 token / secret。
+    #[serde(default)]
+    pub connection: Option<BotConnectionView>,
+    /// 打开项目时是否自动启动这个 Bot（`bots.json` 顶层 `autostart` 清单）。
+    #[serde(default)]
+    pub autostart: bool,
 }
 
 /// Bot 详情「对话」页签的一条消息（只由 UI 持有，不落库）。

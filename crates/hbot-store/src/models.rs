@@ -257,6 +257,17 @@ pub struct MetricsAggregate {
     pub ai_calls: u64,
 }
 
+/// 消息曲线的一个时间桶（真实 `inbound` / `outbound` 计数）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MessageBucket {
+    /// 桶起点（Unix 毫秒）。
+    pub at: i64,
+    /// 入站消息数。
+    pub inbound: u64,
+    /// 出站消息数。
+    pub outbound: u64,
+}
+
 /// 巡检告警状态（`inspection_alert_states` 行）。
 ///
 /// 只保存“人已经看过/暂时别吵”的时间点；告警本身仍由最近日志与运行快照现算。

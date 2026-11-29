@@ -2170,3 +2170,69 @@ html[data-theme='dark'] .bd-surface-tabs button[data-active='true'] {
   background: var(--bd-surface);
 }
 
+
+/* 启动台真实图表：平台分布 + 24 小时消息曲线。 */
+.bd-charts {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.4fr);
+  gap: 14px;
+}
+
+@media (max-width: 980px) {
+  .bd-charts { grid-template-columns: 1fr; }
+}
+
+.bd-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--bd-line);
+  border-radius: 10px;
+  background: var(--bd-surface);
+}
+
+.bd-chart__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bd-chart__head h2 { margin: 0; font-size: 14px; }
+.bd-chart__head p { margin: 3px 0 0; color: var(--bd-ink-3); font-size: 11px; }
+.bd-chart__legend { display: flex; align-items: center; gap: 6px; color: var(--bd-ink-3); font-size: 11px; }
+.bd-chart__dot { width: 7px; height: 7px; border-radius: 2px; }
+.bd-chart__dot--in { background: var(--bd-accent); }
+.bd-chart__dot--out { background: var(--bd-ok); }
+.bd-chart__empty { margin: 0; padding: 10px 0; color: var(--bd-ink-3); font-size: 11px; }
+.bd-chart__empty--error { color: var(--bd-danger, #d14343); }
+.bd-chart__plot { display: flex; align-items: flex-end; gap: 8px; height: 120px; overflow-x: auto; padding-top: 6px; }
+.bd-chart__column { display: flex; flex: 1 0 28px; flex-direction: column; align-items: center; gap: 5px; height: 100%; }
+.bd-chart__bar { display: flex; flex-direction: column-reverse; justify-content: flex-start; width: 100%; max-width: 24px; min-height: 2px; margin-top: auto; border-radius: 4px 4px 0 0; overflow: hidden; background: var(--bd-line); }
+.bd-chart__bar-in { background: var(--bd-accent); }
+.bd-chart__bar-out { background: var(--bd-ok); }
+.bd-chart__column time { color: var(--bd-ink-3); font-size: 10px; }
+.bd-platform-chart { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bd-platform-chart li { display: grid; grid-template-columns: 90px minmax(0, 1fr) 28px; align-items: center; gap: 8px; }
+.bd-platform-chart__label { overflow: hidden; color: var(--bd-ink-2); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.bd-platform-chart__track { height: 7px; border-radius: 4px; background: var(--bd-line); overflow: hidden; }
+.bd-platform-chart__fill { display: block; height: 100%; border-radius: 4px; background: var(--bd-accent); }
+.bd-platform-chart b { color: var(--bd-ink); font-size: 12px; text-align: right; }
+
+/* Bot 详情：接入元数据（账号 / 端口 / 分组）+ 自动启动开关。 */
+.bd-connection-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--bd-line);
+  border-radius: 9px;
+  background: var(--bd-surface-2, var(--bd-surface));
+}
+
+.bd-connection-box .bd-form-actions {
+  align-items: center;
+  justify-content: space-between;
+}

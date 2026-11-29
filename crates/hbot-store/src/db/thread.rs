@@ -98,6 +98,17 @@ pub(super) fn store_loop(connection: Connection, receiver: Receiver<StoreOp>) {
             StoreOp::MetricsSummary { since, reply } => {
                 reply_send(reply, repositories::metrics::aggregate(&connection, since));
             }
+            StoreOp::MessageTimeline {
+                since,
+                until,
+                bucket_ms,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::metrics::message_timeline(&connection, since, until, bucket_ms),
+                );
+            }
             StoreOp::UpdateBotStatus {
                 id,
                 status,

@@ -14,7 +14,7 @@ import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { chatBot, deleteBot, getBotProfile, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setBotSecret, setPluginEnabled, testBotModel, uninstallPlugin, updateBot } from '../../lib/hub-api'
+import { chatBot, deleteBot, getBotProfile, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setBotAutostart, setBotSecret, setPluginEnabled, testBotModel, uninstallPlugin, updateBot } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
@@ -471,6 +471,15 @@ function BotConfig({
   const [provider, setProvider] = useState(initial.model.provider ?? '')
   const [model, setModel] = useState(initial.model.model ?? '')
   const [baseUrl, setBaseUrl] = useState(initial.model.baseUrl ?? '')
+  const [account, setAccount] = useState(profile.connection?.account ?? '')
+  const [port, setPort] = useState(
+    profile.connection?.port === null || profile.connection?.port === undefined
+      ? ''
+      : String(profile.connection.port),
+  )
+  const [groups, setGroups] = useState(linesOf(profile.connection?.groups ?? []))
+  const [autostartBusy, setAutostartBusy] = useState(false)
+  const [autostartError, setAutostartError] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState('')
   const [secretNote, setSecretNote] = useState<string | null>(null)
   const [probe, setProbe] = useState<string | null>(null)
@@ -528,6 +537,11 @@ function BotConfig({
       setError('知识源每行格式：id|项目内相对路径|说明（后两项可空说明）')
       return
     }
+    const parsedPort = port.trim().length === 0 ? null : Number(port)
+    if (parsedPort !== null && (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)) {
+      setError('端口必须是 1..=65535 的整数，留空表示不设')
+      return
+    }
     const next: BotProfileConfig = {
       persona:
         personaName.trim().length === 0 && personaTitle.trim().length === 0 && summary.trim().length === 0
@@ -560,6 +574,11 @@ function BotConfig({
         botId: profile.botId,
         name: name.trim(),
         profile: next,
+        connection: {
+          account: account.trim(),
+          port: parsedPort,
+          groups: splitNames(groups),
+        },
         baseHash: profile.botsHash,
       })
       onSaved(view)
@@ -583,6 +602,19 @@ function BotConfig({
     } catch (cause) {
       setError(errorMessage(cause))
       setBusy(false)
+    }
+  }
+
+  const toggleAutostart = async () => {
+    setAutostartBusy(true)
+    setAutostartError(null)
+    try {
+      const view = await setBotAutostart(profile.botId, !profile.autostart, profile.botsHash)
+      onSaved(view)
+    } catch (cause) {
+      setAutostartError(errorMessage(cause))
+    } finally {
+      setAutostartBusy(false)
     }
   }
 
@@ -728,6 +760,46 @@ function BotConfig({
         <p className="bd-note">
           密钥只在本机有效，项目移动后会失效；Windows 用 DPAPI，其它平台以本机文件存储并如实标注。
         </p>
+      </div>
+      <div className="bd-connection-box">
+        <div className="bd-secret-box__head">
+          <div>
+            <strong>接入元数据</strong>
+            <small>账号 / 端口 / 分组写进 <code>bots.json</code>；端口只做登记，不改变当前适配器连接方式。</small>
+          </div>
+          <span className="bd-chip">{profile.autostart ? '随项目自动启动' : '手动启动'}</span>
+        </div>
+        <div className="bd-form-grid bd-form-grid--wide">
+          <label>
+            <span>平台账号</span>
+            <input value={account} onChange={(event) => setAccount(event.target.value)} placeholder="例如 10001" />
+          </label>
+          <label>
+            <span>端口（1–65535，空 = 不设）</span>
+            <input value={port} onChange={(event) => setPort(event.target.value)} placeholder="例如 3001" inputMode="numeric" />
+          </label>
+          <label>
+            <span>分组 / 群号（每行一个）</span>
+            <textarea rows={2} value={groups} onChange={(event) => setGroups(event.target.value)} />
+          </label>
+        </div>
+        <div className="bd-form-actions">
+          <span className="bd-note">
+            {profile.connection?.appId ? `AppID：${profile.connection.appId}` : 'AppID 未设置'}
+            {profile.connection?.selfId === null || profile.connection?.selfId === undefined
+              ? ''
+              : ` · selfId：${profile.connection.selfId}`}
+          </span>
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            onClick={() => void toggleAutostart()}
+            disabled={autostartBusy}
+          >
+            {autostartBusy ? '写入中…' : profile.autostart ? '关闭自动启动' : '随项目自动启动'}
+          </button>
+        </div>
+        {autostartError !== null ? <p className="bd-form-error">{autostartError}</p> : null}
       </div>
       <div className="bd-form-stack">
         <label>

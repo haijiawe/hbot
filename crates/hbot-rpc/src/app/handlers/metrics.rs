@@ -8,18 +8,20 @@ use std::sync::Arc;
 use hbot_core::{HbotError, Timestamp};
 
 use crate::app::AppState;
-use crate::dto::{Command, MetricsSummary, Response};
+use crate::dto::{Command, MetricPoint, MetricsSummary, MetricsTimeline, Response};
 
 use super::failed;
 
 /// 固定 30 天窗口：审计要求“上线 30 天口径”，不做可调窗口以免 UI 与导出对不上。
 const WINDOW_DAYS: u32 = 30;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+const HOUR_MS: u64 = 60 * 60 * 1000;
 
-/// 分派 `metrics_summary`。
+/// 分派 `metrics_summary` / `metrics_timeline`。
 pub async fn handle(state: &AppState, command: Command) -> Response {
     match command {
         Command::MetricsSummary => metrics_summary(state).await,
+        Command::MetricsTimeline { hours } => metrics_timeline(state, hours).await,
         other => failed(HbotError::internal(format!(
             "metrics 命令层收到不认识的命令：{other:?}"
         ))),
@@ -65,6 +67,49 @@ async fn metrics_summary(state: &AppState) -> Response {
             match serde_json::to_value(&view) {
                 Ok(value) => Response::with_data(value),
                 Err(error) => failed(HbotError::internal(format!("metrics 序列化失败：{error}"))),
+            }
+        }
+        Err(error) => failed(error),
+    }
+}
+
+/// 读启动台消息曲线：按小时真实分桶，范围 1..=168 小时。
+async fn metrics_timeline(state: &AppState, hours: u32) -> Response {
+    if !(1..=168).contains(&hours) {
+        return failed(HbotError::invalid("hours 必须在 1..=168 之间"));
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or_default();
+    let since = now.saturating_sub(i64::from(hours) * i64::try_from(HOUR_MS).unwrap_or(i64::MAX));
+    let store = Arc::clone(state.store());
+    match state
+        .blocking(move || {
+            store
+                .message_timeline(since, now, HOUR_MS)
+                .map_err(|error| HbotError::internal(format!("读消息曲线失败：{error}")))
+        })
+        .await
+    {
+        Ok(buckets) => {
+            let points: Vec<MetricPoint> = buckets
+                .into_iter()
+                .map(|bucket| MetricPoint {
+                    at: Timestamp::from_unix_millis(bucket.at),
+                    inbound: bucket.inbound,
+                    outbound: bucket.outbound,
+                })
+                .collect();
+            let view = MetricsTimeline {
+                generated_at: Timestamp::from_unix_millis(now),
+                since: Timestamp::from_unix_millis(since),
+                bucket_ms: HOUR_MS,
+                points,
+            };
+            match serde_json::to_value(view) {
+                Ok(value) => Response::with_data(value),
+                Err(error) => failed(HbotError::internal(format!("消息曲线序列化失败：{error}"))),
             }
         }
         Err(error) => failed(error),

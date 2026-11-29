@@ -200,12 +200,17 @@ pub async fn bot_profile(state: &AppState, bot_id: BotId) -> Response {
         Ok(value) => value,
         Err(error) => return failed(error),
     };
-    let (profile, profile_error) = match bots {
-        Ok(doc) => match bots_doc::profile_of(&doc, bot_id) {
-            Ok(profile) => (profile, None),
-            Err(error) => (None, Some(error.to_string())),
-        },
-        Err(error) => (None, Some(error.to_string())),
+    let (profile, profile_error, connection, autostart) = match bots {
+        Ok(doc) => {
+            let profile = match bots_doc::profile_of(&doc, bot_id) {
+                Ok(profile) => (profile, None),
+                Err(error) => (None, Some(error.to_string())),
+            };
+            let connection = bots_doc::connection_of(&doc, bot_id).unwrap_or(None);
+            let autostart = bots_doc::autostart(&doc, bot_id);
+            (profile.0, profile.1, connection, autostart)
+        }
+        Err(error) => (None, Some(error.to_string()), None, false),
     };
     let (project_name, entry, project_persona, capabilities, manifest_error) = match manifest {
         Ok(manifest) => (
@@ -263,6 +268,8 @@ pub async fn bot_profile(state: &AppState, bot_id: BotId) -> Response {
         bots_hash,
         api_key_present: secret_status.present,
         api_key_storage: secret_status.storage,
+        connection,
+        autostart,
     };
     match serde_json::to_value(view) {
         Ok(value) => Response::with_data(value),

@@ -351,6 +351,10 @@ pub async fn dispatch_on(host: &DesktopHost, command: Command) -> Response {
         Command::AppInfo => Response::with_data(json!(AppInfo {
             name: "hbot".to_owned(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
+            build: option_env!("HBOT_BUILD_ID")
+                .unwrap_or(env!("CARGO_PKG_VERSION"))
+                .to_owned(),
+            license: "Apache-2.0".to_owned(),
             platform: std::env::consts::OS.to_owned(),
             data_dir: host.data_dir.to_string_lossy().into_owned(),
         })),

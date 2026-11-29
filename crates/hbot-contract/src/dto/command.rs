@@ -319,10 +319,22 @@ pub enum Command {
         base_hash: Option<String>,
     },
 
+    /// 设置某个 Bot 是否随项目打开自动启动（`bots.json` 顶层 `autostart`）。
+    ///
+    /// 只改清单，不立即启动/停止；下次 `project_open` 生效。返回最新 `bot_profile`。
+    BotAutostartSet {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 是否自动启动。
+        autostart: bool,
+        /// 期望的 `bots.json` 内容哈希；`None` 表示不检查。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
     /// 写一个 Bot 的完整配置档（`bot_profile_set`）。
     ///
-    /// 与 `bot_persona_set` 的区别：后者只改人设，这条改 systemPrompt / 模型 /
-    /// 知识 / 工具 / 权限。写入 `bots.json` 的 `profile`，不写项目级 `hbot.json`。
+    /// 与 `bot_persona_set` 的区别：后者只改人设，这条改 systemPrompt / 模型 / 知识 / 工具 / 权限。写入 `bots.json` 的 `profile`，不写项目级 `hbot.json`。
     BotProfileSet {
         /// Bot ID。
         bot_id: BotId,
@@ -761,6 +773,14 @@ pub enum Command {
     /// `ctx.ai` token。只读本地 `metrics` 表；不联网、不上传。窗口固定 30 天。
     MetricsSummary,
 
+    /// 读启动台消息曲线（按小时分桶的真实 inbound / outbound 计数）。
+    ///
+    /// `hours` 允许 1..=168；只返回有消息的桶，不补 0 点。
+    MetricsTimeline {
+        /// 回看小时数。
+        hours: u32,
+    },
+
     /// 写宿主模型/沙箱设置里**允许写**的字段。
     ///
     /// `settings.apiKey` 是只写字段：可以写入新密钥，空串表示清除；命令返回的
@@ -926,6 +946,7 @@ impl Command {
             Self::BotCreate { .. } => "bot_create",
             Self::BotUpdate { .. } => "bot_update",
             Self::BotDelete { .. } => "bot_delete",
+            Self::BotAutostartSet { .. } => "bot_autostart_set",
             Self::BotProfileSet { .. } => "bot_profile_set",
             Self::BotSecretSet { .. } => "bot_secret_set",
             Self::BotSecretStatus { .. } => "bot_secret_status",
@@ -964,6 +985,7 @@ impl Command {
             Self::BotTickets { .. } => "bot_tickets",
             Self::SettingsGet => "settings_get",
             Self::MetricsSummary => "metrics_summary",
+            Self::MetricsTimeline { .. } => "metrics_timeline",
             Self::SettingsSet { .. } => "settings_set",
             Self::DeviceStatus { .. } => "device_status",
             Self::DeviceGrant { .. } => "device_grant",

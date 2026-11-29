@@ -24,4 +24,16 @@ clientSecret?: string | null,
 /**
  * 平台侧自身 id（QQ 号）。
  */
-selfId?: number | null, };
+selfId?: number | null, 
+/**
+ * 平台账号（展示/分组用；不替代 `self_id`）。
+ */
+account?: string | null, 
+/**
+ * 本地监听/接入端口（1..=65535）；只保存，不改变适配器当前连接方式。
+ */
+port?: number | null, 
+/**
+ * 分组/群号清单（展示与筛选用）。
+ */
+groups?: Array<string> | null, };

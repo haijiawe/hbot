@@ -105,6 +105,11 @@ impl Dispatcher {
                     crate::app::handlers::system::project_open(state, path.clone()).await;
                 if matches!(response, Response::Ok { .. }) {
                     state.inspection_loop().start(state);
+                    // 自动启动在后台跑：项目打开先回，单个 Bot 起不来只写日志。
+                    let state_for_autostart = std::sync::Arc::clone(state);
+                    tokio::spawn(async move {
+                        crate::app::handlers::bots::autostart_project(&state_for_autostart).await;
+                    });
                 }
                 response
             }
@@ -147,6 +152,7 @@ impl Dispatcher {
             | Command::BotCreate { .. }
             | Command::BotUpdate { .. }
             | Command::BotDelete { .. }
+            | Command::BotAutostartSet { .. }
             | Command::BotProfileSet { .. }
             | Command::BotSecretSet { .. }
             | Command::BotSecretStatus { .. }
@@ -229,7 +235,9 @@ impl Dispatcher {
             Command::SettingsGet | Command::SettingsSet { .. } => {
                 crate::app::handlers::settings::handle(state, command).await
             }
-            Command::MetricsSummary => crate::app::handlers::metrics::handle(state, command).await,
+            Command::MetricsSummary | Command::MetricsTimeline { .. } => {
+                crate::app::handlers::metrics::handle(state, command).await
+            }
             Command::AgentSend { .. }
             | Command::AgentCancel { .. }
             | Command::AgentSessions
@@ -281,6 +289,10 @@ fn app_info() -> Response {
     let info = AppInfo {
         name: "hbot".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
+        build: option_env!("HBOT_BUILD_ID")
+            .unwrap_or(env!("CARGO_PKG_VERSION"))
+            .to_owned(),
+        license: "Apache-2.0".to_owned(),
         platform: std::env::consts::OS.to_owned(),
         data_dir: default_data_dir().to_string_lossy().into_owned(),
     };
@@ -333,7 +345,7 @@ mod tests {
         T::from_str(raw).expect("测试 UUID 必须合法")
     }
 
-    /// 41 条命令各一条样例；与 `Command` 的变体一一对应。
+    /// 64 条命令各一条样例；与 `Command` 的变体一一对应。
     fn sample_commands() -> Vec<Command> {
         vec![
             Command::AppInfo,
@@ -442,6 +454,11 @@ mod tests {
                 bot_id: parse(BOT),
                 base_hash: None,
             },
+            Command::BotAutostartSet {
+                bot_id: parse(BOT),
+                autostart: true,
+                base_hash: None,
+            },
             Command::BotProfileSet {
                 bot_id: parse(BOT),
                 profile: crate::dto::BotProfileConfig::default(),
@@ -477,6 +494,7 @@ mod tests {
             },
             Command::DeviceSettingsGet,
             Command::MetricsSummary,
+            Command::MetricsTimeline { hours: 24 },
             Command::DeviceSettingsSet {
                 settings: crate::dto::DeviceSettings {
                     enabled: true,
@@ -576,7 +594,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            62,
+            64,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

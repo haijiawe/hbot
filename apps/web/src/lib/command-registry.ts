@@ -16,8 +16,9 @@
  * `WireAliases`。归一后不是合法 wire 名就是 `never`，所以 `bot.start` 写成
  * `bot_stop` 这种“入参形状一样、命令串了”的错误也会在 `tsc` 失败。
  *
- * 表里没有 `app_info`：它由 Rust 侧使用，Web IDE 当前没有对应动作。`ALL_WIRE_COMMANDS_COVERED`
- * 会把"新 wire 命令既没接、也没登记为未使用"变成类型错误，逼着这里显式决定。
+ * 表里 `app_info` 由设置页“关于”消费；`UNUSED_WIRE_COMMANDS` 为空。
+ * `ALL_WIRE_COMMANDS_COVERED` 会把"新 wire 命令既没接、也没登记为未使用"变成
+ * 类型错误，逼着这里显式决定。
  *
  * `COMMAND_INPUTS_MATCH_WIRE` / `COMMAND_OUTPUTS_MATCH_WIRE` 再把手写的
  * `CommandInputs` / `CommandOutputs` 与生成物对齐：wire 字段改名、增删或成功形状
@@ -105,10 +106,12 @@ export const COMMAND_SPECS = {
   'bot.create': { wire: 'bot_create', mode: 'data', nullable: ['platform', 'profile', 'connection', 'baseHash'] },
   'bot.update': { wire: 'bot_update', mode: 'data', nullable: ['name', 'platform', 'profile', 'connection', 'baseHash'] },
   'bot.delete': { wire: 'bot_delete', mode: 'void', nullable: ['baseHash'] },
+  bot_autostart_set: { wire: 'bot_autostart_set', mode: 'data', nullable: ['baseHash'] },
   'bot.profile-set': { wire: 'bot_profile_set', mode: 'data', nullable: ['baseHash'] },
   'bot.secret-set': { wire: 'bot_secret_set', mode: 'data' },
   'bot.secret-status': { wire: 'bot_secret_status', mode: 'data' },
   'bot.model-test': { wire: 'bot_model_test', mode: 'data' },
+  app_info: { wire: 'app_info', mode: 'data' },
   host_process: { wire: 'host_process', mode: 'data' },
   adapter_list: { wire: 'adapter_list', mode: 'data' },
   'bot.start': { wire: 'bot_start', mode: 'void' },
@@ -160,6 +163,7 @@ export const COMMAND_SPECS = {
   },
   settings_get: { wire: 'settings_get', mode: 'data' },
   metrics_summary: { wire: 'metrics_summary', mode: 'data' },
+  metrics_timeline: { wire: 'metrics_timeline', mode: 'data' },
   settings_set: { wire: 'settings_set', mode: 'data' },
   'logs.tail': { wire: 'logs_tail', mode: 'data' },
   'agent.send': { wire: 'agent_send', mode: 'custom' },
@@ -204,9 +208,7 @@ export type CustomTauriCommandType = {
 }[CommandType]
 
 /** 当前 Web IDE 不消费的 wire 命令：加新命令时必须在这里显式决定。 */
-export const UNUSED_WIRE_COMMANDS = [
-  'app_info',
-] as const satisfies readonly Exclude<
+export const UNUSED_WIRE_COMMANDS = [] as const satisfies readonly Exclude<
   WireCommand['type'],
   (typeof COMMAND_SPECS)[CommandType]['wire']
 >[]

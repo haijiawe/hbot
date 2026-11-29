@@ -11,7 +11,7 @@ use crate::error::Result;
 use crate::models::{
     METRIC_AGENT_REPAIR_ATTEMPT, METRIC_AGENT_REPAIR_SUCCESS, METRIC_AI_CALLS,
     METRIC_AI_COMPLETION_TOKENS, METRIC_AI_PROMPT_TOKENS, METRIC_FIRST_MESSAGE_LATENCY_MS,
-    METRIC_SESSION_CRASH, MetricsAggregate, NewMetric,
+    METRIC_SESSION_CRASH, MessageBucket, MetricsAggregate, NewMetric,
 };
 
 /// 追加一条指标。
@@ -70,6 +70,42 @@ pub(crate) fn aggregate(conn: &rusqlite::Connection, since: i64) -> Result<Metri
     Ok(summary)
 }
 
+/// 消息曲线：只读 `inbound` / `outbound`，按整数毫秒桶聚合。
+///
+/// `bucket_ms` 必须大于 0；调用方负责范围（命令层校验 1..=168 小时）。
+pub(crate) fn message_timeline(
+    conn: &rusqlite::Connection,
+    since: i64,
+    until: i64,
+    bucket_ms: u64,
+) -> Result<Vec<MessageBucket>> {
+    let bucket = i64::try_from(bucket_ms).unwrap_or(i64::MAX).max(1);
+    let mut statement = conn.prepare(
+        "SELECT bucket, SUM(inbound), SUM(outbound) FROM (
+            SELECT (received_at / ?1) * ?1 AS bucket, 1 AS inbound, 0 AS outbound
+              FROM inbound WHERE received_at >= ?2 AND received_at < ?3
+            UNION ALL
+            SELECT (created_at / ?1) * ?1 AS bucket, 0 AS inbound, 1 AS outbound
+              FROM outbound WHERE created_at >= ?2 AND created_at < ?3
+         ) GROUP BY bucket ORDER BY bucket",
+    )?;
+    let rows = statement.query_map(params![bucket, since, until], |row| {
+        let at: i64 = row.get(0)?;
+        let inbound: i64 = row.get(1)?;
+        let outbound: i64 = row.get(2)?;
+        Ok(MessageBucket {
+            at,
+            inbound: u64::try_from(inbound).unwrap_or(0),
+            outbound: u64::try_from(outbound).unwrap_or(0),
+        })
+    })?;
+    let mut points = Vec::new();
+    for row in rows {
+        points.push(row?);
+    }
+    Ok(points)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +117,47 @@ mod tests {
             value,
             at,
         }
+    }
+
+    #[test]
+    fn message_timeline_counts_inbound_and_outbound_per_bucket() {
+        let connection = rusqlite::Connection::open_in_memory().expect("open");
+        connection
+            .execute_batch(
+                "CREATE TABLE inbound (received_at INTEGER NOT NULL);
+                 CREATE TABLE outbound (created_at INTEGER NOT NULL);",
+            )
+            .expect("schema");
+        for at in [1000_i64, 1100, 2000, 9000] {
+            connection
+                .execute("INSERT INTO inbound (received_at) VALUES (?1)", params![at])
+                .expect("inbound");
+        }
+        for at in [1500_i64, 2500, 2600, 10000] {
+            connection
+                .execute("INSERT INTO outbound (created_at) VALUES (?1)", params![at])
+                .expect("outbound");
+        }
+
+        let points = message_timeline(&connection, 0, 9000, 1000).expect("timeline");
+        // 9000 是窗口上界（不含），10000 在窗口外；没有消息的桶不补 0。
+        assert_eq!(points.len(), 2);
+        assert_eq!(
+            points[0],
+            MessageBucket {
+                at: 1000,
+                inbound: 2,
+                outbound: 1
+            }
+        );
+        assert_eq!(
+            points[1],
+            MessageBucket {
+                at: 2000,
+                inbound: 1,
+                outbound: 2
+            }
+        );
     }
 
     #[test]

@@ -24,6 +24,10 @@ pub fn app_info(state: &AppState) -> Response {
     let info = AppInfo {
         name: PRODUCT_NAME.to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
+        build: option_env!("HBOT_BUILD_ID")
+            .unwrap_or(env!("CARGO_PKG_VERSION"))
+            .to_owned(),
+        license: "Apache-2.0".to_owned(),
         platform: std::env::consts::OS.to_owned(),
         data_dir: state.data_dir().display().to_string(),
     };
@@ -474,6 +478,8 @@ mod tests {
         };
         assert_eq!(info.name, PRODUCT_NAME);
         assert!(!info.version.is_empty());
+        assert!(!info.build.is_empty());
+        assert_eq!(info.license, "Apache-2.0");
         assert!(!info.platform.is_empty());
         assert!(std::path::Path::new(&info.data_dir).is_dir());
     }

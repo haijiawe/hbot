@@ -62,6 +62,8 @@ import {
   mockInspectionSettings,
   mockSetInspectionSettings,
   mockMetricsSummary,
+  mockMetricsTimeline,
+  mockAppInfo,
   setMockStatus,
   injectedReplyLines,
   nextSearchId,
@@ -100,6 +102,28 @@ function createOrUpdateBot(
     throw new Error(`${command.type}: 名称不能为空`)
   }
   if (command.profile) mockState.profileConfig = command.profile
+  if (command.connection) {
+    const next = { ...mockState.botConnection, groups: [...mockState.botConnection.groups] }
+    if (command.connection.account !== undefined && command.connection.account !== null) {
+      next.account = command.connection.account.trim() || null
+    }
+    if (command.connection.port !== undefined && command.connection.port !== null) {
+      if (!Number.isInteger(command.connection.port) || command.connection.port < 1 || command.connection.port > 65535) {
+        throw new Error(`${command.type}: port 必须是 1..=65535 的整数`)
+      }
+      next.port = command.connection.port
+    }
+    if (command.connection.groups !== undefined && command.connection.groups !== null) {
+      next.groups = command.connection.groups
+        .map((group) => group.trim())
+        .filter((group) => group.length > 0)
+    }
+    if (command.connection.appId !== undefined && command.connection.appId !== null) {
+      next.appId = command.connection.appId.trim() || null
+    }
+    if (command.connection.selfId !== undefined && command.connection.selfId !== null) next.selfId = command.connection.selfId
+    mockState.botConnection = next
+  }
   mockState.personaSource = 'bots'
   mockState.botsHash = `mock-bots-${Date.now()}`
   return mockBotProfile()
@@ -247,6 +271,15 @@ export const MOCK_HANDLERS = {
 
   'bot.create': createOrUpdateBot,
   'bot.update': createOrUpdateBot,
+  bot_autostart_set: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_autostart_set: 未知 bot（${command.botId}）`)
+    if (command.baseHash !== undefined && command.baseHash !== null && command.baseHash !== mockState.botsHash) {
+      throw new Error('bot_autostart_set: bots.json 已被外部改动（baseHash 不匹配）')
+    }
+    mockState.botAutostart = command.autostart
+    mockState.botsHash = `mock-bots-${Date.now()}`
+    return mockBotProfile()
+  },
 
   'bot.delete': (command) => {
     if (command.botId !== BOT_ID) throw new Error('bot_delete: 未知 bot')
@@ -550,6 +583,8 @@ export const MOCK_HANDLERS = {
 
   // 本地最小指标集：与真机同形状的只读演示值（mock 不维护第二张指标表）。
   metrics_summary: () => mockMetricsSummary(),
+  metrics_timeline: (command) => mockMetricsTimeline(command.hours),
+  app_info: () => mockAppInfo(),
 
   settings_set: (command) => {
     const patch = command.settings

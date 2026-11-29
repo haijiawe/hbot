@@ -39,6 +39,7 @@ import { readRecentProjects } from '../../lib/recent-projects'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { LoadingRows } from './loading-rows'
+import { OverviewCharts } from './overview-charts'
 
 // 启动台是首屏；日志/角色库/Bot 详情/巡检/能力/设置/作业/文档只在点进对应页
 // 时出现。全部静态 import 会把它们拖进首屏 chunk（audit C-01：首屏 ≈510 KB）。
@@ -415,6 +416,8 @@ export function HubOverview({ onNavigate }: HubPageProps) {
           icon="file"
         />
       </div>
+
+      <OverviewCharts bots={bots} />
 
       {runtimes.length === 0 && runtimesError === null ? null : (
         <section className="bd-runtimes" aria-label="项目进程">

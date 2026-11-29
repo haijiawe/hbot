@@ -36,3 +36,29 @@ pub struct MetricsSummary {
     /// `ctx.ai.complete` 调用次数。
     pub ai_calls: u64,
 }
+
+/// 消息曲线的单个时间桶；`inbound/outbound` 是真实消息表计数，不是采样估算。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MetricPoint {
+    /// 桶起点（Unix 毫秒，UTC 对齐）。
+    pub at: Timestamp,
+    /// 本桶入站消息数。
+    pub inbound: u64,
+    /// 本桶出站消息数。
+    pub outbound: u64,
+}
+
+/// 启动台消息曲线（`metrics_timeline` 的 `data`）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MetricsTimeline {
+    /// 生成时刻。
+    pub generated_at: Timestamp,
+    /// 查询窗口起点。
+    pub since: Timestamp,
+    /// 桶宽（毫秒）。
+    pub bucket_ms: u64,
+    /// 只包含有消息的桶；没有数据的时段不补 0 点。
+    pub points: Vec<MetricPoint>,
+}

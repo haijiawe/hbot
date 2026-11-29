@@ -21,6 +21,7 @@ import type {
   AgentSessionPruneResult as AgentSessionPruneResultDto,
   AgentSessionSummary as AgentSessionSummaryDto,
   AgentSessionView as AgentSessionViewDto,
+  AppInfo as AppInfoDto,
   BotChatMessage as BotChatMessageDto,
   BotChatReply as BotChatReplyDto,
   BotConnectionInput as BotConnectionInputDto,
@@ -54,6 +55,8 @@ import type {
   InspectionSettingsView as InspectionSettingsViewDto,
   JobView as JobViewDto,
   MetricsSummary as MetricsSummaryDto,
+  MetricsTimeline as MetricsTimelineDto,
+  MetricPoint as MetricPointDto,
   ProjectOpenResult as ProjectOpenResultDto,
   ProjectSummary as ProjectSummaryDto,
   ReleaseView as ReleaseViewDto,
@@ -207,6 +210,15 @@ export type HostSettingsPatch = HostSettingsPatchDto
  * 只含计数、毫秒与 token：不含 prompt/回复正文，也不上传。
  */
 export type MetricsSummary = MetricsSummaryDto
+
+/** 应用与运行时信息（`app_info` 的 `data`；生成物，勿手改）。 */
+export type AppInfo = AppInfoDto
+
+/** 启动台消息曲线（`metrics_timeline` 的 `data`；生成物，勿手改）。 */
+export type MetricsTimeline = MetricsTimelineDto
+
+/** 消息曲线单个桶。 */
+export type MetricPoint = MetricPointDto
 
 /**
  * 巡检快照（`inspection_snapshot` 的 `data`；生成物，勿手改）。
@@ -572,11 +584,23 @@ export interface CommandInputs {
    * 只返回存在性；环境变量覆盖只返回变量名。
    */
   settings_get: Record<never, never>
+  /** 应用与运行时信息（wire `app_info`）；只读。 */
+  app_info: Record<never, never>
   /**
    * 读本地最小指标集（wire `metrics_summary`），固定 30 天窗口。
    * 只读本地表，不联网、不上传；设置页用它做展示与 CSV 导出。
    */
   metrics_summary: Record<never, never>
+  /**
+   * 读启动台消息曲线（wire `metrics_timeline`），按小时真实分桶。
+   * `hours` 允许 1..=168；只返回有消息的桶，不补 0 点。
+   */
+  metrics_timeline: { hours: number }
+  /**
+   * 设置某个 Bot 是否随项目打开自动启动（wire `bot_autostart_set`）。
+   * 只改 `bots.json` 顶层清单，不立即启动/停止；返回最新 profile。
+   */
+  bot_autostart_set: { botId: string; autostart: boolean; baseHash?: string | null }
   /**
    * 写宿主模型/沙箱设置。只改给出的字段；校验失败 `-32002`，不会就近取合法值。
    *
@@ -851,6 +875,12 @@ export interface CommandOutputs {
   settings_get: HostSettingsViewDto
   /** 本地最小指标集；`windowDays` 恒为 30。 */
   metrics_summary: MetricsSummaryDto
+  /** 启动台消息曲线；没有消息时 `points` 为空。 */
+  metrics_timeline: MetricsTimelineDto
+  /** 自动启动开关写回后的最新 Bot 档案。 */
+  bot_autostart_set: BotProfileViewDto
+  /** 应用与运行时信息；只读。 */
+  app_info: AppInfoDto
   /** 写入后的设置视图；有环境变量覆盖时以 `envOverrides` 为准。 */
   settings_set: HostSettingsViewDto
   /**

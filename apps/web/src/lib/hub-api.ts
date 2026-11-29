@@ -12,6 +12,7 @@
 import type {
   CommandInputs,
   AdapterView,
+  AppInfo,
   BotChatMessage,
   BotChatReply,
   BotConnectionInput,
@@ -29,6 +30,7 @@ import type {
   InspectionSettingsView,
   InspectionSnapshot,
   MetricsSummary,
+  MetricsTimeline,
   ReleaseView,
   StudioProjectView,
   StudioSurfaceView,
@@ -110,6 +112,15 @@ export function deleteBot(botId: string, baseHash: string | null = null): Promis
   return dispatch({ type: 'bot.delete', botId, baseHash })
 }
 
+/** 写某个 Bot 的“随项目打开自动启动”开关；返回最新档案。 */
+export function setBotAutostart(
+  botId: string,
+  autostart: boolean,
+  baseHash: string | null = null,
+): Promise<BotProfileView> {
+  return dispatch({ type: 'bot_autostart_set', botId, autostart, baseHash })
+}
+
 /** 只写每 Bot 配置档（人设 / 系统提示 / 模型 / 知识 / 工具策略）。 */
 export function setBotProfile(
   botId: string,
@@ -129,6 +140,11 @@ export function getHostSettings(): Promise<HostSettingsView> {
   return dispatch({ type: 'settings_get' })
 }
 
+/** 应用与运行时信息（版本 / 构建号 / 许可证 / 数据目录）。 */
+export function getAppInfo(): Promise<AppInfo> {
+  return dispatch({ type: 'app_info' })
+}
+
 /** 写宿主模型/沙箱设置；只发允许字段，密钥不在 patch 类型里。 */
 export function setHostSettings(settings: HostSettingsPatch): Promise<HostSettingsView> {
   return dispatch({ type: 'settings_set', settings })
@@ -137,6 +153,11 @@ export function setHostSettings(settings: HostSettingsPatch): Promise<HostSettin
 /** 本地最小指标集（固定 30 天窗口）：只读本地表，不上传。 */
 export function getMetricsSummary(): Promise<MetricsSummary> {
   return dispatch({ type: 'metrics_summary' })
+}
+
+/** 启动台消息曲线（按小时真实分桶）；只返回有消息的桶。 */
+export function getMetricsTimeline(hours = 24): Promise<MetricsTimeline> {
+  return dispatch({ type: 'metrics_timeline', hours })
 }
 
 /** 巡检快照：只读聚合，页面不需要自己拼 `bot_list` + 日志。 */

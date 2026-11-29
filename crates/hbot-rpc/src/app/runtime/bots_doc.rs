@@ -18,7 +18,9 @@ use serde_json::{Map, Value, json};
 
 use crate::app::runtime::config::bots_file;
 use crate::app::runtime::{local, onebot, qq};
-use crate::dto::{BotConnectionInput, BotKnowledgeRef, BotPersona, BotProfileConfig};
+use crate::dto::{
+    BotConnectionInput, BotConnectionView, BotKnowledgeRef, BotPersona, BotProfileConfig,
+};
 
 /// 一个空的 `bots.json` 文档（文件不存在时的起点）。
 pub fn empty_doc() -> Value {
@@ -448,7 +450,16 @@ fn existing_connection(entry: &Value) -> Map<String, Value> {
         .cloned()
         .unwrap_or_default();
     if let Some(object) = entry.as_object() {
-        for key in ["url", "token", "appId", "clientSecret", "selfId"] {
+        for key in [
+            "url",
+            "token",
+            "appId",
+            "clientSecret",
+            "selfId",
+            "account",
+            "port",
+            "groups",
+        ] {
             if connection.get(key).is_none()
                 && let Some(value) = object.get(key)
             {
@@ -478,6 +489,174 @@ fn apply_connection(map: &mut Map<String, Value>, input: &BotConnectionInput) {
     if let Some(self_id) = input.self_id {
         map.insert("selfId".to_owned(), json!(self_id));
     }
+    if let Some(account) = input.account.as_deref() {
+        let trimmed = account.trim();
+        if trimmed.is_empty() {
+            map.remove("account");
+        } else {
+            map.insert("account".to_owned(), json!(trimmed));
+        }
+    }
+    if let Some(port) = input.port {
+        map.insert("port".to_owned(), json!(port));
+    }
+    if let Some(groups) = input.groups.as_ref() {
+        let mut unique = Vec::new();
+        for group in groups {
+            let trimmed = group.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if !unique.iter().any(|seen: &String| seen == trimmed) {
+                unique.push(trimmed.to_owned());
+            }
+        }
+        if unique.is_empty() {
+            map.remove("groups");
+        } else {
+            map.insert("groups".to_owned(), json!(unique));
+        }
+    }
+}
+
+/// 校验并返回脱敏连接投影（账号 / 端口 / 分组 / AppID / selfId）。
+pub fn connection_view(entry: &Value) -> Result<BotConnectionView, HbotError> {
+    let connection = existing_connection(entry);
+    if let Some(port) = connection.get("port") {
+        let valid = port
+            .as_u64()
+            .is_some_and(|value| (1..=u64::from(u16::MAX)).contains(&value));
+        if !valid {
+            return Err(HbotError::invalid(format!(
+                "connection.port 必须是 1..=65535 的整数，收到 `{port}`"
+            )));
+        }
+    }
+    let groups = match connection.get("groups") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => {
+            let mut groups = Vec::new();
+            for item in items {
+                let Some(group) = item.as_str() else {
+                    return Err(HbotError::invalid(
+                        "connection.groups 的每一项都必须是字符串",
+                    ));
+                };
+                let trimmed = group.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                check_len("connection.groups[]", trimmed, 64)?;
+                groups.push(trimmed.to_owned());
+            }
+            if groups.len() > 200 {
+                return Err(HbotError::invalid(format!(
+                    "connection.groups 最多 200 项，收到 {}",
+                    groups.len()
+                )));
+            }
+            groups
+        }
+        Some(other) => {
+            return Err(HbotError::invalid(format!(
+                "connection.groups 必须是字符串数组，收到 `{other}`"
+            )));
+        }
+    };
+    Ok(BotConnectionView {
+        account: connection
+            .get("account")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
+        port: connection
+            .get("port")
+            .and_then(Value::as_u64)
+            .and_then(|value| u16::try_from(value).ok()),
+        groups,
+        app_id: connection
+            .get("appId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        self_id: connection.get("selfId").and_then(Value::as_i64),
+    })
+}
+
+/// 读某个 Bot 的脱敏连接投影；条目不存在返回 `None`。
+pub fn connection_of(doc: &Value, bot_id: BotId) -> Result<Option<BotConnectionView>, HbotError> {
+    let Some(entry) = find_entry(doc, bot_id) else {
+        return Ok(None);
+    };
+    connection_view(entry).map(Some)
+}
+
+/// `bots.json` 顶层 `autostart` 清单（Bot id 字符串）。
+const AUTOSTART_KEY: &str = "autostart";
+
+fn autostart_ids(doc: &Value) -> Result<Vec<BotId>, HbotError> {
+    match doc.get(AUTOSTART_KEY) {
+        None => Ok(Vec::new()),
+        Some(Value::Array(items)) => {
+            let mut ids = Vec::new();
+            for item in items {
+                let Some(raw) = item.as_str() else {
+                    return Err(HbotError::invalid(
+                        "bots.json 的 autostart 必须是 id 字符串数组",
+                    ));
+                };
+                let id = raw
+                    .trim()
+                    .parse::<uuid::Uuid>()
+                    .map(BotId::from_uuid)
+                    .map_err(|_| {
+                        HbotError::invalid(format!("autostart 里有非法 Bot id：`{raw}`"))
+                    })?;
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            Ok(ids)
+        }
+        Some(_) => Err(HbotError::invalid(
+            "bots.json 的 autostart 必须是 id 字符串数组",
+        )),
+    }
+}
+
+/// 某个 Bot 是否在自动启动清单里；坏清单按空处理（不让一个脏字段拖垮项目打开）。
+pub fn autostart(doc: &Value, bot_id: BotId) -> bool {
+    autostart_ids(doc).is_ok_and(|ids| ids.contains(&bot_id))
+}
+
+/// 列出全部自动启动的 Bot；坏清单返回空并让调用方决定是否告警。
+pub fn autostart_bots(doc: &Value) -> Vec<BotId> {
+    autostart_ids(doc).unwrap_or_default()
+}
+
+/// 写某个 Bot 的自动启动开关，保留清单顺序和未知字段。
+pub fn set_autostart(doc: &mut Value, bot_id: BotId, enabled: bool) -> Result<(), HbotError> {
+    if find_entry(doc, bot_id).is_none() {
+        return Err(HbotError::not_found("bot", bot_id.to_string()));
+    }
+    let mut ids = autostart_ids(doc)?;
+    if enabled {
+        if !ids.contains(&bot_id) {
+            ids.push(bot_id);
+        }
+    } else {
+        ids.retain(|id| *id != bot_id);
+    }
+    let object = doc
+        .as_object_mut()
+        .ok_or_else(|| HbotError::invalid("bots.json 最外层必须是对象"))?;
+    if ids.is_empty() {
+        object.remove(AUTOSTART_KEY);
+    } else {
+        let values: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        object.insert(AUTOSTART_KEY.to_owned(), json!(values));
+    }
+    Ok(())
 }
 
 fn validate_existing_connection(
@@ -491,6 +670,38 @@ fn validate_existing_connection(
 }
 
 fn validate_connection(platform: &str, connection: &Map<String, Value>) -> Result<(), HbotError> {
+    if let Some(account) = connection.get("account").and_then(Value::as_str) {
+        check_len("connection.account", account.trim(), 120)?;
+    }
+    if let Some(port) = connection.get("port") {
+        let valid = port
+            .as_u64()
+            .is_some_and(|value| (1..=u64::from(u16::MAX)).contains(&value));
+        if !valid {
+            return Err(HbotError::invalid(format!(
+                "connection.port 必须是 1..=65535 的整数，收到 `{port}`"
+            )));
+        }
+    }
+    if let Some(groups) = connection.get("groups") {
+        let Some(items) = groups.as_array() else {
+            return Err(HbotError::invalid("connection.groups 必须是字符串数组"));
+        };
+        if items.len() > 200 {
+            return Err(HbotError::invalid(format!(
+                "connection.groups 最多 200 项，收到 {}",
+                items.len()
+            )));
+        }
+        for item in items {
+            let Some(group) = item.as_str() else {
+                return Err(HbotError::invalid(
+                    "connection.groups 的每一项都必须是字符串",
+                ));
+            };
+            check_len("connection.groups[]", group.trim(), 64)?;
+        }
+    }
     match platform {
         onebot::PLATFORM => {
             if !has_text(connection, "url") {
@@ -683,6 +894,77 @@ mod tests {
         let doc = read_doc(&dir).expect("read");
         assert_eq!(doc, empty_doc());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn connection_metadata_round_trips_without_secrets_and_autostart_is_top_level() {
+        let mut doc = empty_doc();
+        let input = BotConnectionInput {
+            account: Some(" 10001 ".to_owned()),
+            port: Some(3001),
+            groups: Some(vec![" 123 ".to_owned(), "456".to_owned(), "123".to_owned()]),
+            ..BotConnectionInput::default()
+        };
+        create(
+            &mut doc,
+            bot(),
+            "接入 Bot",
+            Some("local"),
+            None,
+            Some(&input),
+        )
+        .expect("create");
+        let view = connection_of(&doc, bot())
+            .expect("read connection")
+            .expect("connection view");
+        assert_eq!(view.account.as_deref(), Some("10001"));
+        assert_eq!(view.port, Some(3001));
+        assert_eq!(view.groups, vec!["123".to_owned(), "456".to_owned()]);
+
+        assert!(!autostart(&doc, bot()));
+        set_autostart(&mut doc, bot(), true).expect("enable");
+        assert!(autostart(&doc, bot()));
+        assert_eq!(autostart_bots(&doc), vec![bot()]);
+        set_autostart(&mut doc, bot(), false).expect("disable");
+        assert!(!autostart(&doc, bot()));
+        assert!(doc.get("autostart").is_none(), "空清单不落盘");
+    }
+
+    #[test]
+    fn invalid_port_and_groups_are_rejected() {
+        let mut doc = empty_doc();
+        let bad_port = BotConnectionInput {
+            port: Some(0),
+            ..BotConnectionInput::default()
+        };
+        assert!(
+            create(
+                &mut doc,
+                bot(),
+                "坏端口",
+                Some("local"),
+                None,
+                Some(&bad_port)
+            )
+            .is_err(),
+            "0 端口必须拒绝"
+        );
+        let bad_groups = BotConnectionInput {
+            groups: Some(vec!["x".repeat(65)]),
+            ..BotConnectionInput::default()
+        };
+        assert!(
+            create(
+                &mut doc,
+                bot(),
+                "坏分组",
+                Some("local"),
+                None,
+                Some(&bad_groups)
+            )
+            .is_err(),
+            "超长分组必须拒绝"
+        );
     }
 
     #[test]

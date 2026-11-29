@@ -8,6 +8,7 @@
  * 读不了的部分为空，不猜默认值。
  */
 
+import type { BotConnectionView } from "./BotConnectionView";
 import type { BotId } from "./BotId";
 import type { BotPersona } from "./BotPersona";
 import type { BotProfileConfig } from "./BotProfileConfig";
@@ -85,4 +86,12 @@ apiKeyPresent: boolean,
  *
  * `file` 表示当前平台没有系统级加密，key 以明文落在数据目录；UI 必须如实提示。
  */
-apiKeyStorage: string, };
+apiKeyStorage: string, 
+/**
+ * 连接参数的脱敏投影（账号 / 端口 / 分组 / AppID / selfId）；不含 token / secret。
+ */
+connection: BotConnectionView | null, 
+/**
+ * 打开项目时是否自动启动这个 Bot（`bots.json` 顶层 `autostart` 清单）。
+ */
+autostart: boolean, };

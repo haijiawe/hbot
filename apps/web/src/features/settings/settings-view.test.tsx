@@ -171,6 +171,15 @@ describe('模型与沙箱设置', () => {
   })
 })
 
+describe('关于', () => {
+  it('从 app_info 读版本 / 构建号 / 许可证 / 数据目录，不手写占位', async () => {
+    const { container } = render(<SettingsView />)
+    expect(await screen.findByText('mock-build')).toBeTruthy()
+    expect(container.textContent).toContain('Apache-2.0')
+    expect(container.textContent).toContain('（浏览器 mock 无 data_dir）')
+  })
+})
+
 describe('文案诚实', () => {
   it('不再出现 M0 只读 / 主题 M1 / 深色（固定）这类已经过期的说明', () => {
     const { container } = render(<SettingsView />)

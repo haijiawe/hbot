@@ -17,9 +17,9 @@
 import { useEffect, useState } from 'react'
 import '../../styles/settings.css'
 
-import type { HostSettingsPatch, HostSettingsView, MetricsSummary } from '../../lib/ipc'
+import type { AppInfo, HostSettingsPatch, HostSettingsView, MetricsSummary } from '../../lib/ipc'
 import { downloadText } from '../../lib/download'
-import { getHostSettings, getMetricsSummary, setHostSettings } from '../../lib/hub-api'
+import { getAppInfo, getHostSettings, getMetricsSummary, setHostSettings } from '../../lib/hub-api'
 import { runtimeMode } from '../../lib/ipc'
 import { errorMessage } from '../../lib/format'
 import {
@@ -276,6 +276,9 @@ export function SettingsView() {
   // 本地指标：null = 还在读；读失败只影响这一块，不让整个设置页变红。
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null)
   const [metricsError, setMetricsError] = useState<string | null>(null)
+  // 关于页只读事实：读不到原文展示，不编版本号。
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const [appInfoError, setAppInfoError] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -294,6 +297,13 @@ export function SettingsView() {
       })
       .catch((error: unknown) => {
         if (alive) setMetricsError(errorMessage(error))
+      })
+    getAppInfo()
+      .then((info) => {
+        if (alive) setAppInfo(info)
+      })
+      .catch((error: unknown) => {
+        if (alive) setAppInfoError(errorMessage(error))
       })
     return () => {
       alive = false
@@ -667,6 +677,35 @@ export function SettingsView() {
               </div>
             </>
           ) : null}
+        </div>
+
+        <div className="settings__group" aria-label="关于">
+          <header className="settings__group-head">
+            <h3>关于</h3>
+            <p>版本 / 构建号 / 许可证 / 数据目录来自 <code>app_info</code>；只读，不在这里改任何东西。</p>
+          </header>
+          {appInfoError !== null ? (
+            <p className="settings__error">读取应用信息失败：{appInfoError}</p>
+          ) : appInfo === null ? (
+            <p className="settings__notice">正在读取应用信息…</p>
+          ) : (
+            <dl className="settings__list">
+              <dt>产品</dt>
+              <dd>{appInfo.name}</dd>
+              <dt>版本</dt>
+              <dd>{appInfo.version}</dd>
+              <dt>构建号</dt>
+              <dd>{appInfo.build}</dd>
+              <dt>许可证</dt>
+              <dd>{appInfo.license}</dd>
+              <dt>平台</dt>
+              <dd>{appInfo.platform}</dd>
+              <dt>数据目录</dt>
+              <dd>
+                <code>{appInfo.dataDir}</code>
+              </dd>
+            </dl>
+          )}
         </div>
 
         <dl className="settings__list">

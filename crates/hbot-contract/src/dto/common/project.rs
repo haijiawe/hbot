@@ -10,8 +10,12 @@ use serde::{Deserialize, Serialize};
 pub struct AppInfo {
     /// 产品名（如 `hbot`）。
     pub name: String,
-    /// 版本号（`CARGO_PKG_VERSION` + 构建号）。
+    /// 版本号（`CARGO_PKG_VERSION`）。
     pub version: String,
+    /// 构建号：编译时 `HBOT_BUILD_ID` 覆盖，否则回落为版本号。
+    pub build: String,
+    /// 许可证标识（本项目是 Apache-2.0）。
+    pub license: String,
     /// 目标平台（`windows` / `macos` / `linux`）。
     pub platform: String,
     /// 数据目录绝对路径（DB、日志、缓存）。

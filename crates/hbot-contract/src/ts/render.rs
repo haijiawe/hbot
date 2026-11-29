@@ -17,19 +17,20 @@ use crate::dto::{
     AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
     AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionUsage,
     AgentSessionView, AgentToolList, AgentToolView, AgentTurnState, ApiError, ApiKeyStorage,
-    AppInfo, BotChatMessage, BotChatReply, BotConnectionInput, BotKnowledgeRef, BotModelConfig,
-    BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView, BotRuntimeView,
-    BotSecretStatusView, BotSummary, BotToolPolicy, Command, ConversationSummary, DebugBreakpoint,
-    DebugScope, DeployResult, DeviceSettings, DeviceStatus, Diagnostic, DiagnosticSeverity,
-    DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult, EvaluationReport, Event,
-    FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
-    HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
-    InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView, InspectionSettingsPatch,
-    InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult,
-    KnowledgeSourceView, LogLevel, MetricsSummary, PlatformCatalogEntry, PluginCatalogEntryView,
-    PluginInvokeResult, PluginToolView, PluginView, ProjectOpenResult, ProjectSummary, ReleaseView,
-    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
-    SearchMatch, StackFrame, StepKind, StudioAgentStepView, StudioArtifactItem, StudioCheckItem,
+    AppInfo, BotChatMessage, BotChatReply, BotConnectionInput, BotConnectionView, BotKnowledgeRef,
+    BotModelConfig, BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView,
+    BotRuntimeView, BotSecretStatusView, BotSummary, BotToolPolicy, Command, ConversationSummary,
+    DebugBreakpoint, DebugScope, DeployResult, DeviceSettings, DeviceStatus, Diagnostic,
+    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
+    EvaluationReport, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport,
+    HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
+    InspectionAlertPhase, InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView,
+    InspectionSettingsPatch, InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit,
+    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, MetricPoint, MetricsSummary,
+    MetricsTimeline, PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult,
+    PluginToolView, PluginView, ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry,
+    ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch,
+    StackFrame, StepKind, StudioAgentStepView, StudioArtifactItem, StudioCheckItem,
     StudioDerivedArtifactView, StudioDerivedCheckView, StudioLimitItem, StudioManifestView,
     StudioPlanItem, StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView,
     WaitView,
@@ -105,6 +106,7 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         BotKnowledgeRef,
         BotToolPolicy,
         BotConnectionInput,
+        BotConnectionView,
         BotPersona,
         // `host_process` 的载荷：宿主进程 PID / CPU / 内存。
         HostProcessView,
@@ -189,6 +191,8 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
     export!(HostSettingsView, HostSettingsPatch, ApiKeyStorage);
     // 本地最小指标集（`metrics_summary` 的载荷）。
     export!(MetricsSummary);
+    // 启动台消息曲线（`metrics_timeline` 的载荷）。
+    export!(MetricsTimeline, MetricPoint);
     // 回放报告（`replay_run` 的载荷）：UI 按 entries 渲染逐条对照。
     export!(ReplayReport, ReplayEntry, ReplayReplyChange);
     // 夹具（replay_save_fixture / fixture_run 的载荷）：导出与重跑，不查库。
