@@ -8,7 +8,9 @@
 //! - `X-HBot-Signature`：`hex(HMAC-SHA256(secret, timestamp + "." + 原始正文))`。
 //!
 //! 出站：把回复 `POST` 到配置的 `callbackUrl`，同样带 `X-HBot-Timestamp` 与
-//! `X-HBot-Signature`。
+//! `X-HBot-Signature`。附件作为 `attachment` 对象随正文发送：
+//! `{"kind":"image|file","name":"a.png","base64":"..."}`；单条正文上限 8 MiB，
+//! 附件仍受 5 MiB 源文件上限约束。
 //!
 //! 正文是平台无关 JSON：
 //!
@@ -28,13 +30,15 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use hbot_core::ConversationKind;
+use hbot_core::{AttachmentKind, ConversationKind};
 
+use super::attachment::OutboundFile;
 use super::common::{
     SharedHealth, mark_connected, mark_disconnected, normalized, now_millis, post_json,
     shared_health, touch, truncate,
@@ -49,6 +53,8 @@ pub const PLATFORM: &str = "webhook";
 
 /// 入站正文上限。
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
+/// 出站正文上限：5 MiB 附件 base64 后约 6.7 MiB，留余量。
+pub const MAX_OUTBOUND_BODY_BYTES: usize = 8 * 1024 * 1024;
 /// 重放窗口。
 pub const REPLAY_WINDOW: Duration = Duration::from_secs(300);
 
@@ -94,6 +100,27 @@ impl Drop for WebhookClient {
     fn drop(&mut self) {
         self.task.abort();
     }
+}
+
+/// 一条 Webhook 附件消息。
+///
+/// 字段就是协议本身需要的字段；收进结构而不是继续加函数参数，避免调用点出现
+/// 一长串位置参数（`id` 与 `conversation_external_id` 挨着，传反了也能编译）。
+pub struct WebhookAttachment<'a> {
+    /// 出站消息 ID。
+    pub id: &'a str,
+    /// 会话外部 ID。
+    pub conversation_external_id: &'a str,
+    /// 会话类型。
+    pub kind: ConversationKind,
+    /// 附件类型。
+    pub attachment: AttachmentKind,
+    /// 宿主已核验的绝对路径。
+    pub path: &'a str,
+    /// 随附件发送的文本（可空）。
+    pub text: &'a str,
+    /// 被动回复引用的入站消息 ID。
+    pub reply_to: Option<&'a str>,
 }
 
 impl WebhookClient {
@@ -174,12 +201,6 @@ impl WebhookClient {
         text: &str,
         reply_to: Option<&str>,
     ) -> Result<(), AdapterError> {
-        if self.callback_url.trim().is_empty() {
-            return Err(AdapterError::unsupported(
-                "webhook callbackUrl 未配置，不能发出站消息",
-            ));
-        }
-        let timestamp = now_millis().to_string();
         let body = json!({
             "id": id,
             "conversation": {
@@ -189,7 +210,53 @@ impl WebhookClient {
             "text": text,
             "replyTo": reply_to,
         });
-        let raw = serde_json::to_string(&body)
+        self.post_body(&body).await
+    }
+
+    /// 发图片或文件；附件以 base64 放进 `attachment` 对象。
+    pub async fn send_attachment(
+        &self,
+        message: WebhookAttachment<'_>,
+    ) -> Result<(), AdapterError> {
+        let WebhookAttachment {
+            id,
+            conversation_external_id,
+            kind,
+            attachment,
+            path,
+            text,
+            reply_to,
+        } = message;
+        let file = OutboundFile::read(attachment, path)?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&file.bytes);
+        let body = json!({
+            "id": id,
+            "conversation": {
+                "id": conversation_external_id,
+                "kind": conversation_kind(kind),
+            },
+            "text": text,
+            "replyTo": reply_to,
+            "attachment": {
+                "kind": match file.kind {
+                    AttachmentKind::Image => "image",
+                    AttachmentKind::File => "file",
+                },
+                "name": file.filename,
+                "base64": encoded,
+            },
+        });
+        self.post_body(&body).await
+    }
+
+    async fn post_body(&self, body: &Value) -> Result<(), AdapterError> {
+        if self.callback_url.trim().is_empty() {
+            return Err(AdapterError::unsupported(
+                "webhook callbackUrl 未配置，不能发出站消息",
+            ));
+        }
+        let timestamp = now_millis().to_string();
+        let raw = serde_json::to_string(body)
             .map_err(|error| AdapterError::protocol(format!("序列化 webhook 出站失败：{error}")))?;
         let signature = hmac_sha256_hex(
             self.secret.as_bytes(),
@@ -201,10 +268,10 @@ impl WebhookClient {
         ];
         post_json(
             &self.callback_url,
-            &body,
+            body,
             headers,
             self.timeout,
-            MAX_BODY_BYTES,
+            MAX_OUTBOUND_BODY_BYTES,
         )
         .await?;
         touch(&self.health);

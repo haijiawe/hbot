@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 use crate::app::runtime::AdapterFactory;
 use crate::app::runtime::chat_bridge;
 use crate::app::runtime::config::BotConfig;
-use crate::app::runtime::telegram::attachment_unsupported;
 use async_trait::async_trait;
 use hbot_adapters::platforms::feishu::{FeishuClient, FeishuConfig};
 use hbot_bot::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
@@ -49,16 +48,13 @@ impl FeishuAdapter {
         let port = config.port.ok_or_else(|| {
             HbotError::invalid("platform = feishu 时必须给 `port`（本机回调监听端口）")
         })?;
-        if config
+        let mut feishu = FeishuConfig::new(app_id, app_secret, verification_token, port);
+        feishu.encrypt_key = config
             .encrypt_key
             .as_deref()
-            .is_some_and(|key| !key.trim().is_empty())
-        {
-            return Err(HbotError::invalid(
-                "飞书加密回调尚未实现；请在飞书后台关闭 Encrypt Key，改用明文回调",
-            ));
-        }
-        let mut feishu = FeishuConfig::new(app_id, app_secret, verification_token, port);
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned);
         if let Some(api_base) = config.api_base.as_deref() {
             feishu.api_base = api_base.to_owned();
         }
@@ -95,15 +91,24 @@ impl BotAdapter for FeishuAdapter {
     }
 
     async fn send(&self, envelope: OutboundEnvelope) -> Result<(), HbotError> {
-        if envelope.attachment.is_some() {
-            return Err(HbotError::from(attachment_unsupported("feishu")));
-        }
         let client = self
             .client
             .lock()
             .expect("feishu client lock")
             .clone()
             .ok_or_else(|| HbotError::internal("飞书适配器尚未订阅，不能发送"))?;
+        if let Some(attachment) = envelope.attachment {
+            return client
+                .send_attachment(
+                    &envelope.conversation.external_id,
+                    envelope.conversation.kind,
+                    attachment.kind,
+                    &attachment.path,
+                    envelope.reply_to.as_deref(),
+                )
+                .await
+                .map_err(HbotError::from);
+        }
         client
             .send_message(
                 &envelope.conversation.external_id,

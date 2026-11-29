@@ -16,7 +16,8 @@
 //! # 出站
 //!
 //! `gettoken` 取 access_token（缓存），群聊走 `appchat/send`，单聊走
-//! `message/send`。只发文本；图片/文件尚未实现。
+//! `message/send`。图片/文件先 `media/upload` 换 `media_id`，再按
+//! `msgtype=image/file` 发送。企业微信应用消息没有消息级引用字段，`reply_to` 不会被伪造成引用。
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -29,11 +30,12 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use hbot_core::ConversationKind;
+use hbot_core::{AttachmentKind, ConversationKind};
 
+use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
     SharedHealth, get, lock, mark_connected, mark_disconnected, normalized, now_millis, parse_json,
-    post_json, shared_health, touch,
+    post_json, post_multipart, shared_health, touch,
 };
 use super::signing::{
     aes256_cbc_decrypt, aes256_cbc_encrypt, constant_time_hex_eq, decode_aes_key, percent_encode,
@@ -220,22 +222,87 @@ impl WecomClient {
         kind: ConversationKind,
         text: &str,
     ) -> Result<(), AdapterError> {
+        self.send_payload(
+            conversation_external_id,
+            kind,
+            "text",
+            json!({"content": text}),
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    /// 发图片或文件：先 `media/upload` 换 `media_id`，再按 `msgtype=image/file` 发送。
+    pub async fn send_attachment(
+        &self,
+        conversation_external_id: &str,
+        kind: ConversationKind,
+        attachment: AttachmentKind,
+        path: &str,
+    ) -> Result<(), AdapterError> {
+        let file = OutboundFile::read(attachment, path)?;
         let token = self.access_token().await?;
-        let body = match kind {
-            ConversationKind::Group | ConversationKind::Channel => json!({
-                "chatid": conversation_external_id,
-                "msgtype": "text",
-                "text": {"content": text},
-            }),
-            _ => json!({
-                "touser": conversation_external_id,
-                "msgtype": "text",
-                "agentid": self.agent_id,
-                "text": {"content": text},
-                "safe": 0,
-            }),
+        let msgtype = match file.kind {
+            AttachmentKind::Image => "image",
+            AttachmentKind::File => "file",
         };
-        let endpoint = if matches!(kind, ConversationKind::Group | ConversationKind::Channel) {
+        let upload_url = format!(
+            "{}/cgi-bin/media/upload?access_token={}&type={msgtype}",
+            self.api_base,
+            percent_encode(&token)
+        );
+        let mut form = MultipartForm::new();
+        form.file("media", &file.filename, &file.bytes);
+        let response = post_multipart(
+            &upload_url,
+            form,
+            Vec::new(),
+            self.timeout.max(Duration::from_secs(30)),
+        )
+        .await?;
+        let value = parse_json(&response)?;
+        check_wecom_code(&value)?;
+        let media_id = value
+            .get("media_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| AdapterError::protocol("企业微信媒体上传没有返回 media_id"))?;
+        self.send_payload(
+            conversation_external_id,
+            kind,
+            msgtype,
+            json!({"media_id": media_id}),
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    async fn send_payload(
+        &self,
+        conversation_external_id: &str,
+        kind: ConversationKind,
+        msgtype: &str,
+        payload: Value,
+    ) -> Result<(), AdapterError> {
+        let token = self.access_token().await?;
+        let group = matches!(kind, ConversationKind::Group | ConversationKind::Channel);
+        let mut body = if group {
+            json!({
+                "chatid": conversation_external_id,
+                "msgtype": msgtype,
+            })
+        } else {
+            json!({
+                "touser": conversation_external_id,
+                "msgtype": msgtype,
+                "agentid": self.agent_id,
+                "safe": 0,
+            })
+        };
+        body[msgtype] = payload;
+        let endpoint = if group {
             "appchat/send"
         } else {
             "message/send"
@@ -245,9 +312,8 @@ impl WecomClient {
             self.api_base,
             percent_encode(&token)
         );
-        post_json(&url, &body, Vec::new(), self.timeout, MAX_BODY_BYTES).await?;
-        touch(&self.health);
-        Ok(())
+        let response = post_json(&url, &body, Vec::new(), self.timeout, MAX_BODY_BYTES).await?;
+        check_wecom_code(&parse_json(&response)?)
     }
 
     async fn access_token(&self) -> Result<String, AdapterError> {
@@ -289,12 +355,22 @@ impl WecomClient {
         });
         Ok(token)
     }
+}
 
-    /// 图片/文件发送尚未实现。
-    pub fn send_attachment_unsupported(&self) -> AdapterError {
-        AdapterError::unsupported(
-            "企业微信适配器当前只发文本；图片/文件上传尚未实现（不会静默丢掉附件）",
-        )
+/// 企业微信同样用 HTTP 200 + `errcode != 0` 表示业务失败。
+fn check_wecom_code(value: &Value) -> Result<(), AdapterError> {
+    match value.get("errcode").and_then(Value::as_i64) {
+        Some(0) | None => Ok(()),
+        Some(code) => {
+            let message = value
+                .get("errmsg")
+                .and_then(Value::as_str)
+                .unwrap_or("未知错误");
+            Err(AdapterError::protocol(format!(
+                "企业微信返回业务错误 errcode {code}：{}",
+                super::common::truncate(message, 200)
+            )))
+        }
     }
 }
 

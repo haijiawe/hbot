@@ -19,6 +19,7 @@ fn inbound(raw: serde_json::Value) -> NormalizedInbound {
         sender_id: "user_openid_xyz".to_owned(),
         text: "hi".to_owned(),
         reply_to: None,
+        attachments: Vec::new(),
         platform_message_id: None,
         raw,
         received_at: Timestamp::from_unix_millis(1_700_000_000_000),

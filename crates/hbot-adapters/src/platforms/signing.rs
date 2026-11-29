@@ -24,6 +24,14 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&hasher.finalize())
 }
 
+/// SHA-256 摘要，返回 32 字节密钥（飞书 Encrypt Key 的派生方式）。
+pub fn sha256_key(raw: &str) -> [u8; 32] {
+    let digest = Sha256::digest(raw.as_bytes());
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&digest);
+    key
+}
+
 /// 十六进制小写 SHA1。
 pub fn sha1_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha1::new();
@@ -107,16 +115,25 @@ pub fn decode_aes_key(raw: &str) -> Result<[u8; 32], String> {
     Ok(key)
 }
 
-/// AES-256-CBC 解密（企业微信回调），返回去填充后的明文字节。
+/// AES-256-CBC 解密（企业微信回调），使用 key 前 16 字节作为 IV。
 pub fn aes256_cbc_decrypt(key: &[u8; 32], ciphertext: &[u8]) -> Result<Vec<u8>, String> {
-    if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(16) {
-        return Err("密文长度必须是 16 的倍数".to_owned());
-    }
     let iv: [u8; 16] = key[..16]
         .try_into()
         .map_err(|_| "AES IV 初始化失败".to_owned())?;
+    aes256_cbc_decrypt_with_iv(key, &iv, ciphertext)
+}
+
+/// AES-256-CBC 解密，显式 IV（飞书回调把 IV 放在密文前 16 字节）。
+pub fn aes256_cbc_decrypt_with_iv(
+    key: &[u8; 32],
+    iv: &[u8; 16],
+    ciphertext: &[u8],
+) -> Result<Vec<u8>, String> {
+    if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(16) {
+        return Err("密文长度必须是 16 的倍数".to_owned());
+    }
     let mut buffer = ciphertext.to_vec();
-    let plain = Aes256CbcDec::new(&(*key).into(), &iv.into())
+    let plain = Aes256CbcDec::new(&(*key).into(), &(*iv).into())
         .decrypt_padded_mut::<Pkcs7>(&mut buffer)
         .map_err(|error| format!("AES 解密失败：{error}"))?;
     Ok(plain.to_vec())

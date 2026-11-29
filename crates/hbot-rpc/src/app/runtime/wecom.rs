@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 use crate::app::runtime::AdapterFactory;
 use crate::app::runtime::chat_bridge;
 use crate::app::runtime::config::BotConfig;
-use crate::app::runtime::telegram::attachment_unsupported;
 use async_trait::async_trait;
 use hbot_adapters::platforms::wecom::{WecomClient, WecomConfig};
 use hbot_bot::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
@@ -102,12 +101,9 @@ impl BotAdapter for WecomAdapter {
     }
 
     async fn send(&self, envelope: OutboundEnvelope) -> Result<(), HbotError> {
-        if envelope.attachment.is_some() {
-            return Err(HbotError::from(attachment_unsupported("wecom")));
-        }
         if envelope.reply_to.is_some() {
             return Err(HbotError::invalid(
-                "企业微信适配器暂不支持引用回复：请去掉 reply_to 后重发",
+                "企业微信应用消息没有原生引用字段，适配器不会伪造引用：请去掉 reply_to 后重发",
             ));
         }
         let client = self
@@ -116,6 +112,17 @@ impl BotAdapter for WecomAdapter {
             .expect("wecom client lock")
             .clone()
             .ok_or_else(|| HbotError::internal("企业微信适配器尚未订阅，不能发送"))?;
+        if let Some(attachment) = envelope.attachment {
+            return client
+                .send_attachment(
+                    &envelope.conversation.external_id,
+                    envelope.conversation.kind,
+                    attachment.kind,
+                    &attachment.path,
+                )
+                .await
+                .map_err(HbotError::from);
+        }
         client
             .send_message(
                 &envelope.conversation.external_id,

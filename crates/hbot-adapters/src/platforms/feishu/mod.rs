@@ -10,32 +10,40 @@
 //!   `X-Lark-Signature = sha256(timestamp + nonce + verificationToken + body)`，
 //!   5 分钟重放窗口。
 //!
-//! 只处理明文回调；飞书后台开启「加密回调」时本适配器会明确拒绝，不会把密文当
-//! JSON 猜。私聊会话 ID 用 `open_id`，群聊用 `chat_id`。
+//! 支持明文与加密回调：配置 `Encrypt Key` 后按飞书规则用
+//! `AES-256-CBC(SHA256(encryptKey), iv || ciphertext)` 解密 `encrypt` 字段；
+//! 签名密钥同时切换为 `Encrypt Key`（`sha256(timestamp + nonce + encryptKey + body)`）。
+//! 坏密文、缺签名、token 不匹配都返回 4xx，不会把密文当 JSON 猜。
+//! 私聊会话 ID 用 `open_id`，群聊用 `chat_id`。
 //!
 //! # 出站
 //!
 //! `tenant_access_token/internal` 取 token（缓存到过期前 60 秒），再调
 //! `/open-apis/im/v1/messages`；`reply_to` 非空走 `/messages/{id}/reply` 被动回复。
-//! 只发文本；图片/文件上传尚未实现，调用方会收到明确的 `Unsupported`。
+//! 图片先上传 `im/v1/images` 拿 `image_key`，文件先上传 `im/v1/files` 拿
+//! `file_key`，再按 `msg_type=image/file` 发送。
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use hbot_core::ConversationKind;
+use hbot_core::{AttachmentKind, ConversationKind};
 
+use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
     SharedHealth, lock, mark_connected, mark_disconnected, normalized, now_millis, parse_json,
-    post_json, shared_health, touch,
+    post_json, post_multipart, shared_health, touch,
 };
-use super::signing::{constant_time_eq, constant_time_hex_eq, sha256_hex};
+use super::signing::{
+    aes256_cbc_decrypt_with_iv, constant_time_eq, constant_time_hex_eq, sha256_hex, sha256_key,
+};
 use crate::error::AdapterError;
 use crate::normalize::NormalizedInbound;
 use crate::server::{HttpResponse, read_request_with_timeout, write_response};
@@ -58,8 +66,10 @@ pub struct FeishuConfig {
     pub app_id: String,
     /// 应用 AppSecret。
     pub app_secret: String,
-    /// 事件订阅 Verification Token（回调签名用）。
+    /// 事件订阅 Verification Token（解密后校验 token 用）。
     pub verification_token: String,
+    /// 事件订阅 Encrypt Key；非空时启用加密回调，签名也改用这个 key。
+    pub encrypt_key: Option<String>,
     /// 回调监听端口。
     pub port: u16,
     /// 回调路径。
@@ -82,6 +92,7 @@ impl FeishuConfig {
             app_id: app_id.into(),
             app_secret: app_secret.into(),
             verification_token: verification_token.into(),
+            encrypt_key: None,
             port,
             path: "/feishu/events".to_owned(),
             api_base: DEFAULT_API_BASE.to_owned(),
@@ -131,6 +142,16 @@ impl FeishuClient {
         if !api_base.starts_with("http://") && !api_base.starts_with("https://") {
             return Err(AdapterError::protocol("飞书 apiBase 必须是 http(s) 地址"));
         }
+        let encrypt_key_raw = config
+            .encrypt_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned);
+        let encrypt_key = encrypt_key_raw.as_deref().map(sha256_key);
+        let signature_key = encrypt_key_raw
+            .clone()
+            .unwrap_or_else(|| config.verification_token.clone());
         let listener = TcpListener::bind(("0.0.0.0", config.port))
             .await
             .map_err(|error| AdapterError::transport(format!("飞书回调监听失败：{error}")))?;
@@ -158,10 +179,20 @@ impl FeishuClient {
                 let tx = tx.clone();
                 let health = Arc::clone(&loop_health);
                 let token = verification_token.clone();
+                let signature_key = signature_key.clone();
                 let path = path.clone();
                 tokio::spawn(async move {
                     let mut stream = stream;
-                    let response = handle_request(&mut stream, &path, &token, &tx, &health).await;
+                    let response = handle_request(
+                        &mut stream,
+                        &path,
+                        &token,
+                        &signature_key,
+                        encrypt_key.as_ref(),
+                        &tx,
+                        &health,
+                    )
+                    .await;
                     if let Err(error) = write_response(&mut stream, &response).await {
                         tracing::debug!(%error, "飞书写响应失败");
                     }
@@ -201,15 +232,101 @@ impl FeishuClient {
         text: &str,
         reply_to: Option<&str>,
     ) -> Result<(), AdapterError> {
-        let token = self.tenant_token().await?;
         let content = json!({ "text": text }).to_string();
-        if let Some(message_id) = reply_to {
+        self.send_content(conversation_external_id, kind, "text", &content, reply_to)
+            .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    /// 发图片或文件：先上传换 key，再按 `msg_type=image/file` 发送。
+    pub async fn send_attachment(
+        &self,
+        conversation_external_id: &str,
+        kind: ConversationKind,
+        attachment: AttachmentKind,
+        path: &str,
+        reply_to: Option<&str>,
+    ) -> Result<(), AdapterError> {
+        let file = OutboundFile::read(attachment, path)?;
+        let token = self.tenant_token().await?;
+        let (msg_type, content) = match file.kind {
+            AttachmentKind::Image => {
+                let key = self.upload_image(&token, &file).await?;
+                ("image", json!({ "image_key": key }).to_string())
+            }
+            AttachmentKind::File => {
+                let key = self.upload_file(&token, &file).await?;
+                ("file", json!({ "file_key": key }).to_string())
+            }
+        };
+        self.send_content(conversation_external_id, kind, msg_type, &content, reply_to)
+            .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    async fn upload_image(&self, token: &str, file: &OutboundFile) -> Result<String, AdapterError> {
+        let mut form = MultipartForm::new();
+        form.text("image_type", "message");
+        form.file("image", &file.filename, &file.bytes);
+        let url = format!("{}/open-apis/im/v1/images", self.api_base);
+        let response = post_multipart(
+            &url,
+            form,
+            vec![("Authorization".to_owned(), format!("Bearer {token}"))],
+            self.timeout.max(Duration::from_secs(30)),
+        )
+        .await?;
+        let value = parse_json(&response)?;
+        check_feishu_code(&value)?;
+        value
+            .pointer("/data/image_key")
+            .and_then(Value::as_str)
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| AdapterError::protocol("飞书图片上传没有返回 image_key"))
+    }
+
+    async fn upload_file(&self, token: &str, file: &OutboundFile) -> Result<String, AdapterError> {
+        let mut form = MultipartForm::new();
+        form.text("file_type", "stream");
+        form.text("file_name", &file.filename);
+        form.file("file", &file.filename, &file.bytes);
+        let url = format!("{}/open-apis/im/v1/files", self.api_base);
+        let response = post_multipart(
+            &url,
+            form,
+            vec![("Authorization".to_owned(), format!("Bearer {token}"))],
+            self.timeout.max(Duration::from_secs(30)),
+        )
+        .await?;
+        let value = parse_json(&response)?;
+        check_feishu_code(&value)?;
+        value
+            .pointer("/data/file_key")
+            .and_then(Value::as_str)
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| AdapterError::protocol("飞书文件上传没有返回 file_key"))
+    }
+
+    async fn send_content(
+        &self,
+        conversation_external_id: &str,
+        kind: ConversationKind,
+        msg_type: &str,
+        content: &str,
+        reply_to: Option<&str>,
+    ) -> Result<(), AdapterError> {
+        let token = self.tenant_token().await?;
+        let response = if let Some(message_id) = reply_to {
             let url = format!(
                 "{}/open-apis/im/v1/messages/{}/reply",
                 self.api_base,
                 encode_path(message_id)
             );
-            let body = json!({"msg_type": "text", "content": content});
+            let body = json!({"msg_type": msg_type, "content": content});
             post_json(
                 &url,
                 &body,
@@ -217,7 +334,7 @@ impl FeishuClient {
                 self.timeout,
                 MAX_BODY_BYTES,
             )
-            .await?;
+            .await?
         } else {
             let receive_type = match kind {
                 ConversationKind::Private => "open_id",
@@ -229,7 +346,7 @@ impl FeishuClient {
             );
             let body = json!({
                 "receive_id": conversation_external_id,
-                "msg_type": "text",
+                "msg_type": msg_type,
                 "content": content,
             });
             post_json(
@@ -239,10 +356,9 @@ impl FeishuClient {
                 self.timeout,
                 MAX_BODY_BYTES,
             )
-            .await?;
-        }
-        touch(&self.health);
-        Ok(())
+            .await?
+        };
+        check_feishu_code(&parse_json(&response)?)
     }
 
     async fn tenant_token(&self) -> Result<String, AdapterError> {
@@ -271,19 +387,14 @@ impl FeishuClient {
         });
         Ok(token)
     }
-
-    /// 图片/文件发送尚未实现。
-    pub fn send_attachment_unsupported(&self) -> AdapterError {
-        AdapterError::unsupported(
-            "飞书适配器当前只发文本；图片/文件上传尚未实现（不会静默丢掉附件）",
-        )
-    }
 }
 
 async fn handle_request(
     stream: &mut tokio::net::TcpStream,
     path: &str,
     verification_token: &str,
+    signature_key: &str,
+    encrypt_key: Option<&[u8; 32]>,
     tx: &mpsc::Sender<NormalizedInbound>,
     health: &SharedHealth,
 ) -> HttpResponse {
@@ -318,19 +429,22 @@ async fn handle_request(
     let Ok(body) = request.text() else {
         return HttpResponse::text(400, "正文不是 UTF-8");
     };
-    let expected = sha256_hex(format!("{timestamp}{nonce}{verification_token}{body}").as_bytes());
+    let expected = sha256_hex(format!("{timestamp}{nonce}{signature_key}{body}").as_bytes());
     if !constant_time_hex_eq(&expected, &signature.to_ascii_lowercase()) {
         return HttpResponse::text(401, "飞书签名不匹配");
     }
-    let value: Value = match serde_json::from_str(body) {
+    let mut value: Value = match serde_json::from_str(body) {
         Ok(value) => value,
         Err(error) => return HttpResponse::text(400, format!("正文不是合法 JSON：{error}")),
     };
-    if value.get("encrypt").and_then(Value::as_str).is_some() {
-        return HttpResponse::text(
-            400,
-            "飞书加密回调尚未实现；请在事件订阅里关闭 Encrypt Key，改用明文回调",
-        );
+    if let Some(encrypted) = value.get("encrypt").and_then(Value::as_str) {
+        let Some(key) = encrypt_key else {
+            return HttpResponse::text(400, "收到飞书加密回调，但当前 bot 没有配置 encryptKey");
+        };
+        value = match decrypt_event(key, encrypted) {
+            Ok(value) => value,
+            Err(error) => return HttpResponse::text(400, format!("飞书加密回调解密失败：{error}")),
+        };
     }
     if value.get("type").and_then(Value::as_str) == Some("url_verification") {
         let token = value
@@ -343,6 +457,14 @@ async fn handle_request(
         let challenge = value.get("challenge").cloned().unwrap_or(Value::Null);
         return HttpResponse::json(200, &json!({ "challenge": challenge }));
     }
+    if let Some(token) = value
+        .pointer("/header/token")
+        .and_then(Value::as_str)
+        .filter(|token| !token.is_empty())
+        && !constant_time_eq(token.as_bytes(), verification_token.as_bytes())
+    {
+        return HttpResponse::text(401, "飞书事件 token 不匹配");
+    }
     match normalize(&value) {
         Some(event) => {
             touch(health);
@@ -353,6 +475,39 @@ async fn handle_request(
         }
         None => HttpResponse::text(400, "不是可处理的消息事件"),
     }
+}
+
+/// 飞书开放平台经常用 HTTP 200 + `code != 0` 表示业务失败；不检查会把失败当成功。
+fn check_feishu_code(value: &Value) -> Result<(), AdapterError> {
+    match value.get("code").and_then(Value::as_i64) {
+        Some(0) | None => Ok(()),
+        Some(code) => {
+            let message = value
+                .get("msg")
+                .and_then(Value::as_str)
+                .unwrap_or("未知错误");
+            Err(AdapterError::protocol(format!(
+                "飞书返回业务错误 code {code}：{}",
+                super::common::truncate(message, 200)
+            )))
+        }
+    }
+}
+
+/// 飞书加密回调：`base64(iv || AES-256-CBC(plaintext))`，key 是 SHA256(encryptKey)。
+fn decrypt_event(key: &[u8; 32], encrypted: &str) -> Result<Value, String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encrypted)
+        .map_err(|error| format!("encrypt 不是合法 base64：{error}"))?;
+    if bytes.len() < 32 || !bytes.len().is_multiple_of(16) {
+        return Err("encrypt 解码后必须包含 16 字节 IV 和至少一个完整分组".to_owned());
+    }
+    let (iv, ciphertext) = bytes.split_at(16);
+    let iv: [u8; 16] = iv
+        .try_into()
+        .map_err(|_| "飞书 IV 必须是 16 字节".to_owned())?;
+    let plaintext = aes256_cbc_decrypt_with_iv(key, &iv, ciphertext)?;
+    serde_json::from_slice(&plaintext).map_err(|error| format!("解密结果不是合法 JSON：{error}"))
 }
 
 /// 飞书事件 → 归一化入站；非消息事件返回 `None`。

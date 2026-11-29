@@ -232,6 +232,7 @@ fn build(
         kind,
         sender_id,
         text,
+        attachments: Vec::new(),
         platform_message_id: None,
         raw: sanitize_raw(&frame.raw),
         received_at,

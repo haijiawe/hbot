@@ -11,8 +11,9 @@
 //!
 //! # 出站
 //!
-//! `POST /channels/{channel_id}/messages`，`reply_to` 非空时带
-//! `message_reference.message_id`。只发文本；图片/文件上传尚未实现。
+//! `POST /channels/{channel_id}/messages`；文本用 JSON，图片/文件用 multipart
+//! （`payload_json` + `files[0]`）。`reply_to` 非空时带
+//! `message_reference.message_id`。
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -27,11 +28,12 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
-use hbot_core::ConversationKind;
+use hbot_core::{AttachmentKind, ConversationKind};
 
+use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
     SharedHealth, get, mark_connected, mark_disconnected, normalized, now_millis, parse_json,
-    post_json, shared_health, touch,
+    post_json, post_multipart, shared_health, touch,
 };
 use super::signing::percent_encode;
 use crate::error::AdapterError;
@@ -206,11 +208,48 @@ impl DiscordClient {
         Ok(())
     }
 
-    /// 图片/文件发送尚未实现。
-    pub fn send_attachment_unsupported(&self) -> AdapterError {
-        AdapterError::unsupported(
-            "Discord 适配器当前只发文本；图片/文件上传尚未实现（不会静默丢掉附件）",
+    /// 发图片或文件；`text` 作为消息正文，可空。
+    pub async fn send_attachment(
+        &self,
+        channel_id: &str,
+        kind: AttachmentKind,
+        path: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> Result<(), AdapterError> {
+        let file = OutboundFile::read(kind, path)?;
+        let mut payload = json!({
+            "content": text,
+            "attachments": [{"id": "0", "filename": file.filename.clone()}],
+        });
+        if let Some(reply_to) = reply_to {
+            payload["message_reference"] = json!({
+                "message_id": reply_to,
+                "fail_if_not_exists": false,
+            });
+        }
+        let payload_json = serde_json::to_string(&payload)
+            .map_err(|error| AdapterError::protocol(format!("序列化 Discord 消息失败：{error}")))?;
+        let mut form = MultipartForm::new();
+        form.text("payload_json", &payload_json);
+        form.file("files[0]", &file.filename, &file.bytes);
+        let url = format!(
+            "{}/channels/{}/messages",
+            self.api_base,
+            percent_encode(channel_id)
+        );
+        post_multipart(
+            &url,
+            form,
+            vec![(
+                "Authorization".to_owned(),
+                format!("Bot {}", self.bot_token),
+            )],
+            self.timeout.max(Duration::from_secs(30)),
         )
+        .await?;
+        touch(&self.health);
+        Ok(())
     }
 }
 

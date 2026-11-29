@@ -24,12 +24,13 @@
 | `src/platforms/onebot/normalize.rs` | 事件归一化（群 / 私聊、@、图片占位） |
 | `src/platforms/qq/` | QQ 官方机器人：`auth`（token 缓存）、`client`、`http`、`normalize`（富媒体事件）、`send` |
 | `src/platforms/local/mod.rs` | 本地试跑：不联网，`send` 写成 run log 行（`[reply] ` / `[attachment] `） |
-| `src/platforms/webhook/mod.rs` | 通用 HTTP 回调：HMAC-SHA256 入站/出站、5 分钟重放窗口 |
-| `src/platforms/telegram/mod.rs` | Telegram Bot API long-poll + `sendMessage` |
-| `src/platforms/feishu/mod.rs` | 飞书明文事件回调 + `tenant_access_token` + 文本出站 |
-| `src/platforms/wecom/mod.rs` | 企业微信 AES-256-CBC 加密回调 + 文本出站 |
-| `src/platforms/dingtalk/mod.rs` | 钉钉 Stream 模式 WS + 文本出站 |
-| `src/platforms/discord/mod.rs` | Discord Gateway v10 + 文本出站 |
+| `src/platforms/webhook/mod.rs` | 通用 HTTP 回调：HMAC-SHA256 入站/出站、5 分钟重放窗口、附件 base64 出站 |
+| `src/platforms/telegram/mod.rs` | Telegram Bot API long-poll + `sendMessage` + `sendPhoto` / `sendDocument`；入站图片/文件结构化元数据 |
+| `src/platforms/feishu/mod.rs` | 飞书明文/Encrypt Key 加密事件回调 + `tenant_access_token` + 图片/文件上传与文本/图片/文件出站 |
+| `src/platforms/wecom/mod.rs` | 企业微信 AES-256-CBC 加密回调 + `media/upload` + 文本/图片/文件出站 |
+| `src/platforms/dingtalk/mod.rs` | 钉钉 Stream 模式 WS + 单聊 `senderStaffId` / `sessionWebhook` + 文本/图片/文件出站 |
+| `src/platforms/discord/mod.rs` | Discord Gateway v10 + 文本出站 + `payload_json + files[0]` 文件出站 |
+| `src/platforms/attachment.rs` | 出站附件读取（绝对路径、普通文件、读前/读后 5 MiB）与 multipart 构造 |
 | `src/platforms/signing.rs` | SHA1/SHA256/HMAC/AES-256-CBC/百分号编码 |
 | `src/platforms/common.rs` | 健康状态、JSON POST、文本清洗等共用件 |
 | `src/server.rs` | 最小 HTTP/1.1 入站解析（只接受 `Content-Length`） |
@@ -41,14 +42,14 @@
 ## 九个平台
 
 - **OneBot 11**：WS 长连接 + echo 对应请求；断线无限重连；支持文本、回复与附件（`base64://`）。
-- **QQ 官方**：HTTP + 回调校验；没有媒体上传接口，附件出站只在 OneBot 与 local 上成立。
+- **QQ 官方**：HTTP + 回调校验；没有媒体上传接口，附件出站在 OneBot、local 与六个新平台成立。
 - **local**：给“新建项目就能试跑”用的一档，不联网、不需要账号。
-- **webhook**：本机 HTTP 监听，入站/出站同一套 HMAC 签名；适合自建系统对接。
-- **telegram**：long-poll 入站；失败按 1/2/4…30s 退避；`reply_to` 转 `reply_to_message_id`。
-- **feishu**：明文事件回调；签名按 verification token；加密回调明确拒绝，不猜密文。
-- **wecom**：URL 验证与 XML 消息都用 AES-256-CBC；签名按 `sha1(sort(token,timestamp,nonce,encrypt))`。
-- **dingtalk**：Stream 模式换 endpoint/ticket 后连 WS，收帧回 ACK。
-- **discord**：Gateway v10，Hello → Identify → 心跳；支持 `message_reference` 引用回复。
+- **webhook**：本机 HTTP 监听，入站/出站同一套 HMAC 签名；附件以 `attachment {kind,name,base64}` 发出，适合自建系统对接。
+- **telegram**：long-poll 入站；失败按 1/2/4…30s 退避；`reply_to` 转 `reply_to_message_id`；图片/文件走 `sendPhoto` / `sendDocument` multipart，入站媒体给结构化 `file_id` 元数据。
+- **feishu**：明文与 Encrypt Key 加密事件回调；加密时签名密钥和 AES key 都由 Encrypt Key 派生；上传图片/文件后按 `image/file` 发送，支持消息回复端点。
+- **wecom**：URL 验证与 XML 消息都用 AES-256-CBC；签名按 `sha1(sort(token,timestamp,nonce,encrypt))`；`media/upload` 后发图片/文件。
+- **dingtalk**：Stream 模式换 endpoint/ticket 后连 WS，收帧回 ACK；单聊用入站 `senderStaffId` 走 `batchSend`，`reply_to` 走 `sessionWebhook`。
+- **discord**：Gateway v10，Hello → Identify → 心跳；文本支持 `message_reference` 引用回复，附件用 `payload_json + files[0]` multipart。
 
 ## 边界：能放什么 / 不能放什么
 
@@ -63,13 +64,16 @@
 
 ## 测试
 
-`cargo test -p hbot-adapters`：协议夹具、签名/AES 向量、HTTP server 解析、重连 / 退避行为，以及 `tests/platforms_http.rs` 的六平台 loopback 集成测试（webhook 真监听 + 签名入站/出站、Telegram 假 long-poll、飞书 challenge、企业微信 XML 加密回调、钉钉 Stream 握手 + ACK、Discord Gateway 握手）。
+`cargo test -p hbot-adapters`：协议夹具、签名/AES 向量、HTTP server 解析、重连 / 退避行为，以及 `tests/platforms_http.rs` 的 14 个六平台 loopback 集成用例（webhook 真监听 + 签名入站/出站 + base64 附件、Telegram 假 long-poll + multipart 图片、飞书 challenge + 加密回调 + 上传 image_key、企业微信 XML 加密回调 + 上传 media_id、钉钉 Stream 握手 + ACK + 单聊 sender/sessionWebhook + 图片、Discord Gateway 握手 + `payload_json` 文件）。
+真实凭据用例在 `tests/platforms_real.rs`（默认 `#[ignore]`）：Telegram getMe、飞书 tenant token、企业微信 gettoken、钉钉 accessToken、Discord users/@me、Webhook 签名 POST；缺环境变量时只打印缺哪个变量并跳过，不会回显密钥。
 真网关的用例在 `hbot-parity/tests/parity_14_real_onebot_gateway.rs`（自建 WS 服务端，不需要真账号）。
 
 ## 已知限制
 
-- 六个新平台（webhook / telegram / feishu / wecom / dingtalk / discord）**只发文本**；附件发送显式返回 `Unsupported`，不静默丢附件。
-- 飞书加密回调未实现：后台开启 Encrypt Key 会 400。
-- 企业微信与钉钉不支持引用回复（出站带 `reply_to` 会明确报错）。
-- Telegram 图片/文件入站只取 caption 文本，不是完整媒体处理。
-- 六个新平台均未用真实凭据做网络 smoke；集成测试只覆盖假服务端的协议路径。
+- 企业微信应用消息/群聊消息 API 没有消息级原生引用字段；`reply_to` 明确返回 `Unsupported`，不拿模板卡片 `quote_area` 冒充引用。
+- 钉钉没有确认消息级原生引用卡片；`reply_to` 走入站缓存的 `sessionWebhook` 做被动回复，没有或过期时明确失败。路由表是进程内内存，重启后首次主动单聊发送会失败，需等用户再发一条消息建立 `senderStaffId` 映射。
+- 钉钉附件扩展名受 media upload 限制：图片 jpg/gif/png/bmp，文件 doc/docx/xls/xlsx/ppt/pptx/zip/pdf/rar；其他类型在适配器入口拒绝。
+- Telegram 入站媒体只保留 `file_id` / 文件名 / 大小 / 宽高，不下载字节、不落宿主文件；语音/视频/贴纸未结构化。
+- 飞书 Encrypt Key 与钉钉单聊只用 loopback 假服务验证，没有真实飞书后台回调、真实钉钉企业账号端到端。
+- 六个新平台均未用真实凭据做网络 smoke；`platforms_real.rs` 只证明编译与缺凭据时的跳过路径。
+- 钉钉 `media_base` 默认 `https://oapi.dingtalk.com`；`bots.json` 的 `apiBase` 只覆盖 v1 API 根，自定义 OAPI 代理需在适配器配置里显式改 `media_base`。

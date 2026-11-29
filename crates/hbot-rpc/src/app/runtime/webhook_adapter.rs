@@ -5,9 +5,8 @@ use std::sync::{Arc, Mutex};
 use crate::app::runtime::AdapterFactory;
 use crate::app::runtime::chat_bridge;
 use crate::app::runtime::config::BotConfig;
-use crate::app::runtime::telegram::attachment_unsupported;
 use async_trait::async_trait;
-use hbot_adapters::platforms::webhook::{WebhookClient, WebhookConfig};
+use hbot_adapters::platforms::webhook::{WebhookAttachment, WebhookClient, WebhookConfig};
 use hbot_bot::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
 use hbot_core::HbotError;
 use hbot_store::Bot;
@@ -69,15 +68,26 @@ impl BotAdapter for WebhookAdapter {
     }
 
     async fn send(&self, envelope: OutboundEnvelope) -> Result<(), HbotError> {
-        if envelope.attachment.is_some() {
-            return Err(HbotError::from(attachment_unsupported("webhook")));
-        }
         let client = self
             .client
             .lock()
             .expect("webhook client lock")
             .clone()
             .ok_or_else(|| HbotError::internal("webhook 适配器尚未订阅，不能发送"))?;
+        if let Some(attachment) = envelope.attachment {
+            return client
+                .send_attachment(WebhookAttachment {
+                    id: &envelope.id.to_string(),
+                    conversation_external_id: &envelope.conversation.external_id,
+                    kind: envelope.conversation.kind,
+                    attachment: attachment.kind,
+                    path: &attachment.path,
+                    text: &envelope.text,
+                    reply_to: envelope.reply_to.as_deref(),
+                })
+                .await
+                .map_err(HbotError::from);
+        }
         client
             .send_message(
                 &envelope.id.to_string(),

@@ -79,17 +79,24 @@ impl BotAdapter for TelegramAdapter {
     }
 
     async fn send(&self, envelope: OutboundEnvelope) -> Result<(), HbotError> {
-        if envelope.attachment.is_some() {
-            return Err(HbotError::from(
-                crate::app::runtime::telegram::attachment_unsupported("telegram"),
-            ));
-        }
         let client = self
             .client
             .lock()
             .expect("telegram client lock")
             .clone()
             .ok_or_else(|| HbotError::internal("telegram 适配器尚未订阅，不能发送"))?;
+        if let Some(attachment) = envelope.attachment {
+            return client
+                .send_attachment(
+                    &envelope.conversation.external_id,
+                    attachment.kind,
+                    &attachment.path,
+                    &envelope.text,
+                    envelope.reply_to.as_deref(),
+                )
+                .await
+                .map_err(HbotError::from);
+        }
         client
             .send_message(
                 &envelope.conversation.external_id,
@@ -107,13 +114,6 @@ impl TelegramAdapter {
         let _ = bot;
         Ok(Arc::new(Self::from_bot_config(config)?))
     }
-}
-
-/// 附件错误的统一文案（各平台只换名字）。
-pub(crate) fn attachment_unsupported(platform: &str) -> hbot_adapters::AdapterError {
-    hbot_adapters::AdapterError::unsupported(format!(
-        "{platform} 适配器当前只发文本；附件发送尚未实现（不会静默丢掉附件）"
-    ))
 }
 
 /// 工厂。

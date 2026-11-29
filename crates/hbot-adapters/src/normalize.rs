@@ -29,9 +29,36 @@ use std::fmt;
 
 use serde_json::{Value, json};
 
+use hbot_core::AttachmentKind;
 use hbot_core::domain::{ConversationKind, InboundMessage, Timestamp};
 use hbot_core::ids::{BotId, ConversationId, MessageId};
 use hbot_core::redact::{RedactedJson, redact_arg};
+
+/// 入站附件元数据（只描述平台给了什么，不下载字节）。
+///
+/// 平台文件 ID 是平台侧令牌，不是宿主路径：生成代码要拿它继续取文件，必须走对应
+/// 平台 API。这里不猜 MIME、不猜扩展名，只保留平台明确下发的字段。
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboundAttachment {
+    /// image / file。
+    pub kind: AttachmentKind,
+    /// 平台文件 ID（Telegram `file_id` / 其它平台等价物）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    /// 平台给的文件名。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
+    /// 平台给的文件大小（字节）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_size: Option<u64>,
+    /// 图片宽高（平台给定时）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u64>,
+    /// 图片高。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u64>,
+}
 
 /// 归一化后的入站消息：平台无关，交给 supervisor 落库 + 入队。
 #[derive(Clone, PartialEq)]
@@ -59,6 +86,8 @@ pub struct NormalizedInbound {
     pub text: String,
     /// 被动回复应引用的平台消息 ID（OneBot 的 `reply` 段；QQ 的 `d.id`）。
     pub reply_to: Option<String>,
+    /// 入站附件元数据；没有附件时为空。
+    pub attachments: Vec<InboundAttachment>,
     /// 平台消息 ID 的**数字**形态（缺失时为 `None`，此时 `external_id` 是兜底键）。
     ///
     /// 只有 OneBot 系实现保证它是数字。QQ 官方平台的消息 ID 是不透明字符串，
@@ -93,6 +122,7 @@ impl fmt::Debug for NormalizedInbound {
             .field("sender_id", &redact_arg(&self.sender_id))
             .field("text", &redact_arg(&self.text))
             .field("reply_to", &self.reply_to.as_deref().map(redact_arg))
+            .field("attachments", &self.attachments)
             .field("platform_message_id", &self.platform_message_id)
             .field("raw", &RedactedJson(&self.raw))
             .field("received_at", &self.received_at)
@@ -113,6 +143,7 @@ impl NormalizedInbound {
             "kind": conversation_kind_str(self.kind),
             "messageId": self.platform_message_id,
             "replyTo": self.reply_to,
+            "attachments": self.attachments,
             "botPlatformId": self.bot_platform_id,
             "raw": self.raw,
         })

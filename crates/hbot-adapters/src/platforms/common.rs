@@ -90,6 +90,7 @@ pub fn normalized(
         sender_id: sender_id.into(),
         text: text.into(),
         reply_to,
+        attachments: Vec::new(),
         platform_message_id: None,
         raw,
         received_at: Timestamp::from_unix_millis(received_at.unwrap_or_else(now_millis)),
@@ -121,6 +122,48 @@ pub async fn post_json(
         Some("application/json; charset=utf-8"),
         timeout,
         max_bytes,
+        &options,
+    )
+    .await?;
+    if !(200..300).contains(&response.status) {
+        return Err(AdapterError::protocol(format!(
+            "平台返回 HTTP {}：{}",
+            response.status,
+            truncate(&String::from_utf8_lossy(&response.body), 200)
+        )));
+    }
+    Ok(response)
+}
+
+/// multipart 正文上限：5 MiB 附件 + 表单边界与字段的余量。
+pub const MAX_MULTIPART_BYTES: usize = 8 * 1024 * 1024;
+
+/// 发一个 multipart POST；非 2xx 变成带状态码的协议错误。
+pub async fn post_multipart(
+    url: &str,
+    form: super::attachment::MultipartForm,
+    headers: Vec<(String, String)>,
+    timeout: Duration,
+) -> Result<FullResponse, AdapterError> {
+    let (content_type, body) = form.finish();
+    if body.len() > MAX_MULTIPART_BYTES {
+        return Err(AdapterError::limit(format!(
+            "multipart 正文 {} 字节超过 {MAX_MULTIPART_BYTES} 字节上限",
+            body.len()
+        )));
+    }
+    let options = FetchOptions {
+        allow_private: true,
+        headers,
+        ..FetchOptions::default()
+    };
+    let response = http_request_full_with(
+        url,
+        "POST",
+        Some(&body),
+        Some(&content_type),
+        timeout,
+        MAX_MULTIPART_BYTES,
         &options,
     )
     .await?;

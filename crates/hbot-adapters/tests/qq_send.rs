@@ -24,6 +24,7 @@ fn group_inbound(openid: &str, message_id: &str) -> hbot_adapters::qq::Normalize
         sender_id: "336390D2FCA8472A739B0B1B2B6A3A90".to_owned(),
         text: "你好".to_owned(),
         reply_to: Some(message_id.to_owned()),
+        attachments: Vec::new(),
         platform_message_id: None,
         raw: json!({}),
         received_at: Timestamp::from_unix_millis(1_794_787_599_000),

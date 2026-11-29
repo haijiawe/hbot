@@ -11,9 +11,12 @@
 //! 4. 断线按 1/2/4…30 秒退避，重连前重新 open 一次拿新 ticket。
 //!
 //! 出站用钉钉机器人 OpenAPI：先取 `accessToken`，群聊
-//! `robot/groupMessages/send`、单聊 `robot/oToMessages/batchSend`。
-//! 只发文本；图片/文件尚未实现。
+//! `robot/groupMessages/send`、单聊 `robot/oToMessages/batchSend`。单聊的 `userIds`
+//! 必须用入站 `senderStaffId`，不能拿 `conversationId` 冒充；进程内按会话缓存最近一次
+//! 入站路由（sender + `sessionWebhook`），有 `reply_to` 且缓存未过期时走被动回复。
+//! 图片/文件先 `media/upload` 换 `media_id`，再用 `sampleImageMsg` / `sampleFile` 发送。
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -27,11 +30,12 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
-use hbot_core::ConversationKind;
+use hbot_core::{AttachmentKind, ConversationKind};
 
+use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
     SharedHealth, lock, mark_connected, mark_disconnected, normalized, now_millis, parse_json,
-    post_json, shared_health, strip_mention, touch,
+    post_json, post_multipart, shared_health, strip_mention, touch,
 };
 use super::signing::percent_encode;
 use crate::error::AdapterError;
@@ -43,6 +47,9 @@ pub const PLATFORM: &str = "dingtalk";
 /// 默认 OpenAPI 根。
 pub const DEFAULT_API_BASE: &str = "https://api.dingtalk.com";
 
+/// 钉钉媒体上传使用旧版 OAPI 根。
+pub const DEFAULT_MEDIA_BASE: &str = "https://oapi.dingtalk.com";
+
 /// 回调 topic。
 pub const MESSAGE_TOPIC: &str = "/v1.0/im/bot/messages/get";
 
@@ -51,6 +58,31 @@ type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 struct TokenCache {
     token: String,
     expires_at: Instant,
+}
+
+/// 进程内缓存的最近一次入站路由；`sessionWebhook` 是带临时凭证的 URL，不落日志。
+#[derive(Clone, Debug)]
+struct DingTalkRoute {
+    sender_id: String,
+    session_webhook: Option<String>,
+    session_expires_at_ms: Option<i64>,
+}
+
+impl DingTalkRoute {
+    fn webhook_available(&self) -> bool {
+        if self
+            .session_webhook
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .is_none()
+        {
+            return false;
+        }
+        self.session_expires_at_ms
+            .map(|expires| expires > now_millis() + 1000)
+            .unwrap_or(true)
+    }
 }
 
 /// 钉钉配置。
@@ -62,6 +94,8 @@ pub struct DingTalkConfig {
     pub client_secret: String,
     /// API 根。
     pub api_base: String,
+    /// 媒体上传根（旧版 OAPI）。
+    pub media_base: String,
     /// HTTP 超时。
     pub timeout: Duration,
 }
@@ -73,6 +107,7 @@ impl DingTalkConfig {
             client_id: client_id.into(),
             client_secret: client_secret.into(),
             api_base: DEFAULT_API_BASE.to_owned(),
+            media_base: DEFAULT_MEDIA_BASE.to_owned(),
             timeout: Duration::from_secs(10),
         }
     }
@@ -84,8 +119,10 @@ pub struct DingTalkClient {
     client_id: String,
     client_secret: String,
     api_base: String,
+    media_base: String,
     timeout: Duration,
     token: Arc<Mutex<Option<TokenCache>>>,
+    routes: Arc<Mutex<HashMap<String, DingTalkRoute>>>,
     task: JoinHandle<()>,
 }
 
@@ -112,10 +149,12 @@ impl DingTalkClient {
         let (tx, rx) = mpsc::channel(1024);
         let health = shared_health();
         mark_connected(&health, Some(api_base.clone()), "钉钉 Stream 启动");
+        let routes = Arc::new(Mutex::new(HashMap::new()));
         let loop_health = Arc::clone(&health);
         let loop_base = api_base.clone();
         let loop_id = config.client_id.clone();
         let loop_secret = config.client_secret.clone();
+        let loop_routes = Arc::clone(&routes);
         let timeout = config.timeout;
         let task = tokio::spawn(async move {
             let mut backoff = Duration::from_secs(1);
@@ -124,7 +163,9 @@ impl DingTalkClient {
                     Ok((stream, endpoint)) => {
                         mark_connected(&loop_health, Some(endpoint), "钉钉 Stream 已连接");
                         backoff = Duration::from_secs(1);
-                        if let Err(error) = read_stream(stream, &tx, &loop_health).await {
+                        if let Err(error) =
+                            read_stream(stream, &tx, &loop_health, &loop_routes).await
+                        {
                             mark_disconnected(&loop_health, error.to_string());
                             tracing::warn!(%error, "钉钉 Stream 断开，退避后重连");
                         }
@@ -144,8 +185,10 @@ impl DingTalkClient {
                 client_id: config.client_id,
                 client_secret: config.client_secret,
                 api_base,
+                media_base: config.media_base.trim().trim_end_matches('/').to_owned(),
                 timeout: config.timeout,
                 token: Arc::new(Mutex::new(None)),
+                routes,
                 task,
             },
             rx,
@@ -157,40 +200,161 @@ impl DingTalkClient {
         Arc::clone(&self.health)
     }
 
-    /// 主动发文本。
+    /// 主动发文本；`reply_to` 存在时优先走入站缓存的 `sessionWebhook` 被动回复。
     pub async fn send_message(
         &self,
         conversation_external_id: &str,
         kind: ConversationKind,
         text: &str,
         sender_id: Option<&str>,
+        reply_to: Option<&str>,
+    ) -> Result<(), AdapterError> {
+        if reply_to.is_some() {
+            return self
+                .send_via_session_webhook(conversation_external_id, text)
+                .await;
+        }
+        self.send_robot(
+            conversation_external_id,
+            kind,
+            "sampleText",
+            json!({ "content": text }).to_string(),
+            sender_id,
+        )
+        .await
+    }
+
+    /// 发图片或文件：先 `media/upload` 换 `media_id`，再用对应模板发送。
+    pub async fn send_attachment(
+        &self,
+        conversation_external_id: &str,
+        kind: ConversationKind,
+        attachment: AttachmentKind,
+        path: &str,
+        sender_id: Option<&str>,
+    ) -> Result<(), AdapterError> {
+        let file = OutboundFile::read(attachment, path)?;
+        let extension = file_extension(&file.filename)?;
+        let upload_type = match file.kind {
+            AttachmentKind::Image => {
+                if !matches!(extension.as_str(), "jpg" | "jpeg" | "gif" | "png" | "bmp") {
+                    return Err(AdapterError::unsupported(format!(
+                        "钉钉图片只支持 jpg/gif/png/bmp，收到 .{extension}"
+                    )));
+                }
+                "image"
+            }
+            AttachmentKind::File => {
+                if !matches!(
+                    extension.as_str(),
+                    "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "zip" | "pdf" | "rar"
+                ) {
+                    return Err(AdapterError::unsupported(format!(
+                        "钉钉文件只支持 doc/docx/xls/xlsx/ppt/pptx/zip/pdf/rar，收到 .{extension}"
+                    )));
+                }
+                "file"
+            }
+        };
+        let token = self.access_token().await?;
+        let media_id = self.upload_media(&token, upload_type, &file).await?;
+        let (msg_key, msg_param) = match file.kind {
+            AttachmentKind::Image => (
+                "sampleImageMsg",
+                json!({ "photoURL": media_id }).to_string(),
+            ),
+            AttachmentKind::File => (
+                "sampleFile",
+                json!({
+                    "mediaId": media_id,
+                    "fileName": file.filename.clone(),
+                    "fileType": extension,
+                })
+                .to_string(),
+            ),
+        };
+        self.send_robot(
+            conversation_external_id,
+            kind,
+            msg_key,
+            msg_param,
+            sender_id,
+        )
+        .await
+    }
+
+    async fn send_via_session_webhook(
+        &self,
+        conversation_external_id: &str,
+        text: &str,
+    ) -> Result<(), AdapterError> {
+        let route = self.route(conversation_external_id)?;
+        if !route.webhook_available() {
+            return Err(AdapterError::unsupported(
+                "钉钉被动回复缺少可用的 sessionWebhook：请等该会话重新发来消息，或去掉 reply_to 改主动发送",
+            ));
+        }
+        let webhook = route
+            .session_webhook
+            .as_deref()
+            .expect("webhook_available 已检查");
+        let body = json!({
+            "msgtype": "text",
+            "text": {"content": text},
+        });
+        post_json(webhook, &body, Vec::new(), self.timeout, 1024 * 1024).await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    async fn send_robot(
+        &self,
+        conversation_external_id: &str,
+        kind: ConversationKind,
+        msg_key: &str,
+        msg_param: String,
+        sender_id: Option<&str>,
     ) -> Result<(), AdapterError> {
         let token = self.access_token().await?;
-        let msg_param = json!({ "content": text }).to_string();
         let (url, body) = match kind {
             ConversationKind::Group | ConversationKind::Channel => (
                 format!("{}/v1.0/robot/groupMessages/send", self.api_base),
                 json!({
                     "robotCode": self.client_id,
                     "openConversationId": conversation_external_id,
-                    "msgKey": "sampleText",
+                    "msgKey": msg_key,
                     "msgParam": msg_param,
                 }),
             ),
             _ => {
-                let user = sender_id.unwrap_or(conversation_external_id);
+                let user = sender_id
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        self.routes
+                            .lock()
+                            .ok()
+                            .and_then(|routes| routes.get(conversation_external_id).cloned())
+                            .map(|route| route.sender_id)
+                    })
+                    .ok_or_else(|| {
+                        AdapterError::unsupported(
+                            "钉钉单聊缺少 senderStaffId：本进程还没收到该会话的入站消息，不能拿 conversationId 冒充 userId",
+                        )
+                    })?;
                 (
                     format!("{}/v1.0/robot/oToMessages/batchSend", self.api_base),
                     json!({
                         "robotCode": self.client_id,
                         "userIds": [user],
-                        "msgKey": "sampleText",
+                        "msgKey": msg_key,
                         "msgParam": msg_param,
                     }),
                 )
             }
         };
-        post_json(
+        let response = post_json(
             &url,
             &body,
             vec![("x-acs-dingtalk-access-token".to_owned(), token)],
@@ -198,8 +362,68 @@ impl DingTalkClient {
             1024 * 1024,
         )
         .await?;
+        let value = parse_json(&response)?;
+        if value.get("errcode").and_then(Value::as_i64).unwrap_or(0) != 0 {
+            return Err(AdapterError::protocol(format!(
+                "钉钉发送失败：{}",
+                value
+                    .get("errmsg")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+            )));
+        }
         touch(&self.health);
         Ok(())
+    }
+
+    fn route(&self, conversation_external_id: &str) -> Result<DingTalkRoute, AdapterError> {
+        lock(&self.routes)
+            .get(conversation_external_id)
+            .cloned()
+            .ok_or_else(|| {
+                AdapterError::unsupported(
+                    "钉钉会话路由不存在：本进程还没收到该会话的入站消息，无法定位 senderStaffId / sessionWebhook",
+                )
+            })
+    }
+
+    async fn upload_media(
+        &self,
+        token: &str,
+        upload_type: &str,
+        file: &OutboundFile,
+    ) -> Result<String, AdapterError> {
+        let url = format!(
+            "{}/media/upload?access_token={}",
+            self.media_base,
+            percent_encode(token)
+        );
+        let mut form = MultipartForm::new();
+        form.text("type", upload_type);
+        form.file("media", &file.filename, &file.bytes);
+        let response = post_multipart(
+            &url,
+            form,
+            Vec::new(),
+            self.timeout.max(Duration::from_secs(30)),
+        )
+        .await?;
+        let value = parse_json(&response)?;
+        if value.get("errcode").and_then(Value::as_i64).unwrap_or(0) != 0 {
+            return Err(AdapterError::protocol(format!(
+                "钉钉媒体上传失败：{}",
+                value
+                    .get("errmsg")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+            )));
+        }
+        value
+            .get("media_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| AdapterError::protocol("钉钉媒体上传没有返回 media_id"))
     }
 
     async fn access_token(&self) -> Result<String, AdapterError> {
@@ -231,13 +455,17 @@ impl DingTalkClient {
         });
         Ok(token)
     }
+}
 
-    /// 图片/文件发送尚未实现。
-    pub fn send_attachment_unsupported(&self) -> AdapterError {
-        AdapterError::unsupported(
-            "钉钉适配器当前只发文本；图片/文件上传尚未实现（不会静默丢掉附件）",
-        )
-    }
+/// 附件扩展名（小写）；钉钉媒体上传按扩展名判类型，必须显式。
+fn file_extension(filename: &str) -> Result<String, AdapterError> {
+    let extension = std::path::Path::new(filename)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .filter(|extension| !extension.is_empty())
+        .ok_or_else(|| AdapterError::unsupported("钉钉附件缺少扩展名，无法判断媒体类型"))?;
+    Ok(extension)
 }
 
 async fn open_connection(
@@ -316,6 +544,7 @@ async fn read_stream(
     mut stream: WsStream,
     tx: &mpsc::Sender<NormalizedInbound>,
     health: &SharedHealth,
+    routes: &Arc<Mutex<HashMap<String, DingTalkRoute>>>,
 ) -> Result<(), AdapterError> {
     while let Some(frame) = stream.next().await {
         let frame =
@@ -339,6 +568,9 @@ async fn read_stream(
                             AdapterError::transport(format!("钉钉 ACK 写失败：{error}"))
                         })?;
                 }
+                if let Some((conversation_id, route)) = route_from_frame(&value) {
+                    lock(routes).insert(conversation_id, route);
+                }
                 if let Some(event) = normalize_frame(&value) {
                     touch(health);
                     if tx.send(event).await.is_err() {
@@ -361,14 +593,51 @@ async fn read_stream(
     Err(AdapterError::transport("钉钉 Stream 读循环结束"))
 }
 
+/// 取出 CALLBACK 帧里的 `data`（可能是对象，也可能是 JSON 字符串）。
+fn frame_data(frame: &Value) -> Option<Value> {
+    match frame.get("data")? {
+        Value::String(raw) => serde_json::from_str::<Value>(raw).ok(),
+        Value::Object(_) => frame.get("data").cloned(),
+        _ => None,
+    }
+}
+
+/// 从入站帧记下会话 → senderStaffId / sessionWebhook；没有 sender 的帧不记。
+fn route_from_frame(frame: &Value) -> Option<(String, DingTalkRoute)> {
+    let data = frame_data(frame)?;
+    let conversation_id = data
+        .get("conversationId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())?
+        .to_owned();
+    let sender_id = data
+        .get("senderStaffId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())?
+        .to_owned();
+    let session_webhook = data
+        .get("sessionWebhook")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned);
+    let session_expires_at_ms = data
+        .get("sessionWebhookExpiredTime")
+        .and_then(Value::as_i64);
+    Some((
+        conversation_id,
+        DingTalkRoute {
+            sender_id,
+            session_webhook,
+            session_expires_at_ms,
+        },
+    ))
+}
+
 /// Stream 帧 → 归一化入站；非机器人消息返回 `None`。
 pub fn normalize_frame(frame: &Value) -> Option<NormalizedInbound> {
-    let data = frame.get("data")?;
-    let data = match data {
-        Value::String(raw) => serde_json::from_str::<Value>(raw).ok()?,
-        Value::Object(_) => data.clone(),
-        _ => return None,
-    };
+    let data = frame_data(frame)?;
     let msg_type = data
         .get("msgtype")
         .or_else(|| data.get("msgType"))

@@ -9,11 +9,12 @@
 //!
 //! - 入站：`getUpdates`（`timeout=25`、`offset` 单调推进），只处理 `message`
 //!   里的文本/图片说明/文件说明；`edited_message` 不重复处理。
-//! - 出站：`sendMessage`，支持 `reply_to_message_id`。
-//! - 图片/文件发送尚未实现：适配器会返回明确的 `Unsupported`，不会把附件静默丢掉。
+//! - 出站：`sendMessage` 文本；`sendPhoto` / `sendDocument` 发图片和文件，
+//!   支持 `caption` 与 `reply_to_message_id`。
 //!
-//! 失败按 1/2/4…30 秒退避；`getUpdates` 返回 `ok=false` 时保留 offset，下一次继续
-//! 拉取（不丢已经确认的更新）。
+//! 附件缺文件、超 5 MiB、路径不是绝对路径都会返回明确的 `Unsupported`，不会把附件
+//! 静默丢掉。失败按 1/2/4…30 秒退避；`getUpdates` 返回 `ok=false` 时保留 offset，
+//! 下一次继续拉取（不丢已经确认的更新）。
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,11 +23,14 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use hbot_core::ConversationKind;
+use hbot_core::{AttachmentKind, ConversationKind};
 
+use crate::normalize::InboundAttachment;
+
+use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
     SharedHealth, mark_connected, mark_disconnected, normalized, now_millis, parse_json, post_json,
-    shared_health, touch,
+    post_multipart, shared_health, touch,
 };
 use super::signing::percent_encode;
 use crate::error::AdapterError;
@@ -182,11 +186,51 @@ impl TelegramClient {
         Ok(())
     }
 
-    /// 图片/文件发送尚未实现；显式报错，不静默降级成纯文本。
-    pub fn send_attachment_unsupported(&self) -> AdapterError {
-        AdapterError::unsupported(
-            "telegram 适配器当前只发文本；图片/文件发送尚未实现（不会静默丢掉附件）",
+    /// 发图片或文件；`caption` 可空，`reply_to` 是 Telegram 数字消息 ID 的字符串形态。
+    pub async fn send_attachment(
+        &self,
+        chat_id: &str,
+        kind: AttachmentKind,
+        path: &str,
+        caption: &str,
+        reply_to: Option<&str>,
+    ) -> Result<(), AdapterError> {
+        if caption.chars().count() > 1024 {
+            return Err(AdapterError::protocol(
+                "telegram 附件 caption 最多 1024 个字符，超过会被平台截断",
+            ));
+        }
+        let file = OutboundFile::read(kind, path)?;
+        let mut form = MultipartForm::new();
+        form.text("chat_id", chat_id);
+        if !caption.is_empty() {
+            form.text("caption", caption);
+        }
+        if let Some(reply_to) = reply_to {
+            let id = reply_to
+                .parse::<i64>()
+                .map_err(|_| AdapterError::protocol("telegram reply_to 必须是数字消息 ID"))?;
+            form.text("reply_to_message_id", &id.to_string());
+        }
+        let (method, field) = match file.kind {
+            AttachmentKind::Image => ("sendPhoto", "photo"),
+            AttachmentKind::File => ("sendDocument", "document"),
+        };
+        form.file(field, &file.filename, &file.bytes);
+        let url = format!(
+            "{}/bot{}/{method}",
+            self.api_base,
+            percent_encode(&self.bot_token)
+        );
+        post_multipart(
+            &url,
+            form,
+            Vec::new(),
+            self.timeout.max(Duration::from_secs(30)),
         )
+        .await?;
+        touch(&self.health);
+        Ok(())
     }
 }
 
@@ -241,7 +285,12 @@ pub fn normalize_update(update: &Value) -> Option<NormalizedInbound> {
         .or_else(|| message.get("caption"))
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|text| !text.is_empty())?;
+        .unwrap_or_default()
+        .to_owned();
+    let attachments = inbound_attachments(message);
+    if text.is_empty() && attachments.is_empty() {
+        return None;
+    }
     let sender = message
         .get("from")
         .and_then(|from| from.get("id"))
@@ -254,7 +303,7 @@ pub fn normalize_update(update: &Value) -> Option<NormalizedInbound> {
         .and_then(Value::as_i64)
         .map(|id| id.to_string());
     let date = message.get("date").and_then(Value::as_i64);
-    Some(normalized(
+    let mut event = normalized(
         format!("tg-{chat_id}-{message_id}"),
         chat_id.to_string(),
         kind,
@@ -263,7 +312,51 @@ pub fn normalize_update(update: &Value) -> Option<NormalizedInbound> {
         reply_to,
         update.clone(),
         date.map(|seconds| seconds.saturating_mul(1000)),
-    ))
+    );
+    event.attachments = attachments;
+    Some(event)
+}
+
+/// Telegram 入站媒体 → 结构化附件元数据。
+///
+/// 只保留平台明确给出的 `file_id` / 文件名 / 大小 / 宽高；不下载字节，也不猜 MIME。
+/// 图片取分辨率最大的一档（Telegram 的 `photo` 是同一张图的多档缩略）。
+fn inbound_attachments(message: &Value) -> Vec<InboundAttachment> {
+    let mut attachments = Vec::new();
+    if let Some(photos) = message.get("photo").and_then(Value::as_array)
+        && let Some(photo) = photos.iter().max_by_key(|photo| {
+            photo
+                .get("file_size")
+                .and_then(Value::as_u64)
+                .unwrap_or_default()
+        })
+        && let Some(file_id) = photo.get("file_id").and_then(Value::as_str)
+    {
+        attachments.push(InboundAttachment {
+            kind: AttachmentKind::Image,
+            file_id: Some(file_id.to_owned()),
+            file_name: None,
+            file_size: photo.get("file_size").and_then(Value::as_u64),
+            width: photo.get("width").and_then(Value::as_u64),
+            height: photo.get("height").and_then(Value::as_u64),
+        });
+    }
+    if let Some(document) = message.get("document")
+        && let Some(file_id) = document.get("file_id").and_then(Value::as_str)
+    {
+        attachments.push(InboundAttachment {
+            kind: AttachmentKind::File,
+            file_id: Some(file_id.to_owned()),
+            file_name: document
+                .get("file_name")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            file_size: document.get("file_size").and_then(Value::as_u64),
+            width: None,
+            height: None,
+        });
+    }
+    attachments
 }
 
 fn chat_id_value(chat_id: &str) -> Value {
@@ -283,7 +376,7 @@ mod tests {
     use serde_json::json;
 
     use super::{chat_id_value, normalize_update};
-    use hbot_core::ConversationKind;
+    use hbot_core::{AttachmentKind, ConversationKind};
 
     #[test]
     fn normalizes_private_and_group_updates() {
@@ -330,5 +423,58 @@ mod tests {
         );
         assert_eq!(chat_id_value("-100"), json!(-100));
         assert_eq!(chat_id_value("42"), json!(42));
+    }
+
+    #[test]
+    fn media_attachments_are_structured_and_largest_photo_wins() {
+        let update = json!({
+            "update_id": 43,
+            "message": {
+                "message_id": 9,
+                "chat": {"id": 100, "type": "private"},
+                "from": {"id": 100},
+                "caption": "看图",
+                "photo": [
+                    {"file_id": "small", "file_size": 100, "width": 90, "height": 90},
+                    {"file_id": "large", "file_size": 900, "width": 1280, "height": 1280}
+                ]
+            }
+        });
+        let event = normalize_update(&update).unwrap();
+        assert_eq!(event.text, "看图");
+        assert_eq!(event.attachments.len(), 1);
+        let image = &event.attachments[0];
+        assert_eq!(image.kind, AttachmentKind::Image);
+        assert_eq!(image.file_id.as_deref(), Some("large"));
+        assert_eq!(image.width, Some(1280));
+        assert_eq!(image.file_size, Some(900));
+        let payload = event.payload_json();
+        assert_eq!(payload["attachments"][0]["kind"], "image");
+        assert_eq!(payload["attachments"][0]["fileId"], "large");
+    }
+
+    #[test]
+    fn captionless_document_is_not_dropped() {
+        let update = json!({
+            "update_id": 44,
+            "message": {
+                "message_id": 10,
+                "chat": {"id": 100, "type": "private"},
+                "from": {"id": 100},
+                "document": {
+                    "file_id": "doc-1",
+                    "file_name": "report.pdf",
+                    "file_size": 1234
+                }
+            }
+        });
+        let event = normalize_update(&update).expect("无 caption 的文件也必须入站");
+        assert!(event.text.is_empty());
+        assert_eq!(event.attachments.len(), 1);
+        assert_eq!(event.attachments[0].kind, AttachmentKind::File);
+        assert_eq!(
+            event.attachments[0].file_name.as_deref(),
+            Some("report.pdf")
+        );
     }
 }

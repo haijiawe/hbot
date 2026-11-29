@@ -192,6 +192,7 @@ pub fn normalize(
         sender_id,
         text,
         reply_to,
+        attachments: Vec::new(),
         platform_message_id: event.message_id,
         raw,
         received_at,

@@ -1,8 +1,9 @@
 //! 平台能力目录（`platform_catalog`）。
 //!
 //! 这是**目录**：`native` 的条目在本进程里真有适配器实现，`catalog` 的条目只登记了
-//! 目标协议与连接字段、当前运行时不可用。批次 4 之后 9 个平台全部是 `native`，
-//! 但六个新平台的能力边界是“只发文本、附件显式拒绝”，note 必须如实写。
+//! 目标协议与连接字段、当前运行时不可用。批次 4 之后 9 个平台全部是 `native`；
+//! 六项边界收口后，六个新平台支持文本与出站附件，note 必须如实写平台仍没有的能力
+//! （企业微信原生引用、钉钉引用卡片）。
 //!
 //! 目录是静态数据，不联网、不读项目；新增适配器时同时改这里和 `bots_doc` 的平台白名单。
 
@@ -47,48 +48,69 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
                 "encryptKey",
                 "port",
             ],
-            vec!["receive", "send", "health", "callback-verify"],
-            "只发文本；入站按 msg_signature 校验并解密 XML；不支持引用回复；不支持图片/文件。",
+            vec!["receive", "send", "health", "callback-verify", "attachment"],
+            "文本与图片/文件出站；入站按 msg_signature 校验并解密 XML；应用消息没有原生引用字段，带 reply_to 明确拒绝。",
         ),
         native(
             "feishu",
             "飞书",
             "飞书事件订阅 v1",
-            vec!["appId", "clientSecret", "token", "port"],
-            vec!["receive", "send", "health", "challenge"],
-            "只发文本；回调必须关闭 Encrypt Key（加密回调尚未实现）；不支持图片/文件。",
+            vec![
+                "appId",
+                "clientSecret",
+                "token",
+                "encryptKey",
+                "port",
+                "apiBase",
+            ],
+            vec!["receive", "send", "health", "challenge", "attachment"],
+            "文本与图片/文件出站；明文或 Encrypt Key 加密回调（AES-256-CBC）；上传 image_key/file_key 后发送；支持消息回复端点。",
         ),
         native(
             "dingtalk",
             "钉钉",
             "钉钉 Stream 模式",
             vec!["appId", "clientSecret"],
-            vec!["receive", "send", "health", "ws-gateway"],
-            "只发文本；Stream 模式握手 + 心跳；单聊主动发送依赖会话 ID 即用户 ID，暂不支持引用回复。",
+            vec!["receive", "send", "health", "ws-gateway", "attachment"],
+            "文本与图片/文件出站；Stream 模式握手 + 心跳；单聊用 senderStaffId；reply_to 走 sessionWebhook 被动回复，无/过期明确失败。",
         ),
         native(
             "telegram",
             "Telegram",
             "Telegram Bot API long-poll",
             vec!["token", "apiBase"],
-            vec!["receive", "send", "health", "long-poll"],
-            "只发文本；long-poll 失败按 1/2/4…30s 退避；不支持图片/文件上传。",
+            vec!["receive", "send", "health", "long-poll", "attachment"],
+            "文本与图片/文件出站；long-poll 失败按 1/2/4…30s 退避；入站图片/文件结构化 file_id 元数据。",
         ),
         native(
             "discord",
             "Discord",
             "Discord Gateway v10",
             vec!["appId", "token", "apiBase"],
-            vec!["receive", "send", "health", "ws-gateway", "heartbeat"],
-            "只发文本；Gateway Identify + 心跳；支持 message_reference 引用回复；不支持图片/文件。",
+            vec![
+                "receive",
+                "send",
+                "health",
+                "ws-gateway",
+                "heartbeat",
+                "attachment",
+            ],
+            "文本与图片/文件出站；Gateway Identify + 心跳；文本支持 message_reference 引用；附件用 payload_json + files[0]。",
         ),
         native(
             "webhook",
             "通用 Webhook",
             "通用 HTTP 回调",
             vec!["token", "port", "url"],
-            vec!["receive", "send", "health", "http-server", "hmac"],
-            "只发文本；入站 HMAC-SHA256 签名 + 5 分钟重放窗口；出站 POST callback URL 同签名；不支持图片/文件。",
+            vec![
+                "receive",
+                "send",
+                "health",
+                "http-server",
+                "hmac",
+                "attachment",
+            ],
+            "文本与 base64 附件出站；入站 HMAC-SHA256 签名 + 5 分钟重放窗口；出站 POST callback URL 同签名。",
         ),
     ]
 }

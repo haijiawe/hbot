@@ -15,12 +15,12 @@ use hbot_adapters::platforms::dingtalk::{DingTalkClient, DingTalkConfig};
 use hbot_adapters::platforms::discord::{DiscordClient, DiscordConfig};
 use hbot_adapters::platforms::feishu::{FeishuClient, FeishuConfig};
 use hbot_adapters::platforms::signing::{
-    aes256_cbc_encrypt, decode_aes_key, hmac_sha256_hex, sha256_hex, wecom_signature,
+    aes256_cbc_encrypt, decode_aes_key, hmac_sha256_hex, sha256_hex, sha256_key, wecom_signature,
 };
 use hbot_adapters::platforms::telegram::{TelegramClient, TelegramConfig};
-use hbot_adapters::platforms::webhook::{WebhookClient, WebhookConfig};
+use hbot_adapters::platforms::webhook::{WebhookAttachment, WebhookClient, WebhookConfig};
 use hbot_adapters::platforms::wecom::{WecomClient, WecomConfig};
-use hbot_core::ConversationKind;
+use hbot_core::{AttachmentKind, ConversationKind};
 
 /// 假回调服务收到的一次请求。
 #[derive(Clone, Debug)]
@@ -118,6 +118,72 @@ fn wait_for_capture(captured: &Arc<Mutex<Option<Captured>>>, timeout: Duration) 
     panic!("假回调服务在超时前没有收到请求");
 }
 
+/// 通用假 API 服务：按请求路径回 JSON，并把每个请求记进 capture。
+fn api_server(
+    handler: impl Fn(&str, &str) -> String + Send + 'static,
+) -> (SocketAddr, Arc<Mutex<Vec<Captured>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind api");
+    let addr = listener.local_addr().expect("api addr");
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let slot = Arc::clone(&captured);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let mut raw = Vec::new();
+            let mut buffer = [0u8; 4096];
+            let mut header_end = None;
+            let mut length = 0usize;
+            while header_end.is_none() || raw.len() < header_end.unwrap() + length {
+                let Ok(read) = stream.read(&mut buffer) else {
+                    break;
+                };
+                if read == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buffer[..read]);
+                if header_end.is_none()
+                    && let Some(end) = raw.windows(4).position(|window| window == b"\r\n\r\n")
+                {
+                    let head = end + 4;
+                    header_end = Some(head);
+                    let headers = String::from_utf8_lossy(&raw[..head]).to_ascii_lowercase();
+                    length = headers
+                        .lines()
+                        .find_map(|line| {
+                            line.strip_prefix("content-length:")
+                                .map(|value| value.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                }
+            }
+            let header_end = header_end.unwrap_or(raw.len());
+            let headers = String::from_utf8_lossy(&raw[..header_end]).to_string();
+            let path = headers
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_owned();
+            let body = String::from_utf8_lossy(&raw[header_end..]).to_string();
+            slot.lock().expect("api capture").push(Captured {
+                headers,
+                body: body.clone(),
+            });
+            let payload = handler(&path, &body);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    (addr, captured)
+}
+
 /// 发一个带自定义头的 POST，返回原始响应（阻塞版，调用方必须放到 `spawn_blocking`）。
 fn post_raw(
     addr: SocketAddr,
@@ -201,7 +267,10 @@ fn telegram_server() -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
                     payload.len()
                 );
                 let _ = stream.write_all(response.as_bytes());
-            } else if path.contains("/sendMessage") {
+            } else if path.contains("/sendMessage")
+                || path.contains("/sendPhoto")
+                || path.contains("/sendDocument")
+            {
                 capture.lock().expect("telegram capture").push(body.clone());
                 let payload = r#"{"ok":true,"result":{"message_id":99}}"#;
                 let response = format!(
@@ -357,6 +426,122 @@ async fn telegram_long_polls_an_update_and_posts_a_reply() {
 }
 
 #[tokio::test]
+async fn webhook_sends_attachment_as_base64_without_dropping_signature() {
+    let (callback_addr, captured) = callback_server();
+    let config = WebhookConfig::new(0, "secret", format!("http://{callback_addr}/callback"));
+    let (client, _events) = WebhookClient::start(config).await.expect("start webhook");
+    let path = std::env::temp_dir().join(format!(
+        "hbot-webhook-{}-{}.txt",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&path, b"webhook-file-bytes").expect("write file");
+
+    client
+        .send_attachment(WebhookAttachment {
+            id: "out-file",
+            conversation_external_id: "room-1",
+            kind: ConversationKind::Group,
+            attachment: AttachmentKind::File,
+            path: path.to_str().expect("path"),
+            text: "文件说明",
+            reply_to: Some("evt-1"),
+        })
+        .await
+        .expect("webhook 附件发送应成功");
+    let request = wait_for_capture(&captured, Duration::from_secs(5));
+    let body = serde_json::from_str::<serde_json::Value>(&request.body).expect("webhook JSON");
+    assert_eq!(body["attachment"]["kind"], "file");
+    assert_eq!(
+        body["attachment"]["name"],
+        path.file_name().unwrap().to_str().unwrap()
+    );
+    assert_eq!(body["text"], "文件说明");
+    assert_eq!(body["replyTo"], "evt-1");
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(body["attachment"]["base64"].as_str().expect("base64"))
+        .expect("base64 decode");
+    assert_eq!(decoded, b"webhook-file-bytes");
+    let timestamp = request
+        .headers
+        .lines()
+        .find_map(|line| {
+            line.to_ascii_lowercase()
+                .strip_prefix("x-hbot-timestamp:")
+                .map(|value| value.trim().to_owned())
+        })
+        .expect("附件也要带时间戳");
+    let signature = request
+        .headers
+        .lines()
+        .find_map(|line| {
+            line.to_ascii_lowercase()
+                .strip_prefix("x-hbot-signature:")
+                .map(|value| value.trim().to_owned())
+        })
+        .expect("附件也要带签名");
+    let expected = hmac_sha256_hex(
+        b"secret",
+        format!("{timestamp}.{}", request.body).as_bytes(),
+    );
+    assert_eq!(signature, expected);
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn telegram_uploads_an_image_as_multipart_without_losing_the_caption() {
+    let (api_addr, sent) = telegram_server();
+    let mut config = TelegramConfig::new("123:abc");
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = TelegramClient::start(config).await.expect("start telegram");
+
+    let path = std::env::temp_dir().join(format!(
+        "hbot-tg-{}-{}.png",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&path, b"\x89PNG\r\n\x1a\nhbot-image").expect("write temp image");
+
+    client
+        .send_attachment(
+            "-1001",
+            AttachmentKind::Image,
+            path.to_str().expect("临时路径是 UTF-8"),
+            "图片说明",
+            Some("42"),
+        )
+        .await
+        .expect("Telegram 图片上传应成功");
+    let bodies = sent.lock().expect("telegram capture").clone();
+    let body = bodies
+        .iter()
+        .find(|body| body.contains("name=\"photo\""))
+        .expect("必须发 sendPhoto");
+    assert!(body.contains("name=\"caption\""));
+    assert!(body.contains("图片说明"));
+    assert!(body.contains("name=\"reply_to_message_id\""));
+    assert!(body.contains("42"));
+    assert!(body.contains("hbot-image"), "文件字节必须进 multipart");
+    let _ = std::fs::remove_file(path);
+
+    let missing = std::env::temp_dir().join("hbot-tg-does-not-exist.png");
+    let error = client
+        .send_attachment(
+            "-1001",
+            AttachmentKind::Image,
+            missing.to_str().expect("路径"),
+            "",
+            None,
+        )
+        .await
+        .expect_err("缺文件必须报错而不是发空正文");
+    assert!(
+        error.to_string().contains("不可读"),
+        "缺文件错误要说清原因：{error}"
+    );
+}
+
+#[tokio::test]
 async fn feishu_answers_url_verification_and_rejects_bad_signature() {
     const VERIFICATION_TOKEN: &str = "verification-token";
     let config = FeishuConfig::new("cli_test", "secret", VERIFICATION_TOKEN, 0);
@@ -398,6 +583,89 @@ async fn feishu_answers_url_verification_and_rejects_bad_signature() {
         .await
         .expect("blocking task");
     assert!(response.contains("401"), "坏签名必须 401：{response}");
+}
+
+fn feishu_encrypted_body(encrypt_key: &str, plaintext: &str) -> String {
+    let key = sha256_key(encrypt_key);
+    let cipher = aes256_cbc_encrypt(&key, plaintext.as_bytes()).expect("encrypt feishu payload");
+    let mut bytes = key[..16].to_vec();
+    bytes.extend_from_slice(&cipher);
+    format!(
+        r#"{{"encrypt":"{}"}}"#,
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
+
+#[tokio::test]
+async fn feishu_decrypts_encrypted_callbacks_and_rejects_garbage_ciphertext() {
+    const ENCRYPT_KEY: &str = "feishu-encrypt-key";
+    const VERIFICATION_TOKEN: &str = "verification-token";
+    let mut config = FeishuConfig::new("cli_test", "secret", VERIFICATION_TOKEN, 0);
+    config.encrypt_key = Some(ENCRYPT_KEY.to_owned());
+    let (client, mut events) = FeishuClient::start(config)
+        .await
+        .expect("start encrypted feishu");
+    let addr = SocketAddr::new(
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        client.local_addr().port(),
+    );
+
+    let plaintext = serde_json::json!({
+        "schema": "2.0",
+        "header": {
+            "event_id": "evt-encrypted-1",
+            "event_type": "im.message.receive_v1",
+            "token": VERIFICATION_TOKEN,
+        },
+        "event": {
+            "type": "im.message.receive_v1",
+            "message": {
+                "message_id": "om-encrypted-1",
+                "chat_id": "oc-1",
+                "chat_type": "p2p",
+                "content": "{\"text\":\"加密消息\"}",
+            },
+            "sender": {"sender_id": {"open_id": "ou-1"}},
+        },
+    })
+    .to_string();
+    let body = feishu_encrypted_body(ENCRYPT_KEY, &plaintext);
+    let timestamp = hbot_adapters::platforms::common::now_millis().to_string();
+    let nonce = "nonce-encrypted";
+    // 加密回调的签名密钥是 Encrypt Key，不是 Verification Token。
+    let signature = sha256_hex(format!("{timestamp}{nonce}{ENCRYPT_KEY}{body}").as_bytes());
+    let headers = vec![
+        ("X-Lark-Request-Timestamp".to_owned(), timestamp),
+        ("X-Lark-Request-Nonce".to_owned(), nonce.to_owned()),
+        ("X-Lark-Signature".to_owned(), signature),
+    ];
+    let path = "/feishu/events".to_owned();
+    let response = tokio::task::spawn_blocking(move || post_raw(addr, &path, &headers, &body))
+        .await
+        .expect("blocking task");
+    assert!(response.contains("200"), "加密事件必须 200：{response}");
+
+    let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("收到解密事件前超时")
+        .expect("飞书通道未关闭");
+    assert_eq!(event.text, "加密消息");
+    assert_eq!(event.conversation_external_id, "oc-1");
+    assert_eq!(event.sender_id, "ou-1");
+
+    let bad = r#"{"encrypt":"not-base64"}"#;
+    let timestamp = hbot_adapters::platforms::common::now_millis().to_string();
+    let signature = sha256_hex(format!("{timestamp}n{ENCRYPT_KEY}{bad}").as_bytes());
+    let headers = vec![
+        ("X-Lark-Request-Timestamp".to_owned(), timestamp),
+        ("X-Lark-Request-Nonce".to_owned(), "n".to_owned()),
+        ("X-Lark-Signature".to_owned(), signature),
+    ];
+    let path = "/feishu/events".to_owned();
+    let response = tokio::task::spawn_blocking(move || post_raw(addr, &path, &headers, bad))
+        .await
+        .expect("blocking task");
+    assert!(response.contains("400"), "坏密文必须 400：{response}");
 }
 
 #[tokio::test]
@@ -483,6 +751,306 @@ async fn dingtalk_stream_opens_a_socket_and_acks_a_callback() {
 }
 
 #[tokio::test]
+async fn feishu_uploads_an_image_key_then_sends_an_image_message() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path.contains("/tenant_access_token/internal") {
+            r#"{"code":0,"tenant_access_token":"tok","expire":7200}"#.to_owned()
+        } else if path.contains("/open-apis/im/v1/images") {
+            r#"{"code":0,"data":{"image_key":"img-key"}}"#.to_owned()
+        } else {
+            r#"{"code":0}"#.to_owned()
+        }
+    });
+    let mut config = FeishuConfig::new("cli_test", "secret", "verification-token", 0);
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = FeishuClient::start(config).await.expect("start feishu");
+    let path = std::env::temp_dir().join(format!(
+        "hbot-feishu-{}-{}.png",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&path, b"feishu-image-bytes").expect("write image");
+
+    client
+        .send_attachment(
+            "oc-1",
+            ConversationKind::Group,
+            AttachmentKind::Image,
+            path.to_str().expect("path"),
+            None,
+        )
+        .await
+        .expect("飞书图片发送应成功");
+    let requests = captured.lock().expect("feishu capture").clone();
+    let upload = requests
+        .iter()
+        .find(|request| request.headers.contains("/open-apis/im/v1/images"))
+        .expect("必须先上传图片");
+    assert!(upload.body.contains("name=\"image_type\""));
+    assert!(upload.body.contains("message"));
+    assert!(upload.body.contains("feishu-image-bytes"));
+    let send = requests
+        .iter()
+        .find(|request| request.headers.contains("/open-apis/im/v1/messages"))
+        .expect("上传后必须发消息");
+    let body = serde_json::from_str::<serde_json::Value>(&send.body).expect("send JSON");
+    assert_eq!(body["msg_type"], "image");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(body["content"].as_str().expect("content"))
+            .expect("content JSON")["image_key"],
+        "img-key"
+    );
+    assert_eq!(body["receive_id"], "oc-1");
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn wecom_uploads_media_then_sends_an_image_message() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path.contains("/cgi-bin/gettoken") {
+            r#"{"errcode":0,"access_token":"tok","expires_in":7200}"#.to_owned()
+        } else if path.contains("/cgi-bin/media/upload") {
+            r#"{"errcode":0,"media_id":"media-1"}"#.to_owned()
+        } else {
+            r#"{"errcode":0}"#.to_owned()
+        }
+    });
+    let mut config = WecomConfig::new(
+        "ww-corp",
+        1000002,
+        "secret",
+        "callback-token",
+        "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFA",
+        0,
+    );
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = WecomClient::start(config).await.expect("start wecom");
+    let path = std::env::temp_dir().join(format!(
+        "hbot-wecom-{}-{}.png",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&path, b"wecom-image-bytes").expect("write image");
+
+    client
+        .send_attachment(
+            "user-1",
+            ConversationKind::Private,
+            AttachmentKind::Image,
+            path.to_str().expect("path"),
+        )
+        .await
+        .expect("企业微信图片发送应成功");
+    let requests = captured.lock().expect("wecom capture").clone();
+    let upload = requests
+        .iter()
+        .find(|request| request.headers.contains("/cgi-bin/media/upload"))
+        .expect("必须先上传媒体");
+    assert!(upload.headers.to_ascii_lowercase().contains("type=image"));
+    assert!(upload.body.contains("name=\"media\""));
+    assert!(upload.body.contains("wecom-image-bytes"));
+    let send = requests
+        .iter()
+        .find(|request| request.headers.contains("/cgi-bin/message/send"))
+        .expect("上传后必须发消息");
+    let body = serde_json::from_str::<serde_json::Value>(&send.body).expect("send JSON");
+    assert_eq!(body["msgtype"], "image");
+    assert_eq!(body["image"]["media_id"], "media-1");
+    assert_eq!(body["touser"], "user-1");
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn dingtalk_single_chat_uses_sender_staff_id_and_session_webhook_reply() {
+    use tokio_tungstenite::accept_async;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let http_listener = TcpListener::bind("127.0.0.1:0").expect("bind dingtalk open api");
+    let http_addr = http_listener.local_addr().expect("open api addr");
+    let ws_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind dingtalk ws");
+    let ws_addr = ws_listener.local_addr().expect("ws addr");
+    let frame_webhook = format!("http://{http_addr}/robot/sendBySession?session=secret");
+    let server = tokio::spawn(async move {
+        let Ok((stream, _)) = ws_listener.accept().await else {
+            return;
+        };
+        let Ok(mut socket) = accept_async(stream).await else {
+            return;
+        };
+        let frame = serde_json::json!({
+            "type": "CALLBACK",
+            "headers": {"topic": "/v1.0/im/bot/messages/get", "messageId": "mid-dm"},
+            "data": serde_json::json!({
+                "msgtype": "text",
+                "text": {"content": "单聊在吗"},
+                "conversationId": "cid-dm-1",
+                "conversationType": "1",
+                "senderStaffId": "staff-1",
+                "msgId": "dm-1",
+                "sessionWebhook": frame_webhook,
+                "sessionWebhookExpiredTime": hbot_adapters::platforms::common::now_millis() + 3_600_000,
+            }).to_string(),
+        });
+        let _ = socket.send(Message::Text(frame.to_string())).await;
+        if let Ok(Some(Ok(Message::Text(_)))) =
+            tokio::time::timeout(Duration::from_secs(3), socket.next()).await
+        {}
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    });
+
+    let requests = Arc::new(Mutex::new(Vec::<(String, serde_json::Value)>::new()));
+    let capture = Arc::clone(&requests);
+    let endpoint = format!("ws://{ws_addr}");
+    let _server_thread = std::thread::spawn(move || {
+        for stream in http_listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let mut raw = Vec::new();
+            let mut buffer = [0u8; 4096];
+            let mut header_end = None;
+            let mut length = 0usize;
+            while header_end.is_none() || raw.len() < header_end.unwrap() + length {
+                let Ok(read) = stream.read(&mut buffer) else {
+                    break;
+                };
+                if read == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buffer[..read]);
+                if header_end.is_none()
+                    && let Some(end) = raw.windows(4).position(|window| window == b"\r\n\r\n")
+                {
+                    let head = end + 4;
+                    header_end = Some(head);
+                    let headers = String::from_utf8_lossy(&raw[..head]).to_ascii_lowercase();
+                    length = headers
+                        .lines()
+                        .find_map(|line| {
+                            line.strip_prefix("content-length:")
+                                .map(|value| value.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                }
+            }
+            let header_end = header_end.unwrap_or(raw.len());
+            let head = String::from_utf8_lossy(&raw[..header_end]).to_string();
+            let path = head
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_owned();
+            let body = String::from_utf8_lossy(&raw[header_end..]).to_string();
+            let payload = if path.contains("/gateway/connections/open") {
+                serde_json::json!({"endpoint": endpoint, "ticket": "ticket-dm"}).to_string()
+            } else if path.contains("/oauth2/accessToken") {
+                serde_json::json!({"accessToken": "tok-dm", "expireIn": 7200}).to_string()
+            } else if path.contains("/media/upload") {
+                serde_json::json!({"errcode": 0, "media_id": "media-dm"}).to_string()
+            } else {
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&body) {
+                    capture
+                        .lock()
+                        .expect("dingtalk requests")
+                        .push((path.clone(), value));
+                }
+                serde_json::json!({"processQueryKey": "pq", "errcode": 0}).to_string()
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+
+    let mut config = DingTalkConfig::new("ding-id", "ding-secret");
+    config.api_base = format!("http://{http_addr}");
+    config.media_base = format!("http://{http_addr}");
+    let (client, mut events) = DingTalkClient::start(config)
+        .await
+        .expect("start dingtalk single chat");
+
+    let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("收到钉钉单聊事件前超时")
+        .expect("钉钉通道未关闭");
+    assert_eq!(event.kind, ConversationKind::Private);
+
+    client
+        .send_message("cid-dm-1", ConversationKind::Private, "主动", None, None)
+        .await
+        .expect("单聊主动发送应成功");
+    let captured = requests.lock().expect("dingtalk requests").clone();
+    let (_path, body) = captured
+        .iter()
+        .find(|(path, _)| path.contains("/oToMessages/batchSend"))
+        .expect("必须走 batchSend");
+    assert_eq!(body["userIds"][0], "staff-1");
+    assert_ne!(body["userIds"][0], "cid-dm-1", "不能拿会话 ID 冒充 userId");
+    assert_eq!(body["msgKey"], "sampleText");
+
+    client
+        .send_message(
+            "cid-dm-1",
+            ConversationKind::Private,
+            "回复",
+            None,
+            Some("dm-1"),
+        )
+        .await
+        .expect("sessionWebhook 被动回复应成功");
+    let captured = requests.lock().expect("dingtalk requests").clone();
+    let (path, body) = captured
+        .iter()
+        .find(|(path, _)| path.contains("/robot/sendBySession"))
+        .expect("必须走 sessionWebhook");
+    assert!(path.contains("session=secret"));
+    assert_eq!(body["msgtype"], "text");
+    assert_eq!(body["text"]["content"], "回复");
+
+    let image = std::env::temp_dir().join(format!(
+        "hbot-dingtalk-{}-{}.png",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&image, b"dingtalk-image").expect("write image");
+    client
+        .send_attachment(
+            "cid-dm-1",
+            ConversationKind::Private,
+            AttachmentKind::Image,
+            image.to_str().expect("path"),
+            None,
+        )
+        .await
+        .expect("钉钉图片发送应成功");
+    let captured = requests.lock().expect("dingtalk requests").clone();
+    let (_, body) = captured
+        .iter()
+        .rfind(|(path, _)| path.contains("/oToMessages/batchSend"))
+        .expect("图片必须走 batchSend");
+    assert_eq!(body["msgKey"], "sampleImageMsg");
+    assert!(
+        body["msgParam"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("media-dm"),
+        "图片参数必须带上传得到的 media_id：{}",
+        body["msgParam"]
+    );
+    let _ = std::fs::remove_file(image);
+
+    drop(client);
+    let _ = server.await;
+}
+
+#[tokio::test]
 async fn discord_gateway_identifies_and_receives_a_message() {
     use tokio_tungstenite::accept_async;
     use tokio_tungstenite::tungstenite::Message;
@@ -542,6 +1110,74 @@ async fn discord_gateway_identifies_and_receives_a_message() {
     assert_eq!(frame["d"]["token"], "bot-token");
     assert_eq!(frame["d"]["intents"], 1 | 512 | 4096 | 32768);
     drop(client);
+}
+
+#[tokio::test]
+async fn discord_uploads_a_file_with_payload_json_and_message_reference() {
+    use tokio_tungstenite::accept_async;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let ws_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind discord gateway");
+    let ws_addr = ws_listener.local_addr().expect("gateway addr");
+    tokio::spawn(async move {
+        let Ok((stream, _)) = ws_listener.accept().await else {
+            return;
+        };
+        let Ok(mut socket) = accept_async(stream).await else {
+            return;
+        };
+        let _ = socket
+            .send(Message::Text(
+                r#"{"op":10,"d":{"heartbeat_interval":45000}}"#.into(),
+            ))
+            .await;
+        let _ = socket.next().await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    });
+
+    let gateway = format!("ws://{ws_addr}");
+    let (api_addr, captured) = api_server(move |path, _body| {
+        if path.contains("/gateway/bot") {
+            serde_json::json!({"url": gateway}).to_string()
+        } else {
+            r#"{"id":"m-2"}"#.to_owned()
+        }
+    });
+    let mut config = DiscordConfig::new("bot-token", "app-id");
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = DiscordClient::start(config).await.expect("start discord");
+    let path = std::env::temp_dir().join(format!(
+        "hbot-discord-{}-{}.txt",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&path, b"discord-file-bytes").expect("write file");
+
+    client
+        .send_attachment(
+            "chan-1",
+            AttachmentKind::File,
+            path.to_str().expect("path"),
+            "文件说明",
+            Some("m-1"),
+        )
+        .await
+        .expect("Discord 文件上传应成功");
+    let requests = captured.lock().expect("discord capture").clone();
+    let send = requests
+        .iter()
+        .find(|request| request.headers.contains("/channels/chan-1/messages"))
+        .expect("必须发消息");
+    assert!(send.headers.contains("Authorization: Bot bot-token"));
+    assert!(send.body.contains("name=\"payload_json\""));
+    assert!(send.body.contains("name=\"files[0]\""));
+    assert!(send.body.contains("discord-file-bytes"));
+    assert!(send.body.contains("message_reference"));
+    assert!(send.body.contains("文件说明"));
+    assert!(send.body.contains("discord-file-bytes"));
+    let _ = std::fs::remove_file(path);
 }
 
 #[tokio::test]
