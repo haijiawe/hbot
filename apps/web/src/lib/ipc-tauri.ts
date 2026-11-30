@@ -12,7 +12,7 @@
  *
  * 本文件只做**形状适配**（M0 手写契约 ↔ 生成 DTO），不放业务判断。
  *
- * 65 条同形命令的 wire 名与成功形状登记在 `command-registry.ts`，这里不再逐条
+ * 97 条同形命令的 wire 名与成功形状登记在 `command-registry.ts`，这里不再逐条
  * 抄 switch；只有 7 条确实要改形状的命令走 `custom`：
  * - `workspace.tree` → 递归 `file_list`（wire 只有一层列表）；
  * - `fs.read` / `fs.write` → `file_read` / `file_write`，内容哈希在本地缓存，
@@ -186,6 +186,8 @@ export interface ProjectRuntimeView {
   cpu_percent: number
   /** resident memory（字节）。 */
   memory_bytes: number
+  /** 非空 = 远程 runtime，值为操作者填的 `ws(s)://` 地址；本地子进程为 null。 */
+  remote_url?: string | null
 }
 
 /** 当前在跑的项目 runtime 列表；非 Tauri 环境返回空数组（浏览器 mock 没有子进程）。 */
@@ -200,6 +202,31 @@ export async function listProjectRuntimes(): Promise<ProjectRuntimeView[]> {
     })
   }
   return payload.projects as ProjectRuntimeView[]
+}
+
+/**
+ * 在系统文件管理器里打开当前 active 项目文件夹。
+ *
+ * 路径由桌面宿主自己取 `active_project`，前端不传路径；浏览器 dev 返回 `false`。
+ */
+export async function revealProjectFolder(): Promise<boolean> {
+  if (!isTauriRuntime()) return false
+  const payload = await invokeWire('project_reveal')
+  if (!isRecord(payload)) {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: 'project_reveal 返回形状非法',
+      data: null,
+    })
+  }
+  if (payload.opened !== true) {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: typeof payload.error === 'string' ? payload.error : '无法打开项目文件夹',
+      data: null,
+    })
+  }
+  return true
 }
 
 /**
@@ -474,7 +501,7 @@ function wireArgs(command: Command, spec: { readonly wire: string; readonly null
 }
 
 /**
- * 8 条需要本地适配的命令。
+ * 9 条需要本地适配的命令。
  *
  * `CustomTauriCommandType` 由 registry 的 `mode: 'custom'` 反向推导；这里漏一条
  * 会在 `const unhandled: never = command` 处编译失败，不需要再维护第二份名单。
@@ -524,6 +551,16 @@ async function dispatchCustomTauri(
               template: command.template,
             },
       )
+    case 'project.connect_remote':
+      // 宿主命令直接返回 `ProjectOpenResult`（`path` = `remote://<url>`），不再转发给任何
+      // 本地 runtime；这里与 `project.open` 共用形状校验。
+      return projectOpenResult(
+        await callWire<unknown>('project_connect_remote', {
+          type: 'project_connect_remote',
+          url: command.url,
+          token: command.token,
+        }),
+      )
     case 'plugin_invoke_tool':
       return callWire<unknown>('plugin_invoke_tool', {
         type: 'plugin_invoke_tool',
@@ -545,7 +582,7 @@ async function dispatchCustomTauri(
 /**
  * 把 M0 手写命令翻译成 wire 命令。
  *
- * 65 条同形命令由 `command-registry.ts` 的表驱动；只有 registry 标记为 `custom`
+ * 97 条同形命令由 `command-registry.ts` 的表驱动；只有 registry 标记为 `custom`
  * 的 8 条会进入上面的专门适配。返回值故意是 `unknown`：具体类型由 `ipc.ts` 的
  * `CommandOutputs` 收窄，这里只保证**形状按契约**。
  */

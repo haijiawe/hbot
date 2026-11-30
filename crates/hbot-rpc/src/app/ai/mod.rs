@@ -40,9 +40,9 @@ use std::time::Duration;
 
 use hbot_agent::provider::NullSink;
 use hbot_agent::{CancellationToken, ChatMessage, CompletionRequest, LlmProvider, Provider};
-use hbot_core::BotId;
 use hbot_core::bot_ai::{AiClient, AiError, AiRequest, AiText, AiUsage};
 use hbot_core::redact::redact_text;
+use hbot_core::{BotId, Clock};
 
 use crate::app::agent::config::ProviderConfig;
 use crate::app::runtime::bots_doc;
@@ -260,6 +260,7 @@ pub struct BotScopedAiSource {
     inner: Arc<dyn AiSource>,
     bot_id: BotId,
     metrics: Option<Arc<crate::app::metrics::MetricSink>>,
+    clock: Arc<dyn Clock>,
 }
 
 impl BotScopedAiSource {
@@ -269,11 +270,13 @@ impl BotScopedAiSource {
         inner: Arc<dyn AiSource>,
         bot_id: BotId,
         metrics: Option<Arc<crate::app::metrics::MetricSink>>,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             inner,
             bot_id,
             metrics,
+            clock,
         }
     }
 }
@@ -283,9 +286,13 @@ impl AiSource for BotScopedAiSource {
         let inner = self.inner.client(root)?;
         Some(Arc::new(ScopedAiClient {
             inner,
-            prefix: bot_system_prompt(root, self.bot_id),
+            root: root.to_path_buf(),
+            workspace: hbot_workspace::Workspace::open(root.to_path_buf())
+                .ok()
+                .map(Arc::new),
+            bot_id: self.bot_id,
+            clock: Arc::clone(&self.clock),
             metrics: self.metrics.clone(),
-            bot_id: Some(self.bot_id),
         }))
     }
 }
@@ -293,9 +300,11 @@ impl AiSource for BotScopedAiSource {
 /// 在人设前缀之后转发原客户端。
 struct ScopedAiClient {
     inner: Arc<dyn AiClient>,
-    prefix: Option<String>,
+    root: std::path::PathBuf,
+    workspace: Option<Arc<hbot_workspace::Workspace>>,
+    bot_id: BotId,
+    clock: Arc<dyn Clock>,
     metrics: Option<Arc<crate::app::metrics::MetricSink>>,
-    bot_id: Option<BotId>,
 }
 
 impl AiClient for ScopedAiClient {
@@ -306,29 +315,62 @@ impl AiClient for ScopedAiClient {
     {
         Box::pin(async move {
             let mut request = request.clone();
-            if let Some(prefix) = &self.prefix {
+            // 每次调用现读：卡片/配置改完下一轮就生效，不用重启 Bot。
+            let mut runtime =
+                crate::app::roleplay::runtime_for(&self.root, self.bot_id, self.clock.now());
+            if let Some(runtime) = &mut runtime {
+                request.prompt =
+                    runtime.rewrite(&request.prompt, hbot_roleplay::RegexTarget::UserInput);
+            }
+            let prefix = if let Some(runtime) = &mut runtime {
+                let (prefix, _) = runtime.system_for(&request.prompt);
+                if runtime.variables_dirty()
+                    && let Some(workspace) = &self.workspace
+                    && let Err(error) = crate::app::roleplay::save_variables(
+                        workspace,
+                        &self.root,
+                        self.bot_id,
+                        runtime.variables(),
+                    )
+                {
+                    tracing::warn!(
+                        bot = %self.bot_id,
+                        error = %hbot_core::redact::redact_text(&error.to_string()),
+                        "角色扮演变量写回失败"
+                    );
+                }
+                Some(prefix)
+            } else {
+                bot_system_prompt(&self.root, self.bot_id)
+            };
+            if let Some(prefix) = prefix {
                 request.system = Some(match request.system.take() {
                     Some(system) if !system.trim().is_empty() => {
                         format!("{prefix}\n\n{system}")
                     }
-                    _ => prefix.clone(),
+                    _ => prefix,
                 });
             }
-            let result = self.inner.complete(&request).await;
+            let mut result = self.inner.complete(&request).await;
+            if let Some(runtime) = &runtime
+                && let Ok(text) = &mut result
+            {
+                text.text = runtime.rewrite(&text.text, hbot_roleplay::RegexTarget::Assistant);
+            }
             if let Ok(text) = &result
                 && let Some(metrics) = &self.metrics
             {
                 metrics.record(
-                    self.bot_id,
+                    Some(self.bot_id),
                     hbot_store::METRIC_AI_PROMPT_TOKENS,
                     text.usage.prompt_tokens,
                 );
                 metrics.record(
-                    self.bot_id,
+                    Some(self.bot_id),
                     hbot_store::METRIC_AI_COMPLETION_TOKENS,
                     text.usage.completion_tokens,
                 );
-                metrics.record(self.bot_id, hbot_store::METRIC_AI_CALLS, 1);
+                metrics.record(Some(self.bot_id), hbot_store::METRIC_AI_CALLS, 1);
             }
             result
         })

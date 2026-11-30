@@ -332,6 +332,38 @@ impl super::bot_dev::BotDevControl for NoopBotDev {
     ) -> Result<serde_json::Value, hbot_core::HbotError> {
         Err(hbot_core::HbotError::internal("测试端口不执行"))
     }
+
+    async fn roleplay_get(
+        &self,
+        _bot_id: hbot_core::BotId,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn roleplay_set(
+        &self,
+        _bot_id: hbot_core::BotId,
+        _patch: serde_json::Value,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn memory_list(
+        &self,
+        _bot_id: hbot_core::BotId,
+        _query: Option<String>,
+        _limit: usize,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn memory_write(
+        &self,
+        _bot_id: hbot_core::BotId,
+        _patch: serde_json::Value,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
 }
 
 struct NoopCustomBots;

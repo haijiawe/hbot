@@ -808,6 +808,13 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
         outbox_sent: Some(7),
         outbox_retried: Some(2),
         outbox_failed: Some(0),
+        last_error: Some("启动失败".to_owned()),
+        last_error_at: Some(at()),
+        recent_events: vec![hbot_rpc::dto::BotRuntimeEventView {
+            kind: "start_failed".to_owned(),
+            at: at(),
+            message: "启动失败".to_owned(),
+        }],
     };
 
     let value = serde_json::to_value(&view).expect("ser");
@@ -824,12 +831,15 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
             "hostPid",
             "isolateCount",
             "isolateMemoryBytes",
+            "lastError",
+            "lastErrorAt",
             "name",
             "outboxFailed",
             "outboxRetried",
             "outboxSent",
             "platform",
             "queueDepth",
+            "recentEvents",
             "restoredOutbound",
             "startedAt",
             "startupSteps",
@@ -859,6 +869,13 @@ fn bot_runtime_command_and_view_wire_shape_are_exact() {
             "outboxSent": 7,
             "outboxRetried": 2,
             "outboxFailed": 0,
+            "lastError": "启动失败",
+            "lastErrorAt": AT,
+            "recentEvents": [{
+                "kind": "start_failed",
+                "at": AT,
+                "message": "启动失败",
+            }],
         })
     );
     assert_camel_case_keys(&value, "botRuntimeView");

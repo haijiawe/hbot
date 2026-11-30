@@ -39,6 +39,9 @@ const NOTICE_DURATION_MS = 4000
 const HubPageView = lazy(() =>
   import('../features/hub/hub-pages').then((module) => ({ default: module.HubPageView })),
 )
+const BotDevHome = lazy(() =>
+  import('../features/bot/bot-dev-home').then((module) => ({ default: module.BotDevHome })),
+)
 const StudioHome = lazy(() =>
   import('../features/studio/studio-pages').then((module) => ({ default: module.StudioHome })),
 )
@@ -93,6 +96,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const autoReopenLastProject = useWorkspaceStore((state) => state.autoReopenLastProject)
   const projectDialog = useWorkspaceStore((state) => state.projectDialog)
+  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
   const loadTree = useWorkspaceStore((state) => state.loadTree)
   const toggleAgent = useWorkspaceStore((state) => state.toggleAgent)
   const toggleSidebar = useWorkspaceStore((state) => state.toggleSidebar)
@@ -387,8 +391,26 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
               </div>
             }
           >
-            {view === 'hub' ? <HubPageView page={hubPage} onNavigate={handleHubPage} /> : null}
-            {view === 'studio' ? (
+            {view === 'hub' ? (
+              <HubPageView
+                page={hubPage}
+                onNavigate={handleHubPage}
+                onOpenDev={() => handleMode('dev')}
+                onOpenSettings={() => handleSurface('settings')}
+                onOpenChannels={() => handleSurface('channels')}
+              />
+            ) : null}
+            {view === 'studio' && studioPage === 'overview' ? (
+              <BotDevHome
+                onOpenRun={() => handleMode('run')}
+                onOpenProjectPage={handleProject}
+                onOpenCode={handleCode}
+                onSurface={handleSurface}
+                onPage={handleStudioPage}
+                onNewProject={() => showProjectDialog('create')}
+              />
+            ) : null}
+            {view === 'studio' && studioPage !== 'overview' ? (
               <StudioHome
                 page={studioPage}
                 onPage={handleStudioPage}

@@ -32,6 +32,8 @@ vi.mock('../../lib/ipc', async (importOriginal) => {
         return { path: command.path.replace(/\\/g, '/') }
       case 'project.create':
         return { path: command.path.replace(/\\/g, '/'), name: command.name, entry: 'src/main.ts' }
+      case 'project.connect_remote':
+        return { path: `remote://${command.url.trim()}` }
       case 'dir.list': {
         // 一层假目录：`C:/work` 下有演示项目，演示项目下有 src。
         if (command.path === null) {
@@ -142,6 +144,45 @@ describe('命令面板 → 项目对话框', () => {
     await waitFor(() => expect(useWorkspaceStore.getState().projectRoot).toBe('C:/work/new-bot'))
     expect(commandsOf('project.create')).toEqual([{ path: 'C:\\work\\new-bot', name: 'new-bot' }])
     expect(onNotice).toHaveBeenCalledWith('已新建项目：C:/work/new-bot')
+  })
+
+  it('「连接远程 runtime…」只收地址 + token，成功后 active 是 remote:// 连接键', async () => {
+    const user = userEvent.setup()
+    const { onNotice } = renderShell()
+
+    await user.type(screen.getByLabelText('输入命令'), '远程')
+    await user.keyboard('{Enter}')
+
+    expect(screen.getByRole('dialog', { name: '连接远程 runtime' })).toBeTruthy()
+    // 远程模式没有本地路径/名称/模板，避免用户以为还能在本地建目录。
+    expect(screen.queryByLabelText('项目路径')).toBeNull()
+    expect(screen.queryByLabelText('项目名称')).toBeNull()
+
+    await user.type(screen.getByLabelText('Runtime 地址'), 'wss://bot.example.com/ws')
+    await user.type(screen.getByLabelText('Runtime Token'), 'secret-token')
+    await user.click(screen.getByRole('button', { name: '连接' }))
+
+    await waitFor(() =>
+      expect(useWorkspaceStore.getState().projectRoot).toBe('remote://wss://bot.example.com/ws'),
+    )
+    expect(commandsOf('project.connect_remote')).toEqual([
+      { url: 'wss://bot.example.com/ws', token: 'secret-token' },
+    ])
+    expect(onNotice).toHaveBeenCalledWith('已连接远程 runtime：wss://bot.example.com/ws')
+  })
+
+  it('远程地址或 token 为空就地报错，不发命令', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    act(() => useWorkspaceStore.setState({ projectDialog: 'remote' }))
+
+    await user.click(screen.getByRole('button', { name: '连接' }))
+    expect(screen.getByRole('alert').textContent).toContain('请填写远程 runtime 地址')
+
+    await user.type(screen.getByLabelText('Runtime 地址'), 'wss://bot.example.com/ws')
+    await user.click(screen.getByRole('button', { name: '连接' }))
+    expect(screen.getByRole('alert').textContent).toContain('请填写远程 runtime 的 token')
+    expect(commandsOf('project.connect_remote')).toEqual([])
   })
 
   it('路径为空就地报错、对话框留在原地、一个命令都不发', async () => {

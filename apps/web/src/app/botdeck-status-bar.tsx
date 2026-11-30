@@ -11,6 +11,7 @@ import type { StudioPage } from '../features/studio/studio-pages'
 import { BOT_STATUS_LABEL, statusDotClass } from '../lib/bot-action'
 import { runtimeMode } from '../lib/ipc'
 import { basename } from '../lib/paths'
+import { projectName } from '../lib/project-facts'
 import { useRunStore } from '../stores/run-store'
 import { useWorkspaceStore } from '../stores/workspace-store'
 
@@ -21,14 +22,13 @@ export interface BotDeckStatusBarProps {
 }
 
 const STUDIO_LABEL: Record<StudioPage, string> = {
-  overview: '工坊总览',
+  overview: 'Bot 工作台',
   templates: '模板库',
   roles: '角色库',
 }
 
 export function BotDeckStatusBar({ view, studioPage, notice }: BotDeckStatusBarProps) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
-  const rootName = useWorkspaceStore((state) => state.rootName)
   const activePath = useWorkspaceStore((state) => state.activePath)
   const activeTab = useWorkspaceStore((state) =>
     state.tabs.find((tab) => tab.path === state.activePath),
@@ -37,9 +37,17 @@ export function BotDeckStatusBar({ view, studioPage, notice }: BotDeckStatusBarP
   const dismissWorkspaceError = useWorkspaceStore((state) => state.dismissError)
   const botStatus = useRunStore((state) => state.status)
   const botId = useRunStore((state) => state.botId)
-  const botCount = useRunStore((state) => state.bots.length)
+  const bots = useRunStore((state) => state.bots)
   const runError = useRunStore((state) => state.error)
   const dismissRunError = useRunStore((state) => state.dismissError)
+
+  const currentBot = bots.find((bot) => bot.botId === botId) ?? bots[0] ?? null
+  const currentStatus = currentBot?.status ?? botStatus
+  const shortBotId = botId.length > 8 ? botId.slice(0, 8) : botId
+  const projectFolder = projectName('', projectRoot)
+  const projectLabel = projectFolder === '未打开项目' ? '当前项目' : projectFolder
+  const pageLabel =
+    view === 'studio' ? STUDIO_LABEL[studioPage] : view === 'project' ? 'Bot 工作面' : '代码编辑'
 
   const left =
     view === 'code'
@@ -47,8 +55,12 @@ export function BotDeckStatusBar({ view, studioPage, notice }: BotDeckStatusBarP
         ? '未打开文件'
         : `${basename(activePath)}${activeTab?.dirty ? ' ●' : ''}`
       : view === 'hub'
-        ? `Bot 实例 · ${botCount} 个`
-        : `${rootName || '当前项目'} · ${view === 'studio' ? STUDIO_LABEL[studioPage] : view === 'project' ? '工坊项目' : '代码编辑'}`
+        ? currentBot
+          ? `当前 Bot · ${currentBot.name}`
+          : '当前 Bot'
+        : currentBot
+          ? `${currentBot.name} · ${pageLabel}`
+          : `${projectLabel} · ${pageLabel}`
 
   return (
     <footer className="bd-statusbar" aria-label="状态栏">
@@ -58,9 +70,9 @@ export function BotDeckStatusBar({ view, studioPage, notice }: BotDeckStatusBarP
         </span>
         <span className="bd-statusbar__sep" />
         <span className="bd-statusbar__item" title={botId}>
-          <span className={statusDotClass(botStatus)} aria-hidden="true" />
-          {BOT_STATUS_LABEL[botStatus]}
-          {botId.length > 0 ? ` · ${botId}` : ''}
+          <span className={statusDotClass(currentStatus)} aria-hidden="true" />
+          {BOT_STATUS_LABEL[currentStatus]}
+          {shortBotId.length > 0 ? ` · ${shortBotId}` : ''}
         </span>
         {runError ? (
           <span className="bd-statusbar__error" role="alert">

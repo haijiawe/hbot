@@ -42,6 +42,7 @@ crates/
   hbot-bot/              平台无关的 bot supervisor、会话队列、outbox、去重
   hbot-workspace/        项目文件、路径守卫、原子写、全局搜索
   hbot-command/          受控命令执行：进程树隔离、程序清单、cwd/env 守卫、输出上限（只依赖 hbot-core）
+  hbot-roleplay/         角色扮演提示词编译器：角色卡/世界书/宏/长期记忆/正则改写/token 预算（纯函数，不依赖任何内部 crate）
   hbot-device/           设备执行端口：截图、输入、窗口、剪贴板、OCR（当前只有 Windows 实现）
   hbot-replay/           回放内核：按历史 inbound 重跑 handler 并比对出站（依赖 core/store/code/bot/workspace）
   hbot-adapters/         OneBot 11 / QQ 官方 / 本地试跑、消息归一化、受限 HTTP、TLS/心跳
@@ -81,7 +82,7 @@ hbot-cli / hbot-desktop        （宿主/二进制：装配与传输）
    所有调用方（CLI 回放、桌面项目 runtime、无头项目 runtime）都读 `<project>/.hbot/hbot.db`；
    项目文件夹就是运行/数据边界（A 路线，`docs/14-per-bot-process.md`）。
 - **端口由消费方定义**：`hbot-bot` 声明 `trait BotAdapter`，`hbot-adapters` 只提供具体平台实现；桥接放在组合根 `hbot-rpc/src/app/runtime/`（onebot / qq / webhook 等）或 `hbot-cli`，不放 bot、也不放 adapters。
-6. `hbot-rpc` 允许依赖 `hbot-core` / `hbot-contract` / `hbot-store` / `hbot-code` / `hbot-workspace` / `hbot-adapters` / `hbot-bot` / `hbot-agent` / `hbot-command` / `hbot-device` / `hbot-replay`，但只做参数校验、编排、错误映射；业务规则不下沉。
+6. `hbot-rpc` 允许依赖 `hbot-core` / `hbot-contract` / `hbot-store` / `hbot-code` / `hbot-workspace` / `hbot-adapters` / `hbot-bot` / `hbot-agent` / `hbot-command` / `hbot-device` / `hbot-replay` / `hbot-roleplay`，但只做参数校验、编排、错误映射；业务规则不下沉。
 7. `hbot-desktop` 只依赖 `hbot-core` + `hbot-rpc`；业务库、adapter、sandbox 都在项目 runtime 子进程，不在宿主里。
 9. **ID 只有一份**：`hbot-core::ids`。`hbot-store` 重导出 core 的 ID 类型，不自己定义。
 10. **行级 DTO 与领域实体分层**：`hbot-store` 出的是行级 DTO（`config_json: String`、`enabled: bool` 这类落库形状），`hbot-core::domain` 是领域实体；两者之间的 `row_to_domain` 映射放在**使用方**（`hbot-bot`/`hbot-rpc`），不放 store、也不放 core（store 不认识领域规则，core 不认识 SQL）。

@@ -50,6 +50,15 @@ pub(crate) trait BotDevControl: Send + Sync {
     async fn logs(&self, bot_id: BotId, limit: usize) -> Result<Value, HbotError>;
     async fn chat(&self, bot_id: BotId, messages: Vec<BotChatMessage>) -> Result<Value, HbotError>;
     async fn model_test(&self, bot_id: BotId) -> Result<Value, HbotError>;
+    async fn roleplay_get(&self, bot_id: BotId) -> Result<Value, HbotError>;
+    async fn roleplay_set(&self, bot_id: BotId, patch: Value) -> Result<Value, HbotError>;
+    async fn memory_list(
+        &self,
+        bot_id: BotId,
+        query: Option<String>,
+        limit: usize,
+    ) -> Result<Value, HbotError>;
+    async fn memory_write(&self, bot_id: BotId, patch: Value) -> Result<Value, HbotError>;
 }
 
 /// 生产实现：把动作交回现有 handler，不另造一条执行路径。
@@ -122,6 +131,61 @@ impl BotDevControl for StateBotDevControl {
         let state = self.state()?;
         response_value(crate::app::handlers::bots::secret::model_test(&state, bot_id).await)
     }
+
+    async fn roleplay_get(&self, bot_id: BotId) -> Result<Value, HbotError> {
+        let state = self.state()?;
+        let root = project_root(&state)?;
+        let now = state.clock().now();
+        state
+            .blocking(move || crate::app::roleplay::describe(&root, bot_id, now))
+            .await
+    }
+
+    async fn roleplay_set(&self, bot_id: BotId, patch: Value) -> Result<Value, HbotError> {
+        let state = self.state()?;
+        let root = project_root(&state)?;
+        let workspace = state.workspace()?;
+        let now = state.clock().now();
+        state
+            .blocking(move || {
+                crate::app::roleplay::save_config(&workspace, &root, bot_id, &patch, now)
+            })
+            .await
+    }
+
+    async fn memory_list(
+        &self,
+        bot_id: BotId,
+        query: Option<String>,
+        limit: usize,
+    ) -> Result<Value, HbotError> {
+        let state = self.state()?;
+        let root = project_root(&state)?;
+        let now = state.clock().now();
+        state
+            .blocking(move || {
+                crate::app::roleplay::list_memory(&root, bot_id, query.as_deref(), limit, now)
+            })
+            .await
+    }
+
+    async fn memory_write(&self, bot_id: BotId, patch: Value) -> Result<Value, HbotError> {
+        let state = self.state()?;
+        let root = project_root(&state)?;
+        let workspace = state.workspace()?;
+        let now = state.clock().now();
+        state
+            .blocking(move || {
+                crate::app::roleplay::write_memory(&workspace, &root, bot_id, &patch, now)
+            })
+            .await
+    }
+}
+
+fn project_root(state: &AppState) -> Result<std::path::PathBuf, HbotError> {
+    state
+        .project_root()
+        .ok_or_else(|| HbotError::invalid("没有打开项目：角色扮演配置需要项目根"))
 }
 
 /// 把 RPC 的 `Response` 拆成工具可用的 `Value`，并保留错误类别。
@@ -168,6 +232,80 @@ fn parse_conversation_id(args: &Value) -> Result<ConversationId, HbotError> {
         .parse::<uuid::Uuid>()
         .map(ConversationId::from_uuid)
         .map_err(|_| HbotError::invalid("`conversationId` 必须是 UUID"))
+}
+
+const ROLEPLAY_ARGS: [&str; 23] = [
+    "botId",
+    "character",
+    "world",
+    "userName",
+    "userPersona",
+    "maxContext",
+    "scanDepth",
+    "memoryLimit",
+    "recursiveWorldInfo",
+    "maxRecursionSteps",
+    "minActivations",
+    "minActivationsDepthMax",
+    "authorNote",
+    "authorNoteDepth",
+    "authorNoteInterval",
+    "authorNoteRole",
+    "promptOrder",
+    "storyString",
+    "contextTemplate",
+    "tokenizer",
+    "utcOffsetMinutes",
+    "temperature",
+    "enabled",
+];
+
+/// 把工具的 camelCase 参数换成配置文件里的 snake_case；只收白名单字段。
+fn roleplay_patch(args: &Value) -> Result<Value, HbotError> {
+    let object = args
+        .as_object()
+        .ok_or_else(|| HbotError::invalid("参数必须是 JSON 对象"))?;
+    for key in object.keys() {
+        if !ROLEPLAY_ARGS.contains(&key.as_str()) {
+            return Err(HbotError::invalid(format!(
+                "未知参数 `{key}`；允许：{}",
+                ROLEPLAY_ARGS.join(", ")
+            )));
+        }
+    }
+    let mut patch = serde_json::Map::new();
+    for (argument, field) in [
+        ("character", "character"),
+        ("world", "world"),
+        ("userName", "user_name"),
+        ("userPersona", "user_persona"),
+        ("maxContext", "max_context"),
+        ("scanDepth", "scan_depth"),
+        ("memoryLimit", "memory_limit"),
+        ("recursiveWorldInfo", "recursive_world_info"),
+        ("maxRecursionSteps", "max_recursion_steps"),
+        ("minActivations", "min_activations"),
+        ("minActivationsDepthMax", "min_activations_depth_max"),
+        ("authorNote", "author_note"),
+        ("authorNoteDepth", "author_note_depth"),
+        ("authorNoteInterval", "author_note_interval"),
+        ("authorNoteRole", "author_note_role"),
+        ("promptOrder", "prompt_order"),
+        ("storyString", "story_string"),
+        ("contextTemplate", "context_template"),
+        ("tokenizer", "tokenizer"),
+        ("utcOffsetMinutes", "utc_offset_minutes"),
+        ("temperature", "temperature"),
+        ("enabled", "enabled"),
+    ] {
+        if let Some(value) = object.get(argument) {
+            patch.insert(field.to_owned(), value.clone());
+        }
+    }
+    if patch.is_empty() {
+        return Err(HbotError::invalid("至少要给一个角色扮演字段"));
+    }
+    Ok(Value::Object(patch))
 }
 
 fn optional_log_limit(args: &Value) -> Result<usize, HbotError> {
@@ -266,6 +404,14 @@ struct BotChatTool {
 }
 
 struct BotModelTestTool {
+    control: Arc<dyn BotDevControl>,
+}
+
+struct BotRoleplayGetTool {
+    control: Arc<dyn BotDevControl>,
+}
+
+struct BotRoleplaySetTool {
     control: Arc<dyn BotDevControl>,
 }
 
@@ -585,9 +731,357 @@ impl Tool for BotModelTestTool {
     }
 }
 
-/// 七个工具的名字，测试与提示词诊断用。
+#[async_trait]
+impl Tool for BotRoleplayGetTool {
+    fn name(&self) -> &str {
+        "bot_roleplay_get"
+    }
+
+    fn description(&self) -> &str {
+        "读一个 Bot 的角色扮演状态：启用来源（sidecar / persona）、角色卡路径与名字、\
+         开场白、世界书条数、用户名/预算/温度，以及只含常驻条目的 system 预览。\
+         没配或配置失效时 active=false，并回显原始配置；这是只读操作。"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "botId": { "type": "string", "description": "Bot 的 UUID" }
+            },
+            "required": ["botId"],
+            "additionalProperties": false
+        })
+    }
+
+    fn risk(&self) -> Risk {
+        Risk::Read
+    }
+
+    fn timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(READ_TIMEOUT_MS)
+    }
+
+    async fn run(&self, args: Value, ctx: &ToolCtx<'_>) -> Result<ToolOutput, HbotError> {
+        ctx.cancel.check()?;
+        let bot_id = parse_bot_id(&args)?;
+        match self.control.roleplay_get(bot_id).await {
+            Ok(value) => Ok(ToolOutput::text(value.to_string())),
+            Err(error) => Ok(ToolOutput::error(error.to_string())),
+        }
+    }
+}
+
+#[async_trait]
+impl Tool for BotRoleplaySetTool {
+    fn name(&self) -> &str {
+        "bot_roleplay_set"
+    }
+
+    fn description(&self) -> &str {
+        "写一个 Bot 的角色扮演配置 `.hbot/roleplay/<botId>.json`。只改这个文件，不动 \
+         bots.json；character/world 必须是项目内相对路径，写入前会真实读卡、读世界书校验，\
+         失败不落盘。空字符串或 null 表示删除该字段；至少给一个字段。"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "botId": { "type": "string", "description": "Bot 的 UUID" },
+                "character": {
+                    "type": "string",
+                    "description": "角色卡路径，相对项目根；.json 或 .png。空串删除"
+                },
+                "world": {
+                    "type": "string",
+                    "description": "追加世界书路径，相对项目根；数组或 {entries:[…]}。空串删除"
+                },
+                "userName": { "type": "string", "description": "{{user}} 的名字；空串删除" },
+                "userPersona": { "type": "string", "description": "用户设定；空串删除" },
+                "maxContext": {
+                    "type": "integer",
+                    "minimum": 512,
+                    "maximum": 131072,
+                    "description": "上下文预算（估算 token）"
+                },
+                "scanDepth": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "description": "世界书默认扫描最近多少条消息；0 = 只看本轮输入"
+                },
+                "memoryLimit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20,
+                    "description": "每轮最多召回几条长期记忆；0 关闭召回"
+                },
+                "recursiveWorldInfo": {
+                    "type": "boolean",
+                    "description": "激活条目的正文继续扫描新条目"
+                },
+                "maxRecursionSteps": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10,
+                    "description": "递归世界书最多几步"
+                },
+                "minActivations": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "首次激活不足时逐步加深窗口的目标数；0 关闭"
+                },
+                "minActivationsDepthMax": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "description": "加深扫描的绝对深度上限；0 = 到整段历史"
+                },
+                "authorNote": {
+                    "type": "string",
+                    "description": "作者注正文；空串删除。按 authorNoteInterval 注入"
+                },
+                "authorNoteDepth": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000,
+                    "description": "作者注插到倒数第几条消息之前"
+                },
+                "authorNoteInterval": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "description": "每多少轮注入一次；0 关闭"
+                },
+                "authorNoteRole": {
+                    "type": "string",
+                    "enum": ["system", "user", "assistant"],
+                    "description": "作者注的消息角色"
+                },
+                "promptOrder": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "system",
+                            "persona",
+                            "world_before",
+                            "character_description",
+                            "character_personality",
+                            "scenario",
+                            "world_after",
+                            "memory",
+                            "author_note",
+                            "depth_prompt",
+                            "examples",
+                            "post_history"
+                        ]
+                    },
+                    "description": "system 区块顺序；空数组恢复默认。历史与示例仍是独立消息"
+                },
+                "storyString": {
+                    "type": "string",
+                    "description": "预设 story string；可用 {{system}}/{{description}}/{{personality}}/{{scenario}}/{{persona}}/{{wiBefore}}/{{wiAfter}}/{{examples}}/{{memory}}/{{postHistory}} 与 {{#if 字段}}…{{/if}}；空串删除"
+                },
+                "contextTemplate": {
+                    "type": "string",
+                    "description": "消息包装模板；可用 {{role}}/{{name}}/{{message}}；只包历史与本轮输入，空串删除"
+                },
+                "tokenizer": {
+                    "type": "string",
+                    "enum": ["estimate", "cl100k_base", "o200k_base"],
+                    "description": "预算计数方式；estimate 是字符估算，另两个是 OpenAI BPE"
+                },
+                "utcOffsetMinutes": {
+                    "type": "integer",
+                    "minimum": -720,
+                    "maximum": 840,
+                    "description": "{{time}}/{{date}} 的时区偏移，默认 480"
+                },
+                "temperature": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2,
+                    "description": "试聊采样温度；ctx.ai 仍用 handler 自己的温度"
+                },
+                "enabled": { "type": "boolean", "description": "false 关闭角色扮演" }
+            },
+            "required": ["botId"],
+            "additionalProperties": false
+        })
+    }
+
+    fn risk(&self) -> Risk {
+        Risk::Write
+    }
+
+    fn timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(READ_TIMEOUT_MS)
+    }
+
+    async fn run(&self, args: Value, ctx: &ToolCtx<'_>) -> Result<ToolOutput, HbotError> {
+        ctx.cancel.check()?;
+        let bot_id = parse_bot_id(&args)?;
+        let patch = roleplay_patch(&args)?;
+        match self.control.roleplay_set(bot_id, patch).await {
+            Ok(value) => Ok(ToolOutput::text(value.to_string())),
+            Err(error) => Ok(ToolOutput::error(error.to_string())),
+        }
+    }
+}
+
+struct BotMemoryListTool {
+    control: Arc<dyn BotDevControl>,
+}
+
+struct BotMemoryWriteTool {
+    control: Arc<dyn BotDevControl>,
+}
+
+#[async_trait]
+impl Tool for BotMemoryListTool {
+    fn name(&self) -> &str {
+        "bot_memory_list"
+    }
+
+    fn description(&self) -> &str {
+        "读一个 Bot 的长期记忆（`.hbot/roleplay/<botId>/memory.json`）。不带 query 时按\
+         最近更新列出；带 query 时按关键词召回并返回相关度。只读。"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "botId": { "type": "string", "description": "Bot 的 UUID" },
+                "query": {
+                    "type": "string",
+                    "description": "可选召回查询；空或省略时只列最近的记忆"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "description": "最多返回几条，默认 10"
+                }
+            },
+            "required": ["botId"],
+            "additionalProperties": false
+        })
+    }
+
+    fn risk(&self) -> Risk {
+        Risk::Read
+    }
+
+    fn timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(READ_TIMEOUT_MS)
+    }
+
+    async fn run(&self, args: Value, ctx: &ToolCtx<'_>) -> Result<ToolOutput, HbotError> {
+        ctx.cancel.check()?;
+        let bot_id = parse_bot_id(&args)?;
+        let query = args
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        let limit = optional_memory_limit(&args)?;
+        match self.control.memory_list(bot_id, query, limit).await {
+            Ok(value) => Ok(ToolOutput::text(value.to_string())),
+            Err(error) => Ok(ToolOutput::error(error.to_string())),
+        }
+    }
+}
+
+#[async_trait]
+impl Tool for BotMemoryWriteTool {
+    fn name(&self) -> &str {
+        "bot_memory_write"
+    }
+
+    fn description(&self) -> &str {
+        "写一个 Bot 的长期记忆：action=add 新增一条（相同正文会更新原记录），\
+         action=delete 按 id 删除。只改 `.hbot/roleplay/<botId>/memory.json`，不动角色卡；\
+         写入原子落盘。"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "botId": { "type": "string", "description": "Bot 的 UUID" },
+                "action": {
+                    "type": "string",
+                    "enum": ["add", "delete"],
+                    "description": "add 新增/更新，delete 删除"
+                },
+                "id": { "type": "string", "description": "action=delete 时的记忆 id" },
+                "text": {
+                    "type": "string",
+                    "description": "action=add 时的正文；最多保留 2000 字"
+                },
+                "importance": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "重要性，默认 50"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "可选标签，最多 8 个"
+                }
+            },
+            "required": ["botId", "action"],
+            "additionalProperties": false
+        })
+    }
+
+    fn risk(&self) -> Risk {
+        Risk::Write
+    }
+
+    fn timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(READ_TIMEOUT_MS)
+    }
+
+    async fn run(&self, args: Value, ctx: &ToolCtx<'_>) -> Result<ToolOutput, HbotError> {
+        ctx.cancel.check()?;
+        let bot_id = parse_bot_id(&args)?;
+        let mut patch = args;
+        if let Some(object) = patch.as_object_mut() {
+            object.remove("botId");
+        }
+        match self.control.memory_write(bot_id, patch).await {
+            Ok(value) => Ok(ToolOutput::text(value.to_string())),
+            Err(error) => Ok(ToolOutput::error(error.to_string())),
+        }
+    }
+}
+
+fn optional_memory_limit(args: &Value) -> Result<usize, HbotError> {
+    let limit = match args.get("limit") {
+        None | Some(Value::Null) => 10,
+        Some(value) => usize::try_from(
+            value
+                .as_u64()
+                .ok_or_else(|| HbotError::invalid("`limit` 必须是正整数"))?,
+        )
+        .map_err(|_| HbotError::invalid("`limit` 超出范围"))?,
+    };
+    if limit == 0 {
+        return Err(HbotError::invalid("`limit` 必须大于 0"));
+    }
+    Ok(limit.min(50))
+}
+
+/// 两个记忆工具加上前面七个，共十一个。
 #[cfg(test)]
-pub(crate) const TOOL_NAMES: [&str; 7] = [
+pub(crate) const TOOL_NAMES: [&str; 11] = [
     "bot_diagnostics",
     "bot_conversations",
     "bot_inject",
@@ -595,9 +1089,13 @@ pub(crate) const TOOL_NAMES: [&str; 7] = [
     "bot_logs",
     "bot_chat",
     "bot_model_test",
+    "bot_roleplay_get",
+    "bot_roleplay_set",
+    "bot_memory_list",
+    "bot_memory_write",
 ];
 
-/// 把七个工具注册进注册表；未接线时调用方不该调用本函数。
+/// 把十一个工具注册进注册表；未接线时调用方不该调用本函数。
 pub(crate) fn register_tools(registry: &mut ToolRegistry, control: Arc<dyn BotDevControl>) {
     registry.register(Arc::new(BotDiagnosticsTool {
         control: Arc::clone(&control),
@@ -617,7 +1115,19 @@ pub(crate) fn register_tools(registry: &mut ToolRegistry, control: Arc<dyn BotDe
     registry.register(Arc::new(BotChatTool {
         control: Arc::clone(&control),
     }));
-    registry.register(Arc::new(BotModelTestTool { control }));
+    registry.register(Arc::new(BotModelTestTool {
+        control: Arc::clone(&control),
+    }));
+    registry.register(Arc::new(BotRoleplayGetTool {
+        control: Arc::clone(&control),
+    }));
+    registry.register(Arc::new(BotRoleplaySetTool {
+        control: Arc::clone(&control),
+    }));
+    registry.register(Arc::new(BotMemoryListTool {
+        control: Arc::clone(&control),
+    }));
+    registry.register(Arc::new(BotMemoryWriteTool { control }));
 }
 
 #[cfg(test)]
@@ -640,6 +1150,10 @@ mod tests {
             "bot_runtime",
             "bot_logs",
             "bot_model_test",
+            "bot_roleplay_get",
+            "bot_roleplay_set",
+            "bot_memory_list",
+            "bot_memory_write",
         ] {
             assert_eq!(
                 registry.get(name).expect("已注册").schema()["required"][0],
@@ -671,6 +1185,69 @@ mod tests {
             registry.get("bot_model_test").expect("已注册").risk(),
             Risk::Network
         );
+        assert_eq!(
+            registry.get("bot_roleplay_get").expect("已注册").risk(),
+            Risk::Read
+        );
+        assert_eq!(
+            registry.get("bot_roleplay_set").expect("已注册").risk(),
+            Risk::Write
+        );
+        assert_eq!(
+            registry.get("bot_memory_list").expect("已注册").risk(),
+            Risk::Read
+        );
+        assert_eq!(
+            registry.get("bot_memory_write").expect("已注册").risk(),
+            Risk::Write
+        );
+    }
+
+    #[test]
+    fn roleplay_patch_maps_camel_case_and_rejects_unknown_keys() {
+        let patch = roleplay_patch(&json!({
+            "botId": "33333333-3333-4333-8333-333333333333",
+            "character": ".hbot/characters/keeper.png",
+            "userName": "旅人",
+            "maxContext": 4096,
+            "scanDepth": 6,
+            "memoryLimit": 3,
+            "recursiveWorldInfo": true,
+            "maxRecursionSteps": 4,
+            "minActivations": 2,
+            "minActivationsDepthMax": 10,
+            "authorNote": "保持短句。",
+            "authorNoteDepth": 3,
+            "authorNoteInterval": 2,
+            "authorNoteRole": "assistant",
+            "promptOrder": ["system", "scenario"],
+            "storyString": "{{system}}\n{{scenario}}",
+            "contextTemplate": "[{{role}}] {{message}}",
+            "tokenizer": "o200k_base",
+            "enabled": true
+        }))
+        .expect("合法参数");
+        assert_eq!(patch["character"], ".hbot/characters/keeper.png");
+        assert_eq!(patch["user_name"], "旅人");
+        assert_eq!(patch["max_context"], 4096);
+        assert_eq!(patch["scan_depth"], 6);
+        assert_eq!(patch["memory_limit"], 3);
+        assert_eq!(patch["recursive_world_info"], true);
+        assert_eq!(patch["max_recursion_steps"], 4);
+        assert_eq!(patch["min_activations"], 2);
+        assert_eq!(patch["min_activations_depth_max"], 10);
+        assert_eq!(patch["author_note"], "保持短句。");
+        assert_eq!(patch["author_note_depth"], 3);
+        assert_eq!(patch["author_note_interval"], 2);
+        assert_eq!(patch["author_note_role"], "assistant");
+        assert_eq!(patch["prompt_order"], json!(["system", "scenario"]));
+        assert_eq!(patch["story_string"], "{{system}}\n{{scenario}}");
+        assert_eq!(patch["context_template"], "[{{role}}] {{message}}");
+        assert_eq!(patch["tokenizer"], "o200k_base");
+        assert_eq!(patch["enabled"], true);
+        assert!(patch.get("botId").is_none());
+        assert!(roleplay_patch(&json!({"botId": "x"})).is_err());
+        assert!(roleplay_patch(&json!({"botId": "x", "characterPath": "x"})).is_err());
     }
 
     #[test]
@@ -687,6 +1264,12 @@ mod tests {
             optional_log_limit(&json!({"limit": 999})).expect("会被压到上限"),
             MAX_TOOL_LOG_LIMIT
         );
+        assert_eq!(optional_memory_limit(&json!({})).expect("缺省"), 10);
+        assert_eq!(
+            optional_memory_limit(&json!({"limit": 999})).expect("会被压到上限"),
+            50
+        );
+        assert!(optional_memory_limit(&json!({"limit": 0})).is_err());
     }
 
     #[test]
@@ -786,6 +1369,63 @@ export default defineBot({
             "必须在发网络请求前报缺配置：{}",
             output.content
         );
+    }
+
+    #[tokio::test]
+    async fn memory_tool_writes_into_the_project_not_the_host_data_dir() {
+        let (dir, state) = state_with_project(
+            "bot-dev-memory-path",
+            "import { defineBot } from 'hbot';\n\nexport default defineBot({\n  async onMessage(ctx) {\n    ctx.reply('ok');\n  },\n});\n",
+        )
+        .await;
+        let root = state.project_root().expect("项目根");
+        let data = dir.path().join("data");
+        let workspace = state.workspace().expect("工作区");
+        let cancel = hbot_agent::CancellationToken::new();
+        let ctx = tool_ctx(workspace, &cancel);
+        let control = state.agent().bot_dev().expect("已接线");
+        let bot_id = BotId::from_uuid(uuid::Uuid::from_u128(99));
+
+        let write = BotMemoryWriteTool {
+            control: Arc::clone(&control),
+        };
+        let output = write
+            .run(
+                json!({
+                    "botId": bot_id.to_string(),
+                    "action": "add",
+                    "text": "项目内的记忆"
+                }),
+                &ctx,
+            )
+            .await
+            .expect("写记忆工具");
+        assert!(!output.is_error, "{}", output.content);
+
+        let project_memory = root
+            .join(".hbot")
+            .join("roleplay")
+            .join(bot_id.to_string())
+            .join("memory.json");
+        assert!(project_memory.is_file(), "记忆必须写在项目根内");
+        assert!(
+            !data
+                .join(".hbot")
+                .join("roleplay")
+                .join(bot_id.to_string())
+                .join("memory.json")
+                .exists(),
+            "不能写进宿主 data_dir"
+        );
+
+        let list = BotMemoryListTool { control };
+        let output = list
+            .run(json!({"botId": bot_id.to_string(), "query": "项目"}), &ctx)
+            .await
+            .expect("列记忆工具");
+        assert!(!output.is_error, "{}", output.content);
+        assert!(output.content.contains("项目内的记忆"));
+        assert!(output.content.contains("memory.json"));
     }
 
     async fn state_with_project(

@@ -15,6 +15,9 @@ import type { BotConnectionInput } from "./BotConnectionInput";
 import type { BotId } from "./BotId";
 import type { BotPersona } from "./BotPersona";
 import type { BotProfileConfig } from "./BotProfileConfig";
+import type { BotRoleplayCardDraft } from "./BotRoleplayCardDraft";
+import type { BotRoleplaySection } from "./BotRoleplaySection";
+import type { BotSessionId } from "./BotSessionId";
 import type { ConversationId } from "./ConversationId";
 import type { DebugBreakpoint } from "./DebugBreakpoint";
 import type { DeviceSettings } from "./DeviceSettings";
@@ -48,7 +51,15 @@ name: string,
  *
  * 未知 id 回 `-32002`，不会静默退回默认模板。
  */
-template?: string | null, } | { "type": "dir_list", 
+template?: string | null, } | { "type": "project_connect_remote", 
+/**
+ * `ws://` / `wss://` 地址；也接受 `http(s)://` 并自动换成 `ws(s)://`。
+ */
+url: string, 
+/**
+ * `hbot serve` 的访问 token（`HBOT_TOKEN`）。
+ */
+token: string, } | { "type": "dir_list", 
 /**
  * 绝对路径；`None` / 空串表示「起点」。
  */
@@ -208,7 +219,67 @@ botId: BotId, } | { "type": "bot_profile",
 /**
  * Bot ID。
  */
-botId: BotId, } | { "type": "bot_create", 
+botId: BotId, } | { "type": "bot_roleplay", 
+/**
+ * Bot ID。
+ */
+botId: BotId, } | { "type": "bot_roleplay_save", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 编辑区。
+ */
+section: BotRoleplaySection, 
+/**
+ * 编辑补丁。
+ */
+patch: unknown, 
+/**
+ * 期望的目标文件内容哈希；`None` 表示不做冲突检查（仅供内部迁移）。
+ */
+baseHash: string | null, } | { "type": "bot_roleplay_backups", 
+/**
+ * Bot ID。
+ */
+botId: BotId, } | { "type": "bot_roleplay_restore", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * `bot_roleplay_backups` 返回的目录名。
+ */
+backupId: string, } | { "type": "bot_manifest_set", 
+/**
+ * Bot ID；用于定位当前项目并判断运行态。
+ */
+botId: BotId, 
+/**
+ * 新的 `capabilities` 对象；`serde_json::Value` 由核心按强类型再解析。
+ */
+capabilities: Record<string, unknown>, 
+/**
+ * 新的 `permissions` 对象。
+ */
+permissions: Record<string, unknown>, 
+/**
+ * 期望的 `hbot.json` 内容哈希；文件不存在时为 `None`。
+ */
+baseHash: string | null, } | { "type": "bot_roleplay_card_create", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 用户填写的卡片字段。
+ */
+draft: BotRoleplayCardDraft, 
+/**
+ * 期望的配置文件内容哈希；配置文件尚不存在时为 `None`。
+ */
+baseHash: string | null, } | { "type": "bot_create", 
 /**
  * 展示名；不能为空。
  */
@@ -320,7 +391,67 @@ botId: BotId,
 /**
  * 对话历史（最后一条通常是本次 user 输入）。
  */
-messages: Array<BotChatMessage>, } | { "type": "bot_process_model" } | { "type": "bot_process_mode_set", 
+messages: Array<BotChatMessage>, } | { "type": "bot_session_list", 
+/**
+ * Bot ID。
+ */
+botId: BotId, } | { "type": "bot_session_create", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 自定义标题；缺省为“新会话”。
+ */
+title: string | null, } | { "type": "bot_session_get", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 会话 ID。
+ */
+sessionId: BotSessionId, } | { "type": "bot_session_chat", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 会话 ID。
+ */
+sessionId: BotSessionId, 
+/**
+ * 用户输入；去空白后不能为空。
+ */
+text: string, } | { "type": "bot_session_regenerate", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 会话 ID。
+ */
+sessionId: BotSessionId, } | { "type": "bot_session_rename", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 会话 ID。
+ */
+sessionId: BotSessionId, 
+/**
+ * 新标题；去首尾空白后 1..=60 字符。
+ */
+title: string, } | { "type": "bot_session_delete", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 会话 ID。
+ */
+sessionId: BotSessionId, } | { "type": "bot_process_model" } | { "type": "bot_process_mode_set", 
 /**
  * `project`（默认，一个项目进程可含多个 Bot）/ `bot`（唯一 Bot 独占进程）。
  */

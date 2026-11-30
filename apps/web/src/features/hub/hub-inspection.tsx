@@ -26,7 +26,7 @@ import { dispatch } from '../../lib/ipc'
 import { formatDuration, formatTime, platformLabel } from '../../lib/project-facts'
 
 interface HubInspectionProps {
-  onNavigate: (page: 'logs' | 'bots') => void
+  onNavigate: (page: 'logs' | 'overview') => void
 }
 
 /** 轮询间隔：与启动台的 runtime 轮询一致，避免两个面板的“最近活动”对不上。 */
@@ -154,8 +154,8 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
           {snapshot.bots.length === 0 ? (
             <div className="bd-card bd-card--center">
               这个项目还没有 Bot。{'\u00a0'}
-              <button type="button" className="bd-link" onClick={() => onNavigate('bots')}>
-                去 Bot 列表
+              <button type="button" className="bd-link" onClick={() => onNavigate('overview')}>
+                去启动页
               </button>
             </div>
           ) : (

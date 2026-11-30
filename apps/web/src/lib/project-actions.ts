@@ -102,3 +102,33 @@ export async function createProject(
   rememberRecentProject(created, projectName)
   return created
 }
+
+/**
+ * 连接一个已经在运行的远程 runtime。
+ *
+ * 与打开本地项目的区别：不 spawn、不读本地目录；目标由 `ws(s)://` 地址 + token 决定。
+ * 成功后 active 项目的根是 `remote://…` 连接键（宿主用它转发所有普通命令），
+ * 因此「在文件夹中显示」这类本地动作会明确报错，而不是误打开一个不存在的路径。
+ */
+export async function connectRemoteRuntime(url: string, token: string): Promise<string> {
+  const target = url.trim()
+  const secret = token.trim()
+  if (target.length === 0) throw failure('连接远程 runtime 失败：地址不能为空。')
+  if (secret.length === 0) throw failure('连接远程 runtime 失败：token 不能为空。')
+
+  let connected = target
+  try {
+    await switchProject(target, async () => {
+      const result = await dispatch({ type: 'project.connect_remote', url: target, token: secret })
+      connected = result.path
+      return result.path
+    })
+  } catch (error) {
+    if (!(error instanceof ProjectSwitchBlockedError)) {
+      useWorkspaceStore.getState().reportError(`连接远程 runtime 失败：${errorMessage(error)}`)
+    }
+    throw error
+  }
+  rememberRecentProject(connected, `远程 ${target}`)
+  return connected
+}

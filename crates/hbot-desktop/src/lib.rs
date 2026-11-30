@@ -231,7 +231,11 @@ impl DesktopHost {
             .await
             .map_err(ApiError::from)?;
         if stopped {
-            let root = std::fs::canonicalize(project).ok();
+            let root = if project_runtime::remote_url_of_key(project).is_some() {
+                Some(project.to_path_buf())
+            } else {
+                std::fs::canonicalize(project).ok()
+            };
             let mut active = self
                 .active
                 .lock()
@@ -265,11 +269,47 @@ impl DesktopHost {
     }
 
     /// 打开项目：确保 runtime 起来，然后切 active；**不杀旧项目**。
+    ///
+    /// 远程连接键 `remote://…` 只切 active，不重连也不 spawn；连接已断开时明确报错，
+    /// 让用户重新走「连接远程 runtime」。
     async fn open_project(&self, path: &str) -> Response {
-        let root = match self.supervisor.ensure_project(Path::new(path)).await {
-            Ok(runtime) => runtime.root().to_path_buf(),
+        let root = if project_runtime::remote_url_of_key(Path::new(path)).is_some() {
+            let key = PathBuf::from(path);
+            match self.supervisor.remote_runtime(&key).await {
+                Some(_) => key,
+                None => {
+                    return Response::error(ApiError {
+                        code: -32002,
+                        message: "远程项目连接已断开：请重新连接远程 runtime".to_owned(),
+                        data: None,
+                    });
+                }
+            }
+        } else {
+            match self.supervisor.ensure_project(Path::new(path)).await {
+                Ok(runtime) => runtime.root().to_path_buf(),
+                Err(error) => return Response::error(ApiError::from(error)),
+            }
+        };
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(root.clone());
+        Response::with_data(json!(ProjectOpenResult {
+            path: root.to_string_lossy().into_owned(),
+        }))
+    }
+
+    /// 连接一个已在运行的远程 runtime，并把它切为 active。
+    ///
+    /// 与 `open_project` 的区别：不要求本地目录存在，也不 spawn；连接键是
+    /// `remote://<url>`，后续普通命令直接转发到这条 WS。
+    async fn connect_remote(&self, url: &str, token: &str) -> Response {
+        let runtime = match self.supervisor.connect_remote(url, token).await {
+            Ok(runtime) => runtime,
             Err(error) => return Response::error(ApiError::from(error)),
         };
+        let root = runtime.root().to_path_buf();
         *self
             .active
             .lock()
@@ -328,9 +368,22 @@ impl DesktopHost {
                 data: None,
             });
         };
-        let runtime = match self.supervisor.ensure_project(&root).await {
-            Ok(runtime) => runtime,
-            Err(error) => return Response::error(ApiError::from(error)),
+        let runtime = if project_runtime::remote_url_of_key(&root).is_some() {
+            match self.supervisor.remote_runtime(&root).await {
+                Some(runtime) => runtime,
+                None => {
+                    return Response::error(ApiError {
+                        code: -32006,
+                        message: "远程项目连接已断开：请重新执行 project_connect_remote".to_owned(),
+                        data: None,
+                    });
+                }
+            }
+        } else {
+            match self.supervisor.ensure_project(&root).await {
+                Ok(runtime) => runtime,
+                Err(error) => return Response::error(ApiError::from(error)),
+            }
         };
         response_from_result(runtime.client().request(&command).await)
     }
@@ -364,6 +417,7 @@ pub async fn dispatch_on(host: &DesktopHost, command: Command) -> Response {
             name,
             template,
         } => host.create_project(path, name, template).await,
+        Command::ProjectConnectRemote { url, token } => host.connect_remote(&url, &token).await,
         other => host.dispatch_project(other).await,
     }
 }
@@ -458,8 +512,53 @@ async fn project_stop(app: AppHandle, path: String) -> serde_json::Value {
     }
 }
 
-/// 给一个窗口起一条事件泵：项目 runtime 事件 → 窗口 [`EVENT_CHANNEL`]。
+/// 在系统文件管理器里打开 active 项目文件夹。
 ///
+/// 只接受宿主自己的 active 项目，不让前端传任意路径；这是“查看文件”，不切换项目、
+/// 不停 runtime。浏览器 dev 没有桌面壳，前端会拿到 `opened: false`。
+#[tauri::command]
+fn project_reveal(app: AppHandle) -> serde_json::Value {
+    let Some(host) = app.try_state::<Arc<DesktopHost>>() else {
+        return json!({ "opened": false, "error": "桌面宿主未装配" });
+    };
+    let Some(root) = host.active_project() else {
+        return json!({ "opened": false, "error": "还没有打开项目" });
+    };
+    if project_runtime::remote_url_of_key(&root).is_some() {
+        return json!({ "opened": false, "error": "远程 runtime 没有本机项目文件夹可打开" });
+    }
+    if !root.is_dir() {
+        return json!({ "opened": false, "error": "项目文件夹不存在" });
+    }
+    let mut command = reveal_command(&root);
+    match command.spawn() {
+        Ok(_) => json!({ "opened": true }),
+        Err(error) => json!({ "opened": false, "error": error.to_string() }),
+    }
+}
+
+fn reveal_command(path: &Path) -> std::process::Command {
+    #[cfg(target_os = "windows")]
+    {
+        let mut command = std::process::Command::new("explorer");
+        command.arg(path);
+        command
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut command = std::process::Command::new("open");
+        command.arg(path);
+        command
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(path);
+        command
+    }
+}
+
+/// 给一个窗口起一条事件泵：项目 runtime 事件 → 窗口 [`EVENT_CHANNEL`]。
 /// 每个窗口一条独立订阅（`broadcast::Receiver`），窗口关掉后接收端随任务结束释放。
 /// 事件带项目根，只有**当前项目**的事件会推给窗口：切到 B 之后 A 的后台事件不会
 /// 把 B 的 run 面板串成另一个项目的数据。
@@ -670,7 +769,8 @@ pub fn run() -> i32 {
             dispatch,
             startup_mark,
             project_runtimes,
-            project_stop
+            project_stop,
+            project_reveal
         ])
         .on_menu_event(shell::on_menu_event)
         .on_tray_icon_event(|app, event| shell::on_tray_icon_event(app, &event))
@@ -1609,6 +1709,158 @@ mod tests {
         .map_err(|error| format!("写 main.ts 失败：{error}"))?;
 
         Ok((project, bot_id))
+    }
+
+    /// 远程 runtime：宿主不是 spawn 本地子进程，而是用 `WsClient` 连已有服务端的
+    /// `/ws`，把普通命令（这里用 `bot_list`）原样转发。
+    ///
+    /// 用真实 `hbot serve` 起在 loopback，读就绪行拿端口；不 mock WS 帧。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn connects_a_remote_runtime_and_forwards_commands() {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let runtime = manifest.join("../../target/debug").join(if cfg!(windows) {
+            "hbot.exe"
+        } else {
+            "hbot"
+        });
+        let Ok(runtime) = std::fs::canonicalize(&runtime) else {
+            eprintln!(
+                "跳过：没找到 {}，先 cargo build -p hbot-cli",
+                runtime.display()
+            );
+            return;
+        };
+
+        let dir = TempDir::new("remote-runtime");
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(&project).expect("建远程项目目录");
+        let token = "desktop-remote-loopback-token";
+
+        let mut child = tokio::process::Command::new(&runtime)
+            .arg("serve")
+            .arg("--bind")
+            .arg("127.0.0.1:0")
+            .arg("--project")
+            .arg(&project)
+            .arg("--token")
+            .arg(token)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("启动远程 hbot serve");
+
+        let stdout = child.stdout.take().expect("就绪行走 stdout");
+        let mut lines = BufReader::new(stdout).lines();
+        let ready = tokio::time::timeout(std::time::Duration::from_secs(20), lines.next_line())
+            .await
+            .expect("20s 内必须拿到就绪行")
+            .expect("读就绪行")
+            .expect("就绪行不能为空");
+        let ready: serde_json::Value = serde_json::from_str(&ready).expect("就绪行是 JSON");
+        let addr = ready["addr"]
+            .as_str()
+            .expect("就绪行必须带 addr")
+            .to_owned();
+
+        let host = DesktopHost::new(dir.path().join("data"));
+        let url = format!("http://{addr}/ws");
+        let response = dispatch_on(
+            &host,
+            Command::ProjectConnectRemote {
+                url: url.clone(),
+                token: token.to_owned(),
+            },
+        )
+        .await;
+        let root = match response {
+            Response::Ok { data } => {
+                let result: ProjectOpenResult =
+                    serde_json::from_value(data.expect("远程连接必须带 data")).expect("形状");
+                PathBuf::from(result.path)
+            }
+            other => panic!("连接远程 runtime 失败：{other:?}"),
+        };
+        assert_eq!(
+            root,
+            project_runtime::remote_key(&format!("ws://{addr}/ws"))
+        );
+        assert_eq!(
+            host.active_project().as_deref(),
+            Some(root.as_path()),
+            "连接成功后 active 必须是远程连接键"
+        );
+        let known = host.supervisor.known().await;
+        assert_eq!(
+            known.len(),
+            1,
+            "只应有一条远程 runtime，不能偷偷 spawn 本地进程"
+        );
+        assert_eq!(
+            known[0].remote_url.as_deref(),
+            Some(format!("ws://{addr}/ws").as_str())
+        );
+        assert_eq!(known[0].pid, 0, "远程连接没有本地子进程 PID");
+        assert!(known[0].alive);
+
+        // “切到”一个已连接的远程项目只切 active，不重连、不 spawn 新进程。
+        match dispatch_on(
+            &host,
+            Command::ProjectOpen {
+                path: root.to_string_lossy().into_owned(),
+            },
+        )
+        .await
+        {
+            Response::Ok { data } => {
+                let reopened: ProjectOpenResult =
+                    serde_json::from_value(data.expect("切回远程项目必须带 data")).expect("形状");
+                assert_eq!(PathBuf::from(reopened.path), root);
+            }
+            other => panic!("切回已连接的远程项目失败：{other:?}"),
+        }
+
+        // 普通命令真的走远程 WS；`bot_list` 在刚建的空项目里应是空数组而不是错误。
+        match dispatch_on(&host, Command::BotList).await {
+            Response::Ok { data } => {
+                let value = data.expect("bot_list 必须带 data");
+                assert!(value.is_array(), "bot_list 应回数组，实际 {value}");
+            }
+            other => panic!("远程命令转发失败：{other:?}"),
+        }
+
+        // 断开（停远程 runtime 只断本端，不发停止文件）后，再次发命令必须明确报“连接已断开”，
+        // 不能悄悄在本地另起一个 runner。
+        match host.stop_project(&root).await {
+            Ok(true) => {}
+            other => panic!("停止远程连接应返回 true：{other:?}"),
+        }
+        match dispatch_on(&host, Command::BotList).await {
+            Response::Error { error } => assert_eq!(error.code, -32002),
+            other => panic!("远程断开后必须报错而不是走本地：{other:?}"),
+        }
+
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+    }
+
+    /// 远程地址只接受 ws/wss（http/https 自动换协议），其余 scheme 明确拒绝而不是
+    /// 交给 `tokio-tungstenite` 猜。
+    #[test]
+    fn remote_urls_are_normalized_to_ws() {
+        assert_eq!(
+            project_runtime::normalize_remote_url(" https://bot.example.com/ws/ ").expect("https"),
+            "wss://bot.example.com/ws"
+        );
+        assert_eq!(
+            project_runtime::normalize_remote_url("ws://127.0.0.1:8787/").expect("ws"),
+            "ws://127.0.0.1:8787"
+        );
+        assert!(project_runtime::normalize_remote_url("ftp://bot.example.com").is_err());
+        assert!(project_runtime::normalize_remote_url("   ").is_err());
+        assert!(project_runtime::normalize_remote_url("ws://").is_err());
     }
 
     /// 通道名是协议常量（§9.2 改名 = 协议变更），钉住它防止静默漂移。

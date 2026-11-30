@@ -19,8 +19,18 @@ import type {
   BotPersona,
   BotProfileConfig,
   BotProfileView,
+  BotManifestSaveResult,
+  BotRoleplayBackupList,
+  BotRoleplayCardDraft,
+  BotRoleplaySaveResult,
+  BotRoleplaySection,
+  BotRoleplayView,
   BotModelTestView,
   BotSecretStatusView,
+  BotSessionDeleteResult,
+  BotSessionReply,
+  BotSessionSummary,
+  BotSessionView,
   BotProcessView,
   HostProcessView,
   HostSettingsPatch,
@@ -56,6 +66,43 @@ export function getBotProfile(botId: string): Promise<BotProfileView> {
   return dispatch({ type: 'bot.profile', botId })
 }
 
+/** 读取当前 Bot 的角色扮演只读视图；没有角色卡时返回空态，不补默认角色。 */
+export function getBotRoleplay(botId: string): Promise<BotRoleplayView> {
+  return dispatch({ type: 'bot.roleplay', botId })
+}
+
+/** 保存一个角色扮演编辑区；`baseHash` 来自当前视图，防止覆盖外部改动。 */
+export function saveBotRoleplay(
+  botId: string,
+  section: BotRoleplaySection,
+  patch: unknown,
+  baseHash?: string | null,
+): Promise<BotRoleplaySaveResult> {
+  return dispatch({ type: 'bot.roleplay-save', botId, section, patch, baseHash })
+}
+
+/** 列出当前 Bot 的写前备份。 */
+export function listBotRoleplayBackups(botId: string): Promise<BotRoleplayBackupList> {
+  return dispatch({ type: 'bot.roleplay-backups', botId })
+}
+
+/** 从备份恢复；调用方必须先停止 Bot。 */
+export function restoreBotRoleplay(
+  botId: string,
+  backupId: string,
+): Promise<BotRoleplaySaveResult> {
+  return dispatch({ type: 'bot.roleplay-restore', botId, backupId })
+}
+
+/** 为还没有角色卡的 Bot 创建第一张卡；已有卡会被后端拒绝。 */
+export function createBotRoleplayCard(
+  botId: string,
+  draft: BotRoleplayCardDraft,
+  baseHash?: string | null,
+): Promise<BotRoleplaySaveResult> {
+  return dispatch({ type: 'bot.roleplay-card-create', botId, draft, baseHash })
+}
+
 /** 写这个 Bot 的模型 API key；空串清除。返回只含 present/storage 的状态。 */
 export function setBotSecret(botId: string, apiKey: string): Promise<BotSecretStatusView> {
   return dispatch({ type: 'bot.secret-set', botId, apiKey })
@@ -75,6 +122,52 @@ export function testBotModel(botId: string): Promise<BotModelTestView> {
   return dispatch({ type: 'bot.chat', botId, messages })
 }
 
+/** 当前 Bot 的正式会话，按最后更新时间降序。 */
+export function listBotSessions(botId: string): Promise<BotSessionSummary[]> {
+  return dispatch({ type: 'bot.session-list', botId })
+}
+
+/** 新建一份正式会话；有角色卡时后端写入真实 first_mes。 */
+export function createBotSession(botId: string, title?: string | null): Promise<BotSessionView> {
+  return dispatch({ type: 'bot.session-create', botId, title })
+}
+
+/** 读取一份正式会话的完整轮次。 */
+export function getBotSession(botId: string, sessionId: string): Promise<BotSessionView> {
+  return dispatch({ type: 'bot.session-get', botId, sessionId })
+}
+
+/** 在正式会话里发一条消息；后端成功后落盘 user + assistant。 */
+export function chatBotSession(
+  botId: string,
+  sessionId: string,
+  text: string,
+): Promise<BotSessionReply> {
+  return dispatch({ type: 'bot.session-chat', botId, sessionId, text })
+}
+
+/** 重新生成最后一条助手回复；失败不改会话文件。 */
+export function regenerateBotSession(botId: string, sessionId: string): Promise<BotSessionReply> {
+  return dispatch({ type: 'bot.session-regenerate', botId, sessionId })
+}
+
+/** 重命名一份正式会话。 */
+export function renameBotSession(
+  botId: string,
+  sessionId: string,
+  title: string,
+): Promise<BotSessionSummary> {
+  return dispatch({ type: 'bot.session-rename', botId, sessionId, title })
+}
+
+/** 删除一份正式会话；文件不存在时 `deleted: false`。 */
+export function deleteBotSession(
+  botId: string,
+  sessionId: string,
+): Promise<BotSessionDeleteResult> {
+  return dispatch({ type: 'bot.session-delete', botId, sessionId })
+}
+
 /** 把角色库选中的人设写回 `hbot.json`；`baseHash` 用来拒绝覆盖外部改动。 */
 export function setBotPersona(
   botId: string,
@@ -82,6 +175,16 @@ export function setBotPersona(
   baseHash: string | null = null,
 ): Promise<BotProfileView> {
   return dispatch({ type: 'bot.persona-set', botId, persona, baseHash })
+}
+
+/** 保存清单声明的能力与授权；服务端会完整校验，运行中保存需重载生效。 */
+export function saveBotManifest(
+  botId: string,
+  capabilities: unknown,
+  permissions: unknown,
+  baseHash: string | null = null,
+): Promise<BotManifestSaveResult> {
+  return dispatch({ type: 'bot.manifest-set', botId, capabilities, permissions, baseHash })
 }
 
 /** 新建配置化 Bot（写 `bots.json`，不启动）；连接参数只写。 */

@@ -139,7 +139,7 @@ describe('BotDeckShell：启动 / 开发', () => {
 
     await user.click(screen.getByRole('tab', { name: /开发/ }))
     await user.click(screen.getByRole('button', { name: /代码编辑子工作区/ }))
-    await user.click(screen.getByRole('button', { name: /返回工坊项目/ }))
+    await user.click(screen.getByRole('button', { name: /返回 Bot 工作面/ }))
     await user.click(screen.getByRole('tab', { name: /启动/ }))
 
     const state = useWorkspaceStore.getState()
@@ -166,7 +166,7 @@ describe('BotDeckShell：启动 / 开发', () => {
 
     // 窄屏里点导航项要顺手收起抽屉，不能让它盖着刚打开的目标页。
     await user.click(screen.getByLabelText('打开导航抽屉'))
-    await user.click(within(screen.getByLabelText('BotDeck 导航')).getByRole('button', { name: /Bot 实例/ }))
+    await user.click(within(screen.getByLabelText('BotDeck 导航')).getByRole('button', { name: /巡检告警/ }))
     expect(screen.queryByLabelText('BotDeck 导航')).toBeNull()
   })
 

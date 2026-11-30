@@ -33,13 +33,20 @@ use super::compile::Worker;
 /// 这种非数字 id。形状识别同时保住三边：OneBot 真 message_id（i64，纯数字）、
 /// QQ 官方 id（`ROBOT1.0_…`）、兜底键（`数字-数字-16 位十六进制`）。
 pub(super) fn passive_reply_id(ctx: &MessageCtx) -> Option<String> {
-    let injected = ctx
-        .payload()
+    let payload = ctx.payload();
+    let injected = payload
         .get("injected")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     if injected {
         return None;
+    }
+    // 平台的数字消息 id 优先：Telegram 的 `external_id` 是去重键 `tg-<chat>-<message>`，
+    // 直接拿它当 `reply_to_message_id` 会被 Telegram 拒绝（不是数字）。归一化层已经把
+    // 真消息 id 放进 `messageId`；OneBot 的值与 `external_id` 相同，QQ 官方为 `None`
+    // （不透明 id 只能回退到 `external_id`），所以这里按“有数字就用数字”统一处理。
+    if let Some(message_id) = payload.get("messageId").and_then(Value::as_i64) {
+        return Some(message_id.to_string());
     }
     let external_id = ctx.external_id();
     if is_synthetic_external_id(external_id) {

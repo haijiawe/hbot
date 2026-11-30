@@ -22,6 +22,22 @@ pub struct HostProcessView {
     pub uptime_sec: u64,
 }
 
+/// 一条 Bot 运行诊断事件。
+///
+/// `kind` 是开放字符串（`started` / `start_failed` / `stopped` / `crash` /
+/// `adapter_error` / `model_error`），不要在前端把它穷举成枚举：以后多一种
+/// 运行阶段时，旧 UI 仍应把未知 kind 原样显示，而不是渲染失败。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotRuntimeEventView {
+    /// 事件类型（开放字符串）。
+    pub kind: String,
+    /// 事件发生时的时间戳。
+    pub at: Timestamp,
+    /// 人类可读的一句话；已脱敏，不含密钥正文。
+    pub message: String,
+}
+
 /// 一个 bot 的运行态读模型（`bot_runtime` 的 `data`，也随 `bot.runtime` 事件推送）。
 ///
 /// 只放当前核心**真的能给出**的字段：`BotSnapshot` 的启动步骤、队列深度、连续失败、
@@ -92,4 +108,22 @@ pub struct BotRuntimeView {
     pub outbox_retried: Option<u64>,
     /// outbox 失败条数；未运行时为 `null`。
     pub outbox_failed: Option<u64>,
+    /// 最近一次运行错误（启动失败 / 读循环意外结束 / 适配器断开）。
+    ///
+    /// 与 `bot.status` 事件里那个瞬时 `error` 不同：这里在 Bot 停止后仍保留，
+    /// 让「启动失败 → Bot 看起来没跑」这种最常见的现场还能在 UI 里看到原因。
+    /// 正常用户停止不会覆盖上一条真实错误；点「清除」才会清。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub last_error: Option<String>,
+    /// `last_error` 的发生时间；没有错误时为 `null`。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub last_error_at: Option<Timestamp>,
+    /// 最近的运行事件（新的在前，最多 20 条）。
+    ///
+    /// 这是一个有界内存环，不落库：它是「这一次宿主进程里发生过什么」的现场，
+    /// 不是审计日志。需要长期留存的错误仍然看 `logs_tail`。
+    #[serde(default)]
+    pub recent_events: Vec<BotRuntimeEventView>,
 }

@@ -20,7 +20,7 @@
 | `src/crash.rs` | 崩溃捕获与本地报告 |
 | `src/dpi.rs` | 窗口 DPI 与缩放 |
 | `src/settings.rs` | 壳层设置（窗口尺寸、托盘行为） |
-| `src/cli.rs` | 桌面进程的命令行参数（如指定数据目录） |
+| `src/cli.rs` | 无窗口命令行入口（自启、诊断、托盘动作转发） |
 
 ## 启动顺序
 
@@ -28,6 +28,18 @@
 2. `setup` 里确定应用级数据目录，创建 `DesktopHost` / `ProjectSupervisor`；**不打开任何 `hbot.db`**。
 3. `project_open` 按需拉起该项目的 `hbot serve --project` 子进程，成功后切 active；切项目不杀旧项目。
 4. 每个窗口一条事件泵：订阅 supervisor 的项目事件，按 active 过滤后 `emit` 到 `EVENT_CHANNEL`。
+
+## 开发构建顺序
+
+`cargo build -p hbot-desktop` 只构建壳；同目录的 `hbot.exe` 必须是最新 runtime，否则 supervisor 会按“当前 exe 同目录 `hbot.exe`”优先解析旧 sidecar，表现为新命令 `unknown variant`、驾驶舱把真实文件误报成“未创建”。开发时先构建 runtime，再启动壳：
+
+```text
+cargo build -p hbot-cli --bin hbot
+cargo build -p hbot-desktop
+target/debug/hbot-desktop.exe
+```
+
+自动化验收可给 WebView2 设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`，再用 Playwright `connectOverCDP('http://127.0.0.1:9223')` 连真实 WebView；这是调试入口，不改变产品行为，也不等于浏览器桥。
 
 ## 边界：能放什么 / 不能放什么
 

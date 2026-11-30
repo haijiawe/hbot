@@ -192,7 +192,9 @@ impl ProjectSupervisor {
             Ok(mut system) => {
                 system.refresh_processes();
                 for info in &mut infos {
-                    if !info.alive {
+                    // 远程连接没有本地 PID：不能拿 pid 0 去采样 "System Idle Process"
+                    // 并把它的 CPU/内存挂到远程项目上。
+                    if !info.alive || info.pid == 0 {
                         continue;
                     }
                     if let Some(process) = system.process(Pid::from_u32(info.pid)) {
@@ -264,9 +266,15 @@ impl ProjectSupervisor {
     ///
     /// 与 `ensure_project` 用同一个规范化根做 key；不会碰项目磁盘上的任何数据。
     pub(crate) async fn stop_project(&self, project: &Path) -> Result<bool, HbotError> {
-        let root = std::fs::canonicalize(project).map_err(|error| {
-            HbotError::invalid(format!("规范化项目根 {} 失败：{error}", project.display()))
-        })?;
+        let root = if let Some(remote) = remote_url_of_key(project) {
+            // 远程项目没有本地目录：key 已经是 `remote://…`，不能做 canonicalize。
+            let _ = remote;
+            project.to_path_buf()
+        } else {
+            std::fs::canonicalize(project).map_err(|error| {
+                HbotError::invalid(format!("规范化项目根 {} 失败：{error}", project.display()))
+            })?
+        };
         let runtime = self.projects.lock().await.remove(&root);
         match runtime {
             Some(runtime) => {
@@ -275,6 +283,46 @@ impl ProjectSupervisor {
             }
             None => Ok(false),
         }
+    }
+
+    /// 连接一个已经在跑的服务端 runtime（不 spawn、不读本地项目目录）。
+    ///
+    /// key 是 `remote://<url>`：它同时是项目表里的身份、事件过滤用的项目根，
+    /// 以及 UI 里 `project_runtimes` 的快照字段。同一个 URL 重复连接会复用现有连接。
+    pub(crate) async fn connect_remote(
+        &self,
+        url: &str,
+        token: &str,
+    ) -> Result<Arc<ProjectRuntime>, HbotError> {
+        let url = normalize_remote_url(url)?;
+        if token.trim().is_empty() {
+            return Err(HbotError::invalid("连接远程 runtime 失败：token 不能为空"));
+        }
+        let key = remote_key(&url);
+        let mut projects = self.projects.lock().await;
+        if let Some(runtime) = projects.get(&key) {
+            if runtime.is_alive() {
+                return Ok(Arc::clone(runtime));
+            }
+            warn!(remote = %url, "远程项目 runtime 连接已断开，重新连接");
+            projects.remove(&key);
+        }
+        let runtime = Arc::new(
+            ProjectRuntime::connect_remote(url, token.to_owned(), self.events.clone())
+                .await
+                .map_err(|error| HbotError::internal(error.to_string()))?,
+        );
+        projects.insert(key, Arc::clone(&runtime));
+        Ok(runtime)
+    }
+
+    /// 按连接键查找一个远程 runtime（普通命令转发用；不重新连接）。
+    pub(crate) async fn remote_runtime(&self, key: &Path) -> Option<Arc<ProjectRuntime>> {
+        let projects = self.projects.lock().await;
+        projects
+            .get(key)
+            .filter(|runtime| runtime.is_alive())
+            .cloned()
     }
 
     /// 停掉所有项目 runtime（应用退出路径；正常 Tauri 退出时 `Drop` 也会兜底）。
@@ -318,6 +366,8 @@ pub(crate) struct ProjectRuntimeInfo {
     pub cpu_percent: f32,
     /// resident memory（字节）。
     pub memory_bytes: u64,
+    /// 非空 = 这是一个远程 runtime，值是操作者填的 `ws(s)://` 地址。
+    pub remote_url: Option<String>,
 }
 
 /// 一个正在跑的项目 runtime。
@@ -331,7 +381,10 @@ pub(crate) struct ProjectRuntime {
     /// 崩溃/被动退出的原因；正常 `shutdown` 不写，因为它会由调用方从表里移除。
     exit_reason: Arc<std::sync::Mutex<Option<String>>>,
     /// 停止文件：创建它 = 请求 runtime 走 Ctrl-C 同一条优雅收尾路径。
-    stop_file: PathBuf,
+    /// 远程 runtime 为 `None`（不能写对端的文件系统）。
+    stop_file: Option<PathBuf>,
+    /// 非空 = 远程 runtime 的地址；本地子进程为 `None`。
+    remote_url: Option<String>,
 }
 
 impl ProjectRuntime {
@@ -506,7 +559,30 @@ impl ProjectRuntime {
             child,
             alive,
             exit_reason,
-            stop_file,
+            stop_file: Some(stop_file),
+            remote_url: None,
+        })
+    }
+
+    /// 连接一个已在运行的 `hbot serve`，不持有子进程。
+    async fn connect_remote(
+        url: String,
+        token: String,
+        events: broadcast::Sender<(PathBuf, Event)>,
+    ) -> anyhow::Result<Self> {
+        let root = remote_key(&url);
+        let client = WsClient::connect_url(&url, &token, root.clone(), events).await?;
+        info!(remote = %url, "远程项目 runtime 已连接");
+        Ok(Self {
+            root,
+            pid: 0,
+            addr: SocketAddr::from(([0, 0, 0, 0], 0)),
+            client,
+            child: Arc::new(std::sync::Mutex::new(None)),
+            alive: Arc::new(AtomicBool::new(true)),
+            exit_reason: Arc::new(std::sync::Mutex::new(None)),
+            stop_file: None,
+            remote_url: Some(url),
         })
     }
 
@@ -522,7 +598,7 @@ impl ProjectRuntime {
 
     /// 是否还活着。
     pub(crate) fn is_alive(&self) -> bool {
-        self.alive.load(Ordering::SeqCst)
+        self.alive.load(Ordering::SeqCst) && !self.client.is_closed()
     }
 
     /// 快照。
@@ -540,6 +616,7 @@ impl ProjectRuntime {
             last_error,
             cpu_percent: 0.0,
             memory_bytes: 0,
+            remote_url: self.remote_url.clone(),
         }
     }
 
@@ -548,8 +625,13 @@ impl ProjectRuntime {
     pub(crate) async fn shutdown(&self) {
         self.alive.store(false, Ordering::SeqCst);
 
-        if let Err(error) = std::fs::write(&self.stop_file, b"stop") {
-            tracing::warn!(path = %self.stop_file.display(), %error, "写停止文件失败，将强杀");
+        // 远程连接只断开本端；对端 `hbot serve` 的生命周期由服务器操作者管理。
+        let Some(stop_file) = self.stop_file.as_ref() else {
+            return;
+        };
+
+        if let Err(error) = std::fs::write(stop_file, b"stop") {
+            tracing::warn!(path = %stop_file.display(), %error, "写停止文件失败，将强杀");
         }
 
         let deadline = tokio::time::Instant::now() + SHUTDOWN_TIMEOUT;
@@ -593,7 +675,9 @@ impl ProjectRuntime {
             let _ = child.start_kill();
             let _ = child.wait().await;
         }
-        let _ = std::fs::remove_file(&self.stop_file);
+        if let Some(stop_file) = self.stop_file.as_ref() {
+            let _ = std::fs::remove_file(stop_file);
+        }
     }
 
     /// 同步发 kill（`Drop`/进程退出兜底）。
@@ -665,6 +749,7 @@ pub(crate) struct WsClient {
     tx: mpsc::Sender<String>,
     pending: PendingReplies,
     next_id: AtomicU64,
+    closed: Arc<AtomicBool>,
 }
 
 impl WsClient {
@@ -675,8 +760,20 @@ impl WsClient {
         event_root: PathBuf,
         events: broadcast::Sender<(PathBuf, Event)>,
     ) -> anyhow::Result<Self> {
-        let url = format!("ws://{addr}");
-        let (mut socket, _response) = tokio_tungstenite::connect_async(&url)
+        Self::connect_url(&format!("ws://{addr}"), token, event_root, events).await
+    }
+
+    /// 连接任意 `ws://` / `wss://` 地址并完成 auth 握手。
+    ///
+    /// `wss://` 由 tokio-tungstenite 的 rustls 后端完成证书校验；证书不匹配直接失败，
+    /// 没有“跳过校验”的开关。`hbot serve` 自身只监听明文，生产部署应由反向代理终结 TLS。
+    async fn connect_url(
+        url: &str,
+        token: &str,
+        event_root: PathBuf,
+        events: broadcast::Sender<(PathBuf, Event)>,
+    ) -> anyhow::Result<Self> {
+        let (mut socket, _response) = tokio_tungstenite::connect_async(url)
             .await
             .map_err(|error| anyhow::anyhow!("连接 {url} 失败：{error}"))?;
 
@@ -715,17 +812,21 @@ impl WsClient {
         let (mut sink, mut stream) = socket.split();
         let (tx, mut rx) = mpsc::channel::<String>(256);
         let pending: PendingReplies = Arc::new(std::sync::Mutex::new(HashMap::new()));
+        let closed = Arc::new(AtomicBool::new(false));
 
+        let writer_closed = Arc::clone(&closed);
         tokio::spawn(async move {
             while let Some(text) = rx.recv().await {
                 if let Err(error) = sink.send(Message::Text(text)).await {
                     debug!(%error, "项目 runtime WS 写失败");
+                    writer_closed.store(true, Ordering::SeqCst);
                     break;
                 }
             }
         });
 
         let reader_pending = Arc::clone(&pending);
+        let reader_closed = Arc::clone(&closed);
         tokio::spawn(async move {
             while let Some(message) = stream.next().await {
                 let text = match message {
@@ -780,7 +881,8 @@ impl WsClient {
                 }
             }
 
-            // 连接结束：所有在飞请求立刻失败，不让 UI 挂死。
+            // 连接结束：先标记关闭（UI/进程表立刻看到 degraded），再让所有在飞请求失败。
+            reader_closed.store(true, Ordering::SeqCst);
             let mut pending = match reader_pending.lock() {
                 Ok(pending) => pending,
                 Err(poisoned) => poisoned.into_inner(),
@@ -798,7 +900,13 @@ impl WsClient {
             tx,
             pending,
             next_id: AtomicU64::new(2),
+            closed,
         })
+    }
+
+    /// 连接是否已经断开（读任务看到 Close/错误，或写任务失败）。
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 
     /// 发一条命令并等响应。
@@ -883,6 +991,46 @@ pub(crate) fn response_from_result(result: Result<Value, ApiError>) -> Response 
         Ok(value) => Response::with_data(value),
         Err(error) => Response::error(error),
     }
+}
+
+/// 把用户填的地址规范成 `ws(s)://`；`http(s)://` 自动换协议，其他 scheme 明确拒绝。
+///
+/// 不在这里解析端口/主机：`tokio_tungstenite` 会给出可读的连接错误，提前拆一遍反而
+/// 容易把 IPv6 / 带路径的反向代理地址判错。
+pub(crate) fn normalize_remote_url(raw: &str) -> Result<String, HbotError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(HbotError::invalid("连接远程 runtime 失败：地址不能为空"));
+    }
+    let normalized = if let Some(rest) = trimmed.strip_prefix("ws://") {
+        format!("ws://{}", rest.trim_end_matches('/'))
+    } else if let Some(rest) = trimmed.strip_prefix("wss://") {
+        format!("wss://{}", rest.trim_end_matches('/'))
+    } else if let Some(rest) = trimmed.strip_prefix("http://") {
+        format!("ws://{}", rest.trim_end_matches('/'))
+    } else if let Some(rest) = trimmed.strip_prefix("https://") {
+        format!("wss://{}", rest.trim_end_matches('/'))
+    } else {
+        return Err(HbotError::invalid(
+            "连接远程 runtime 失败：地址必须以 ws://、wss://、http:// 或 https:// 开头",
+        ));
+    };
+    if normalized.len() <= "ws://".len() {
+        return Err(HbotError::invalid("连接远程 runtime 失败：地址缺少主机名"));
+    }
+    Ok(normalized)
+}
+
+/// 远程 runtime 在项目表里的 key；同时作为事件过滤用的“项目根”。
+pub(crate) fn remote_key(url: &str) -> PathBuf {
+    PathBuf::from(format!("remote://{url}"))
+}
+
+/// 从 key 取回远程 URL；本地路径返回 `None`。
+pub(crate) fn remote_url_of_key(key: &Path) -> Option<String> {
+    key.to_string_lossy()
+        .strip_prefix("remote://")
+        .map(str::to_owned)
 }
 
 /// runtime 可执行文件：`HBOT_RUNTIME_BIN` > 当前 exe 同目录 `hbot` > Tauri sidecar。

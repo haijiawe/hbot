@@ -547,7 +547,10 @@ impl Manifest {
     }
 
     /// Check the parsed manifest against the project directory.
-    fn validate(&self, dir: &Path) -> Result<(), CodeError> {
+    ///
+    /// Public so command handlers can validate an in-memory edit **before** writing
+    /// it back; `load` already runs this after parsing.
+    pub fn validate(&self, dir: &Path) -> Result<(), CodeError> {
         let manifest_path = dir.join(MANIFEST_FILE);
 
         if self.name.trim().is_empty() {

@@ -19,7 +19,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { channelCounts, parseChannels } from '../../lib/bots-file'
 import type { ChannelRow } from '../../lib/bots-file'
+import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+import { ChannelEditor } from './channel-editor'
 
 /** 一条渠道的标签文案与配色：三态必须一眼能分开。 */
 function stateTag(row: ChannelRow): { label: string; tone: string } {
@@ -42,6 +44,8 @@ export function ChannelsView() {
   const refreshBotsFile = useWorkspaceStore((state) => state.refreshBotsFile)
   const openFile = useWorkspaceStore((state) => state.openFile)
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  const refreshBots = useRunStore((state) => state.refresh)
+  const [editing, setEditing] = useState<string | null>(null)
   // 这一轮 `fs.read` 是给哪个项目读的：与 `projectRoot` 相等才算「读完了」。
   const [settledRoot, setSettledRoot] = useState<string | null>(null)
   // 换项目时旧请求可能比新的晚回来：只让最后一次收尾（否则会把旧项目的"读完"贴到新项目上）。
@@ -159,6 +163,17 @@ export function ChannelsView() {
         </>
       ) : (
         <>
+          {editing !== null ? (
+            <ChannelEditor
+              botId={editing}
+              onCancel={() => setEditing(null)}
+              onSaved={() => {
+                setEditing(null)
+                void load()
+                void refreshBots()
+              }}
+            />
+          ) : null}
           {counts.problem === rows.length ? (
             <>
               <p className="wb-error" role="alert">
@@ -191,7 +206,19 @@ export function ChannelsView() {
                       <span className="wb-item__meta">{row.notes.join('；')}</span>
                     ) : null}
                   </div>
-                  <span className={'wb-tag wb-tag--' + tag.tone}>{tag.label}</span>
+                  <div className="wb-actions">
+                    {row.id.length > 0 ? (
+                      <button
+                        type="button"
+                        className="wb-btn"
+                        onClick={() => setEditing(row.id)}
+                        disabled={editing === row.id}
+                      >
+                        {editing === row.id ? '正在编辑' : '编辑接入'}
+                      </button>
+                    ) : null}
+                    <span className={'wb-tag wb-tag--' + tag.tone}>{tag.label}</span>
+                  </div>
                 </li>
               )
             })}

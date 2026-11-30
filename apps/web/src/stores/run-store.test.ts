@@ -53,6 +53,11 @@ function runtimeView(botId = 'bot-1', status: 'running' | 'stopped' = 'running')
     outboxSent: running ? 7 : null,
     outboxRetried: running ? 2 : null,
     outboxFailed: running ? 0 : null,
+    lastError: running ? null : '测试启动失败',
+    lastErrorAt: running ? null : 1_700_000_000_000,
+    recentEvents: running
+      ? [{ kind: 'started', at: 1_700_000_000_000, message: 'Bot 已启动' }]
+      : [{ kind: 'start_failed', at: 1_700_000_000_000, message: '测试启动失败' }],
   }
 }
 
@@ -158,7 +163,7 @@ describe('runStore.refresh', () => {
 })
 
 describe('runStore runtime', () => {
-  it('bot.runtime 写入读模型；停止事件把旧指标清掉', () => {
+  it('bot.runtime 写入读模型；停止事件清掉旧指标但保留诊断', () => {
     useRunStore.setState({
       bots: [{ botId: 'bot-1', name: '测试 bot', platform: 'local', status: 'running', updatedAt: 1 }],
     })
@@ -169,7 +174,11 @@ describe('runStore runtime', () => {
     expect(running?.outboxSent).toBe(7)
 
     ingest(botStatus('stopped'))
-    expect(useRunStore.getState().runtimes['bot-1']).toBeUndefined()
+    const stopped = useRunStore.getState().runtimes['bot-1']
+    expect(stopped?.status).toBe('stopped')
+    expect(stopped?.queueDepth).toBeNull()
+    expect(stopped?.uptimeSec).toBeNull()
+    expect(stopped?.recentEvents).toHaveLength(1)
   })
 
   it('别的项目 / 别的 bot 的 runtime 事件不带进来', () => {

@@ -1,0 +1,114 @@
+/*
+ * Bot 正式会话面板：会话文件在项目 `.hbot/bot_sessions/`，不是只活在页面的试聊。
+ * 只在启动页/详情页/驾驶舱的懒加载块里加载，不占首屏 CSS 预算。
+ */
+
+.bd-chat-sessions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 8px 0 10px;
+  border-bottom: 1px solid var(--bd-border, #2a2f3a);
+}
+.bd-chat-sessions__select { display: grid; gap: 3px; min-width: min(220px, 100%); }
+.bd-chat-sessions__select > span { color: var(--bd-muted, #8c93a3); font-size: 11px; }
+.bd-chat-sessions__select select {
+  min-width: 180px;
+  max-width: min(320px, 100%);
+  padding: 6px 8px;
+  border: 1px solid var(--bd-border, #2a2f3a);
+  border-radius: 6px;
+  background: var(--bd-surface-soft, #f8f9fb);
+  color: var(--bd-ink, #111827);
+  color-scheme: inherit;
+  font-size: 12px;
+}
+.bd-chat-sessions__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bd-chat-rename { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0; }
+.bd-chat-rename input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--bd-border, #2a2f3a);
+  border-radius: 6px;
+  background: var(--bd-surface-soft, #f8f9fb);
+  color: var(--bd-ink, #111827);
+  color-scheme: inherit;
+  font-size: 13px;
+}
+.bd-chat-log {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  max-height: 420px;
+  overflow: auto;
+  padding: 4px 2px 8px;
+}
+.bd-chat-turn {
+  display: grid;
+  align-self: start;
+  gap: 3px;
+  max-width: 86%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.bd-chat-turn p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bd-chat-turn small { color: var(--bd-muted, #8c93a3); font-size: 11px; }
+.bd-chat-role { font-size: 11px; color: var(--bd-muted, #8c93a3); }
+.bd-chat-turn--user { justify-self: end; background: rgba(88, 132, 255, 0.14); border: 1px solid rgba(88, 132, 255, 0.35); }
+.bd-chat-turn--assistant {
+  justify-self: start;
+  min-width: min(280px, 86%);
+  background: var(--bd-surface-2, #171b23);
+  border: 1px solid var(--bd-border, #2a2f3a);
+  color: #e8edf7;
+}
+.bd-chat-turn--assistant p { color: #e8edf7; }
+.bd-chat-compose { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
+.bd-chat-compose textarea { flex: 1; min-height: 66px; resize: vertical; font-size: 13px; }
+
+/* 每轮实际发出的提示词快照：默认折叠，展开才看完整 system 与消息栈。 */
+.bd-chat-context { margin-top: 5px; border-top: 1px dashed var(--bd-border, #2a2f3a); padding-top: 5px; }
+.bd-chat-context > summary { cursor: pointer; color: var(--bd-muted, #8c93a3); font-size: 11px; }
+.bd-chat-context__body { display: grid; gap: 7px; margin-top: 7px; }
+.bd-chat-context__stats,
+.bd-chat-context__path { margin: 0; color: var(--bd-muted, #8c93a3); font-size: 11px; overflow-wrap: anywhere; }
+.bd-chat-context__memories { display: grid; gap: 3px; margin: 0; padding: 0 0 0 14px; color: #c7d0df; font-size: 11px; }
+.bd-chat-context__memories li { overflow-wrap: anywhere; }
+.bd-chat-context__vars { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.bd-chat-context__vars li { display: flex; gap: 6px; align-items: baseline; font-size: 11px; }
+.bd-chat-context__vars code { color: var(--bd-accent, #8ab4ff); white-space: nowrap; }
+.bd-chat-context__vars span { color: var(--bd-muted, #8c93a3); overflow-wrap: anywhere; }
+.bd-chat-context__messages { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.bd-chat-context__message { display: grid; gap: 2px; padding: 6px 7px; border-radius: 6px; background: rgba(0, 0, 0, 0.18); }
+.bd-chat-context__message > span { color: var(--bd-muted, #8c93a3); font-size: 10px; text-transform: uppercase; }
+.bd-chat-context__message pre { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+
+/* 本地试聊 / 运行时联调：两种对话方式共用一张卡，但链路与持久化边界不同。 */
+.bd-chat-modes { display: flex; gap: 6px; padding-top: 8px; border-bottom: 1px solid var(--bd-border, #2a2f3a); }
+.bd-chat-mode {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--bd-muted, #8c93a3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.bd-chat-mode:hover { color: var(--bd-ink, #e8edf7); }
+.bd-chat-mode.is-active { color: var(--bd-accent, #8ab4ff); border-bottom-color: var(--bd-accent, #8ab4ff); }
+.bd-live { display: grid; gap: 8px; padding-top: 10px; }
+.bd-live__bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bd-live__bar small { color: var(--bd-muted, #8c93a3); }
+.bd-live__bar .bd-btn { margin-left: auto; }
+.bd-live__session { margin: 0; color: var(--bd-muted, #8c93a3); font-size: 11px; overflow-wrap: anywhere; }
+.bd-live__session-pick { max-width: min(420px, 100%); }
+.bd-live__log { min-height: 100px; max-height: 340px; overflow: auto; padding: 8px; border: 1px solid var(--bd-border, #2a2f3a); border-radius: 7px; background: var(--bd-surface-2, #171b23); }
+.bd-live__replies { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.bd-live__replies li { padding: 7px 8px; border-radius: 6px; border: 1px solid var(--bd-border, #2a2f3a); color: #e8edf7; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bd-live__compose { display: flex; gap: 8px; align-items: flex-end; }
+.bd-live__compose textarea { flex: 1; min-height: 58px; resize: vertical; font-size: 13px; }
+

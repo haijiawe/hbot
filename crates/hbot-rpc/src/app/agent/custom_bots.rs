@@ -541,7 +541,7 @@ fn plugin_node(state: &AppState) -> Result<String, HbotError> {
 fn check_node_syntax(node: &str, script: &Path) -> Result<(bool, String), HbotError> {
     let output = std::process::Command::new(node)
         .arg("--check")
-        .arg(script)
+        .arg(node_script_arg(script))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -556,6 +556,23 @@ fn check_node_syntax(node: &str, script: &Path) -> Result<(bool, String), HbotEr
         output.status.success(),
         truncate_text(stderr.trim(), MAX_NODE_ERROR_BYTES),
     ))
+}
+
+/// `node --check` 在 Windows 上不认 `std::fs::canonicalize` 的 `\\?\` 前缀
+/// （Node 22 会把它误解析成 `C:`）。传给 Node 前只做这一层去前缀，不改变
+/// 文件本身；UNC 路径还原成 `\\server\share\...`。
+fn node_script_arg(script: &Path) -> std::ffi::OsString {
+    #[cfg(windows)]
+    {
+        let raw = script.as_os_str().to_string_lossy();
+        if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{rest}").into();
+        }
+        if let Some(rest) = raw.strip_prefix(r"\\?\") {
+            return rest.into();
+        }
+    }
+    script.as_os_str().to_os_string()
 }
 
 fn truncate_text(text: &str, max_bytes: usize) -> String {
@@ -1421,6 +1438,20 @@ pub(crate) fn register_tools(registry: &mut ToolRegistry, control: Arc<dyn Custo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn node_script_arg_strips_windows_verbatim_prefix() {
+        assert_eq!(
+            node_script_arg(Path::new(r"\\?\C:\project\.hbot\custom-bots\demo\bot.mjs"))
+                .to_string_lossy(),
+            r"C:\project\.hbot\custom-bots\demo\bot.mjs"
+        );
+        assert_eq!(
+            node_script_arg(Path::new(r"\\?\UNC\server\share\bot.mjs")).to_string_lossy(),
+            r"\\server\share\bot.mjs"
+        );
+    }
 
     #[test]
     fn tool_schemas_are_closed_and_require_id() {

@@ -130,6 +130,12 @@ impl Dispatcher {
                 }
                 response
             }
+            Command::ProjectConnectRemote { .. } => Response::error(ApiError {
+                code: -32002,
+                message: "project_connect_remote 只能由桌面宿主执行：它不经过项目 runtime 的 WS"
+                    .to_owned(),
+                data: None,
+            }),
             Command::HostProcess => crate::app::handlers::system::host_process(),
             Command::DirList { .. } => crate::app::handlers::dirs::handle(state, command).await,
             Command::FileRead { .. }
@@ -149,6 +155,12 @@ impl Dispatcher {
             | Command::BotList
             | Command::BotRuntime { .. }
             | Command::BotProfile { .. }
+            | Command::BotRoleplay { .. }
+            | Command::BotRoleplaySave { .. }
+            | Command::BotRoleplayBackups { .. }
+            | Command::BotRoleplayRestore { .. }
+            | Command::BotRoleplayCardCreate { .. }
+            | Command::BotManifestSet { .. }
             | Command::BotCreate { .. }
             | Command::BotUpdate { .. }
             | Command::BotDelete { .. }
@@ -159,6 +171,13 @@ impl Dispatcher {
             | Command::BotModelTest { .. }
             | Command::BotPersonaSet { .. }
             | Command::BotChat { .. }
+            | Command::BotSessionList { .. }
+            | Command::BotSessionCreate { .. }
+            | Command::BotSessionGet { .. }
+            | Command::BotSessionChat { .. }
+            | Command::BotSessionRegenerate { .. }
+            | Command::BotSessionRename { .. }
+            | Command::BotSessionDelete { .. }
             | Command::BotProcessModel
             | Command::BotProcessModeSet { .. }
             | Command::AdapterList

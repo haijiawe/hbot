@@ -14,6 +14,7 @@
  */
 
 import type { BotId } from "./BotId";
+import type { BotRuntimeEventView } from "./BotRuntimeEventView";
 import type { BotStatus } from "./BotStatus";
 import type { Timestamp } from "./Timestamp";
 
@@ -102,4 +103,23 @@ outboxRetried: number | null,
 /**
  * outbox 失败条数；未运行时为 `null`。
  */
-outboxFailed: number | null, };
+outboxFailed: number | null, 
+/**
+ * 最近一次运行错误（启动失败 / 读循环意外结束 / 适配器断开）。
+ *
+ * 与 `bot.status` 事件里那个瞬时 `error` 不同：这里在 Bot 停止后仍保留，
+ * 让「启动失败 → Bot 看起来没跑」这种最常见的现场还能在 UI 里看到原因。
+ * 正常用户停止不会覆盖上一条真实错误；点「清除」才会清。
+ */
+lastError?: string | null, 
+/**
+ * `last_error` 的发生时间；没有错误时为 `null`。
+ */
+lastErrorAt?: Timestamp | null, 
+/**
+ * 最近的运行事件（新的在前，最多 20 条）。
+ *
+ * 这是一个有界内存环，不落库：它是「这一次宿主进程里发生过什么」的现场，
+ * 不是审计日志。需要长期留存的错误仍然看 `logs_tail`。
+ */
+recentEvents: Array<BotRuntimeEventView>, };

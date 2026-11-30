@@ -30,7 +30,7 @@
 //! # 命令 → `data` 形状
 //!
 //! [`Command`] 的返回值统一是 `Response::Ok { data }`；`data` 为空时是 `null`。
-//! `hbot-rpc` 的 `dispatch` 必须按这张表实现，不要各自猜形状。65 条命令都已落地
+//! `hbot-rpc` 的 `dispatch` 必须按这张表实现，不要各自猜形状。所有命令都已落地
 //! （`crates/hbot-rpc/src/app/handlers/`）；**加字段/改形状必须同时改这一行**，
 //! 否则 UI 侧看到的就只是生成物，而这份"唯一真源"会悄悄说谎。
 //!
@@ -39,6 +39,7 @@
 //! | `AppInfo` | [`AppInfo`] |
 //! | `ProjectOpen` | [`ProjectOpenResult`]（核心规范化后的项目根；只有 `path`，没有 `name` / `entry`） |
 //! | `ProjectCreate` | [`ProjectSummary`]（新建项目的根、名字、入口文件） |
+//! | `ProjectConnectRemote` | [`ProjectOpenResult`]（`path` 是 `remote://…` 连接键，不是本地目录） |
 //! | `AgentSend` | `{ sessionId }`（新建会话时返回；文本经 `agent.delta` 流式返回） |
 //! | `AgentCancel` | `null` |
 //! | `AgentApprove` | `null` |
@@ -66,7 +67,16 @@
 //! | `BotRuntime` | [`BotRuntimeView`]（单个 bot 的运行指标；未运行时的可空字段见 DTO 注释） |
 //! | `BotProfile` | [`BotProfileView`]（身份 + 生效人设/每 Bot profile；旧项目回落到项目级 `persona`） |
 //! | `BotPersonaSet` | [`BotProfileView`]（写回项目级 `hbot.json` 人设；旧兼容路径，`baseHash` 不匹配时 `-32003`） |
+//! | `BotManifestSet` | [`BotManifestSaveResult`]（只替换 `capabilities` / `permissions`；强类型重解析 + 完整校验后才写盘） |
 //! | `BotChat` | [`BotChatReply`]（按 profile 人设调宿主模型；无工具、不写文件、不落会话库） |
+//! | `BotSessionList` | `Vec<`[`BotSessionSummary`]`>`（当前 Bot 的正式会话，按 `updatedAt` 降序；坏文件跳过） |
+//! | `BotSessionCreate` | [`BotSessionView`]（有角色卡 `first_mes` 时写入真实开场白；不调模型） |
+//! | `BotSessionGet` | [`BotSessionView`]（完整 turns；不存在/坏文件报错） |
+//! | `BotSessionChat` | [`BotSessionReply`]（追加 user → 调 `bot_chat` → 成功后才写 assistant） |
+//! | `BotSessionRegenerate` | [`BotSessionReply`]（最后一条必须是 assistant；失败不改文件） |
+//! | `BotSessionRename` | [`BotSessionSummary`]（只改标题与 `updatedAt`） |
+//! | `BotSessionDelete` | [`BotSessionDeleteResult`]（文件不存在时 `deleted: false`） |
+//! | `BotRoleplayCardCreate` | [`BotRoleplaySaveResult`]（只给无卡 Bot 建第一张 JSON 卡；已有卡拒绝） |
 //! | `BotCreate` | [`BotProfileView`]（写 `bots.json` 新条目；连接参数只写不读） |
 //! | `BotUpdate` | [`BotProfileView`]（只改给出的字段；`baseHash` 不匹配时 `-32003`） |
 //! | `BotDelete` | `null`（运行中先 `-32003`；删条目再删库行） |
@@ -122,9 +132,16 @@ pub use common::{
     AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
     AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionUsage,
     AgentSessionView, AgentToolList, AgentToolView, ApiError, ApiKeyStorage, AppInfo,
-    BotChatMessage, BotChatReply, BotConnectionInput, BotConnectionView, BotKnowledgeRef,
-    BotModelConfig, BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView,
-    BotRuntimeView, BotSecretStatusView, BotSummary, BotToolPolicy, ConversationSummary,
+    BotChatContextMessageView, BotChatContextVariableView, BotChatContextView, BotChatMessage,
+    BotChatReply, BotConnectionInput, BotConnectionView, BotKnowledgeRef, BotManifestSaveResult,
+    BotMemoryRecordView, BotModelConfig, BotModelTestView, BotPersona, BotProcessView,
+    BotProfileConfig, BotProfileView, BotRoleplayBackupList, BotRoleplayBackupView,
+    BotRoleplayCardDraft, BotRoleplayCardEditView, BotRoleplayCardView, BotRoleplayPreviewView,
+    BotRoleplaySaveResult, BotRoleplaySection, BotRoleplaySettingsView, BotRoleplayVariablesView,
+    BotRoleplayView, BotRoleplayWorldBookView, BotRoleplayWorldEntryEditView,
+    BotRoleplayWorldEntryView, BotRoleplayWorldSourceView, BotRuntimeEventView, BotRuntimeView,
+    BotSecretStatusView, BotSessionDeleteResult, BotSessionReply, BotSessionSummary,
+    BotSessionTurn, BotSessionView, BotSummary, BotToolPolicy, ConversationSummary,
     DebugBreakpoint, DebugScope, DeployResult, DeviceSettings, DeviceStatus, Diagnostic,
     DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
     EvaluationReport, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,

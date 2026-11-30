@@ -122,8 +122,8 @@ pub use domain::{
 };
 pub use errors::HbotError;
 pub use ids::{
-    ApprovalId, BotId, ConversationId, EditId, InboundId, JobId, MessageId, OutboundId, ProjectId,
-    SearchId, SessionId, WaitId,
+    ApprovalId, BotId, BotSessionId, ConversationId, EditId, InboundId, JobId, MessageId,
+    OutboundId, ProjectId, SearchId, SessionId, WaitId,
 };
 pub use paths::{APP_DIR, data_dir, data_dir_for};
 pub use ports::{Clock, CommandRunner, EventSink, IdGenerator, SystemClock};

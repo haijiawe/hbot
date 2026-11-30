@@ -1,0 +1,1128 @@
+/* 角色扮演编辑驾驶舱。只使用 bd-shell 的冷色令牌，不引入第二套视觉。 */
+
+.bd-roleplay {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+}
+
+.bd-roleplay__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 16px;
+}
+
+.bd-roleplay__head > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.bd-roleplay__head h2 {
+  margin: 5px 0 0;
+  font-size: 28px;
+  line-height: 1.14;
+  letter-spacing: -0.035em;
+}
+
+.bd-roleplay__head p {
+  max-width: 780px;
+  margin: 7px 0 0;
+  color: var(--bd-ink-3);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.bd-roleplay__head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+.bd-roleplay__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--bd-danger) 32%, var(--bd-line));
+  border-radius: var(--bd-radius);
+  background: var(--bd-danger-soft);
+  color: var(--bd-danger);
+  font-size: 12px;
+}
+
+.bd-roleplay__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 22px;
+  padding: 18px 20px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-lg);
+  background:
+    radial-gradient(120% 180% at 0% 0%, var(--bd-brand-soft) 0%, transparent 52%),
+    var(--bd-surface);
+  box-shadow: var(--bd-shadow);
+}
+
+.bd-roleplay__summary-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 auto;
+  min-width: 220px;
+}
+
+.bd-roleplay__avatar,
+.bd-roleplay__empty-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  border: 1px solid color-mix(in srgb, var(--bd-brand) 26%, var(--bd-line));
+  border-radius: 15px;
+  background: var(--bd-brand-soft);
+  color: var(--bd-brand-strong);
+}
+
+.bd-roleplay__summary h3 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.bd-roleplay__summary p {
+  margin: 3px 0 7px;
+  color: var(--bd-ink-3);
+  font-family: var(--bd-font-mono);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.bd-roleplay__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bd-roleplay__metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(70px, 1fr));
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.bd-roleplay__metric {
+  min-width: 76px;
+  padding: 8px 10px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface-2);
+}
+
+.bd-roleplay__metric span,
+.bd-roleplay__metric small {
+  display: block;
+  color: var(--bd-ink-3);
+  font-size: 10px;
+}
+
+.bd-roleplay__metric strong {
+  display: block;
+  margin: 3px 0 1px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-roleplay__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: start;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.bd-roleplay__grid--wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bd-roleplay__main,
+.bd-roleplay__aside {
+  min-width: 0;
+  padding: 18px;
+}
+
+.bd-roleplay__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  border-bottom: 1px solid var(--bd-line);
+}
+
+.bd-roleplay__tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--bd-ink-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bd-roleplay__tabs button:hover {
+  color: var(--bd-ink);
+  background: var(--bd-surface-2);
+}
+
+.bd-roleplay__tabs button[data-active='true'] {
+  border-bottom-color: var(--bd-brand);
+  color: var(--bd-brand-strong);
+}
+
+.bd-roleplay__tabs button i {
+  min-width: 17px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--bd-surface-3);
+  color: var(--bd-ink-3);
+  font-size: 10px;
+  font-style: normal;
+  text-align: center;
+}
+
+.bd-roleplay__panel {
+  min-width: 0;
+  padding-top: 16px;
+}
+
+.bd-roleplay__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  min-width: 0;
+}
+
+.bd-roleplay__identity {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.bd-roleplay__identity h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.bd-roleplay__identity p {
+  margin: 4px 0 0;
+  color: var(--bd-ink-3);
+  font-family: var(--bd-font-mono);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.bd-roleplay__text-block {
+  min-width: 0;
+}
+
+.bd-roleplay__text-block > header,
+.bd-roleplay__world-entry > header,
+.bd-roleplay__memory > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bd-roleplay__text-block h3,
+.bd-roleplay__variable-group h3,
+.bd-roleplay__prompt-order h3,
+.bd-roleplay__aside-title {
+  margin: 0 0 7px;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+.bd-roleplay__text-block > header span,
+.bd-roleplay__memory time,
+.bd-roleplay__world-entry small {
+  color: var(--bd-ink-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-roleplay__text-block small {
+  display: block;
+  margin-top: 5px;
+  color: var(--bd-ink-3);
+  font-size: 10px;
+}
+
+.bd-roleplay__pre {
+  max-height: 300px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface-2);
+  color: var(--bd-ink);
+  font-family: var(--bd-font-mono);
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bd-roleplay__pre--soft {
+  margin-top: 9px;
+  background: var(--bd-surface);
+  color: var(--bd-ink-2);
+}
+
+.bd-roleplay__pre--system {
+  max-height: 460px;
+  background: color-mix(in srgb, var(--bd-brand-soft) 55%, var(--bd-surface));
+}
+
+.bd-roleplay__hint,
+.bd-roleplay__meta,
+.bd-roleplay__empty-hint,
+.bd-roleplay__boundary,
+.bd-roleplay__empty p {
+  margin: 0;
+  color: var(--bd-ink-3);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.bd-roleplay__world-entry,
+.bd-roleplay__memory,
+.bd-roleplay__variable-group,
+.bd-roleplay__prompt-order {
+  padding: 12px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface);
+}
+
+.bd-roleplay__world-entry h4 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.bd-roleplay__world-entry header p {
+  margin: 3px 0 0;
+  color: var(--bd-ink-3);
+  font-family: var(--bd-font-mono);
+  font-size: 10px;
+  word-break: break-all;
+}
+
+.bd-roleplay__memory p {
+  margin: 9px 0;
+  color: var(--bd-ink);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bd-roleplay__memory header {
+  justify-content: flex-start;
+}
+
+.bd-roleplay__preview-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bd-roleplay__chip-danger {
+  border-color: color-mix(in srgb, var(--bd-danger) 35%, var(--bd-line));
+  background: var(--bd-danger-soft);
+  color: var(--bd-danger);
+}
+
+.bd-roleplay__table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+}
+
+.bd-roleplay__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.bd-roleplay__table th,
+.bd-roleplay__table td {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--bd-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.bd-roleplay__table th {
+  color: var(--bd-ink-3);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.bd-roleplay__table tr:last-child td {
+  border-bottom: 0;
+}
+
+.bd-roleplay__table td:first-child {
+  width: 28%;
+  white-space: nowrap;
+}
+
+.bd-roleplay__table pre {
+  margin: 0;
+  font-family: var(--bd-font-mono);
+  font-size: 10px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bd-roleplay__prompt-order ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--bd-ink-3);
+  font-size: 11px;
+}
+
+.bd-roleplay__prompt-order li::marker {
+  color: var(--bd-brand);
+}
+
+.bd-roleplay__aside .bd-card__head {
+  padding: 0 0 10px;
+}
+
+.bd-roleplay__aside .bd-card__head h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.bd-roleplay__aside .bd-card__head p {
+  margin: 4px 0 0;
+  color: var(--bd-ink-3);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.bd-roleplay__files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.bd-roleplay__file-row {
+  min-width: 0;
+}
+
+.bd-roleplay__file-row dt {
+  color: var(--bd-ink-3);
+  font-size: 10px;
+}
+
+.bd-roleplay__file-row dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 0;
+  min-width: 0;
+}
+
+.bd-roleplay__file-row code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--bd-ink-2);
+  font-family: var(--bd-font-mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bd-roleplay__file-row .bd-btn {
+  flex: 0 0 auto;
+  min-width: 38px;
+  padding: 3px 6px;
+  font-size: 10px;
+}
+
+.bd-roleplay__aside-title {
+  margin-top: 16px;
+}
+
+.bd-roleplay__settings {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  margin: 0;
+  font-size: 10px;
+}
+
+.bd-roleplay__settings dt {
+  color: var(--bd-ink-3);
+}
+
+.bd-roleplay__settings dd {
+  margin: 0;
+  color: var(--bd-ink-2);
+  font-family: var(--bd-font-mono);
+  text-align: right;
+}
+
+.bd-roleplay__boundary {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bd-line);
+}
+
+.bd-roleplay__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 26px;
+}
+
+.bd-roleplay__empty h2 {
+  margin: 4px 0 0;
+  font-size: 18px;
+}
+
+.bd-roleplay__empty p {
+  max-width: 760px;
+}
+
+.bd-roleplay__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.bd-rp-wizard {
+  width: 100%;
+  padding: 22px;
+}
+
+.bd-rp-wizard .bd-rp-edit__head {
+  margin-bottom: 14px;
+}
+
+.bd-rp-wizard .bd-rp-edit__head h3 {
+  margin: 2px 0 4px;
+}
+
+.bd-rp-order {
+  margin: 8px 0 12px;
+  padding: 14px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface-2);
+}
+
+.bd-rp-order header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bd-rp-order h4 {
+  margin: 0 0 3px;
+  font-size: 13px;
+}
+
+.bd-rp-order p {
+  margin: 0;
+  color: var(--bd-text-dim);
+  font-size: 12px;
+}
+
+.bd-rp-order ol {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bd-rp-order li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--bd-line);
+  border-radius: calc(var(--bd-radius) - 2px);
+  background: var(--bd-surface);
+}
+
+.bd-rp-order__index {
+  width: 18px;
+  color: var(--bd-text-dim);
+  font-size: 11px;
+  text-align: right;
+}
+
+.bd-rp-order__name {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.bd-rp-order__name code {
+  color: var(--bd-text-dim);
+  font-size: 11px;
+}
+
+.bd-rp-order__actions {
+  display: flex;
+  gap: 4px;
+}
+
+.bd-rp-order__actions .bd-btn {
+  min-width: 30px;
+  padding-inline: 7px;
+}
+
+.bd-roleplay__empty-paths {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 620px;
+  margin: 6px 0;
+  padding: 12px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface-2);
+}
+
+.bd-roleplay__spin {
+  display: inline-flex;
+  color: var(--bd-brand);
+  animation: bd-roleplay-spin 1.2s linear infinite;
+}
+
+@keyframes bd-roleplay-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bd-roleplay__spin { animation: none; }
+}
+
+@media (max-width: 1080px) {
+  .bd-roleplay__summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .bd-roleplay__metrics {
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .bd-roleplay__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bd-roleplay__aside {
+    order: 2;
+  }
+}
+
+@media (min-width: 760px) {
+  .bd-roleplay--wide .bd-roleplay__summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .bd-roleplay--wide .bd-roleplay__metrics {
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .bd-roleplay__head {
+    flex-direction: column;
+  }
+
+  .bd-roleplay__head-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .bd-roleplay__metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bd-roleplay__summary-main {
+    align-items: flex-start;
+  }
+
+  .bd-roleplay__identity {
+    flex-direction: column;
+  }
+
+  .bd-roleplay__tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .bd-roleplay__tabs button {
+    flex: 0 0 auto;
+  }
+}
+
+/* P4：编辑面。只在角色扮演驾驶舱里出现，沿用同一套冷色令牌。 */
+
+.bd-rp-tab-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 0 4px;
+}
+
+.bd-rp-tab-head .bd-roleplay__hint {
+  margin: 0;
+}
+
+.bd-rp-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface-soft);
+}
+
+.bd-rp-edit__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.bd-rp-edit__head h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.bd-rp-edit__head p {
+  margin: 0;
+  color: var(--bd-ink-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bd-rp-edit__actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.bd-rp-edit__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bd-rp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  color: var(--bd-ink-2);
+  font-size: 12px;
+}
+
+.bd-rp-field > span {
+  color: var(--bd-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.bd-rp-field small {
+  color: var(--bd-ink-3);
+  font-size: 11px;
+}
+
+.bd-rp-field--check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding-top: 18px;
+}
+
+.bd-rp-field--check > span {
+  color: var(--bd-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bd-rp-field--check input {
+  accent-color: var(--bd-brand);
+}
+
+.bd-rp-edit .bd-input {
+  width: 100%;
+  min-height: 32px;
+  padding: 7px 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bd-rp-edit textarea.bd-input {
+  resize: vertical;
+}
+
+.bd-rp-edit .bd-input:focus {
+  border-color: var(--bd-brand);
+  outline: 2px solid color-mix(in srgb, var(--bd-brand) 22%, transparent);
+  outline-offset: 1px;
+}
+
+.bd-rp-save {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--bd-radius-sm);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.bd-rp-save--saving {
+  border: 1px solid var(--bd-line);
+  background: var(--bd-surface);
+  color: var(--bd-ink-3);
+}
+
+.bd-rp-save--saved {
+  border: 1px solid color-mix(in srgb, var(--bd-ok) 32%, var(--bd-line));
+  background: var(--bd-ok-soft);
+  color: var(--bd-ok);
+}
+
+.bd-rp-save--error {
+  border: 1px solid color-mix(in srgb, var(--bd-danger) 32%, var(--bd-line));
+  background: var(--bd-danger-soft);
+  color: var(--bd-danger);
+}
+
+.bd-rp-var-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bd-rp-var-row {
+  display: grid;
+  grid-template-columns: 92px minmax(120px, 0.8fr) minmax(200px, 1.4fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+
+.bd-rp-var-row__value {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  resize: vertical;
+}
+
+.bd-rp-edit__add,
+.bd-rp-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.bd-rp-danger {
+  color: var(--bd-danger);
+  border-color: color-mix(in srgb, var(--bd-danger) 30%, var(--bd-line));
+}
+
+.bd-rp-memory-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bd-rp-memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bd-rp-memory-list .bd-roleplay__memory header {
+  flex-wrap: wrap;
+}
+
+.bd-rp-memory-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.bd-rp-backups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bd-line);
+}
+
+.bd-rp-backups header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bd-rp-backups h3 {
+  margin: 0 0 3px;
+  font-size: 13px;
+}
+
+.bd-rp-backups header p {
+  margin: 0;
+  color: var(--bd-ink-3);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.bd-rp-backup-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--bd-line);
+}
+
+.bd-rp-backup-row:first-of-type {
+  border-top: 0;
+}
+
+.bd-rp-backup-row > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bd-rp-backup-row strong {
+  font-size: 12px;
+}
+
+.bd-rp-backup-row span,
+.bd-rp-backup-row small {
+  color: var(--bd-ink-3);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.bd-rp-hint {
+  margin: 0;
+  color: var(--bd-ink-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.bd-rp-world-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bd-rp-world-source-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  color: var(--bd-ink-3);
+  font-size: 11px;
+}
+
+.bd-rp-world-source-meta code {
+  max-width: 100%;
+  color: var(--bd-ink-2);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.bd-rp-world-budget {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+  color: var(--bd-ink-2);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.bd-rp-world-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bd-rp-world-entry {
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+}
+
+.bd-rp-world-entry > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 9px;
+  padding: 9px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.bd-rp-world-entry > summary::-webkit-details-marker {
+  display: none;
+}
+
+.bd-rp-world-entry[open] > summary {
+  border-bottom: 1px solid var(--bd-line);
+}
+
+.bd-rp-world-entry__title {
+  min-width: 0;
+  color: var(--bd-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bd-rp-world-entry__keys {
+  flex: 1 1 120px;
+  min-width: 0;
+  color: var(--bd-ink-3);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.bd-rp-world-entry__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bd-rp-world-entry__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.bd-rp-world-entry__actions .bd-btn {
+  min-height: 24px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.bd-rp-world-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+}
+
+.bd-rp-world-read {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface-soft);
+}
+
+.bd-rp-world-read > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bd-rp-world-read h4 {
+  margin: 0 0 3px;
+  font-size: 13px;
+}
+
+.bd-rp-world-read code {
+  color: var(--bd-ink-3);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.bd-rp-world-add {
+  align-self: flex-start;
+}
+
+@media (max-width: 760px) {
+  .bd-rp-edit__head {
+    flex-direction: column;
+  }
+
+  .bd-rp-edit__grid,
+  .bd-rp-var-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bd-rp-field--check {
+    padding-top: 0;
+  }
+
+  .bd-rp-world-entry > summary {
+    align-items: flex-start;
+  }
+
+  .bd-rp-world-entry__actions {
+    width: 100%;
+    margin-left: 0;
+  }
+}

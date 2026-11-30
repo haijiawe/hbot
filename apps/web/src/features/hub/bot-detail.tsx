@@ -14,11 +14,12 @@ import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { chatBot, deleteBot, getBotProfile, getPlatformCatalog, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setBotAutostart, setBotSecret, setPluginEnabled, testBotModel, uninstallPlugin, updateBot } from '../../lib/hub-api'
+import { deleteBot, getBotProfile, getPlatformCatalog, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setBotAutostart, setBotSecret, setPluginEnabled, testBotModel, uninstallPlugin, updateBot } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
 import { CONNECTION_FIELD_META, FALLBACK_PLATFORM_FIELDS } from '../../lib/platform-fields'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
+import { BotChatPanel } from '../bot/bot-chat-panel'
 import { CapabilitiesView } from '../workbench/capabilities-view'
 import { JobsBoardView } from '../workbench/jobs-board-view'
 import { RunLog } from '../run/run-log'
@@ -339,108 +340,6 @@ function PluginsPanel() {
   )
 }
 
-/**
- * Bot 详情试聊：按每 Bot 的 profile 人设 / systemPrompt 调宿主模型。
- *
- * 清楚写明边界：这不是平台消息链路，不带工具、不写文件、不落会话库；历史只在
- * 这个页签里，刷新即清空（要长期对话去 Agent 面板）。
- */
-function ChatPanel({ botId }: { botId: string }) {
-  type Turn = { role: 'user' | 'assistant'; content: string; meta?: string }
-  const [turns, setTurns] = useState<Turn[]>([])
-  const [input, setInput] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function send(): Promise<void> {
-    const text = input.trim()
-    if (text === '' || busy) return
-    if (turns.filter((turn) => turn.role === 'user').length >= 50) {
-      setError('一次最多 50 条用户消息；先清空再继续。')
-      return
-    }
-    const next: Turn[] = [...turns, { role: 'user', content: text }]
-    setTurns(next)
-    setInput('')
-    setError(null)
-    setBusy(true)
-    try {
-      const reply = await chatBot(
-        botId,
-        next.map((turn) => ({ role: turn.role, content: turn.content })),
-      )
-      setTurns([
-        ...next,
-        {
-          role: 'assistant',
-          content: reply.text,
-          meta: `${reply.model} · 输入 ${reply.promptTokens} / 输出 ${reply.completionTokens} tokens`,
-        },
-      ])
-    } catch (cause) {
-      setError(errorMessage(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <section className="bd-card bd-chat-card">
-      <header className="bd-card__head">
-        <div>
-          <h2>和这个 Bot 对话</h2>
-          <p>按 `bots.json` 的 profile 人设与 systemPrompt 调宿主模型；不接工具、不写项目文件、不落会话库。</p>
-        </div>
-        <button
-          type="button"
-          className="bd-btn bd-btn--sm"
-          disabled={busy || turns.length === 0}
-          onClick={() => {
-            setTurns([])
-            setError(null)
-          }}
-        >
-          清空
-        </button>
-      </header>
-      <>
-        <div className="bd-chat-log" role="log" aria-label="Bot 试聊记录">
-          {turns.length === 0 ? (
-            <p className="bd-inline-empty">还没有消息。发一句试试；人设来自配置页签里保存的 profile。</p>
-          ) : (
-            turns.map((turn, index) => (
-              <div key={`${turn.role}-${index}`} className={'bd-chat-turn bd-chat-turn--' + turn.role}>
-                <span className="bd-chat-role">{turn.role === 'user' ? '你' : 'Bot'}</span>
-                <p>{turn.content}</p>
-                {turn.meta ? <small>{turn.meta}</small> : null}
-              </div>
-            ))
-          )}
-          {busy ? <p className="bd-note">正在等模型回复…</p> : null}
-        </div>
-        {error !== null ? <p className="inline-error" role="alert">{error}</p> : null}
-        <div className="bd-chat-compose">
-          <textarea
-            rows={3}
-            value={input}
-            placeholder="问它一句；Enter 发送，Shift+Enter 换行"
-            onChange={(event) => setInput(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault()
-                void send()
-              }
-            }}
-          />
-          <button type="button" className="bd-btn bd-btn--primary" disabled={busy || input.trim() === ''} onClick={() => void send()}>
-            {busy ? '发送中…' : '发送'}
-          </button>
-        </div>
-      </>
-    </section>
-  )
-}
-
 function linesOf(values: string[]): string {
   return values.join('\n')
 }
@@ -453,14 +352,17 @@ function splitNames(text: string): string[] {
 }
 
 /** 每 Bot 配置编辑器：人设 / 系统提示 / 模型 / 知识 / 工具策略，写回 bots.json。 */
-function BotConfig({
+export function BotConfig({
   profile,
   onSaved,
   onDeleted,
+  embedded = false,
 }: {
   profile: BotProfileView
   onSaved: (view: BotProfileView) => void
-  onDeleted: () => void
+  onDeleted?: () => void
+  /** 嵌进工坊“设置”面：不重复渠道连接区，也不在这里删除 Bot。 */
+  embedded?: boolean
 }) {
   const refresh = useRunStore((state) => state.refresh)
   const initial = profile.profile ?? EMPTY_PROFILE
@@ -507,6 +409,7 @@ function BotConfig({
   }, [profile.platform])
   const [autostartBusy, setAutostartBusy] = useState(false)
   const [autostartError, setAutostartError] = useState<string | null>(null)
+  const [autostartNote, setAutostartNote] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState('')
   const [secretNote, setSecretNote] = useState<string | null>(null)
   const [probe, setProbe] = useState<string | null>(null)
@@ -590,8 +493,8 @@ function BotConfig({
       setError('知识源每行格式：id|项目内相对路径|说明（后两项可空说明）')
       return
     }
-    const parsedPort = port.trim().length === 0 ? null : Number(port)
-    if (parsedPort !== null && (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)) {
+    const parsedPort = embedded || port.trim().length === 0 ? null : Number(port)
+    if (!embedded && parsedPort !== null && (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)) {
       setError('端口必须是 1..=65535 的整数，留空表示不设')
       return
     }
@@ -627,18 +530,24 @@ function BotConfig({
         botId: profile.botId,
         name: name.trim(),
         profile: next,
-        connection: {
-          account: account.trim(),
-          port: parsedPort,
-          groups: splitNames(groups),
-          url: connectionFields.includes('url') ? connectionUrl.trim() : undefined,
-          appId: connectionFields.includes('appId') ? connectionAppId.trim() : undefined,
-          agentId: connectionFields.includes('agentId') ? connectionAgentId.trim() : undefined,
-          apiBase: connectionFields.includes('apiBase') ? connectionApiBase.trim() : undefined,
-          token: connectionSecrets.token.trim() || undefined,
-          clientSecret: connectionSecrets.clientSecret.trim() || undefined,
-          encryptKey: connectionSecrets.encryptKey.trim() || undefined,
-        },
+        // 设置面隐藏了渠道连接区；不能再把打开页面时读到的旧连接写回去。
+        // 不传 connection 时后端只改名称与 profile，渠道面刚保存的连接保持不动。
+        ...(embedded
+          ? {}
+          : {
+              connection: {
+                account: account.trim(),
+                port: parsedPort,
+                groups: splitNames(groups),
+                url: connectionFields.includes('url') ? connectionUrl.trim() : undefined,
+                appId: connectionFields.includes('appId') ? connectionAppId.trim() : undefined,
+                agentId: connectionFields.includes('agentId') ? connectionAgentId.trim() : undefined,
+                apiBase: connectionFields.includes('apiBase') ? connectionApiBase.trim() : undefined,
+                token: connectionSecrets.token.trim() || undefined,
+                clientSecret: connectionSecrets.clientSecret.trim() || undefined,
+                encryptKey: connectionSecrets.encryptKey.trim() || undefined,
+              },
+            }),
         baseHash: profile.botsHash,
       })
       onSaved(view)
@@ -652,6 +561,7 @@ function BotConfig({
   }
 
   const remove = async () => {
+    if (!onDeleted) return
     if (!window.confirm(`删除 Bot「${profile.name}」？这会删除 bots.json 条目与库里的登记。`)) return
     setBusy(true)
     setError(null)
@@ -668,9 +578,15 @@ function BotConfig({
   const toggleAutostart = async () => {
     setAutostartBusy(true)
     setAutostartError(null)
+    setAutostartNote(null)
     try {
       const view = await setBotAutostart(profile.botId, !profile.autostart, profile.botsHash)
       onSaved(view)
+      setAutostartNote(
+        view.autostart
+          ? '已开启：下次打开项目会自动启动这个 Bot。'
+          : '已关闭：下次打开项目不会自动启动。',
+      )
     } catch (cause) {
       setAutostartError(errorMessage(cause))
     } finally {
@@ -727,15 +643,36 @@ function BotConfig({
     <section className="bd-card">
       <header className="bd-card__head">
         <div>
-          <h2>每 Bot 配置</h2>
+          <h2>{embedded ? 'Bot 设置' : '每 Bot 配置'}</h2>
           <p>
-            写在项目 <code>bots.json</code> 的 <code>profile</code> 块；不写 <code>hbot.json</code>，
-            也不把密钥回显到界面。
+            {embedded
+              ? '人设、系统提示、模型、知识源与工具策略；渠道连接在「渠道」面单独编辑。'
+              : '写在项目 bots.json 的 profile 块；不写 hbot.json，也不把密钥回显到界面。'}
           </p>
         </div>
         {profile.profileError ? <span className="bd-chip bd-chip--bad">配置读不了</span> : null}
       </header>
       {profile.profileError ? <p className="inline-error">{profile.profileError}</p> : null}
+      {embedded ? (
+        <div className="bd-config-autostart">
+          <div>
+            <strong>随项目自动启动</strong>
+            <small>{profile.autostart ? '打开项目时会自动启动这个 Bot。' : '打开项目后保持停止，需要手动启动。'}</small>
+          </div>
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            onClick={() => void toggleAutostart()}
+            disabled={autostartBusy}
+          >
+            {autostartBusy ? '写入中…' : profile.autostart ? '关闭自动启动' : '随项目自动启动'}
+          </button>
+        </div>
+      ) : null}
+      {autostartError !== null ? <p className="bd-form-error">{autostartError}</p> : null}
+      {embedded && autostartNote !== null ? (
+        <p className="bd-form-success" role="status">{autostartNote}</p>
+      ) : null}
       <div className="bd-form-grid bd-form-grid--wide">
         <label>
           <span>展示名</span>
@@ -821,6 +758,7 @@ function BotConfig({
           密钥只在本机有效，项目移动后会失效；Windows 用 DPAPI，其它平台以本机文件存储并如实标注。
         </p>
       </div>
+      {embedded ? null : (
       <div className="bd-connection-box">
         <div className="bd-secret-box__head">
           <div>
@@ -902,7 +840,11 @@ function BotConfig({
           </button>
         </div>
         {autostartError !== null ? <p className="bd-form-error">{autostartError}</p> : null}
+        {autostartNote !== null ? (
+          <p className="bd-form-success" role="status">{autostartNote}</p>
+        ) : null}
       </div>
+      )}
       <div className="bd-form-stack">
         <label>
           <span>人设简介</span>
@@ -971,9 +913,13 @@ function BotConfig({
       {error ? <p className="bd-form-error">{error}</p> : null}
       {note ? <p className="bd-form-success">{note}</p> : null}
       <div className="bd-form-actions">
-        <button type="button" className="bd-btn bd-btn--danger" onClick={() => void remove()} disabled={busy}>
-          删除这个 Bot
-        </button>
+        {onDeleted ? (
+          <button type="button" className="bd-btn bd-btn--danger" onClick={() => void remove()} disabled={busy}>
+            删除这个 Bot
+          </button>
+        ) : (
+          <span className="bd-note">一个 Bot 绑定一个项目；这里只改配置，不删除项目。</span>
+        )}
         <button type="button" className="bd-btn bd-btn--primary" onClick={() => void save()} disabled={busy}>
           {busy ? '写入中…' : '保存配置'}
         </button>
@@ -1143,6 +1089,36 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
           <section className="bd-card">
             <header className="bd-card__head">
               <div>
+                <h2>运行诊断</h2>
+                <p>启动失败、读循环断开与用户停止的最近现场；新的在前。</p>
+              </div>
+            </header>
+            {runtime?.lastError ? (
+              <p className="bd-bot-runtime-error" role="alert">
+                {runtime.lastError}
+                {runtime.lastErrorAt ? ` · ${formatTime(runtime.lastErrorAt)}` : ''}
+              </p>
+            ) : (
+              <p className="bd-inline-empty">没有记录到运行错误。</p>
+            )}
+            {runtime && runtime.recentEvents.length > 0 ? (
+              <ul className="bd-bot-runtime-events">
+                {runtime.recentEvents.map((event, index) => (
+                  <li key={`${event.kind}-${event.at}-${index}`}>
+                    <span>{event.kind}</span>
+                    <b>{event.message}</b>
+                    <small>{formatTime(event.at)}</small>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="bd-inline-empty">还没有运行事件。</p>
+            )}
+          </section>
+
+          <section className="bd-card">
+            <header className="bd-card__head">
+              <div>
                 <h2>启动步骤</h2>
                 <p>supervisor 的真实阶段；没有 runtime 时列表为空。</p>
               </div>
@@ -1173,7 +1149,7 @@ export function BotDetail({ bot, onBack }: { bot: BotSummary; onBack: () => void
         )
       ) : null}
 
-      {tab === 'chat' ? <ChatPanel botId={bot.botId} /> : null}
+      {tab === 'chat' ? <BotChatPanel botId={bot.botId} botName={bot.name} /> : null}
 
       {tab === 'plugins' ? <PluginsPanel /> : null}
 

@@ -49,6 +49,18 @@ pub enum Command {
         template: Option<String>,
     },
 
+    /// 连接一个已经在另一台机器（或本机另一个进程）上运行的 `hbot serve` runtime。
+    ///
+    /// 与 [`Command::ProjectOpen`] 的区别：不 spawn 子进程、不读本地项目目录，只建立
+    /// WebSocket + token 认证。服务端必须由操作者先启动，并显式允许远程/反向代理
+    /// （`--bind` / `--allow-remote`；本仓库的 `serve` 不内置 TLS）。
+    ProjectConnectRemote {
+        /// `ws://` / `wss://` 地址；也接受 `http(s)://` 并自动换成 `ws(s)://`。
+        url: String,
+        /// `hbot serve` 的访问 token（`HBOT_TOKEN`）。
+        token: String,
+    },
+
     /// 列宿主目录（一层），供「打开项目 / 新建项目」的目录选择器用。
     ///
     /// 与 [`Command::FileList`] 的区别是**不经过 workspace**：选项目的时候还没有项目，
@@ -264,6 +276,81 @@ pub enum Command {
         bot_id: BotId,
     },
 
+    /// 读当前 Bot 的角色扮演只读视图（`bot_roleplay`）。
+    ///
+    /// `data` 是 [`BotRoleplayView`](super::BotRoleplayView)：角色卡、世界书、生效设置、
+    /// 变量、最近记忆与空扫描的 system 预览。没有可用角色卡时 `active: false`，
+    /// 不返回默认角色或示例内容。
+    BotRoleplay {
+        /// Bot ID。
+        bot_id: BotId,
+    },
+
+    /// 保存当前 Bot 的一个角色扮演编辑区（`bot_roleplay_save`）。
+    ///
+    /// `patch` 形状随 `section` 变化：角色卡是字段补丁，配置是配置字段补丁，
+    /// 变量是 `{chat, global}` 全量替换，记忆是 `{action: add|update|delete}`。
+    /// `baseHash` 是 `bot_roleplay` 返回的对应文件哈希；带上时外部改动会返回
+    /// `-32003`，不会覆盖磁盘上的新内容。
+    BotRoleplaySave {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 编辑区。
+        section: super::BotRoleplaySection,
+        /// 编辑补丁。
+        #[ts(type = "unknown")]
+        patch: serde_json::Value,
+        /// 期望的目标文件内容哈希；`None` 表示不做冲突检查（仅供内部迁移）。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
+    /// 列出当前 Bot 的角色扮演备份（`bot_roleplay_backups`）。
+    BotRoleplayBackups {
+        /// Bot ID。
+        bot_id: BotId,
+    },
+
+    /// 从备份恢复当前 Bot（`bot_roleplay_restore`）。Bot 必须已停止。
+    BotRoleplayRestore {
+        /// Bot ID。
+        bot_id: BotId,
+        /// `bot_roleplay_backups` 返回的目录名。
+        backup_id: String,
+    },
+
+    /// 保存当前 Bot 项目清单的 `capabilities` 与 `permissions`（`bot_manifest_set`）。
+    ///
+    /// 两个字段都按核心 `Manifest` 的类型重新反序列化并跑完整校验；校验不过时
+    /// 不写盘。未知字段、越权主机、坏定时器都会在这里被拒绝。
+    BotManifestSet {
+        /// Bot ID；用于定位当前项目并判断运行态。
+        bot_id: BotId,
+        /// 新的 `capabilities` 对象；`serde_json::Value` 由核心按强类型再解析。
+        #[ts(type = "Record<string, unknown>")]
+        capabilities: serde_json::Value,
+        /// 新的 `permissions` 对象。
+        #[ts(type = "Record<string, unknown>")]
+        permissions: serde_json::Value,
+        /// 期望的 `hbot.json` 内容哈希；文件不存在时为 `None`。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
+    /// 为一本还没有角色卡的 Bot 创建第一张卡（`bot_roleplay_card_create`）。
+    ///
+    /// 只允许在没有 `character`、也没有读得到的角色卡时调用；卡片写在项目根
+    /// `cards/<名字>.json`，并把这一个字段合并进角色扮演配置。已有卡不会被覆盖。
+    BotRoleplayCardCreate {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 用户填写的卡片字段。
+        draft: super::BotRoleplayCardDraft,
+        /// 期望的配置文件内容哈希；配置文件尚不存在时为 `None`。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
     /// 在项目根 `bots.json` 新建一个 Bot（`bot_create`）。
     ///
     /// `profile` 是每 Bot 配置档；`connection` 是平台连接参数。密钥只进输入，
@@ -401,6 +488,84 @@ pub enum Command {
         bot_id: BotId,
         /// 对话历史（最后一条通常是本次 user 输入）。
         messages: Vec<super::BotChatMessage>,
+    },
+
+    /// 列出当前 Bot 的正式会话（`bot_session_list`）。
+    ///
+    /// `data` 是 `Vec<`[`BotSessionSummary`](super::BotSessionSummary)`>`，按
+    /// `updatedAt` 降序；坏文件跳过，不让一份手改 JSON 卡死整页。
+    BotSessionList {
+        /// Bot ID。
+        bot_id: BotId,
+    },
+
+    /// 新建一份正式会话（`bot_session_create`）。
+    ///
+    /// 有角色卡 `first_mes` 时写入真实开场白；没有就建空会话。`data` 是
+    /// [`BotSessionView`](super::BotSessionView)。
+    BotSessionCreate {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 自定义标题；缺省为“新会话”。
+        #[serde(default)]
+        title: Option<String>,
+    },
+
+    /// 读一份正式会话（`bot_session_get`）。
+    ///
+    /// `data` 是 [`BotSessionView`](super::BotSessionView)。
+    BotSessionGet {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 会话 ID。
+        session_id: hbot_core::BotSessionId,
+    },
+
+    /// 在正式会话里发一条消息（`bot_session_chat`）。
+    ///
+    /// 后端追加 user、调用现有 `bot_chat`、成功后才落 assistant；模型失败不写半轮。
+    /// `data` 是 [`BotSessionReply`](super::BotSessionReply)。
+    BotSessionChat {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 会话 ID。
+        session_id: hbot_core::BotSessionId,
+        /// 用户输入；去空白后不能为空。
+        text: String,
+    },
+
+    /// 重新生成最后一条助手回复（`bot_session_regenerate`）。
+    ///
+    /// 最后一条必须是 assistant；失败保持原会话不变。`data` 是
+    /// [`BotSessionReply`](super::BotSessionReply)。
+    BotSessionRegenerate {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 会话 ID。
+        session_id: hbot_core::BotSessionId,
+    },
+
+    /// 重命名一份正式会话（`bot_session_rename`）。
+    ///
+    /// `data` 是 [`BotSessionSummary`](super::BotSessionSummary)。
+    BotSessionRename {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 会话 ID。
+        session_id: hbot_core::BotSessionId,
+        /// 新标题；去首尾空白后 1..=60 字符。
+        title: String,
+    },
+
+    /// 删除一份正式会话（`bot_session_delete`）。
+    ///
+    /// 文件不存在时 `deleted: false`，不报错；不要求 Bot 停止。
+    /// `data` 是 [`BotSessionDeleteResult`](super::BotSessionDeleteResult)。
+    BotSessionDelete {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 会话 ID。
+        session_id: hbot_core::BotSessionId,
     },
 
     /// 读项目进程模式（`bot_process_model`）。
@@ -917,6 +1082,7 @@ impl Command {
             Self::AppInfo => "app_info",
             Self::ProjectOpen { .. } => "project_open",
             Self::ProjectCreate { .. } => "project_create",
+            Self::ProjectConnectRemote { .. } => "project_connect_remote",
             Self::AgentSend { .. } => "agent_send",
             Self::AgentCancel { .. } => "agent_cancel",
             Self::AgentSessions => "agent_sessions",
@@ -943,6 +1109,12 @@ impl Command {
             Self::BotList => "bot_list",
             Self::BotRuntime { .. } => "bot_runtime",
             Self::BotProfile { .. } => "bot_profile",
+            Self::BotRoleplay { .. } => "bot_roleplay",
+            Self::BotRoleplaySave { .. } => "bot_roleplay_save",
+            Self::BotRoleplayBackups { .. } => "bot_roleplay_backups",
+            Self::BotRoleplayRestore { .. } => "bot_roleplay_restore",
+            Self::BotRoleplayCardCreate { .. } => "bot_roleplay_card_create",
+            Self::BotManifestSet { .. } => "bot_manifest_set",
             Self::BotCreate { .. } => "bot_create",
             Self::BotUpdate { .. } => "bot_update",
             Self::BotDelete { .. } => "bot_delete",
@@ -953,6 +1125,13 @@ impl Command {
             Self::BotModelTest { .. } => "bot_model_test",
             Self::BotPersonaSet { .. } => "bot_persona_set",
             Self::BotChat { .. } => "bot_chat",
+            Self::BotSessionList { .. } => "bot_session_list",
+            Self::BotSessionCreate { .. } => "bot_session_create",
+            Self::BotSessionGet { .. } => "bot_session_get",
+            Self::BotSessionChat { .. } => "bot_session_chat",
+            Self::BotSessionRegenerate { .. } => "bot_session_regenerate",
+            Self::BotSessionRename { .. } => "bot_session_rename",
+            Self::BotSessionDelete { .. } => "bot_session_delete",
             Self::BotProcessModel => "bot_process_model",
             Self::BotProcessModeSet { .. } => "bot_process_mode_set",
             Self::HostProcess => "host_process",

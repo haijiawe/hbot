@@ -6,7 +6,7 @@
  * `bot-manifest` / `replay-panel` / `jobs-board-view` 自己的测试覆盖。
  */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ManifestView } from '../../lib/bot-manifest'
 import type { ReleaseView } from '../../lib/ipc'
@@ -41,6 +41,10 @@ vi.mock('../../lib/hub-api', async (importOriginal) => {
     manifestError: null,
     manifestHash: 'hash-1',
     botsHash: 'hash-1',
+    apiKeyPresent: false,
+    apiKeyStorage: 'missing',
+    connection: null,
+    autostart: false,
   }
   return {
     ...actual,
@@ -271,6 +275,55 @@ describe('工坊工作面', () => {
     expect(screen.getAllByText(/运行中/).length).toBeGreaterThan(0)
   })
 
+  it('设置面承接每 Bot 配置，渠道连接明确留在渠道面', async () => {
+    const onSurface = vi.fn()
+    const view = (surface: 'workbench' | 'settings') => (
+      <StudioProjectPage
+        surface={surface}
+        onSurface={onSurface}
+        onOpenCode={() => undefined}
+        onStudioHome={() => undefined}
+      />
+    )
+    const { rerender } = render(view('workbench'))
+
+    await waitFor(() => expect(screen.getByText('宿主 PID')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    expect(onSurface).toHaveBeenCalledWith('settings')
+
+    // 真实外壳由 onSurface 更新顶层 surface；这里重渲染模拟父级接管。
+    rerender(view('settings'))
+
+    expect(await screen.findByRole('heading', { name: 'Bot 设置' })).toBeTruthy()
+    expect(screen.getByText(/渠道连接在「渠道」面单独编辑/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '随项目自动启动' })).toBeTruthy()
+  })
+
+  it('设置面只有换 Bot 才重读配置，刷新同一条 Bot 不会重置保存反馈', async () => {
+    vi.mocked(getBotProfile).mockClear()
+    render(
+      <StudioProjectPage
+        surface="settings"
+        onSurface={() => undefined}
+        onOpenCode={() => undefined}
+        onStudioHome={() => undefined}
+      />,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Bot 设置' })).toBeTruthy()
+    await waitFor(() => expect(vi.mocked(getBotProfile)).toHaveBeenCalledTimes(1))
+
+    // 保存成功后 refresh 会换掉 bots 数组里的对象；id 没变时不能把整份表单
+    // 卸掉重读，否则“已写入 bots.json”一闪就没了。
+    act(() => {
+      useRunStore.setState({
+        bots: [{ botId: 'bot-1', name: '客服助手', platform: 'local', status: 'stopped', updatedAt: 2000 }],
+      })
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(vi.mocked(getBotProfile)).toHaveBeenCalledTimes(1)
+  })
+
   it('切工作面时把选择写回项目，而不是只留在本地 state', async () => {
     vi.mocked(setStudioSurface).mockClear()
     const onSurface = vi.fn()
@@ -289,6 +342,32 @@ describe('工坊工作面', () => {
     expect(onSurface).toHaveBeenCalledWith('release')
     await waitFor(() => expect(vi.mocked(setStudioSurface)).toHaveBeenCalledOnce())
     expect(vi.mocked(setStudioSurface).mock.calls[0]).toEqual(['release', 'studio-1'])
+  })
+
+  it('用户先切工作面时，晚到的 studio_project 不能把选择改回旧面', async () => {
+    const snapshot = await getStudioProject()
+    vi.mocked(getStudioProject).mockClear()
+    let resolveProject: (value: typeof snapshot) => void = () => undefined
+    vi.mocked(getStudioProject).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveProject = resolve }),
+    )
+    const onSurface = vi.fn()
+    render(
+      <StudioProjectPage
+        surface="workbench"
+        onSurface={onSurface}
+        onOpenCode={() => undefined}
+        onStudioHome={() => undefined}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /发布/ }))
+    expect(onSurface).toHaveBeenCalledWith('release')
+
+    await act(async () => {
+      resolveProject({ ...snapshot, surface: 'blueprint' })
+    })
+    expect(onSurface.mock.calls.map(([surface]) => surface)).toEqual(['release'])
   })
 
   it('角色卡可以编辑成当前 Bot 的自定义人设', async () => {

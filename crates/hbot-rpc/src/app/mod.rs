@@ -36,6 +36,7 @@
 pub mod agent;
 pub mod ai;
 pub mod bot_chat;
+pub mod bot_session;
 pub mod bots;
 pub mod debug;
 pub mod device;
@@ -45,6 +46,7 @@ pub mod handlers;
 pub mod ids;
 pub mod inspection;
 mod metrics;
+pub mod roleplay;
 pub mod runtime;
 pub mod search;
 pub mod services;

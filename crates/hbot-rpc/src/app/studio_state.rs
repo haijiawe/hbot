@@ -19,10 +19,13 @@ use crate::dto::{StudioArtifactItem, StudioCheckItem, StudioLimitItem, StudioPla
 pub const STUDIO_FILE: &str = ".hbot/studio.json";
 
 /// 合法工作面。与前端 `StudioSurface` 一一对应；未知值一律 -32002，不静默降档。
-pub const SURFACES: [&str; 8] = [
+pub const SURFACES: [&str; 11] = [
     "blueprint",
+    "roleplay",
     "workbench",
     "capability",
+    "channels",
+    "settings",
     "orchestration",
     "evaluation",
     "release",
@@ -656,6 +659,8 @@ mod tests {
     #[test]
     fn normalize_rejects_unknown_values_and_trims_known_ones() {
         assert_eq!(normalize_surface(" release ").expect("ok"), "release");
+        assert_eq!(normalize_surface("channels").expect("ok"), "channels");
+        assert_eq!(normalize_surface("settings").expect("ok"), "settings");
         let error = normalize_surface("canvas").expect_err("must fail");
         assert_eq!(error.code(), -32002);
     }

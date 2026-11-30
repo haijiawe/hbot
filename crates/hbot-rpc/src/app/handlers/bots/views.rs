@@ -15,7 +15,7 @@ use crate::app::runtime::bots_doc;
 use crate::app::runtime::config::BOTS_FILE;
 use crate::app::runtime::onebot::PLATFORM;
 use crate::app::store_failed;
-use crate::dto::{AdapterView, BotProfileView, BotSummary, Response};
+use crate::dto::{AdapterView, BotProfileView, BotRoleplaySection, BotSummary, Response};
 
 use super::lookup_project;
 use super::runtime::{capabilities_of, live_status};
@@ -155,6 +155,163 @@ pub(crate) async fn collect_summaries(state: &AppState) -> Result<Vec<BotSummary
     }
 
     Ok(summaries)
+}
+
+/// `bot_roleplay`：当前 Bot 的角色扮演只读视图。
+///
+/// 先确认 Bot 仍在当前项目里，避免对已删除 / 跨项目的 id 读文件；
+/// 角色卡、变量、记忆都从当前项目根解析，不碰宿主级 data_dir。
+pub async fn bot_roleplay(state: &AppState, bot_id: BotId) -> Response {
+    let summaries = match collect_summaries(state).await {
+        Ok(summaries) => summaries,
+        Err(error) => return failed(error),
+    };
+    if !summaries.iter().any(|item| item.bot_id == bot_id) {
+        return failed(HbotError::not_found("bot", bot_id.to_string()));
+    }
+    let Some(root) = state.project_root() else {
+        return failed(HbotError::invalid(
+            "没有打开的项目：bot_roleplay 需要当前项目的 .hbot/roleplay",
+        ));
+    };
+    let root = root.clone();
+    let now = state.clock().now();
+    let view = state
+        .blocking(move || crate::app::roleplay::view(&root, bot_id, now))
+        .await;
+    match view {
+        Ok(view) => match serde_json::to_value(view) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "序列化 BotRoleplayView 失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
+/// `bot_roleplay_save`：保存一个角色扮演编辑区。
+///
+/// 写前先核对目标文件哈希；同项目检查在角色扮演层再做一次，拒绝跨项目写入。
+pub async fn bot_roleplay_save(
+    state: &AppState,
+    bot_id: BotId,
+    section: BotRoleplaySection,
+    patch: serde_json::Value,
+    base_hash: Option<String>,
+) -> Response {
+    let root = match roleplay_root(state, bot_id).await {
+        Ok(root) => root,
+        Err(error) => return failed(error),
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let now = state.clock().now();
+    let result = state
+        .blocking(move || {
+            crate::app::roleplay::edit::save_section(
+                &workspace,
+                &root,
+                bot_id,
+                section,
+                &patch,
+                base_hash.as_deref(),
+                now,
+            )
+        })
+        .await;
+    roleplay_result(result, "BotRoleplaySaveResult")
+}
+
+/// `bot_roleplay_backups`：列出当前 Bot 的最近备份。
+pub async fn bot_roleplay_backups(state: &AppState, bot_id: BotId) -> Response {
+    let root = match roleplay_root(state, bot_id).await {
+        Ok(root) => root,
+        Err(error) => return failed(error),
+    };
+    let result = state
+        .blocking(move || crate::app::roleplay::edit::list_backups(&root, bot_id))
+        .await;
+    roleplay_result(result, "BotRoleplayBackupList")
+}
+
+/// `bot_roleplay_restore`：Bot 停止时从一份备份恢复。
+///
+/// 先查运行态再进阻塞线程：运行中恢复会覆盖正在被读的文件，宁可拒绝。
+pub async fn bot_roleplay_restore(state: &AppState, bot_id: BotId, backup_id: String) -> Response {
+    if state.bots().is_running(&bot_id) || state.bots().is_reserved(&bot_id) {
+        return failed(HbotError::conflict(
+            "Bot 正在运行或启动中；先停止 Bot，再恢复角色扮演备份",
+        ));
+    }
+    let root = match roleplay_root(state, bot_id).await {
+        Ok(root) => root,
+        Err(error) => return failed(error),
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let now = state.clock().now();
+    let result = state
+        .blocking(move || {
+            crate::app::roleplay::edit::restore(&workspace, &root, bot_id, &backup_id, now)
+        })
+        .await;
+    roleplay_result(result, "BotRoleplaySaveResult")
+}
+
+/// `bot_roleplay_card_create`：为还没有角色卡的 Bot 创建第一张卡。
+pub async fn bot_roleplay_card_create(
+    state: &AppState,
+    bot_id: BotId,
+    draft: crate::dto::BotRoleplayCardDraft,
+    base_hash: Option<String>,
+) -> Response {
+    let root = match roleplay_root(state, bot_id).await {
+        Ok(root) => root,
+        Err(error) => return failed(error),
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let now = state.clock().now();
+    let result = state
+        .blocking(move || {
+            crate::app::roleplay::edit::create_card(
+                &workspace,
+                &root,
+                bot_id,
+                &draft,
+                base_hash.as_deref(),
+                now,
+            )
+        })
+        .await;
+    roleplay_result(result, "BotRoleplaySaveResult")
+}
+
+async fn roleplay_root(state: &AppState, bot_id: BotId) -> Result<std::path::PathBuf, HbotError> {
+    let summaries = collect_summaries(state).await?;
+    if !summaries.iter().any(|item| item.bot_id == bot_id) {
+        return Err(HbotError::not_found("bot", bot_id.to_string()));
+    }
+    state
+        .project_root()
+        .ok_or_else(|| HbotError::invalid("没有打开的项目：角色扮演编辑需要当前项目根"))
+}
+
+fn roleplay_result<T: serde::Serialize>(result: Result<T, HbotError>, label: &str) -> Response {
+    match result {
+        Ok(value) => match serde_json::to_value(value) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!("序列化 {label} 失败：{error}"))),
+        },
+        Err(error) => failed(error),
+    }
 }
 
 /// `bot_profile`：身份来自摘要，人设/能力来自当前项目 `hbot.json`。

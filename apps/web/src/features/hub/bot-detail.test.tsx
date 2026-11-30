@@ -8,9 +8,9 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BotRuntimeView, BotSummary } from '../../lib/ipc'
+import type { BotProfileView, BotRuntimeView, BotSummary, Command } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
-import { BotDetail } from './bot-detail'
+import { BotConfig, BotDetail } from './bot-detail'
 
 const bot: BotSummary = {
   botId: 'bot-1',
@@ -35,6 +35,41 @@ const runtime: BotRuntimeView = {
   outboxSent: 7,
   outboxRetried: 1,
   outboxFailed: 0,
+  lastError: null,
+  lastErrorAt: null,
+  recentEvents: [{ kind: 'started', at: Date.now(), message: 'Bot 已启动' }],
+}
+
+const configProfile: BotProfileView = {
+  botId: 'bot-1',
+  name: '客服助手',
+  platform: 'local',
+  status: 'running',
+  projectRoot: null,
+  projectName: null,
+  entry: null,
+  persona: null,
+  personaSource: null,
+  profile: null,
+  profileError: null,
+  capabilities: [],
+  manifestError: null,
+  manifestHash: null,
+  botsHash: 'bots-hash-1',
+  apiKeyPresent: false,
+  apiKeyStorage: 'missing',
+  connection: {
+    account: 'old-account',
+    port: 3001,
+    groups: [],
+    appId: null,
+    selfId: null,
+    url: null,
+    agentId: null,
+    apiBase: null,
+    customBot: null,
+  },
+  autostart: false,
 }
 
 beforeEach(() => {
@@ -52,7 +87,10 @@ beforeEach(() => {
   })
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  delete window.__HBOT__
+})
 
 describe('BotDetail', () => {
   it('运行摘要显示 runtime 真值，缺省字段不填零', () => {
@@ -149,5 +187,40 @@ describe('BotDetail', () => {
     screen.getByRole('button', { name: '随项目自动启动' }).click()
     await waitFor(() => expect(screen.getByRole('button', { name: '关闭自动启动' })).toBeTruthy())
     expect(screen.getByText('随项目自动启动')).toBeTruthy()
+    expect(screen.getByText('已开启：下次打开项目会自动启动这个 Bot。')).toBeTruthy()
+  })
+
+  it('设置面嵌入时保存只写 profile，不提交旧的渠道 connection', async () => {
+    const commands: Command[] = []
+    window.__HBOT__ = {
+      dispatch: vi.fn(async (command: Command) => {
+        commands.push(command)
+        if (command.type === 'platform_catalog') return []
+        if (command.type === 'bot.update') return configProfile
+        return null
+      }),
+    }
+    useRunStore.setState({ refresh: async () => undefined })
+
+    // 隐藏的渠道端口就算脏了，也不能挡住设置面保存 profile。
+    const profile = {
+      ...configProfile,
+      connection: { ...configProfile.connection!, port: 70000 },
+    }
+    const { rerender } = render(<BotConfig profile={profile} onSaved={() => undefined} embedded />)
+    // 模拟设置面打开期间渠道面改了连接：旧表单不能把 old-account 写回去。
+    rerender(
+      <BotConfig
+        profile={{ ...profile, connection: { ...profile.connection, account: 'changed-after-open' } }}
+        onSaved={() => undefined}
+        embedded
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+
+    await waitFor(() => expect(commands.some((item) => item.type === 'bot.update')).toBe(true))
+    const update = commands.find((item) => item.type === 'bot.update')
+    expect(update).not.toBeUndefined()
+    expect(update).not.toHaveProperty('connection')
   })
 })

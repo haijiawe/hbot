@@ -38,6 +38,7 @@ export type BotDeckIconName =
   | 'x'
   | 'shield'
   | 'menu'
+  | 'edit'
 
 interface IconPath {
   d: string
@@ -78,6 +79,7 @@ const PATHS: Record<BotDeckIconName, IconPath> = {
   x: { d: 'M6 6l12 12M18 6 6 18' },
   shield: { d: 'M12 3 4 6v6c0 4.5 3.4 7.5 8 9 4.6-1.5 8-4.5 8-9V6l-8-3Z' },
   menu: { d: 'M4 7h16M4 12h16M4 17h16' },
+  edit: { d: 'M4 20h4L19 9l-4-4L4 16v4Zm10-15 4 4' },
 }
 
 export interface BotDeckIconProps {
@@ -107,3 +109,4 @@ export function BotDeckIcon({ name, size = 16, className }: BotDeckIconProps) {
     </svg>
   )
 }
+

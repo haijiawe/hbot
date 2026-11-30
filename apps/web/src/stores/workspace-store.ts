@@ -74,7 +74,7 @@ export interface EditorTab {
 }
 
 /** 项目对话框的两种模式：「打开项目…」/「新建项目…」。 */
-export type ProjectDialogMode = 'open' | 'create'
+export type ProjectDialogMode = 'open' | 'create' | 'remote'
 
 /** `undoLastApply` 实际动了哪些路径（界面据此说明"哪些退回去了、哪些没动"）。 */
 export interface UndoApplyResult {

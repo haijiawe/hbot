@@ -1,0 +1,16 @@
+[package]
+name = "hbot-roleplay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "角色扮演提示词编译器：角色卡、世界书、示例对话、宏与 token 预算。无 IO、无网络。"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tiktoken-rs.workspace = true
+regex.workspace = true
+base64.workspace = true
+thiserror.workspace = true

@@ -83,7 +83,7 @@ export interface CommandSpec<K extends CommandType> {
 }
 
 /**
- * 80 条 UI 命令的 wire 表。
+ * 97 条 UI 命令的 wire 表。
  *
  * 顺序按 `CommandInputs` 的命令表来，便于对照；新增命令时先在这里登记，
  * 类型检查会指出 `ipc-tauri.ts` / `ipc-mock.ts` 还缺哪一边。
@@ -101,8 +101,25 @@ export const COMMAND_SPECS = {
   'bot.list': { wire: 'bot_list', mode: 'data' },
   'bot.runtime': { wire: 'bot_runtime', mode: 'data' },
   'bot.profile': { wire: 'bot_profile', mode: 'data' },
+  'bot.roleplay': { wire: 'bot_roleplay', mode: 'data' },
+  'bot.roleplay-save': { wire: 'bot_roleplay_save', mode: 'data', nullable: ['baseHash'] },
+  'bot.roleplay-backups': { wire: 'bot_roleplay_backups', mode: 'data' },
+  'bot.roleplay-restore': { wire: 'bot_roleplay_restore', mode: 'data' },
+  'bot.roleplay-card-create': {
+    wire: 'bot_roleplay_card_create',
+    mode: 'data',
+    nullable: ['baseHash'],
+  },
   'bot.chat': { wire: 'bot_chat', mode: 'data' },
+  'bot.session-list': { wire: 'bot_session_list', mode: 'data' },
+  'bot.session-create': { wire: 'bot_session_create', mode: 'data', nullable: ['title'] },
+  'bot.session-get': { wire: 'bot_session_get', mode: 'data' },
+  'bot.session-chat': { wire: 'bot_session_chat', mode: 'data' },
+  'bot.session-regenerate': { wire: 'bot_session_regenerate', mode: 'data' },
+  'bot.session-rename': { wire: 'bot_session_rename', mode: 'data' },
+  'bot.session-delete': { wire: 'bot_session_delete', mode: 'data' },
   'bot.persona-set': { wire: 'bot_persona_set', mode: 'data', nullable: ['baseHash'] },
+  'bot.manifest-set': { wire: 'bot_manifest_set', mode: 'data', nullable: ['baseHash'] },
   'bot.create': { wire: 'bot_create', mode: 'data', nullable: ['platform', 'profile', 'connection', 'baseHash'] },
   'bot.update': { wire: 'bot_update', mode: 'data', nullable: ['name', 'platform', 'profile', 'connection', 'baseHash'] },
   'bot.delete': { wire: 'bot_delete', mode: 'void', nullable: ['baseHash'] },
@@ -199,6 +216,7 @@ export const COMMAND_SPECS = {
   'project.open': { wire: 'project_open', mode: 'custom' },
   // `template` 缺省时不能补 null：wire 上是可选字段，缺省才是标准脚手架。
   'project.create': { wire: 'project_create', mode: 'custom' },
+  'project.connect_remote': { wire: 'project_connect_remote', mode: 'custom' },
   'dir.list': { wire: 'dir_list', mode: 'data' },
 } satisfies { [K in CommandType]: CommandSpec<K> }
 

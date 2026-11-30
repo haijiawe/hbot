@@ -293,6 +293,18 @@ pub struct BotProfileView {
     pub autostart: bool,
 }
 
+/// 一次清单能力/授权保存的结果。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotManifestSaveResult {
+    /// 保存后清单声明的能力摘要（与 `bot_profile.capabilities` 同口径）。
+    pub capabilities: Vec<String>,
+    /// 保存后 `hbot.json` 的内容哈希。
+    pub manifest_hash: String,
+    /// 保存时 Bot 正在运行：运行中的实例仍用旧清单，重载后生效。
+    pub restart_required: bool,
+}
+
 /// Bot 详情「对话」页签的一条消息（只由 UI 持有，不落库）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -315,6 +327,173 @@ pub struct BotChatReply {
     pub prompt_tokens: u64,
     /// 输出 token（provider 没给时为 0）。
     pub completion_tokens: u64,
+    /// 回复来源：`model` = 正常模型补全；`first_mes` = 角色卡开场白（未调模型）；
+    /// `none` = 空历史探针且没有开场白。
+    #[serde(default = "default_chat_source")]
+    pub source: String,
+    /// 本轮实际发出的提示词快照；开场白/空探针为 `None`，其他路径记录完整消息栈。
+    #[serde(default)]
+    pub context: Option<BotChatContextView>,
+}
+
+/// 一份正式 Bot 会话的列表摘要（不携带 turns）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotSessionSummary {
+    /// 会话 ID（只在本 Bot 目录内唯一）。
+    pub id: BotSessionId,
+    /// 所属 Bot。
+    pub bot_id: BotId,
+    /// 标题；创建时默认“新会话”，首条用户消息后可自动命名。
+    pub title: String,
+    /// 创建时间（毫秒时间戳）。
+    pub created_at: Timestamp,
+    /// 最后更新时间（毫秒时间戳）；列表按它降序。
+    pub updated_at: Timestamp,
+    /// 轮次数（user + assistant）。
+    pub turn_count: u32,
+    /// 最后一条轮次的角色；空会话为 `None`。
+    #[serde(default)]
+    pub last_role: Option<String>,
+    /// 最后一条轮次正文的前 80 个字符；空会话为空串。
+    #[serde(default)]
+    pub last_preview: String,
+}
+
+/// 正式会话中的一条轮次。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotSessionTurn {
+    /// `user` / `assistant`。
+    pub role: String,
+    /// 正文；用户原文或助手回复。
+    pub content: String,
+    /// 写入时间（毫秒时间戳）。
+    pub at: Timestamp,
+    /// 助手轮次实际使用的模型；用户轮次为 `None`。
+    #[serde(default)]
+    pub model: Option<String>,
+    /// 助手轮次输入 token；用户轮次为 0。
+    pub prompt_tokens: u64,
+    /// 助手轮次输出 token；用户轮次为 0。
+    pub completion_tokens: u64,
+    /// 助手轮次来源：`model` / `first_mes`；用户轮次为 `None`。
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+/// 一份正式会话的完整视图。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotSessionView {
+    /// 会话 ID。
+    pub id: BotSessionId,
+    /// 所属 Bot。
+    pub bot_id: BotId,
+    /// 标题。
+    pub title: String,
+    /// 创建时间（毫秒时间戳）。
+    pub created_at: Timestamp,
+    /// 最后更新时间（毫秒时间戳）。
+    pub updated_at: Timestamp,
+    /// 轮次数（user + assistant）。
+    pub turn_count: u32,
+    /// 最后一条轮次的角色；空会话为 `None`。
+    #[serde(default)]
+    pub last_role: Option<String>,
+    /// 最后一条轮次正文的前 80 个字符；空会话为空串。
+    #[serde(default)]
+    pub last_preview: String,
+    /// 完整轮次（从旧到新）。
+    pub turns: Vec<BotSessionTurn>,
+}
+
+/// 发送 / 重新生成后的完整会话与本轮回复。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotSessionReply {
+    /// 落盘后的完整会话。
+    pub session: BotSessionView,
+    /// 本轮回复（含 context，供 UI 立即展示提示词快照）。
+    pub reply: BotChatReply,
+}
+
+/// 删除一份会话的结果；文件本来就不存在时 `deleted: false`，不是错误。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotSessionDeleteResult {
+    /// 是否真的删掉了一份文件。
+    pub deleted: bool,
+}
+
+/// 本轮 `bot.chat` 实际发出的提示词栈与编译统计。
+///
+/// 这是“这一轮回复用了什么”的证据：`messages` 是 provider 收到的完整消息序列，
+/// 包含 system、示例、裁剪后的历史、本轮输入和深度注入；各 `*tokens` 是编译器的估算。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChatContextView {
+    /// `roleplay` / `profile`。
+    pub kind: String,
+    /// 角色卡路径；`profile` 时为 `None`。
+    #[serde(default)]
+    pub card_path: Option<String>,
+    /// 角色扮演来源：`sidecar` / `persona`；`profile` 时为 `None`。
+    #[serde(default)]
+    pub origin: Option<String>,
+    /// system token。
+    pub system_tokens: u32,
+    /// 示例对话 token。
+    pub example_tokens: u32,
+    /// 历史 token。
+    pub history_tokens: u32,
+    /// 深度注入 token。
+    pub depth_tokens: u32,
+    /// 实际注入的世界书条数。
+    pub world_entries: u32,
+    /// 实际注入的世界书条目标签（comment，空则首个主键）。
+    #[serde(default)]
+    pub world_hits: Vec<String>,
+    /// 本轮召回的长期记忆条数。
+    pub memory_entries: u32,
+    /// 本轮召回的长期记忆正文。
+    #[serde(default)]
+    pub memory_hits: Vec<String>,
+    /// 实际注入的深度消息条数。
+    pub depth_entries: u32,
+    /// 卡片本身是否超出预算。
+    pub overflow: bool,
+    /// 本轮编译后的变量快照（局部 + 全局）。
+    #[serde(default)]
+    pub variables: Vec<BotChatContextVariableView>,
+    /// provider 实际收到的消息（role + content）。
+    pub messages: Vec<BotChatContextMessageView>,
+}
+
+/// 提示词快照中的一个变量。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChatContextVariableView {
+    /// `chat` / `global`。
+    pub scope: String,
+    /// 变量名。
+    pub key: String,
+    /// JSON 文本；数组/对象保留结构。
+    pub value: String,
+}
+
+/// 提示词栈中的一条消息。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChatContextMessageView {
+    /// `system` / `user` / `assistant` / `tool`。
+    pub role: String,
+    /// 正文。
+    pub content: String,
+}
+
+fn default_chat_source() -> String {
+    "model".to_owned()
 }
 
 /// 每 Bot API key 的只写入口与状态读模型。

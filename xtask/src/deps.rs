@@ -31,6 +31,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
     // 项目文件访问、路径守卫、搜索。
     ("hbot-workspace", &["hbot-core"]),
     ("hbot-command", &["hbot-core"]), // 受控命令执行：agent → command → core，不许反向
+    // 角色扮演提示词编译器：纯函数（角色卡/世界书/宏/预算），不依赖任何内部 crate。
+    ("hbot-roleplay", &[]),
     // 设备后端（C6）：Win32 SendInput / 截图 / 前台窗口。只认 core 的
     // DeviceBackend trait，不认识 bot/agent/rpc（否则闸就会被绕）。
     ("hbot-device", &["hbot-core"]),
@@ -74,6 +76,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "hbot-command",
             "hbot-device",
             "hbot-replay",
+            "hbot-roleplay",
         ],
     ),
     // CLI：组合根之一。

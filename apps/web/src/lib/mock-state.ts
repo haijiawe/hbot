@@ -1,7 +1,7 @@
 /**
  * 浏览器 mock 的内存状态、演示数据与读模型。
  *
- * 命令分发和 73 条 handler 在 `ipc-mock.ts`；这里不 import 任何 handler，避免状态
+ * 命令分发和 97 条 handler 在 `ipc-mock.ts`；这里不 import 任何 handler，避免状态
  * 与命令实现互相牵扯。行为口径仍与真实核心对齐：路径守卫（项目内、不写 `hbot.d.ts`、
  * 不写 `.hbot/`）、版本号单调递增、搜索（`search_start` 回 `data: null`、命中走
  * `file.search` 事件、`column` 恒 1、`text` 是整行）、`bot.list` / `agent.send` 的
@@ -25,7 +25,9 @@ import type {
   BotProcessView,
   BotProfileConfig,
   BotProfileView,
+  BotRoleplayView,
   BotSecretStatusView,
+  BotSessionView,
   DebugBreakpoint,
   DeviceSettings,
   DeviceStatus,
@@ -219,7 +221,7 @@ export const initialPersona: BotPersona = {
 /**
  * 内存后端的全部可变状态。
  *
- * 放在一个对象里，是为了让 `ipc-mock.ts` 的 73 条 handler 只依赖一个稳定入口：
+ * 放在一个对象里，是为了让 `ipc-mock.ts` 的 97 条 handler 只依赖一个稳定入口：
  * 状态字段增删时不用在多个模块之间传一堆 getter/setter；测试也能直接读同一份。
  */
 export const mockState = {
@@ -264,6 +266,11 @@ export const mockState = {
   } as BotConnectionView,
   /** 是否随项目打开自动启动。 */
   botAutostart: false,
+  /**
+   * 浏览器 mock 的正式会话。真实核心落 `.hbot/bot_sessions/`；这里只保留同一份
+   * `BotSessionView` 形状，刷新浏览器即清空，不伪造磁盘持久化。
+   */
+  botSessions: [] as BotSessionView[],
   alertAckedAt: null as number | null,
   alertSilencedUntil: null as number | null,
   alertUpdatedAt: null as number | null,
@@ -685,6 +692,9 @@ export function mockBotRuntime(): BotRuntimeView {
     outboxSent: running ? mockOutbox.sent : null,
     outboxRetried: running ? mockOutbox.retried : null,
     outboxFailed: running ? mockOutbox.failed : null,
+    lastError: null,
+    lastErrorAt: null,
+    recentEvents: [],
   }
 }
 
@@ -1064,6 +1074,43 @@ export function mockBotProfile(): BotProfileView {
     apiKeyStorage: mockState.botApiKeyStorage,
     connection: { ...mockState.botConnection, groups: [...mockState.botConnection.groups] },
     autostart: mockState.botAutostart,
+  }
+}
+
+/**
+ * mock 的角色扮演只读视图。
+ *
+ * 浏览器 mock 项目没有 `.hbot/roleplay` 文件，所以如实返回未配置空态；
+ * 不内置示例角色卡，避免开发页把假角色当成真实项目内容。
+ */
+export function mockBotRoleplay(): BotRoleplayView {
+  return {
+    botId: BOT_ID,
+    active: false,
+    configured: false,
+    reason: 'mock 项目没有 `.hbot/roleplay` 配置；打开真实项目后按文件读取。',
+    origin: null,
+    configPath: `.hbot/roleplay/${BOT_ID}.json`,
+    variablesPath: `.hbot/roleplay/${BOT_ID}.vars.json`,
+    memoryPath: `.hbot/roleplay/${BOT_ID}/memory.json`,
+    worldPath: null,
+    configHash: null,
+    cardHash: null,
+    variablesHash: null,
+    memoryHash: null,
+    card: null,
+    cardEdit: null,
+    worldBook: null,
+    settings: null,
+    variables: {
+      chat: {},
+      global: {},
+      chatCount: 0,
+      globalCount: 0,
+    },
+    memories: [],
+    memoryCount: 0,
+    preview: null,
   }
 }
 

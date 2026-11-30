@@ -6,9 +6,9 @@ use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
 
 use hbot_core::{
-    ApprovalDecision, ApprovalId, BotId, BotStatus, ConversationId, ConversationKind, EditId,
-    InboundId, JobId, MessageId, OutboundId, OutboundState, ProjectId, SandboxMode, SearchId,
-    SessionId, Timestamp, ToolCall, ToolCallStatus, WaitId,
+    ApprovalDecision, ApprovalId, BotId, BotSessionId, BotStatus, ConversationId, ConversationKind,
+    EditId, InboundId, JobId, MessageId, OutboundId, OutboundState, ProjectId, SandboxMode,
+    SearchId, SessionId, Timestamp, ToolCall, ToolCallStatus, WaitId,
 };
 use ts_rs::{Config, TS};
 
@@ -17,9 +17,16 @@ use crate::dto::{
     AdapterView, AgentRunLedger, AgentRunLedgerEntry, AgentSessionCursor, AgentSessionMessage,
     AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionUsage,
     AgentSessionView, AgentToolList, AgentToolView, AgentTurnState, ApiError, ApiKeyStorage,
-    AppInfo, BotChatMessage, BotChatReply, BotConnectionInput, BotConnectionView, BotKnowledgeRef,
-    BotModelConfig, BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView,
-    BotRuntimeView, BotSecretStatusView, BotSummary, BotToolPolicy, Command, ConversationSummary,
+    AppInfo, BotChatContextMessageView, BotChatContextVariableView, BotChatContextView,
+    BotChatMessage, BotChatReply, BotConnectionInput, BotConnectionView, BotKnowledgeRef,
+    BotManifestSaveResult, BotMemoryRecordView, BotModelConfig, BotModelTestView, BotPersona,
+    BotProcessView, BotProfileConfig, BotProfileView, BotRoleplayBackupList, BotRoleplayBackupView,
+    BotRoleplayCardDraft, BotRoleplayCardEditView, BotRoleplayCardView, BotRoleplayPreviewView,
+    BotRoleplaySaveResult, BotRoleplaySection, BotRoleplaySettingsView, BotRoleplayVariablesView,
+    BotRoleplayView, BotRoleplayWorldBookView, BotRoleplayWorldEntryEditView,
+    BotRoleplayWorldEntryView, BotRoleplayWorldSourceView, BotRuntimeEventView, BotRuntimeView,
+    BotSecretStatusView, BotSessionDeleteResult, BotSessionReply, BotSessionSummary,
+    BotSessionTurn, BotSessionView, BotSummary, BotToolPolicy, Command, ConversationSummary,
     DebugBreakpoint, DebugScope, DeployResult, DeviceSettings, DeviceStatus, Diagnostic,
     DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
     EvaluationReport, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport,
@@ -99,8 +106,28 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         BotSummary,
         // `bot_runtime` / `bot.runtime` 的载荷：单个 bot 的运行指标。
         BotRuntimeView,
+        // 运行诊断事件：`BotRuntimeView.recentEvents` 的元素。
+        BotRuntimeEventView,
         // `bot_profile` 的载荷：身份 + 项目 hbot.json 的人设/能力。
         BotProfileView,
+        BotManifestSaveResult,
+        // `bot_roleplay` 的只读载荷：角色卡、世界书、设置、变量、记忆与 system 预览。
+        BotRoleplayView,
+        BotRoleplayCardView,
+        BotRoleplayCardEditView,
+        BotRoleplayCardDraft,
+        BotRoleplayWorldEntryView,
+        BotRoleplayWorldBookView,
+        BotRoleplayWorldSourceView,
+        BotRoleplayWorldEntryEditView,
+        BotRoleplaySettingsView,
+        BotRoleplayVariablesView,
+        BotMemoryRecordView,
+        BotRoleplayPreviewView,
+        BotRoleplaySection,
+        BotRoleplaySaveResult,
+        BotRoleplayBackupList,
+        BotRoleplayBackupView,
         BotProfileConfig,
         BotModelConfig,
         BotKnowledgeRef,
@@ -151,6 +178,15 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         // Bot 详情试聊（UI 持有历史，后端不落会话库）。
         BotChatMessage,
         BotChatReply,
+        BotChatContextView,
+        BotChatContextMessageView,
+        BotChatContextVariableView,
+        // 正式 Bot 会话：列表摘要、完整轮次、发送/重生成结果、删除结果。
+        BotSessionSummary,
+        BotSessionView,
+        BotSessionTurn,
+        BotSessionReply,
+        BotSessionDeleteResult,
         // 每 Bot 密钥只写入口与状态（只回 present/storage，不回显 key）。
         BotSecretStatusView,
         // 每 Bot 模型连通性探针结果。
@@ -214,6 +250,7 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         BotId,
         ConversationId,
         SessionId,
+        BotSessionId,
         MessageId,
         InboundId,
         OutboundId,

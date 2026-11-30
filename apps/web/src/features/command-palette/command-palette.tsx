@@ -205,6 +205,12 @@ export function CommandPalette({ mode: initialMode, onClose, onNotice }: Command
         hint: '浏览或粘贴路径',
         run: () => showProjectDialog('create'),
       },
+      {
+        id: 'project.remote',
+        title: '连接远程 runtime…',
+        hint: 'ws(s):// 地址 + token',
+        run: () => showProjectDialog('remote'),
+      },
     ]
   }, [
     agentCollapsed,

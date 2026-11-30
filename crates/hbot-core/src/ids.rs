@@ -99,6 +99,14 @@ define_id!(
 );
 
 define_id!(
+    /// UI 里的 Bot 正式会话 ID；对应 `.hbot/bot_sessions/<bot>/<id>.json`。
+    ///
+    /// 与 [`SessionId`] 分开：Agent 会话带工具与审批，Bot 会话只是一串
+    /// user/assistant 轮次，不能互传或共用目录。
+    BotSessionId
+);
+
+define_id!(
     /// 消息 ID；对应 `inbound.id` / `outbound.id`，也是生成代码拿到的幂等键 `ctx.messageId`。
     ///
     /// 与 [`InboundId`] / [`OutboundId`] 同值不同用途：本类型面向"消息"语义

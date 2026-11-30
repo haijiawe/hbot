@@ -20,8 +20,8 @@ import {
 } from './ipc-mock'
 
 describe('MOCK_HANDLERS', () => {
-  it('86 条 UI 命令都有 handler，和 registry 的键完全一致', () => {
-    expect(Object.keys(MOCK_HANDLERS)).toHaveLength(86)
+  it('100 条 UI 命令都有 handler，和 registry 的键完全一致', () => {
+    expect(Object.keys(MOCK_HANDLERS)).toHaveLength(100)
     expect(Object.keys(MOCK_HANDLERS).sort()).toEqual(Object.keys(COMMAND_SPECS).sort())
   })
 })

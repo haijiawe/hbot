@@ -11,8 +11,8 @@
 use crate::command::{CommandDenied, CommandOutput, CommandSpec};
 use crate::domain::Timestamp;
 use crate::ids::{
-    ApprovalId, BotId, ConversationId, EditId, InboundId, JobId, MessageId, OutboundId, ProjectId,
-    SearchId, SessionId, WaitId,
+    ApprovalId, BotId, BotSessionId, ConversationId, EditId, InboundId, JobId, MessageId,
+    OutboundId, ProjectId, SearchId, SessionId, WaitId,
 };
 
 /// 时钟端口。领域层不直接读系统时间。
@@ -52,6 +52,14 @@ pub trait IdGenerator: Send + Sync {
 
     /// 新的 Agent 会话 ID。
     fn session_id(&self) -> SessionId;
+
+    /// 新的 UI Bot 正式会话 ID。
+    ///
+    /// 默认实现让既有测试/外部实现不必为了一个 UI 会话 ID 改构造；
+    /// `UuidIds` 仍会显式覆盖，保持“业务代码不直接 `Uuid::new_v4()`”的边界。
+    fn bot_session_id(&self) -> BotSessionId {
+        BotSessionId::from_uuid(uuid::Uuid::new_v4())
+    }
 
     /// 新的消息 ID（入站/出站、幂等键）。
     fn message_id(&self) -> MessageId;

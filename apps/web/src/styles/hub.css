@@ -1240,8 +1240,9 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
     grid-template-columns: 1fr;
   }
 
-  .bd-project-head {
+  .bd-page--project .bd-project-head {
     flex-direction: column;
+    align-items: stretch;
   }
 
   .bd-project-head__actions {
@@ -1489,16 +1490,7 @@ html[data-theme='dark'] .bd-drawer-backdrop {
 .bd-plugin-result p { margin: 0 0 4px; font-size: 12px; }
 .bd-plugin-result pre { margin: 0; max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 
-/* Bot 详情 → 对话：只在本页持有的试聊历史，不伪装成平台会话。 */
-.bd-chat-log { display: grid; gap: 10px; max-height: 420px; overflow: auto; padding: 4px 2px 8px; }
-.bd-chat-turn { display: grid; gap: 3px; max-width: 86%; padding: 8px 10px; border-radius: 8px; font-size: 13px; }
-.bd-chat-turn p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.bd-chat-turn small { color: var(--bd-muted, #8c93a3); font-size: 11px; }
-.bd-chat-role { font-size: 11px; color: var(--bd-muted, #8c93a3); }
-.bd-chat-turn--user { justify-self: end; background: rgba(88, 132, 255, 0.14); border: 1px solid rgba(88, 132, 255, 0.35); }
-.bd-chat-turn--assistant { justify-self: start; background: var(--bd-surface-2, #171b23); border: 1px solid var(--bd-border, #2a2f3a); }
-.bd-chat-compose { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
-.bd-chat-compose textarea { flex: 1; min-height: 66px; resize: vertical; font-size: 13px; }
+/* Bot 试聊样式在 bot-chat.css：只随试聊面板加载，不占首屏 CSS 预算。 */
 
 /* 发布面 → 远端部署目标。 */
 .bd-deploy-field { display: grid; gap: 6px; margin-top: 10px; font-size: 12px; }

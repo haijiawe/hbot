@@ -21,6 +21,7 @@ hbot-bot = { path = "../hbot-bot" }
 hbot-adapters = { path = "../hbot-adapters" }
 hbot-agent = { path = "../hbot-agent" }
 hbot-command = { path = "../hbot-command" }
+hbot-roleplay = { workspace = true }
 hbot-device = { path = "../hbot-device" }
 # 回放（`replay_run`）：编译 + 逐条 dispatch 的内核在 hbot-replay，与 CLI 共用一份实现。
 hbot-replay = { path = "../hbot-replay" }

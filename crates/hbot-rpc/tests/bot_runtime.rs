@@ -24,11 +24,12 @@ use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
 use hbot_rpc::UuidIds;
 use hbot_rpc::dto::{
-    AdapterView, BotPersona, BotProfileView, BotRuntimeView, Command, Event, HostProcessView,
-    InspectionAutoRecoveryView, InspectionSettingsPatch, Response,
+    AdapterView, BotManifestSaveResult, BotPersona, BotProfileView, BotRuntimeView, Command, Event,
+    HostProcessView, InspectionAutoRecoveryView, InspectionSettingsPatch, Response,
 };
 use hbot_rpc::test_support::runtime::AdapterFactory;
 use hbot_rpc::test_support::runtime::config::BotConfig;
+use serde_json::Value;
 use tokio::sync::mpsc;
 
 const BOT_UUID: &str = "22222222-2222-4222-8222-222222222222";
@@ -1682,6 +1683,121 @@ async fn bot_profile_persona_and_host_process_come_from_real_sources() {
     assert_eq!(host.pid, std::process::id());
     assert!(!host.name.is_empty(), "进程名不能为空");
     assert!(host.memory_bytes > 0, "内存不能是 0");
+
+    harness.shutdown().await;
+}
+
+#[tokio::test]
+async fn bot_manifest_set_validates_types_and_writes_only_capability_blocks() {
+    let harness = Harness::new(
+        "manifest-set",
+        HANDLER_REPLY,
+        Some(&Harness::config_json()),
+        false,
+    )
+    .await;
+    let project = harness._dir.path().join("project");
+    std::fs::write(
+        project.join("hbot.json"),
+        r#"{"name":"能力项目","platform":{"kind":"local"},
+           "capabilities":{"state":{"kv":true}},"persona":{"name":"阿能"}}"#,
+    )
+    .expect("写清单");
+    let profile = match harness
+        .dispatcher
+        .dispatch(Command::BotProfile {
+            bot_id: harness.bot,
+        })
+        .await
+    {
+        Response::Ok { data } => {
+            serde_json::from_value::<BotProfileView>(data.expect("profile 必须有 data"))
+                .expect("profile 形状必须匹配 DTO")
+        }
+        Response::Error { error } => panic!("bot_profile 失败 {}：{}", error.code, error.message),
+    };
+    let before = std::fs::read(project.join("hbot.json")).expect("读原清单");
+    let old_hash = profile.manifest_hash.clone().expect("必须有人设哈希");
+
+    let capabilities = serde_json::json!({
+        "state": {"kv": true, "history": true},
+        "ai": true,
+        "timer": [],
+        "jobs": []
+    });
+    let permissions = serde_json::json!({
+        "http": ["api.example.com"],
+        "device": {"sub": ["screen"], "apps": ["game.exe"]}
+    });
+    let saved = match harness
+        .dispatcher
+        .dispatch(Command::BotManifestSet {
+            bot_id: harness.bot,
+            capabilities,
+            permissions,
+            base_hash: profile.manifest_hash.clone(),
+        })
+        .await
+    {
+        Response::Ok { data } => {
+            serde_json::from_value::<BotManifestSaveResult>(data.expect("保存必须回 data"))
+                .expect("保存结果形状必须匹配 DTO")
+        }
+        Response::Error { error } => {
+            panic!("bot_manifest_set 失败 {}：{}", error.code, error.message)
+        }
+    };
+    assert!(saved.capabilities.contains(&"ai".to_owned()));
+    assert!(saved.capabilities.contains(&"history".to_owned()));
+    assert!(!saved.restart_required, "Bot 未运行，不应该要求重启");
+    assert_ne!(saved.manifest_hash, old_hash);
+
+    let written: Value =
+        serde_json::from_slice(&std::fs::read(project.join("hbot.json")).expect("读新清单"))
+            .expect("清单仍是 JSON");
+    assert_eq!(written["name"], "能力项目", "不能丢顶层字段");
+    assert_eq!(written["persona"]["name"], "阿能", "不能丢人设");
+    assert_eq!(written["capabilities"]["state"]["history"], true);
+    assert_eq!(written["permissions"]["http"][0], "api.example.com");
+    assert_eq!(written["permissions"]["device"]["sub"][0], "screen");
+    let after_good = std::fs::read(project.join("hbot.json")).expect("读保存后的清单");
+
+    // 未知字段会被强类型拒绝，且原文件一个字节都不动。
+    let bad = match harness
+        .dispatcher
+        .dispatch(Command::BotManifestSet {
+            bot_id: harness.bot,
+            capabilities: serde_json::json!({"state": {"kv": true, "wat": true}}),
+            permissions: serde_json::json!({}),
+            base_hash: Some(saved.manifest_hash.clone()),
+        })
+        .await
+    {
+        Response::Error { error } => error,
+        Response::Ok { .. } => panic!("未知字段必须拒绝"),
+    };
+    assert!(bad.message.contains("capabilities"));
+    let after_bad = std::fs::read(project.join("hbot.json")).expect("读清单");
+    assert_eq!(after_bad, after_good, "校验失败时不能改动清单");
+    let after_bad_json: Value = serde_json::from_slice(&after_bad).expect("JSON");
+    assert_eq!(after_bad_json["capabilities"]["state"]["history"], true);
+
+    // 旧哈希不能再写。
+    let stale = match harness
+        .dispatcher
+        .dispatch(Command::BotManifestSet {
+            bot_id: harness.bot,
+            capabilities: serde_json::json!({"state": {"kv": false}}),
+            permissions: serde_json::json!({}),
+            base_hash: Some(old_hash.clone()),
+        })
+        .await
+    {
+        Response::Error { error } => error,
+        Response::Ok { .. } => panic!("旧哈希必须拒绝"),
+    };
+    assert!(!stale.message.is_empty());
+    assert_ne!(before, after_bad, "第一次保存确实改了文件");
 
     harness.shutdown().await;
 }

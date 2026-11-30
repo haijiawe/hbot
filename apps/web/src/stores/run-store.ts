@@ -232,6 +232,9 @@ export const useRunStore = create<RunState>()((set, get) => ({
     } catch (error) {
       // 失败原因来自核心（-32003 已在运行 / -32006 未上线 / 启动期错误），原文展示。
       set({ busy: false, error: `启动失败：${errorMessage(error)}` })
+      // 启动失败的诊断在 runtime 里（lastError + 事件流）；重拉一次，别让用户
+      // 只看到状态栏一句话而诊断卡是空的。
+      await get().loadRuntimes()
     }
   },
 
@@ -262,7 +265,31 @@ export const useRunStore = create<RunState>()((set, get) => ({
         let runtimes = state.runtimes
         if (event.status === 'stopped') {
           const next = { ...state.runtimes }
-          delete next[event.botId]
+          const previous = next[event.botId]
+          // 停止后旧的 uptime / 队列深度不再成立；但最后一次错误与事件流要留下，
+          // 否则「启动失败 → 状态变 stopped → 诊断同时消失」会把原因正好抹掉。
+          if (previous && (previous.lastError || previous.recentEvents.length > 0)) {
+            next[event.botId] = {
+              ...previous,
+              status: event.status,
+              startedAt: null,
+              uptimeSec: null,
+              hostPid: null,
+              isolateMemoryBytes: null,
+              isolateCount: null,
+              cpuPercent: null,
+              queueDepth: null,
+              startupSteps: [],
+              consecutiveFailures: null,
+              degraded: null,
+              restoredOutbound: null,
+              outboxSent: null,
+              outboxRetried: null,
+              outboxFailed: null,
+            }
+          } else {
+            delete next[event.botId]
+          }
           runtimes = next
         }
         // 只认当前 bot：多 bot 时别的 bot 的状态不该改这条状态栏。

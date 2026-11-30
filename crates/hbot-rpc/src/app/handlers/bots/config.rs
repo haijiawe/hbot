@@ -6,18 +6,23 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use serde_json::Value;
+
 use hbot_code::manifest::{self, MANIFEST_FILE, Persona};
 use hbot_core::{BotId, HbotError};
 
 use crate::app::AppState;
-use crate::app::handlers::{done, failed};
+use crate::app::handlers::{done, failed, ok_data};
 use crate::app::runtime::bots_doc;
 use crate::app::runtime::config::BOTS_FILE;
 use crate::app::services::bot_secret;
 use crate::app::store_failed;
-use crate::dto::{BotConnectionInput, BotPersona, BotProfileConfig, Response};
+use crate::dto::{
+    BotConnectionInput, BotManifestSaveResult, BotPersona, BotProfileConfig, Response,
+};
 
 use super::bot_profile;
+use super::runtime::capabilities_of;
 
 /// 对 `bots.json` 做一次“读 → 改 → 原子写”；`baseHash` 非空时拒绝覆盖外部改动。
 async fn write_bots<F>(
@@ -304,6 +309,62 @@ pub async fn bot_persona_set(
         .await;
     match result {
         Ok(()) => bot_profile(state, bot_id).await,
+        Err(error) => failed(error),
+    }
+}
+
+/// `bot_manifest_set`：只替换 `capabilities` 与 `permissions`，完整校验后才写盘。
+///
+/// 不直接相信 UI 传来的 JSON：先套回核心的强类型，再跑 `Manifest::validate`。
+/// 这样未知字段、非法设备子能力、坏定时器/Webhook 都不会把项目写坏；写盘用
+/// `baseHash` 拒绝覆盖外部修改。Bot 正在运行时仍允许保存，但返回
+/// `restartRequired`，避免把"文件改了"说成"运行时已经换了"。
+pub async fn bot_manifest_set(
+    state: &AppState,
+    bot_id: BotId,
+    capabilities: Value,
+    permissions: Value,
+    base_hash: Option<String>,
+) -> Response {
+    let Some(root) = state.project_root() else {
+        return failed(HbotError::invalid(
+            "没有打开的项目：能力声明要写回当前项目的 hbot.json",
+        ));
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let running = state.bots().is_running(&bot_id) || state.bots().is_reserved(&bot_id);
+    let result = state
+        .blocking(move || -> Result<BotManifestSaveResult, HbotError> {
+            let mut manifest =
+                manifest::load(&root).map_err(|error| HbotError::invalid(error.to_string()))?;
+            manifest.capabilities = serde_json::from_value(capabilities).map_err(|error| {
+                HbotError::invalid(format!("capabilities 不符合清单契约：{error}"))
+            })?;
+            manifest.permissions = serde_json::from_value(permissions).map_err(|error| {
+                HbotError::invalid(format!("permissions 不符合清单契约：{error}"))
+            })?;
+            manifest
+                .validate(&root)
+                .map_err(|error| HbotError::invalid(error.to_string()))?;
+            let text = serde_json::to_string_pretty(&manifest)
+                .map_err(|error| HbotError::internal(format!("序列化 hbot.json 失败：{error}")))?;
+            let written = workspace.write_file(
+                Path::new(MANIFEST_FILE),
+                &(text + "\n"),
+                base_hash.as_deref(),
+            )?;
+            Ok(BotManifestSaveResult {
+                capabilities: capabilities_of(&manifest),
+                manifest_hash: written.hash,
+                restart_required: running,
+            })
+        })
+        .await;
+    match result {
+        Ok(result) => ok_data(&result),
         Err(error) => failed(error),
     }
 }

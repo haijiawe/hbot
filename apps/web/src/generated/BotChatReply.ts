@@ -4,6 +4,8 @@
  * 一次 Bot 试聊的回复。
  */
 
+import type { BotChatContextView } from "./BotChatContextView";
+
 export type BotChatReply = { 
 /**
  * 回复正文。
@@ -20,4 +22,13 @@ promptTokens: number,
 /**
  * 输出 token（provider 没给时为 0）。
  */
-completionTokens: number, };
+completionTokens: number, 
+/**
+ * 回复来源：`model` = 正常模型补全；`first_mes` = 角色卡开场白（未调模型）；
+ * `none` = 空历史探针且没有开场白。
+ */
+source: string, 
+/**
+ * 本轮实际发出的提示词快照；开场白/空探针为 `None`，其他路径记录完整消息栈。
+ */
+context: BotChatContextView | null, };

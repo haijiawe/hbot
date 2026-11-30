@@ -26,11 +26,29 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use hbot_bot::Supervisor;
+use hbot_contract::dto::BotRuntimeEventView;
 use hbot_core::{BotId, Timestamp};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use std::sync::Arc;
+
+/// 每个 Bot 最近运行事件的环形上限。
+///
+/// 这是宿主进程里的「现场」而不是审计日志：20 条足以覆盖一次启动失败、一次
+/// 适配器断开和随后的人工停止；更久远的记录去 `logs_tail` 查。
+pub const BOT_DIAGNOSTIC_EVENT_LIMIT: usize = 20;
+
+/// 一个 Bot 的运行诊断快照。
+#[derive(Clone, Debug, Default)]
+pub struct BotDiagnostics {
+    /// 最近一条真实错误；正常停止不会清掉它。
+    pub last_error: Option<String>,
+    /// 该错误的发生时间。
+    pub last_error_at: Option<Timestamp>,
+    /// 最近事件，新的在前。
+    pub events: Vec<BotRuntimeEventView>,
+}
 
 /// 停止一个 bot 时等它自己收尾的宽限期。
 pub const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -67,6 +85,8 @@ pub struct BotRegistry {
     reserved: Mutex<HashSet<BotId>>,
     /// 已发生的启动次数（诊断用：反复启停不泄漏任务时这个数会长，表不会）。
     starts: AtomicU64,
+    /// 已停止 Bot 的错误与最近事件；故意不随 `stop` 删除。
+    diagnostics: Mutex<HashMap<BotId, BotDiagnostics>>,
 }
 
 impl BotRegistry {
@@ -158,6 +178,77 @@ impl BotRegistry {
     /// 启动次数（含已停止的）。
     pub fn starts(&self) -> u64 {
         self.starts.load(Ordering::Relaxed)
+    }
+
+    /// 记一条运行事件（新的在前，最多 [`BOT_DIAGNOSTIC_EVENT_LIMIT`] 条）。
+    ///
+    /// 只写诊断环，不碰运行表：启动失败时 Bot 还没有 `RunningBot` 可写；
+    /// 停止之后也要能回看原因。
+    pub fn record_diagnostic(
+        &self,
+        bot_id: BotId,
+        kind: &str,
+        message: impl Into<String>,
+        at: Timestamp,
+    ) {
+        let entry = BotRuntimeEventView {
+            kind: kind.to_owned(),
+            at,
+            message: message.into(),
+        };
+        let mut diagnostics = self
+            .diagnostics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let record = diagnostics.entry(bot_id).or_default();
+        record.events.insert(0, entry);
+        record.events.truncate(BOT_DIAGNOSTIC_EVENT_LIMIT);
+    }
+
+    /// 记一条真实错误：同时追加事件并更新 `last_error`。
+    ///
+    /// 正常停止不应调用这个；它只用于启动失败、读循环意外结束、适配器/模型报错
+    /// 这类需要用户处理的现场。
+    pub fn record_diagnostic_error(
+        &self,
+        bot_id: BotId,
+        kind: &str,
+        message: impl Into<String>,
+        at: Timestamp,
+    ) {
+        let message = message.into();
+        {
+            let mut diagnostics = self
+                .diagnostics
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let record = diagnostics.entry(bot_id).or_default();
+            record.last_error = Some(message.clone());
+            record.last_error_at = Some(at);
+        }
+        self.record_diagnostic(bot_id, kind, message, at);
+    }
+
+    /// 读一个 Bot 的诊断快照；从未有过事件时返回空快照。
+    pub fn diagnostics(&self, bot_id: &BotId) -> BotDiagnostics {
+        self.diagnostics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(bot_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// 清掉一个 Bot 的错误标记（事件历史保留）。
+    pub fn clear_last_error(&self, bot_id: &BotId) {
+        let mut diagnostics = self
+            .diagnostics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(record) = diagnostics.get_mut(bot_id) {
+            record.last_error = None;
+            record.last_error_at = None;
+        }
     }
 
     /// 停一个 bot：先发停止信号，宽限期内等它退出，超时才 abort。
@@ -258,5 +349,69 @@ pub fn running_bot(
         stop,
         task,
         aux: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bot() -> BotId {
+        BotId::from_uuid(uuid::Uuid::nil())
+    }
+
+    #[test]
+    fn diagnostics_keep_last_error_and_bound_the_event_ring() {
+        let registry = BotRegistry::new();
+        registry.record_diagnostic_error(
+            bot(),
+            "start_failed",
+            "模型未配置",
+            Timestamp::from_unix_millis(10),
+        );
+        registry.record_diagnostic(
+            bot(),
+            "started",
+            "Bot 已启动",
+            Timestamp::from_unix_millis(20),
+        );
+
+        let diagnostics = registry.diagnostics(&bot());
+        assert_eq!(diagnostics.last_error.as_deref(), Some("模型未配置"));
+        assert_eq!(
+            diagnostics.last_error_at,
+            Some(Timestamp::from_unix_millis(10))
+        );
+        assert_eq!(diagnostics.events.len(), 2);
+        assert_eq!(diagnostics.events[0].kind, "started");
+
+        for index in 0..(BOT_DIAGNOSTIC_EVENT_LIMIT + 5) {
+            registry.record_diagnostic(
+                bot(),
+                "tick",
+                format!("事件 {index}"),
+                Timestamp::from_unix_millis(100 + index as i64),
+            );
+        }
+        assert_eq!(
+            registry.diagnostics(&bot()).events.len(),
+            BOT_DIAGNOSTIC_EVENT_LIMIT
+        );
+    }
+
+    #[test]
+    fn a_stopped_bot_keeps_its_diagnostics() {
+        let registry = BotRegistry::new();
+        registry.record_diagnostic_error(
+            bot(),
+            "adapter_error",
+            "连接被关闭",
+            Timestamp::from_unix_millis(1),
+        );
+        // 诊断环独立于运行表：没有 insert 过 RunningBot 也能读到最后错误。
+        assert_eq!(
+            registry.diagnostics(&bot()).last_error.as_deref(),
+            Some("连接被关闭")
+        );
     }
 }

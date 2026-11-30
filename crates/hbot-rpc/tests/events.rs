@@ -5,7 +5,7 @@ mod support;
 use hbot_core::{ApprovalDecision, BotStatus, Timestamp, ToolCall, ToolCallStatus};
 use hbot_rpc::{
     BotRuntimeView, DebugScope, Diagnostic, DiagnosticSeverity, DiffHunk, EditFile, Event,
-    FileChangeKind, LogLevel, RiskLevel, SearchMatch, StackFrame,
+    FileChangeKind, LogLevel, RiskLevel, SearchMatch, StackFrame, dto::BotRuntimeEventView,
 };
 use serde_json::json;
 use support::{
@@ -151,6 +151,13 @@ fn approval_bot_run_and_project_events_use_dotted_type_and_camel_case_fields() {
                 outbox_sent: Some(3),
                 outbox_retried: Some(1),
                 outbox_failed: Some(0),
+                last_error: Some("读循环意外结束".to_owned()),
+                last_error_at: Some(at()),
+                recent_events: vec![BotRuntimeEventView {
+                    kind: "adapter_error".to_owned(),
+                    at: at(),
+                    message: "读循环意外结束".to_owned(),
+                }],
             },
         },
         json!({
@@ -174,6 +181,13 @@ fn approval_bot_run_and_project_events_use_dotted_type_and_camel_case_fields() {
                 "outboxSent": 3,
                 "outboxRetried": 1,
                 "outboxFailed": 0,
+                "lastError": "读循环意外结束",
+                "lastErrorAt": AT,
+                "recentEvents": [{
+                    "kind": "adapter_error",
+                    "at": AT,
+                    "message": "读循环意外结束",
+                }],
             },
         }),
     );

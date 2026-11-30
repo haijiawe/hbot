@@ -49,14 +49,13 @@ interface NavItem {
 }
 
 const RUN_NAV: NavItem[] = [
-  { key: 'overview', label: '启动台', icon: 'home', hint: '运行与接管' },
-  { key: 'bots', label: 'Bot 实例', icon: 'bot' },
+  { key: 'overview', label: '当前 Bot', icon: 'home', hint: '运行现场' },
   { key: 'inspection', label: '巡检告警', icon: 'alert' },
   { key: 'logs', label: '运行日志', icon: 'logs' },
   { key: 'platforms', label: '平台接入', icon: 'plug' },
   { key: 'capabilities', label: '能力中心', icon: 'layers' },
   { key: 'roles', label: '角色库', icon: 'users' },
-  { key: 'settings', label: '设置', icon: 'settings' },
+  { key: 'settings', label: '宿主设置', icon: 'settings' },
   { key: 'board', label: '作业看板', icon: 'board' },
   { key: 'docs', label: '设计文档', icon: 'docs' },
 ]
@@ -93,8 +92,12 @@ export function BotDeckSidebar({
   const rootName = useWorkspaceStore((state) => state.rootName)
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
   const bots = useRunStore((state) => state.bots)
+  const botId = useRunStore((state) => state.botId)
   const status = useRunStore((state) => state.status)
   const name = projectName(rootName, projectRoot)
+  const projectFolder = projectName('', projectRoot)
+  const currentBot = bots.find((bot) => bot.botId === botId) ?? bots[0] ?? null
+  const currentStatus = currentBot?.status ?? status
   const dev = view !== 'hub'
 
   return (
@@ -108,7 +111,7 @@ export function BotDeckSidebar({
         <span className="bd-brand-mark">BD</span>
         <span>
           <b>BotDeck</b>
-          <small>{dev ? 'BOT STUDIO' : 'RUN CONSOLE'}</small>
+          <small>{dev ? 'BOT LAB' : 'BOT RUNTIME'}</small>
         </span>
         <span className="bd-brand-version">v1</span>
       </header>
@@ -124,7 +127,7 @@ export function BotDeckSidebar({
           <BotDeckIcon name="play" size={14} />
           <span>
             <b>启动</b>
-            <small>运行与接管</small>
+            <small>运行现场</small>
           </span>
         </button>
         <button
@@ -137,23 +140,23 @@ export function BotDeckSidebar({
           <BotDeckIcon name="spark" size={14} />
           <span>
             <b>开发</b>
-            <small>造 Bot 与发布</small>
+            <small>当前 Bot</small>
           </span>
         </button>
       </div>
 
       <div className="bd-workspace-chip" title={projectRoot ?? '还没有打开项目'}>
         <span className="bd-workspace-chip__icon">
-          <BotDeckIcon name={dev ? 'project' : 'grid'} size={14} />
+          <BotDeckIcon name={dev ? 'project' : 'bot'} size={14} />
         </span>
         <span>
-          <b>{dev ? name : '当前项目'}</b>
+          <b>{currentBot?.name ?? name}</b>
           <small>
             {dev
               ? projectRoot === null
                 ? '还没有打开项目'
-                : `${bots.length} 个 Bot · 本地工作区`
-              : `${bots.length} 个 Bot · ${isRunning(status) ? BOT_STATUS_LABEL[status] : '待命'}`}
+                : `${projectFolder} · ${bots.length} 个 Bot`
+              : `${bots.length} 个 Bot · ${isRunning(currentStatus) ? BOT_STATUS_LABEL[currentStatus] : '待命'}`}
           </small>
         </span>
       </div>
@@ -166,7 +169,7 @@ export function BotDeckSidebar({
         />
       ) : dev ? (
         <StudioSidebarContent
-          name={name}
+          projectFolder={projectFolder}
           projectRoot={projectRoot}
           view={view}
           studioPage={studioPage}
@@ -190,7 +193,6 @@ export function BotDeckSidebar({
             >
               <BotDeckIcon name={item.icon} size={15} />
               <span>{item.label}</span>
-              {item.key === 'bots' && bots.length > 0 ? <i>{bots.length}</i> : null}
             </button>
           ))}
         </nav>
@@ -216,7 +218,7 @@ export function BotDeckSidebar({
 }
 
 function StudioSidebarContent({
-  name,
+  projectFolder,
   projectRoot,
   view,
   studioPage,
@@ -227,7 +229,7 @@ function StudioSidebarContent({
   onOpenProject,
   onNewProject,
 }: {
-  name: string
+  projectFolder: string
   projectRoot: string | null
   view: ShellView
   studioPage: StudioPage
@@ -243,7 +245,7 @@ function StudioSidebarContent({
     <nav className="bd-nav" aria-label="工坊导航">
       <button type="button" className={navClass(atHome)} onClick={onStudioHome}>
         <BotDeckIcon name="grid" size={15} />
-        <span>工坊总览</span>
+        <span>Bot 工作台</span>
       </button>
       <button
         type="button"
@@ -264,7 +266,7 @@ function StudioSidebarContent({
         <i>{STUDIO_ROLES.length} 项</i>
       </button>
 
-      <p className="bd-nav-label">开发项目</p>
+      <p className="bd-nav-label">当前 Bot 项目</p>
       {projectRoot === null ? (
         <button type="button" className="bd-nav-item" onClick={onOpenProject}>
           <BotDeckIcon name="folder" size={15} />
@@ -273,7 +275,7 @@ function StudioSidebarContent({
       ) : (
         <button type="button" className={navClass(view === 'project' || view === 'code')} onClick={onProject}>
           <span className="bd-nav-project-icon">HB</span>
-          <span>{name}</span>
+          <span>{projectFolder}</span>
           <i>当前</i>
         </button>
       )}
@@ -290,7 +292,7 @@ function StudioSidebarContent({
             <span>代码编辑子工作区</span>
             <BotDeckIcon name="chevron" size={11} />
           </button>
-          <p className="bd-nav-label">工坊工作面</p>
+          <p className="bd-nav-label">开发工作面</p>
           <button type="button" className="bd-nav-item" onClick={onProject}>
             <BotDeckIcon name="layers" size={15} />
             <span>蓝图 / 能力 / 工程</span>
@@ -321,7 +323,7 @@ function CodeSidebarContent({
     <div className="bd-code-sidebar">
       <button type="button" className="bd-back-project" onClick={onProject}>
         <BotDeckIcon name="chevron" size={12} />
-        返回工坊项目
+        返回 Bot 工作面
       </button>
 
       <div className="bd-code-tools">

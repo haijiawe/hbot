@@ -18,7 +18,12 @@
 
 import { lazy, Suspense, useEffect, useState } from 'react'
 import '../../styles/capabilities.css'
+import { dispatch } from '../../lib/ipc'
+import type { BotManifestSaveResult } from '../../lib/ipc'
+import { getBotProfile } from '../../lib/hub-api'
+import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+import { ManifestEditor } from './manifest-editor'
 
 const LazyCapabilitiesCatalog = lazy(async () => ({
   default: (await import('./capabilities-catalog')).CapabilitiesCatalog,
@@ -49,7 +54,68 @@ export function CapabilitiesView() {
   const refreshManifest = useWorkspaceStore((state) => state.refreshManifest)
   const openFile = useWorkspaceStore((state) => state.openFile)
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  const runBotId = useRunStore((state) => state.botId)
+  const bots = useRunStore((state) => state.bots)
+  const botId = runBotId !== '' ? runBotId : (bots[0]?.botId ?? '')
   const [tab, setTab] = useState<CatalogTab>('declared')
+  const [editor, setEditor] = useState<{
+    capabilities: Record<string, unknown>
+    permissions: Record<string, unknown>
+    baseHash: string | null
+  } | null>(null)
+  const [editBusy, setEditBusy] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+  const [saveNotice, setSaveNotice] = useState<string | null>(null)
+
+  async function beginEdit() {
+    if (botId === '') {
+      setEditError('当前项目还没有可用的 Bot，无法确定清单保存目标。')
+      return
+    }
+    setEditBusy(true)
+    setEditError(null)
+    setSaveNotice(null)
+    try {
+      const [file, profile] = await Promise.all([
+        dispatch({ type: 'fs.read', path: 'hbot.json' }),
+        getBotProfile(botId),
+      ])
+      let raw: unknown
+      try {
+        raw = JSON.parse(file.content)
+      } catch (cause: unknown) {
+        throw new Error(`hbot.json 不是合法 JSON：${String(cause)}`)
+      }
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        throw new Error('hbot.json 顶层必须是对象。')
+      }
+      const root = raw as Record<string, unknown>
+      const objectOf = (value: unknown): Record<string, unknown> =>
+        typeof value === 'object' && value !== null && !Array.isArray(value)
+          ? (value as Record<string, unknown>)
+          : {}
+      setEditor({
+        capabilities: objectOf(root.capabilities),
+        permissions: objectOf(root.permissions),
+        baseHash: profile.manifestHash,
+      })
+    } catch (cause: unknown) {
+      setEditError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setEditBusy(false)
+    }
+  }
+
+  function finishEdit(result: BotManifestSaveResult) {
+    setEditor(null)
+    setSaveNotice(
+      result.restartRequired
+        ? `已保存 ${result.manifestHash.slice(0, 8)}；Bot 正在运行，停止后重新启动才会使用新清单。`
+        : '已保存；清单已通过核心校验，下次启动使用新声明。',
+    )
+    void refreshManifest()
+  }
+
 
   useEffect(() => {
     if (projectRoot === null) return
@@ -75,12 +141,36 @@ export function CapabilitiesView() {
         <span className="wb-pill">{tab === 'declared' ? pill : TAB_LABELS[tab]}</span>
         <div className="wb-actions">
           {tab === 'declared' ? (
-            <button className="wb-btn" type="button" onClick={() => void refreshManifest()} disabled={projectRoot === null}>
-              重读清单
-            </button>
+            <>
+              <button
+                className="wb-btn"
+                type="button"
+                onClick={() => {
+                  setSaveNotice(null)
+                  void refreshManifest()
+                }}
+              >
+                重读清单
+              </button>
+              <button
+                className="wb-btn wb-btn--primary"
+                type="button"
+                onClick={() => void beginEdit()}
+                disabled={projectRoot === null || manifest === null || editBusy || editor !== null}
+                title={botId === '' ? '当前项目没有 Bot' : '编辑 hbot.json 的 capabilities / permissions'}
+              >
+                {editBusy ? '读取清单…' : '编辑声明与授权'}
+              </button>
+            </>
           ) : null}
         </div>
       </header>
+      {editError !== null ? (
+        <p className="wb-error" role="alert">
+          {editError}
+        </p>
+      ) : null}
+      {saveNotice !== null ? <p className="wb-note wb-note--ok">{saveNotice}</p> : null}
       <nav className="wb-tabs" aria-label="能力分类">
         {(Object.keys(TAB_LABELS) as CatalogTab[]).map((item) => (
           <button
@@ -131,6 +221,15 @@ export function CapabilitiesView() {
         <p className="wb-empty" role="status">
           正在读 hbot.json…
         </p>
+      ) : editor !== null ? (
+        <ManifestEditor
+          botId={botId}
+          baseHash={editor.baseHash}
+          capabilities={editor.capabilities}
+          permissions={editor.permissions}
+          onSaved={finishEdit}
+          onCancel={() => setEditor(null)}
+        />
       ) : (
         <>
           {manifestError !== null ? (

@@ -1,5 +1,5 @@
 /**
- * 浏览器 dev / 无 Tauri 时的内存后端：只保留命令分发和 73 条 handler。
+ * 浏览器 dev / 无 Tauri 时的内存后端：只保留命令分发和 97 条 handler。
  *
  * 可变状态、演示数据与纯读模型在 `mock-state.ts`；这里不持有第二份状态。
  * 这样改某个域的数据时不用在一份 1900 行文件里翻 handler，也避免状态初始化和
@@ -8,6 +8,10 @@
 
 import type {
   BotChatReply,
+  BotSessionReply,
+  BotSessionSummary,
+  BotSessionTurn,
+  BotSessionView,
   DeployResult,
   PluginView,
 } from '../generated'
@@ -55,6 +59,7 @@ import {
   mockPublishRelease,
   mockRollbackRelease,
   mockBotProfile,
+  mockBotRoleplay,
   mockBotSecretStatus,
   mockBotModelTest,
   mockHostProcess,
@@ -141,8 +146,90 @@ function createOrUpdateBot(
 /** 成功只回 `data: null` 的命令共用同一个 handler，避免 18 条各写一遍。 */
 const voidHandler = (): null => null
 
+/** 浏览器 mock 的会话序号；真实核心由 `state.ids()` 分配 UUID。 */
+let mockSessionSeq = 0
+
+function mockSessionSummary(view: BotSessionView): BotSessionSummary {
+  return {
+    id: view.id,
+    botId: view.botId,
+    title: view.title,
+    createdAt: view.createdAt,
+    updatedAt: view.updatedAt,
+    turnCount: view.turnCount,
+    lastRole: view.lastRole,
+    lastPreview: view.lastPreview,
+  }
+}
+
+function sessionView(turns: BotSessionTurn[], title: string, createdAt: number): BotSessionView {
+  const last = turns.at(-1) ?? null
+  return {
+    id: `mock-bot-session-${++mockSessionSeq}`,
+    botId: BOT_ID,
+    title,
+    createdAt,
+    updatedAt: Date.now(),
+    turnCount: turns.length,
+    lastRole: last?.role ?? null,
+    lastPreview: last ? last.content.slice(0, 80) : '',
+    turns,
+  }
+}
+
+function findMockSession(sessionId: string): BotSessionView {
+  const session = mockState.botSessions.find((item) => item.id === sessionId)
+  if (!session) throw new Error(`bot_session: 未知会话（${sessionId}）`)
+  return session
+}
+
+function mockSessionReply(text: string): BotChatReply {
+  const personaName = mockState.profileConfig.persona?.name
+  return {
+    text: `${personaName ? `我是${personaName}。` : ''}（mock）收到：${text}`,
+    model: 'mock-chat',
+    promptTokens: Math.max(1, Math.ceil(text.length / 4)),
+    completionTokens: 8,
+    source: 'model',
+    context: null,
+  }
+}
+
+function pushMockExchange(session: BotSessionView, text: string): BotChatReply {
+  const now = Date.now()
+  const hadUser = session.turns.some((turn) => turn.role === 'user')
+  const userTurn: BotSessionTurn = {
+    role: 'user',
+    content: text,
+    at: now,
+    model: null,
+    promptTokens: 0,
+    completionTokens: 0,
+    source: null,
+  }
+  const reply = mockSessionReply(text)
+  const assistantTurn: BotSessionTurn = {
+    role: 'assistant',
+    content: reply.text,
+    at: now,
+    model: reply.model,
+    promptTokens: reply.promptTokens,
+    completionTokens: reply.completionTokens,
+    source: reply.source,
+  }
+  session.turns.push(userTurn, assistantTurn)
+  session.updatedAt = now
+  session.turnCount = session.turns.length
+  session.lastRole = 'assistant'
+  session.lastPreview = assistantTurn.content.slice(0, 80)
+  if (!hadUser && session.title === '新对话') {
+    session.title = text.trim().slice(0, 30) || '新对话'
+  }
+  return reply
+}
+
 /**
- * 76 条 UI 命令的 mock 处理器。
+ * 97 条 UI 命令的 mock 处理器。
  *
  * `satisfies MockHandlers` 是编译期闸门：`CommandType` 新增一条命令时，这里没有
  * 对应 handler 会直接报错，而不是落到运行时的「未实现的命令」。`ipc-mock.ts`
@@ -227,8 +314,45 @@ export const MOCK_HANDLERS = {
     return mockBotProfile()
   },
 
+  'bot.roleplay': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_roleplay: 未知 bot（${command.botId}）`)
+    return mockBotRoleplay()
+  },
+
+  'bot.roleplay-save': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_roleplay_save: 未知 bot（${command.botId}）`)
+    throw new Error('bot_roleplay_save: 浏览器 mock 没有 .hbot/roleplay，不能保存角色扮演数据')
+  },
+
+  'bot.roleplay-backups': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_roleplay_backups: 未知 bot（${command.botId}）`)
+    return { backupRoot: `.hbot/backups/roleplay/${BOT_ID}`, backups: [] }
+  },
+
+  'bot.roleplay-restore': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_roleplay_restore: 未知 bot（${command.botId}）`)
+    throw new Error('bot_roleplay_restore: 浏览器 mock 没有 .hbot/roleplay，不能恢复备份')
+  },
+
+  'bot.roleplay-card-create': (command) => {
+    if (command.botId !== BOT_ID) {
+      throw new Error(`bot_roleplay_card_create: 未知 bot（${command.botId}）`)
+    }
+    throw new Error(
+      'bot_roleplay_card_create: 浏览器 mock 没有 .hbot/roleplay，不能创建角色卡',
+    )
+  },
+
+  'bot.manifest-set': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_manifest_set: 未知 bot（${command.botId}）`)
+    throw new Error('bot_manifest_set: 浏览器 mock 没有项目 hbot.json，不能保存能力声明')
+  },
+
   'bot.chat': (command) => {
     if (command.botId !== BOT_ID) throw new Error(`bot_chat: 未知 bot（${command.botId}）`)
+    if (command.messages.length === 0) {
+      return { text: '', model: '', promptTokens: 0, completionTokens: 0, source: 'none', context: null }
+    }
     const last = command.messages[command.messages.length - 1]
     if (!last || last.role !== 'user' || last.content.trim() === '') {
       throw new Error('bot_chat: 最后一条必须是非空 user 消息')
@@ -239,8 +363,85 @@ export const MOCK_HANDLERS = {
       model: 'mock-chat',
       promptTokens: last.content.length,
       completionTokens: 12,
+      source: 'model',
+      context: null,
     }
     return reply
+  },
+
+  'bot.session-list': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_session_list: 未知 bot（${command.botId}）`)
+    return [...mockState.botSessions]
+      .sort((left, right) => right.updatedAt - left.updatedAt)
+      .map(mockSessionSummary)
+  },
+
+  'bot.session-create': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_session_create: 未知 bot（${command.botId}）`)
+    const title = command.title?.trim() || '新对话'
+    if (title.length > 60) throw new Error('bot_session_create: 标题最多 60 个字符')
+    // 浏览器 mock 没有真实角色卡；不内置示例开场白，新建就是空会话。
+    const session = sessionView([], title, Date.now())
+    mockState.botSessions.push(session)
+    return { ...session, turns: [] }
+  },
+
+  'bot.session-get': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_session_get: 未知 bot（${command.botId}）`)
+    return findMockSession(command.sessionId)
+  },
+
+  'bot.session-chat': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_session_chat: 未知 bot（${command.botId}）`)
+    const text = command.text.trim()
+    if (text.length === 0) throw new Error('bot_session_chat: 消息正文不能为空')
+    const session = findMockSession(command.sessionId)
+    const reply = pushMockExchange(session, text)
+    return { session, reply } satisfies BotSessionReply
+  },
+
+  'bot.session-regenerate': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_session_regenerate: 未知 bot（${command.botId}）`)
+    const session = findMockSession(command.sessionId)
+    const last = session.turns.at(-1)
+    const user = session.turns.at(-2)
+    if (!last || last.role !== 'assistant' || !user || user.role !== 'user') {
+      throw new Error('bot_session_regenerate: 最后一条必须是 assistant，且前面有用户消息')
+    }
+    const reply = mockSessionReply(user.content)
+    const assistant: BotSessionTurn = {
+      role: 'assistant',
+      content: reply.text,
+      at: Date.now(),
+      model: reply.model,
+      promptTokens: reply.promptTokens,
+      completionTokens: reply.completionTokens,
+      source: reply.source,
+    }
+    session.turns[session.turns.length - 1] = assistant
+    session.updatedAt = assistant.at
+    session.lastPreview = assistant.content.slice(0, 80)
+    return { session, reply } satisfies BotSessionReply
+  },
+
+  'bot.session-rename': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_session_rename: 未知 bot（${command.botId}）`)
+    const title = command.title.trim()
+    if (title.length === 0 || title.length > 60) {
+      throw new Error('bot_session_rename: 标题长度必须为 1..=60')
+    }
+    const session = findMockSession(command.sessionId)
+    session.title = title
+    session.updatedAt = Date.now()
+    return mockSessionSummary(session)
+  },
+
+  'bot.session-delete': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_session_delete: 未知 bot（${command.botId}）`)
+    const index = mockState.botSessions.findIndex((item) => item.id === command.sessionId)
+    if (index < 0) return { deleted: false }
+    mockState.botSessions.splice(index, 1)
+    return { deleted: true }
   },
 
   'bot.secret-set': (command) => {
@@ -798,6 +999,16 @@ export const MOCK_HANDLERS = {
     }
     mockProjects.set(path, { path, name, entry: 'src/main.ts' })
     return { path, name, entry: 'src/main.ts' }
+  },
+
+  // 连接远程 runtime：mock 不建真连接，只回连接键，让 UI 能走通“切换项目”的状态路径。
+  'project.connect_remote': (command) => {
+    const url = command.url.trim()
+    if (url.length === 0) throw new Error('project_connect_remote: url 不能为空（-32002）')
+    if (command.token.trim().length === 0) {
+      throw new Error('project_connect_remote: token 不能为空（-32002）')
+    }
+    return { path: `remote://${url}` }
   },
 
   // 目录浏览：宿主级、不碰 `mockProjects`（选项目的时候还没有项目）。

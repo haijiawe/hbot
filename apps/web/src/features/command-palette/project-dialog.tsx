@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from 'react'
 import '../../styles/command-palette.css'
 import { useFocusTrap } from '../../lib/focus-trap'
 import { errorMessage } from '../../lib/format'
-import { createProject, openProject } from '../../lib/project-actions'
+import { createProject, connectRemoteRuntime, openProject } from '../../lib/project-actions'
 import { PROJECT_TEMPLATES } from '../../lib/project-templates'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { DirectoryBrowser } from './directory-browser'
@@ -33,6 +33,8 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   const initialTemplate = useWorkspaceStore((state) => state.projectTemplate)
   const close = useWorkspaceStore((state) => state.closeProjectDialog)
   const [path, setPath] = useState('')
+  const [remoteUrl, setRemoteUrl] = useState('')
+  const [remoteToken, setRemoteToken] = useState('')
   const [name, setName] = useState('')
   const [template, setTemplate] = useState('')
   const [busy, setBusy] = useState(false)
@@ -43,6 +45,8 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   // 每次换模式重新开始（对话框也可能在打开状态下被另一条命令改成另一种模式）。
   useEffect(() => {
     setPath('')
+    setRemoteUrl('')
+    setRemoteToken('')
     setName('')
     setTemplate(initialTemplate ?? '')
     setError(null)
@@ -63,11 +67,35 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   if (mode === null) return null
 
   const creating = mode === 'create'
-  const title = creating ? '新建项目' : '打开项目'
-  const submitLabel = creating ? '创建' : '打开'
+  const remote = mode === 'remote'
+  const title = creating ? '新建项目' : remote ? '连接远程 runtime' : '打开项目'
+  const submitLabel = creating ? '创建' : remote ? '连接' : '打开'
 
   async function submit(): Promise<void> {
     if (busy) return
+    if (remote) {
+      if (remoteUrl.trim().length === 0) {
+        setError('请填写远程 runtime 地址，例如 wss://bot.example.com/ws。')
+        return
+      }
+      if (remoteToken.trim().length === 0) {
+        setError('请填写远程 runtime 的 token（与服务器 --token / HBOT_TOKEN 一致）。')
+        return
+      }
+      setBusy(true)
+      setError(null)
+      try {
+        const root = await connectRemoteRuntime(remoteUrl, remoteToken)
+        close()
+        onNotice?.(`已连接远程 runtime：${remoteUrl.trim()}`)
+        // `root` 是 `remote://…` 连接键，状态栏显示的地址已经足够，不重复展示内部键。
+        void root
+      } catch (failure) {
+        setError(errorMessage(failure))
+        setBusy(false)
+      }
+      return
+    }
     if (path.trim().length === 0) {
       setError('请粘贴项目绝对路径，或点「浏览…」选一个目录。')
       return
@@ -107,6 +135,44 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
       >
         <h2 className="project-dialog__title">{title}</h2>
 
+        {remote ? (
+          <>
+            <label className="project-dialog__field">
+              <span className="project-dialog__label">Runtime 地址</span>
+              <input
+                className="project-dialog__input"
+                value={remoteUrl}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="wss://bot.example.com/ws"
+                aria-label="Runtime 地址"
+                onChange={(event) => setRemoteUrl(event.target.value)}
+              />
+              <span className="project-dialog__hint">
+                支持 ws:// / wss://，也可以填 http(s):// 自动换协议。生产环境请用 wss（前置反向代理终止
+                TLS）。
+              </span>
+            </label>
+            <label className="project-dialog__field">
+              <span className="project-dialog__label">Token</span>
+              <input
+                className="project-dialog__input"
+                value={remoteToken}
+                type="password"
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="与服务器 --token / HBOT_TOKEN 一致"
+                aria-label="Runtime Token"
+                onChange={(event) => setRemoteToken(event.target.value)}
+              />
+              <span className="project-dialog__hint">
+                只用于本次连接的 auth 首帧；不会写进当前项目的 hbot.json。服务器用 `hbot serve
+                --project &lt;目录&gt; --bind 0.0.0.0:8787 --allow-remote` 启动。
+              </span>
+            </label>
+          </>
+        ) : (
+          <>
         <label className="project-dialog__field">
           <span className="project-dialog__label">项目路径</span>
           <div className="project-dialog__path-row">
@@ -142,6 +208,8 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
             onCancel={() => setBrowsing(false)}
           />
         ) : null}
+          </>
+        )}
 
         {creating ? (
           <label className="project-dialog__field">

@@ -118,6 +118,7 @@ pub async fn bot_runtime(state: &AppState, bot_id: BotId) -> Response {
             snapshot,
             isolate_usage: state.bots().isolate_usage(&bot_id),
             isolate_cpu_nanos: state.bots().isolate_cpu_nanos(&bot_id),
+            diagnostics: state.bots().diagnostics(&bot_id),
             now: state.clock().now(),
         },
     );
@@ -135,6 +136,7 @@ pub(super) struct RuntimeFacts {
     pub(super) snapshot: Option<BotSnapshot>,
     pub(super) isolate_usage: Option<(u64, u32)>,
     pub(super) isolate_cpu_nanos: Option<u64>,
+    pub(super) diagnostics: crate::app::bots::BotDiagnostics,
     pub(super) now: Timestamp,
 }
 
@@ -154,6 +156,7 @@ pub(super) fn runtime_view(
         snapshot,
         isolate_usage,
         isolate_cpu_nanos,
+        diagnostics,
         now,
     } = facts;
     let (uptime_ms, uptime_sec) = match (snapshot.as_ref(), started_at) {
@@ -223,6 +226,9 @@ pub(super) fn runtime_view(
         outbox_sent: outbox.map(|stats| stats.sent),
         outbox_retried: outbox.map(|stats| stats.retried),
         outbox_failed: outbox.map(|stats| stats.failed),
+        last_error: diagnostics.last_error,
+        last_error_at: diagnostics.last_error_at,
+        recent_events: diagnostics.events,
     }
 }
 
@@ -250,6 +256,7 @@ pub(crate) fn runtime_for_summary(
             snapshot,
             isolate_usage: state.bots().isolate_usage(&summary.bot_id),
             isolate_cpu_nanos: state.bots().isolate_cpu_nanos(&summary.bot_id),
+            diagnostics: state.bots().diagnostics(&summary.bot_id),
             now,
         },
     )

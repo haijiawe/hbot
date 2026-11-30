@@ -313,6 +313,10 @@ pub fn normalize_update(update: &Value) -> Option<NormalizedInbound> {
         update.clone(),
         date.map(|seconds| seconds.saturating_mul(1000)),
     );
+    // `external_id` 是去重键（`tg-<chat>-<message>`），不是 Telegram 的数字消息 id。
+    // 被动回复要用数字 id，否则 `reply_to_message_id` 会被平台拒绝；归一化层必须把
+    // 真消息 id 单独带出去，不能指望调用方从 external_id 里拆。
+    event.platform_message_id = Some(message_id);
     event.attachments = attachments;
     Some(event)
 }

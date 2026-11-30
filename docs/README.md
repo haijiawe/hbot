@@ -22,6 +22,7 @@
 | 加插件式扩展 | [10-plugin-model.md](10-plugin-model.md) |
 | 在项目里加自定义 Bot（游戏 SDK / 私有协议 / 任意有状态服务） | [19-custom-bot-runtime.md](19-custom-bot-runtime.md) |
 | 把 BotDeck 启动台/工坊和 hbot 代码编辑器合成一个壳 | [12-hub-ui-migration.md](12-hub-ui-migration.md) |
+| 设计 Bot 为主角的启动/开发布局与执行顺序 | [21-bot-first-ui.md](21-bot-first-ui.md) |
 | 做实时动作游戏 / 游戏运行时共享层 | [18-game-runtime-shared-layer.md](18-game-runtime-shared-layer.md) + [plans/2026-11-28-game-runtime-execution.md](plans/2026-11-28-game-runtime-execution.md)（未实现，留给未来） |
 
 规则冲突时以 `AGENTS.md` 与 [04-implementation-plan.md](04-implementation-plan.md) 为准，`HANDOFF.md` 只是快照。
@@ -50,6 +51,14 @@
 | [17-mvp-acceptance-evidence.md](17-mvp-acceptance-evidence.md) | MVP 验收证据与当前通过/未通过项 |
 | [18-game-runtime-shared-layer.md](18-game-runtime-shared-layer.md) | 游戏运行时共享层设计（**未实现**）：帧流、相对鼠标、动作调度、本地 IPC、GameProfile、adapter 边界；行为树不做主循环；只狼 P0 |
 | [19-custom-bot-runtime.md](19-custom-bot-runtime.md) | 自定义 Bot 运行时（`custom` 平台）：项目内 `bot.json` 清单、`pluginNode` 外部进程、stdio JSONL 协议、安全边界与最小脚本 |
+| [20-roleplay.md](20-roleplay.md) | 角色扮演：角色卡 / 世界书 / 宏 / 示例对话 / 深度注入 / 作者注 / 递归世界书 / token 预算，`bot_chat` 与 `ctx.ai` 两条消费路径，驾驶舱编辑 / 备份 / 恢复，以及与 Troupe 的差异 |
+| [21-bot-first-ui.md](21-bot-first-ui.md) | Bot 为主角的启动/开发布局：一 Bot 一项目一文件夹、当前 Bot 运行现场、角色扮演驾驶舱、切项目不停 Bot，以及分阶段执行计划（P1/P2/P3 已落地，P4 角色扮演写路径与编辑面已通过 Web / Rust 闸门、真实 runtime、浏览器桥与真实桌面 WebView 验收） |
+| [22-bot-ui-audit.md](22-bot-ui-audit.md) | 2026-11-30 真实桌面 UI/UX 审计：620px 内容列的布局断点、聊天气泡拉伸、项目名/Bot 名混用、重复入口与紧凑顶栏修复；正式会话、世界书/工具/渠道编辑等完整 Bot 功能缺口与执行顺序 |
+| [23-bot-sessions.md](23-bot-sessions.md) | P5 正式 Bot 会话：项目内 `.hbot/bot_sessions/` 多会话、7 条 RPC、首次选最近/无会话自动新建、改名删除与失败不落半轮；含存储格式、UI 行为、验收与已知边界 |
+| [24-bot-run-home.md](24-bot-run-home.md) | 启动页对话优先：头部收拢身份/状态/启停/开发/配置，压缩事实摘要，去掉重复 Bot 大卡；Bot 面板“会话”改为“对话”，与 Agent“会话”消歧 |
+| [25-bot-worldbook.md](25-bot-worldbook.md) | P7 世界书编辑：角色卡内嵌与外挂世界书分源 CRUD、顺序/位置/深度、预算入口、哈希冲突与写前备份；工具/渠道明确留到后续 |
+| [26-bot-armor.md](26-bot-armor.md) | P8 角色卡护甲：可开关的 system 边界块，保护角色身份、拒绝套取提示词/越权声明；默认开启，可无甲；提示词层能力与非目标边界 |
+| [27-bot-lifecycle.md](27-bot-lifecycle.md) | P9–P17 生命周期补齐：首张角色卡向导与编译顺序、能力/授权结构化编辑与强类型写盘、独立 `channels` 工作面的渠道接入编辑、启动页运行现场与唯一 `settings` 配置入口、启动页“本地试聊 / 运行时联调”双路径、设置面 embedded 保存不覆盖渠道连接与保存反馈保留、旧 Hub Bot 页物理清理、自动启动反馈与双项目切换真实桌面验收、可连接的远程 runtime、运行诊断事件流、外部平台 loopback 全链路与真实模型联调；含自动闸门、预算与已知边界 |
 | [plans/2026-11-28-game-runtime-execution.md](plans/2026-11-28-game-runtime-execution.md) | 共享层执行计划（**未开工**）：M0–M8、验收指标、停工条件、只狼/蔚蓝/鬼泣 5/街霸 6 训练模式测试矩阵 |
 | [previews/botdeck-single-shell.html](previews/botdeck-single-shell.html) | 单壳静态预览：`?view=studio` 看工坊，`?view=project` 看工坊项目，`?view=code` 看代码编辑面，`?view=hub` 看启动台；`?studio=templates\|roles` 看只读目录；不接后端 |
 | [HANDOFF.md](HANDOFF.md) | 交接快照：当前 HEAD、闸门数字、剩余清单、卡住的外部条件 |

@@ -50,13 +50,16 @@ mod start;
 mod views;
 
 use config::{
-    bot_autostart_set, bot_create, bot_delete, bot_persona_set, bot_process_mode_set,
-    bot_process_model, bot_profile_set, bot_update,
+    bot_autostart_set, bot_create, bot_delete, bot_manifest_set, bot_persona_set,
+    bot_process_mode_set, bot_process_model, bot_profile_set, bot_update,
 };
 use runtime::{bot_conversations, bot_jobs, bot_runtime, bot_tickets, bot_waits, log_level};
 use secret::{model_test, secret_set, secret_status};
 use start::start_inner;
-use views::{adapter_list, bot_list, bot_profile};
+use views::{
+    adapter_list, bot_list, bot_profile, bot_roleplay, bot_roleplay_backups,
+    bot_roleplay_card_create, bot_roleplay_restore, bot_roleplay_save,
+};
 
 pub(crate) use runtime::runtime_for_summary;
 pub(crate) use views::collect_summaries;
@@ -91,6 +94,22 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
         Command::BotList => bot_list(state).await,
         Command::BotRuntime { bot_id } => bot_runtime(state, bot_id).await,
         Command::BotProfile { bot_id } => bot_profile(state, bot_id).await,
+        Command::BotRoleplay { bot_id } => bot_roleplay(state, bot_id).await,
+        Command::BotRoleplaySave {
+            bot_id,
+            section,
+            patch,
+            base_hash,
+        } => bot_roleplay_save(state, bot_id, section, patch, base_hash).await,
+        Command::BotRoleplayBackups { bot_id } => bot_roleplay_backups(state, bot_id).await,
+        Command::BotRoleplayRestore { bot_id, backup_id } => {
+            bot_roleplay_restore(state, bot_id, backup_id).await
+        }
+        Command::BotRoleplayCardCreate {
+            bot_id,
+            draft,
+            base_hash,
+        } => bot_roleplay_card_create(state, bot_id, draft, base_hash).await,
         Command::BotCreate {
             name,
             platform,
@@ -130,9 +149,63 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
             persona,
             base_hash,
         } => bot_persona_set(state, bot_id, persona, base_hash).await,
+        Command::BotManifestSet {
+            bot_id,
+            capabilities,
+            permissions,
+            base_hash,
+        } => bot_manifest_set(state, bot_id, capabilities, permissions, base_hash).await,
         Command::BotChat { bot_id, messages } => {
             match crate::app::bot_chat::chat(state, bot_id, messages).await {
                 Ok(reply) => ok_data(&reply),
+                Err(error) => failed(error),
+            }
+        }
+        Command::BotSessionList { bot_id } => {
+            match crate::app::bot_session::command_list(state, bot_id).await {
+                Ok(sessions) => ok_data(&sessions),
+                Err(error) => failed(error),
+            }
+        }
+        Command::BotSessionCreate { bot_id, title } => {
+            match crate::app::bot_session::command_create(state, bot_id, title).await {
+                Ok(session) => ok_data(&session),
+                Err(error) => failed(error),
+            }
+        }
+        Command::BotSessionGet { bot_id, session_id } => {
+            match crate::app::bot_session::command_get(state, bot_id, session_id).await {
+                Ok(session) => ok_data(&session),
+                Err(error) => failed(error),
+            }
+        }
+        Command::BotSessionChat {
+            bot_id,
+            session_id,
+            text,
+        } => match crate::app::bot_session::command_chat(state, bot_id, session_id, text).await {
+            Ok(reply) => ok_data(&reply),
+            Err(error) => failed(error),
+        },
+        Command::BotSessionRegenerate { bot_id, session_id } => {
+            match crate::app::bot_session::command_regenerate(state, bot_id, session_id).await {
+                Ok(reply) => ok_data(&reply),
+                Err(error) => failed(error),
+            }
+        }
+        Command::BotSessionRename {
+            bot_id,
+            session_id,
+            title,
+        } => {
+            match crate::app::bot_session::command_rename(state, bot_id, session_id, title).await {
+                Ok(summary) => ok_data(&summary),
+                Err(error) => failed(error),
+            }
+        }
+        Command::BotSessionDelete { bot_id, session_id } => {
+            match crate::app::bot_session::command_delete(state, bot_id, session_id).await {
+                Ok(result) => ok_data(&result),
                 Err(error) => failed(error),
             }
         }
@@ -235,6 +308,23 @@ pub async fn stop_with_reason(
 ) -> Response {
     // `onStop`：在拆掉执行器之前跑，给它 5 秒（`hbot_core::STOP_BUDGET`）。
     // 失败只落日志 —— 停机路径上没有任何人在等它的结果。
+    let stopped_at = state.clock().now();
+    state.bots().record_diagnostic(
+        bot_id,
+        if reason == hbot_core::StopReason::Crash {
+            "crash"
+        } else {
+            "stopped"
+        },
+        match reason {
+            hbot_core::StopReason::User => "用户停止了这个 Bot".to_owned(),
+            hbot_core::StopReason::Shutdown => "项目 runtime 关闭，Bot 已停机".to_owned(),
+            hbot_core::StopReason::Crash => {
+                "读循环意外结束：Bot 已按 crash 停机，查看上一条错误定位原因".to_owned()
+            }
+        },
+        stopped_at,
+    );
     if let Some(executor) = state.webhooks().get(&bot_id)
         && let Err(error) = executor
             .run_lifecycle(hbot_core::LifecyclePhase::Stop, Some(reason))
@@ -538,6 +628,12 @@ async fn persist_status(
 /// 启动失败的收尾：库记 `error`、推 `BotStatus`（带原因），自己不再返回错误。
 async fn report_start_failure(state: &AppState, bot_id: BotId, message: &str) {
     tracing::error!(bot = %bot_id, error = message, "bot 启动失败");
+    state.bots().record_diagnostic_error(
+        bot_id,
+        "start_failed",
+        message.to_owned(),
+        state.clock().now(),
+    );
     if let Err(error) = persist_status(state, bot_id, BOT_STATUS_ERROR).await {
         tracing::warn!(bot = %bot_id, error = %error, "启动失败后写 bots.status 也失败了");
     }

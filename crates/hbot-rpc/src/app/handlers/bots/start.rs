@@ -104,6 +104,7 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
                 Arc::clone(state.store()),
                 Arc::clone(state.clock()),
             ))),
+            Arc::clone(state.clock()),
         ))),
         // 作业能力：入队端口落 `bot_jobs` 表（声明闸在沙箱侧现读清单）。
         jobs: Some(Arc::new(StoreJobQueue::new(
@@ -266,6 +267,16 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
     state.webhooks().register(bot_id, Arc::clone(&executor));
 
     let started_at = state.clock().now();
+    state.bots().record_diagnostic(
+        bot_id,
+        "started",
+        format!(
+            "Bot 已启动（平台 {}，宿主 PID {}）",
+            bot.platform,
+            std::process::id()
+        ),
+        started_at,
+    );
     state.bots().insert(
         bot_id,
         running_bot(
@@ -328,6 +339,12 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
         }
         let reason = exit.describe();
         tracing::error!(bot = %bot_id, reason = %reason, "读循环意外结束：按 crash 收尾");
+        crash_state.bots().record_diagnostic_error(
+            bot_id,
+            "adapter_error",
+            format!("读循环意外结束（{reason}）：这个 bot 已收不到任何新消息"),
+            crash_state.clock().now(),
+        );
         local::record_lines(
             crash_state.store(),
             crash_state.events(),
@@ -362,6 +379,7 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
                 snapshot: state.bots().supervisor_of(&bot_id).map(|s| s.snapshot()),
                 isolate_usage: state.bots().isolate_usage(&bot_id),
                 isolate_cpu_nanos: state.bots().isolate_cpu_nanos(&bot_id),
+                diagnostics: state.bots().diagnostics(&bot_id),
                 now: state.clock().now(),
             },
         ),

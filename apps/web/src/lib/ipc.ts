@@ -24,12 +24,25 @@ import type {
   AppInfo as AppInfoDto,
   BotChatMessage as BotChatMessageDto,
   BotChatReply as BotChatReplyDto,
+  BotChatContextMessageView as BotChatContextMessageViewDto,
+  BotChatContextView as BotChatContextViewDto,
   BotConnectionInput as BotConnectionInputDto,
   BotModelTestView as BotModelTestViewDto,
+  BotManifestSaveResult as BotManifestSaveResultDto,
   BotPersona as BotPersonaDto,
   BotProfileConfig as BotProfileConfigDto,
   BotProfileView as BotProfileViewDto,
+  BotRoleplayView as BotRoleplayViewDto,
+  BotRoleplayCardDraft as BotRoleplayCardDraftDto,
+  BotRoleplaySaveResult as BotRoleplaySaveResultDto,
+  BotRoleplayBackupList as BotRoleplayBackupListDto,
+  BotRoleplayBackupView as BotRoleplayBackupViewDto,
+  BotRoleplaySection as BotRoleplaySectionDto,
   BotSecretStatusView as BotSecretStatusViewDto,
+  BotSessionDeleteResult as BotSessionDeleteResultDto,
+  BotSessionReply as BotSessionReplyDto,
+  BotSessionSummary as BotSessionSummaryDto,
+  BotSessionView as BotSessionViewDto,
   BotProcessView as BotProcessViewDto,
   BotRuntimeView as BotRuntimeViewDto,
   BotStatus as BotStatusDto,
@@ -90,6 +103,7 @@ export { IpcError, isUnimplementedError } from './ipc-tauri'
 export {
   type ProjectRuntimeView,
   listProjectRuntimes,
+  revealProjectFolder,
   stopProjectRuntime,
 } from './ipc-tauri'
 
@@ -151,6 +165,32 @@ export type BotRuntimeView = BotRuntimeViewDto
 /** 一个 Bot 的项目级资料（`bot_profile` / `bot_persona_set` 的 `data`；生成物，勿手改）。 */
 export type BotProfileView = BotProfileViewDto
 
+/** 保存 `hbot.json` 能力/授权的返回；运行中保存时 `restartRequired=true`。 */
+export type BotManifestSaveResult = BotManifestSaveResultDto
+
+/**
+ * 当前 Bot 的角色扮演只读视图（`bot_roleplay` 的 `data`；生成物，勿手改）。
+ *
+ * `active: false` 是合法空态：没有角色卡时不补默认角色；`preview` 是空扫描
+ * system，不等于带历史与记忆的完整编译结果。
+ */
+export type BotRoleplayView = BotRoleplayViewDto
+
+/** 角色扮演编辑区（`card` / `config` / `variables` / `memory`）。 */
+export type BotRoleplaySection = BotRoleplaySectionDto
+
+/** 首张角色卡向导提交的字段；只用于新建，不覆盖已有卡。 */
+export type BotRoleplayCardDraft = BotRoleplayCardDraftDto
+
+/** 一次保存的结果；`backupPath` 是写前快照目录。 */
+export type BotRoleplaySaveResult = BotRoleplaySaveResultDto
+
+/** 一份可恢复的角色扮演备份。 */
+export type BotRoleplayBackupView = BotRoleplayBackupViewDto
+
+/** 当前 Bot 的备份清单。 */
+export type BotRoleplayBackupList = BotRoleplayBackupListDto
+
 /** 每 Bot key 的只写状态（`bot_secret_set` / `bot_secret_status` 的 `data`）；不含正文。 */
 export type BotSecretStatusView = BotSecretStatusViewDto
 
@@ -183,6 +223,14 @@ export type BotChatMessage = BotChatMessageDto
 
 /** 一次 Bot 试聊回复。 */
 export type BotChatReply = BotChatReplyDto
+export type BotChatContextView = BotChatContextViewDto
+export type BotChatContextMessageView = BotChatContextMessageViewDto
+
+/** 正式 Bot 会话的列表摘要 / 完整视图 / 回复结果。 */
+export type BotSessionSummary = BotSessionSummaryDto
+export type BotSessionView = BotSessionViewDto
+export type BotSessionReply = BotSessionReplyDto
+export type BotSessionDeleteResult = BotSessionDeleteResultDto
 
 /** 新建 / 更新 Bot 时的连接参数；密钥只写不读。 */
 export type BotConnectionInput = BotConnectionInputDto
@@ -407,6 +455,30 @@ export interface CommandInputs {
    * `manifestError` 有值、`persona` 为 `null`，不会伪造默认人设。
    */
   'bot.profile': { botId: string }
+  /** 读当前 Bot 的角色扮演只读视图（wire `bot_roleplay`）；没有角色卡返回空态，不报错。 */
+  'bot.roleplay': { botId: string }
+  /**
+   * 保存一个角色扮演编辑区（wire `bot_roleplay_save`）。
+   *
+   * `baseHash` 来自上次 `bot.roleplay` 的对应文件哈希；磁盘被外部改动时后端
+   * 返回冲突，不覆盖新内容。
+   */
+  'bot.roleplay-save': {
+    botId: string
+    section: BotRoleplaySection
+    patch: unknown
+    baseHash?: string | null
+  }
+  /** 列出当前 Bot 的角色扮演备份（wire `bot_roleplay_backups`）。 */
+  'bot.roleplay-backups': { botId: string }
+  /** 恢复一份备份（wire `bot_roleplay_restore`）；Bot 运行中会被拒绝。 */
+  'bot.roleplay-restore': { botId: string; backupId: string }
+  /** 为还没有角色卡的 Bot 创建第一张 JSON 卡（wire `bot_roleplay_card_create`）。 */
+  'bot.roleplay-card-create': {
+    botId: string
+    draft: BotRoleplayCardDraftDto
+    baseHash?: string | null
+  }
   /** 写这个 Bot 的 API key（wire `bot_secret_set`）；空串清除，只回 present/storage。 */
   'bot.secret-set': { botId: string; apiKey: string }
   /** 读这个 Bot 的 key 状态（wire `bot_secret_status`）；正文永不返回。 */
@@ -415,6 +487,20 @@ export interface CommandInputs {
   'bot.model-test': { botId: string }
   /** 在 Bot 详情试聊一次（wire `bot_chat`）；按 profile 人设，history 由 UI 携带。 */
   'bot.chat': { botId: string; messages: BotChatMessageDto[] }
+  /** 列出当前 Bot 的正式会话（wire `bot_session_list`）。 */
+  'bot.session-list': { botId: string }
+  /** 新建一份正式会话（wire `bot_session_create`）；有角色卡时写入真实 first_mes。 */
+  'bot.session-create': { botId: string; title?: string | null }
+  /** 读取一份正式会话（wire `bot_session_get`）。 */
+  'bot.session-get': { botId: string; sessionId: string }
+  /** 在正式会话里发一条消息（wire `bot_session_chat`）。 */
+  'bot.session-chat': { botId: string; sessionId: string; text: string }
+  /** 重新生成最后一条助手回复（wire `bot_session_regenerate`）。 */
+  'bot.session-regenerate': { botId: string; sessionId: string }
+  /** 重命名一份正式会话（wire `bot_session_rename`）。 */
+  'bot.session-rename': { botId: string; sessionId: string; title: string }
+  /** 删除一份正式会话（wire `bot_session_delete`）。 */
+  'bot.session-delete': { botId: string; sessionId: string }
   /** 新建一个配置化 Bot（写 `bots.json`，不启动）。 */
   'bot.create': {
     name: string
@@ -443,6 +529,13 @@ export interface CommandInputs {
   'bot.persona-set': {
     botId: string
     persona: BotPersona
+    baseHash?: string | null
+  }
+  /** 保存清单的 capabilities / permissions（wire `bot_manifest_set`）。 */
+  'bot.manifest-set': {
+    botId: string
+    capabilities: unknown
+    permissions: unknown
     baseHash?: string | null
   }
   /** 宿主进程 CPU / 内存 / 运行时长（wire `host_process`）；未提供端口与延迟。 */
@@ -668,6 +761,13 @@ export interface CommandInputs {
    */
   'project.create': { path: string; name: string; template?: string | null }
   /**
+   * 连接一个已在运行的远程 runtime（wire `project_connect_remote`）。
+   *
+   * `url` 支持 `ws(s)://`（`http(s)://` 由宿主换协议），`token` 用于 auth 首帧。
+   * 成功后返回 `remote://<url>` 连接键；宿主后续把普通命令转发到这条 WS。
+   */
+  'project.connect_remote': { url: string; token: string }
+  /**
    * 列宿主目录（wire `dir_list`）：「打开项目 / 新建项目」的目录选择器用。
    *
    * 与 `workspace.tree` 的区别是**不挂在项目上** —— 选项目的时候还没有项目。所以
@@ -767,15 +867,29 @@ export interface CommandOutputs {
   /** 单个 bot 的运行指标；未运行时的可空字段见 `BotRuntimeView`。 */
   'bot.runtime': BotRuntimeViewDto
   'bot.profile': BotProfileViewDto
+  /** 角色扮演只读视图；`active: false` 是正常空态。 */
+  'bot.roleplay': BotRoleplayViewDto
+  'bot.roleplay-save': BotRoleplaySaveResultDto
+  'bot.roleplay-backups': BotRoleplayBackupListDto
+  'bot.roleplay-restore': BotRoleplaySaveResultDto
+  'bot.roleplay-card-create': BotRoleplaySaveResultDto
   'bot.secret-set': BotSecretStatusViewDto
   'bot.secret-status': BotSecretStatusViewDto
   'bot.model-test': BotModelTestViewDto
   'bot.chat': BotChatReplyDto
+  'bot.session-list': BotSessionSummaryDto[]
+  'bot.session-create': BotSessionViewDto
+  'bot.session-get': BotSessionViewDto
+  'bot.session-chat': BotSessionReplyDto
+  'bot.session-regenerate': BotSessionReplyDto
+  'bot.session-rename': BotSessionSummaryDto
+  'bot.session-delete': BotSessionDeleteResultDto
   'bot.create': BotProfileViewDto
   'bot.update': BotProfileViewDto
   'bot.delete': null
   'bot.profile-set': BotProfileViewDto
   'bot.persona-set': BotProfileViewDto
+  'bot.manifest-set': BotManifestSaveResultDto
   host_process: HostProcessViewDto
   /** 适配器健康度；`connected: null` = 该平台没有连接概念。 */
   adapter_list: AdapterViewDto[]
@@ -849,6 +963,8 @@ export interface CommandOutputs {
   'project.open': ProjectOpenResult
   /** 新建出来的项目摘要（`path` 是规范化根，`entry` 形如 `src/main.ts`）。 */
   'project.create': ProjectSummaryDto
+  /** 远程连接键 `remote://<url>`（与 `project.open` 同形状）。 */
+  'project.connect_remote': ProjectOpenResult
   /** 一层目录 + 往上走的路（`path` 空串 = 起点列表，此时 `parent` 为 `null`）。 */
   'dir.list': DirListingDto
   /**

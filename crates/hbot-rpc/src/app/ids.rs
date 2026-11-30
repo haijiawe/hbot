@@ -8,8 +8,8 @@
 //! 方法返回具体 newtype**，泛型收窄一次，`BotId` 塞进 `ProjectId` 就会重新变成可能。
 
 use hbot_core::{
-    ApprovalId, BotId, ConversationId, EditId, IdGenerator, InboundId, JobId, MessageId,
-    OutboundId, ProjectId, SearchId, SessionId, WaitId,
+    ApprovalId, BotId, BotSessionId, ConversationId, EditId, IdGenerator, InboundId, JobId,
+    MessageId, OutboundId, ProjectId, SearchId, SessionId, WaitId,
 };
 
 #[cfg(any(test, feature = "test-support"))]
@@ -34,6 +34,10 @@ impl IdGenerator for UuidIds {
 
     fn session_id(&self) -> SessionId {
         SessionId::from_uuid(uuid::Uuid::new_v4())
+    }
+
+    fn bot_session_id(&self) -> BotSessionId {
+        BotSessionId::from_uuid(uuid::Uuid::new_v4())
     }
 
     fn message_id(&self) -> MessageId {

@@ -2,10 +2,10 @@
  * 开发模式：Bot 工坊。
  *
  * 工坊只围绕当前真实项目：`workspaceStore.projectRoot` + `manifest` + `files` + `bots`。
- * 八个工作面全部保留；没有后端读模型的面显示“未接入”，不拿演示项目/假模板填空。
+ * 工作面全部保留；没有后端读模型的面显示“未接入”，不拿演示项目/假模板填空。
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import '../../styles/hub-pages.css'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
@@ -45,10 +45,12 @@ import { useBotHealth } from '../../lib/use-bot-health'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { CapabilitiesView } from '../workbench/capabilities-view'
+import { ChannelsView } from '../workbench/channels-view'
 import { JobsBoardView } from '../workbench/jobs-board-view'
 import { TicketsBoard } from '../workbench/tickets-board'
 import { RunLog } from '../run/run-log'
 import { ReplayPanel } from '../replay/replay-panel'
+import { RoleplayCockpit } from '../roleplay/roleplay-cockpit'
 import { STUDIO_ROLES, STUDIO_TEMPLATES } from './studio-catalog'
 import { StudioCatalogHead } from './studio-catalog-head'
 import { StudioRoleLibrary } from './role-library'
@@ -66,10 +68,15 @@ export { StudioRoleLibrary } from './role-library'
 /** 开发模式下的三个入口：工坊总览，以及模板 / 角色两个目录页。 */
 export type StudioPage = 'overview' | 'templates' | 'roles'
 
+const BotSettingsView = lazy(() => import('../workbench/bot-settings-view'))
+
 export type StudioSurface =
   | 'blueprint'
+  | 'roleplay'
   | 'workbench'
   | 'capability'
+  | 'channels'
+  | 'settings'
   | 'orchestration'
   | 'evaluation'
   | 'release'
@@ -78,8 +85,11 @@ export type StudioSurface =
 
 const SURFACES: { key: StudioSurface; label: string; icon: Parameters<typeof BotDeckIcon>[0]['name'] }[] = [
   { key: 'blueprint', label: '蓝图', icon: 'docs' },
+  { key: 'roleplay', label: '角色扮演', icon: 'spark' },
   { key: 'workbench', label: '工作窗口', icon: 'grid' },
   { key: 'capability', label: '能力', icon: 'layers' },
+  { key: 'channels', label: '渠道', icon: 'plug' },
+  { key: 'settings', label: '设置', icon: 'settings' },
   { key: 'orchestration', label: '编排', icon: 'board' },
   { key: 'evaluation', label: '评测', icon: 'check' },
   { key: 'release', label: '发布', icon: 'arrow' },
@@ -1235,6 +1245,7 @@ export function StudioProjectPage({
   const health = useBotHealth()
   const [surfaceState, setSurfaceState] = useState<StudioSurface>('workbench')
   const [snapshot, setSnapshot] = useState<StudioProjectView | null>(null)
+  const surfaceChosen = useRef(false)
   const activeSurface = surface ?? surfaceState
 
   useEffect(() => {
@@ -1243,14 +1254,16 @@ export function StudioProjectPage({
       return
     }
     let active = true
+    surfaceChosen.current = false
     setSnapshot(null)
     void getStudioProject()
       .then((next) => {
         if (!active) return
         setSnapshot(next)
         // 上次停留的工作面来自项目文件；只有合法值才切，避免损坏文件把页面带到未知面。
+        // 用户已经点过工作面时不再用异步快照覆盖选择（切项目后的首次读也可能晚到）。
         const saved = next.surface
-        if (SURFACES.some((item) => item.key === saved)) {
+        if (!surfaceChosen.current && surface === 'workbench' && SURFACES.some((item) => item.key === saved)) {
           setSurfaceState(saved as StudioSurface)
           onSurface(saved as StudioSurface)
         }
@@ -1274,6 +1287,7 @@ export function StudioProjectPage({
   const activeStep = health.manifest === null ? 0 : bots.length > 0 ? 4 : 2
 
   function choose(next: StudioSurface): void {
+    surfaceChosen.current = true
     setSurfaceState(next)
     onSurface(next)
     // 记录工作面属于 UI 便利，写失败不拦用户切换；下一次打开项目会回到旧位置。
@@ -1366,6 +1380,22 @@ export function StudioProjectPage({
             <PlatformCatalogSection />
           </>
         ) : null}
+        {activeSurface === 'channels' ? (
+          <section className="bd-card bd-card--embed">
+            <ChannelsView />
+          </section>
+        ) : null}
+        {activeSurface === 'settings' ? (
+          <Suspense
+            fallback={
+              <section className="bd-card bd-card--center">
+                <p className="bd-note">正在加载 Bot 设置…</p>
+              </section>
+            }
+          >
+            <BotSettingsView />
+          </Suspense>
+        ) : null}
         {activeSurface === 'observe' ? (
           <section className="bd-card bd-card--logs">
             <RunLog />
@@ -1374,6 +1404,13 @@ export function StudioProjectPage({
         {activeSurface === 'engineering' ? <EngineeringSurface onOpenCode={onOpenCode} /> : null}
         {activeSurface === 'blueprint' ? (
           <BlueprintSurface onOpenCode={onOpenCode} snapshot={snapshot} onReload={reloadSnapshot} />
+        ) : null}
+        {activeSurface === 'roleplay' ? (
+          <RoleplayCockpit
+            botId={bots[0]?.botId ?? ''}
+            botName={bots[0]?.name ?? ''}
+            onOpenCode={onOpenCode}
+          />
         ) : null}
         {activeSurface === 'orchestration' ? <OrchestrationSurface /> : null}
         {activeSurface === 'evaluation' ? <EvaluationSurface /> : null}

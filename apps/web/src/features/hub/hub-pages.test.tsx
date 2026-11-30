@@ -8,7 +8,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EmptyProject, HubBots, HubLogs, HubOverview, HubPlatforms } from './hub-pages'
+import { EmptyProject, HubLogs, HubPlatforms } from './hub-pages'
 import { HubInspection } from './hub-inspection'
 import { RECENT_PROJECTS_STORAGE_KEY } from '../../lib/recent-projects'
 import { useRunStore } from '../../stores/run-store'
@@ -21,7 +21,7 @@ vi.mock('../run/run-log', () => ({ RunLog: () => null }))
 beforeEach(() => {
   localStorage.clear()
   useWorkspaceStore.setState({ projectRoot: null, projectDialog: null })
-  // 恢复被单个用例改掉的 action（例如 HubBots 会把 selectBot 换成 noop）。
+  // 恢复被单个用例改掉的 action，避免用例之间互相污染。
   useRunStore.setState(INITIAL_RUN_STORE, true)
   useRunStore.setState({
     bots: [],
@@ -78,52 +78,6 @@ describe('EmptyProject', () => {
     expect(buttons).toHaveLength(3)
     expect(screen.getByRole('button', { name: /p4/ })).toBeTruthy()
   })
-
-  it('当前项目 0 Bot 时，空态说清“登记表”与“新建独立项目”是两件事', () => {
-    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
-    render(<HubOverview page="overview" onNavigate={() => undefined} />)
-
-    expect(screen.getByText(/这个项目还没有登记 Bot/)).toBeTruthy()
-    expect(screen.getByText('新建独立项目')).toBeTruthy()
-    expect(screen.queryByText('新建 Bot 项目')).toBeNull()
-  })
-
-  it('项目 runtime 崩溃后显示已退出、原因与重启按钮，而不是从列表消失', async () => {
-    const invoke = vi.fn(async (command: string) => {
-      if (command === 'project_runtimes') {
-        return {
-          projects: [
-            {
-              root: 'C:/work/demo',
-              pid: 4321,
-              addr: '127.0.0.1:9000',
-              alive: false,
-              last_error: '项目 runtime 进程已退出（exit status: 101）',
-              cpu_percent: 0,
-              memory_bytes: 0,
-            },
-          ],
-        }
-      }
-      return {}
-    })
-    Object.defineProperty(window, '__TAURI_INTERNALS__', {
-      configurable: true,
-      writable: true,
-      value: { invoke, transformCallback: () => 1 },
-    })
-    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
-
-    try {
-      render(<HubOverview page="overview" onNavigate={() => undefined} />)
-      expect(await screen.findByRole('region', { name: '项目进程' })).toBeTruthy()
-      expect(screen.getByText('已退出')).toBeTruthy()
-      expect(screen.getByText(/runtime 进程已退出/)).toBeTruthy()
-      expect(screen.getByRole('button', { name: '重启' })).toBeTruthy()
-    } finally {
-      delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
-    }
-  })
 })
 
 describe('HubPlatforms', () => {
@@ -150,6 +104,9 @@ describe('HubPlatforms', () => {
           outboxSent: 1,
           outboxRetried: 0,
           outboxFailed: 0,
+          lastError: null,
+          lastErrorAt: null,
+          recentEvents: [],
         },
       },
     })
@@ -162,53 +119,6 @@ describe('HubPlatforms', () => {
     expect(screen.getAllByText(/最近活动 —/)).toHaveLength(2)
     expect(screen.getAllByText(/心跳 RTT 不适用/)).toHaveLength(2)
     expect(screen.getAllByText(/没有这个/)).toHaveLength(2)
-  })
-})
-
-describe('HubBots', () => {
-  it('Bot 卡的详情入口进入详情页，返回后回到列表', async () => {
-    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
-    useRunStore.setState({
-      bots: [
-        {
-          botId: 'bot-1',
-          name: '客服助手',
-          platform: 'local',
-          status: 'stopped',
-          updatedAt: 1000,
-        },
-      ],
-      selectBot: () => undefined,
-    })
-    render(<HubBots page="bots" onNavigate={() => undefined} />)
-
-    fireEvent.click(screen.getByRole('button', { name: '查看 客服助手 详情' }))
-    // 详情页是 lazy chunk（首屏体积预算），所以这一步是异步挂载。
-    expect(await screen.findByText('BOT DETAIL')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /返回列表/ }))
-    expect(screen.getByRole('heading', { name: 'Bot 实例' })).toBeTruthy()
-  })
-
-  it('新建 Bot 的平台下拉读取目录，并按平台渲染连接字段', async () => {
-    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo' })
-    render(<HubBots page="bots" onNavigate={() => undefined} />)
-
-    fireEvent.click(screen.getByRole('button', { name: '新建 Bot' }))
-    // 目录是异步读的；等一个只有目录里才有的平台出现。
-    expect(await screen.findByRole('option', { name: '企业微信' })).toBeTruthy()
-
-    const select = screen.getByLabelText('平台') as HTMLSelectElement
-    fireEvent.change(select, { target: { value: 'telegram' } })
-    expect(screen.getByLabelText(/Token/)).toBeTruthy()
-
-    fireEvent.change(select, { target: { value: 'wecom' } })
-    expect(screen.getByLabelText('企业微信 AgentID')).toBeTruthy()
-    expect(screen.getByLabelText(/回调加密 Key/)).toBeTruthy()
-    expect(screen.getByLabelText(/本机监听端口/)).toBeTruthy()
-
-    fireEvent.change(select, { target: { value: 'discord' } })
-    expect(screen.getByLabelText('AppID / ClientID')).toBeTruthy()
-    expect(screen.queryByLabelText('企业微信 AgentID')).toBeNull()
   })
 })
 

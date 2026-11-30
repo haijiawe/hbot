@@ -56,6 +56,10 @@ Agent 要做的是**写项目文件**和 `bots.json` 条目；真正起进程仍
 | `bot_logs` | 按 `botId` 读最近运行日志 | external |
 | `bot_chat` | 用 Bot 自己的模型配置做一次无状态试聊；不启动 Bot、不写库 | network |
 | `bot_model_test` | 发固定短探针确认模型路由与 key；返回模型、来源、耗时 | network |
+| `bot_roleplay_get` | 读角色扮演状态：来源、角色卡摘要、开场白、设置（扫描深度、递归、作者注、深度条目、`memoryLimit`）与 system 预览 | read |
+| `bot_roleplay_set` | 写 `.hbot/roleplay/<bot>.json`（含 `scan_depth`、`recursive_world_info`、`min_activations`、`author_note`、`memory_limit`、`prompt_order`、`story_string`、`context_template`、`tokenizer` 等）；先读卡/世界书校验，失败不落盘 | write |
+| `bot_memory_list` | 按 `query` 召回本 Bot 的长期记忆，带 `score`；无查询时按更新时间和重要性列出 | read |
+| `bot_memory_write` | `action=add` 写入/更新一条记忆，`action=delete` 按 id 删除；写本 Bot 自己的 `.hbot/roleplay/<botId>/memory.json` | write |
 
 边界：
 
@@ -63,7 +67,8 @@ Agent 要做的是**写项目文件**和 `bots.json` 条目；真正起进程仍
   `.hbot/custom-bots/<id>/`，重复登记同一个 `customBot` 也拒绝。
 - **审批不绕过**：工具不自己 spawn。`start` 仍要过 `pluginNode` 校验和 bot 运行时；
   握手失败会把子进程 stderr 尾部带进错误；`stop` 与 UI 停止共用 onStop / outbox /
-  订阅清理；`validate` 只做 `node --check`；`probe` 只证明 hello/ready/outbound/ack
+  订阅清理；`validate` 只做 `node --check`（Windows 下先去掉 canonicalize 的
+  `\\?\` 前缀，避免 Node 22 把盘符路径误读成 `C:`）；`probe` 只证明 hello/ready/outbound/ack
   协议通路，不代表脚本已连上真实平台。
 - **改不自动生效**：`custom_bot_update` / `bot_update` 只改磁盘；运行中的旧进程不会
   自动重启，返回 `restartRequired`，模型必须显式 `stop` 再 `start`。
