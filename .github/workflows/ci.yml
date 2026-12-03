@@ -143,6 +143,7 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
+          rust-version: 1.100.1
       - name: no node runtime in core
         run: |
           if rg -n --glob 'crates/**' --glob '!**/tests/**' 'Command::new\("node"\)|"npx"|"npm"' ; then
