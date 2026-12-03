@@ -13,14 +13,14 @@ export interface ProjectTemplateOption {
 
 export const PROJECT_TEMPLATES: ProjectTemplateOption[] = [
   { id: 'chat', name: '对话 / 客服' },
-  { id: 'agent', name: '任务型 Agent' },
+  { id: 'agent', name: '任务型 Agent（原型）' },
   { id: 'workflow', name: '流程 / 办理' },
-  { id: 'game', name: '游戏 / 互动' },
-  { id: 'voice', name: '语音 / 电话' },
-  { id: 'multi-agent', name: '多智能体' },
+  { id: 'game', name: '游戏 / 互动（文本）' },
+  { id: 'voice', name: '语音 / 电话（文本骨架）' },
+  { id: 'multi-agent', name: '多智能体（原型）' },
   { id: 'community', name: '社群 / 常驻' },
-  { id: 'embedded', name: '嵌入 / 多租户' },
-  { id: 'realtime', name: '实时环境' },
-  { id: 'stream', name: '流式 / 高频' },
-  { id: 'node', name: 'Node 跨语言' },
+  { id: 'embedded', name: '嵌入 / 多租户（原型）' },
+  { id: 'realtime', name: '实时环境（原型）' },
+  { id: 'stream', name: '流式 / 高频（原型）' },
+  { id: 'node', name: '跨语言 / 协议' },
 ]

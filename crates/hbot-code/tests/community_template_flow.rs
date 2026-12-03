@@ -1644,6 +1644,10 @@ fn basic_feature_is_injected_and_reports_ids_only_in_private() {
         }),
         "`/关于` 应列出基础命令，实际：{about:?}"
     );
+    assert!(
+        about.iter().any(|reply| reply.contains("本会话已启用")),
+        "`/关于` 应列出本会话已启用的功能，实际：{about:?}"
+    );
 
     let group_id = dispatch(&sandbox, &features, "conv-basic", "u1", "/我的ID");
     assert!(

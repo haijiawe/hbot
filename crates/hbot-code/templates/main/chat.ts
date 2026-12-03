@@ -1,4 +1,5 @@
 import { defineBot, reply } from 'hbot';
+import { handleBasic } from './basic';
 import { findFaq } from './kb';
 
 const SYSTEM = [
@@ -18,6 +19,7 @@ export default defineBot({
   async onMessage(ctx) {
     const text = (ctx.text ?? '').trim();
     if (text.length === 0) return;
+    if (await handleBasic(ctx)) return;
 
     const handoffKey = 'handoff:' + ctx.conversationId;
     const ticketKey = 'ticket:' + ctx.conversationId;

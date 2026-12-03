@@ -1,4 +1,5 @@
 import { defineBot } from 'hbot';
+import { handleBasic } from './basic';
 import ahsai from './features/ahsai';
 import aiimage from './features/aiimage';
 import airecord from './features/airecord';
@@ -187,6 +188,7 @@ export default defineBot({
     const raw = (ctx.text ?? '').trim();
     // 纯图片消息的 text 是空串，但附件仍然值得交给搜番这类包。
     if (raw.length === 0 && (ctx.attachments?.length ?? 0) === 0) return;
+    if (await handleBasic(ctx)) return;
 
     // 命令已经被宿主路由到唯一一个功能包；这里只负责调用它。
     // 被关掉的功能包不会拿到 `ctx.command`，所以不需要再判开关。

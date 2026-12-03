@@ -1,5 +1,6 @@
 import type { MessageCtx } from 'hbot';
 import { defineBot, reply } from 'hbot';
+import { handleBasic } from './basic';
 
 // 文本猜数字：5 次机会，猜中按用了几次给分；没有实时、设备或外挂能力。
 const GAME_TTL_MS = 60 * 60 * 1000;
@@ -84,6 +85,7 @@ export default defineBot({
   async onMessage(ctx) {
     const raw = (ctx.text ?? '').trim();
     if (raw.length === 0) return;
+    if (await handleBasic(ctx)) return;
     const text = commandOf(raw);
 
     if (text === '/帮助' || text === '/help') {

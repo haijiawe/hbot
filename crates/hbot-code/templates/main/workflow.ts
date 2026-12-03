@@ -1,5 +1,6 @@
 import type { MessageCtx } from 'hbot';
 import { defineBot, reply } from 'hbot';
+import { handleBasic } from './basic';
 import {
   FLOW_TTL_MS,
   isValidContact,
@@ -169,6 +170,7 @@ export default defineBot({
   async onMessage(ctx) {
     const raw = (ctx.text ?? '').trim();
     if (raw.length === 0) return;
+    if (await handleBasic(ctx)) return;
 
     const text = commandOf(raw);
     const flow = await loadFlow(ctx);

@@ -167,6 +167,8 @@ fn dispatch(sandbox: &Sandbox, text: &str) -> Vec<String> {
         .dispatch(&json!({
             "botId": BOT,
             "conversationId": CONVERSATION,
+            "senderId": "u1",
+            "kind": "private",
             "messageId": "m-1",
             "text": text,
         }))
@@ -200,6 +202,26 @@ fn chat_template_faq_handoff_and_fallback_flow() {
         }),
         queue,
     );
+
+    let ping = dispatch(&sandbox, "/ping");
+    assert!(
+        ping.iter().any(|reply| reply.starts_with("pong")),
+        "模板应带 /ping，实际：{ping:?}"
+    );
+    let about = dispatch(&sandbox, "/关于");
+    assert!(
+        about
+            .iter()
+            .any(|reply| reply.contains("基础 Bot 运行正常")),
+        "模板应带 /关于，实际：{about:?}"
+    );
+    let ids = dispatch(&sandbox, "/我的ID");
+    assert!(
+        ids.iter()
+            .any(|reply| reply.contains("senderId：u1") && reply.contains("conversationId：")),
+        "私聊 /我的ID 应返回平台 ID，实际：{ids:?}"
+    );
+    assert_eq!(ai.calls.load(Ordering::SeqCst), 0, "基础命令不应调模型");
 
     let faq = dispatch(&sandbox, "退款多久到账");
     assert!(

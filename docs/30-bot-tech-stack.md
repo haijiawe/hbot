@@ -83,25 +83,38 @@
 | 桌面安装包 | 不含 Node 运行时 | 保持；Node 只作为可选外部进程 |
 | 游戏自动化运行时 | 无通用原生 Bot 运行时；`platform=custom` 只允许 Node | `native` + 通用 `command + args` |
 | 运行时字段 | `bots.json` 没有 `runtime` | 增加 `runtime`，取值为 `quickjs` / `node` / `native` / `remote` |
-| 基础功能包 | 已加 `basic` 平台基线（本次） | 保持；所有 preset 自动带 `/ping`、`/关于`、`/我的ID` |
+| 基础功能包 | 已加 `basic` 平台基线；preset 自动注入，11 个模板与 blank 项目写共用 `src/basic.ts` | 保持；所有新项目自带 `/ping`、`/关于`、`/我的ID` |
 | 手机端 | `docs/08` 设计稿，未写移动代码 | TS + QuickJS 本地；重 Bot 远程 |
 | Python | 无 | Android 可选；iOS 远程 |
 
 ## 6. 基础功能包 `basic`
 
-所有 preset 生成时自动带一个 `basic` 功能包，不需要每个 bundle 重复声明。它只做三件事：
+所有 preset 生成时自动带一个 `basic` 功能包，不需要每个 bundle 重复声明；11 个模板和 blank 项目则写一份共用 `src/basic.ts`，不经过功能包路由。两条路径都做三件事：
 
 | 命令 | 行为 | 约束 |
 |---|---|---|
 | `/ping` | 回 `pong`，能算时带 `收到→处理` 毫秒数 | 不依赖任何能力 |
-| `/关于` | 回 botId、会话类型、基础命令列表 | 不读外部数据 |
+| `/关于` | 回 botId、会话类型、基础命令；有功能包时列出本会话已启用的功能与命令（最多 12 条） | 不读外部数据 |
 | `/我的ID` | 私聊回 senderId / conversationId；群聊只提示私聊 | 避免在群里暴露平台 ID |
 
 它是“最小自检面”：新项目生成后，不配模型、不接平台、不开状态，也能验证宿主→运行时→回复这条链路。实现位置：
 
-- `crates/hbot-code/templates/features/basic/feature.json`
-- `crates/hbot-code/templates/features/basic/index.ts`
-- `crates/hbot-code/src/manifest.rs` 的 `starter_feature_files()` 与 `scaffold_preset()`
+- `crates/hbot-code/templates/main/basic.ts`：共用实现，模板和 blank 项目直接 import。
+- `crates/hbot-code/templates/features/basic/feature.json`：preset 用的功能包清单。
+- `crates/hbot-code/templates/features/basic/index.ts`：只把共用实现接到功能包路由，不复制逻辑。
+- `crates/hbot-code/src/manifest.rs` 的 `basic_skeleton()`、`scaffold()`、`scaffold_template()`、`scaffold_preset()`。
+
+### 6.1 模板卡必须和模板代码同口径
+
+11 个模板是**文本原型**，不是已交付的完整产品能力。模板卡只能写生成代码真实具备的东西：
+
+- `node` 模板仍是 TS + QuickJS，不生成 Node 运行时；跨语言要走外部进程，不能写成“Node 22 技术栈”。
+- `game` 是文本猜数字/战绩，不做实时对战、设备试玩；实时对战按 §2.2 走独立 Rust/Go 服务。
+- `voice` 是文本骨架，没有 ASR/TTS、低延迟和打断；`multi-agent` 是单 Bot 关键词路由，没有子智能体编排。
+- `embedded` 只演示会话前缀租户隔离，没有配额/计费；`realtime` 是消息驱动，没有传感器/设备流；`stream` 是计数聚合，没有采样/热点调模型；`agent` 是单次 `ctx.ai.complete`，没有工具循环/MCP/预算。
+- `chat` 是 20 条本地 FAQ + 模型兜底，不是向量检索；`workflow` 和 `community` 的能力与卡片基本一致。
+
+模板卡在 `apps/web/src/features/studio/studio-catalog.ts`，改模板能力时必须同批改卡片，避免“卡上说有、代码里没有”。
 
 ## 7. 迁移顺序
 
@@ -116,7 +129,7 @@
 - `cargo fmt --all -- --check`
 - `cargo test -p hbot-code`
 - `cargo check -p hbot-cli`
-- 新建任一 preset，`hbot check` 通过，`/ping`、`/关于`、`/我的ID` 有预期回复。
+- 新建任一 preset、模板或 blank 项目，`hbot check` 通过，`/ping`、`/关于`、`/我的ID` 有预期回复。
 - 后续加 `runtime` 字段时，补 RPC/前端契约测试；不支持的原生 Bot 在手机上必须明确拒绝。
 
 ## 9. 非目标

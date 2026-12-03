@@ -835,6 +835,7 @@ pub fn scaffold(dir: &Path, name: &str) -> Result<ScaffoldReport, CodeError> {
         ("AGENTS.md".to_owned(), agents_skeleton().to_owned()),
         (".gitignore".to_owned(), GITIGNORE.to_owned()),
         (ENTRY_MODULE.to_owned(), main_skeleton().to_owned()),
+        ("src/basic.ts".to_owned(), basic_skeleton().to_owned()),
     ];
     write_files(dir, &files)
 }
@@ -1197,6 +1198,7 @@ pub fn scaffold_preset(
             ENTRY_MODULE.to_owned(),
             preset_main_skeleton(&preset, &bundle)?,
         ),
+        ("src/basic.ts".to_owned(), basic_skeleton().to_owned()),
         ("preset.json".to_owned(), preset_json + "\n"),
     ];
     files.extend(preset_feature_files(&preset, &bundle)?);
@@ -1423,6 +1425,7 @@ pub fn scaffold_template(
         ("AGENTS.md".to_owned(), template_agents_skeleton(template)),
         (".gitignore".to_owned(), GITIGNORE.to_owned()),
         (ENTRY_MODULE.to_owned(), template_main_skeleton(template)),
+        ("src/basic.ts".to_owned(), basic_skeleton().to_owned()),
     ];
     if template == "chat" {
         files.push((CHAT_KB_FILE.to_owned(), chat_kb_skeleton().to_owned()));
@@ -1555,8 +1558,8 @@ fn manifest_skeleton(name: &str) -> Result<String, CodeError> {
 /// `project_create` 后立刻能启动）。
 ///
 /// 能力声明按模板起始代码**实际调用**来写：chat/agent 用历史与模型，community
-/// 用 kv + 最近 50 条历史（`chatcount`），workflow/game/embedded/stream 用 kv，
-/// 其余模板只用 `reply` 与 `log`。
+/// 用 kv + 最近 50 条历史（`chatcount`），workflow/game/stream 用 kv，
+/// embedded 只用 `conversationId` 与 `reply`，其余模板只用 `reply` 与 `log`。
 fn template_manifest_skeleton(name: &str, template: &str) -> Result<String, CodeError> {
     let capabilities = template_capabilities(template)?;
     let manifest = Manifest {
@@ -1597,7 +1600,7 @@ fn template_capabilities(template: &str) -> Result<Capabilities, CodeError> {
             });
         }
         "agent" => capabilities.ai = true,
-        "workflow" | "game" | "embedded" | "stream" => {
+        "workflow" | "game" | "stream" => {
             capabilities.state.kv = true;
         }
         "community" => {
@@ -2661,6 +2664,11 @@ fn main_skeleton() -> &'static str {
     include_str!("../templates/main/default.ts")
 }
 
+/// 所有脚手架共用的基础命令实现；模板、preset 和 blank 项目都会写这一份。
+fn basic_skeleton() -> &'static str {
+    include_str!("../templates/main/basic.ts")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3103,7 +3111,14 @@ mod tests {
                 "AGENTS.md".to_owned(),
                 ".gitignore".to_owned(),
                 "src/main.ts".to_owned(),
+                "src/basic.ts".to_owned(),
             ]
+        );
+        assert!(
+            fs::read_to_string(scratch.0.join("src/basic.ts"))
+                .expect("读 src/basic.ts")
+                .contains("handleBasic"),
+            "blank 项目也应带基础命令实现"
         );
 
         // The generated manifest must load under the same rules as a hand-written
@@ -3209,9 +3224,24 @@ mod tests {
                 report.files.iter().any(|file| file == ENTRY_MODULE),
                 "{template}"
             );
+            assert!(
+                report.files.iter().any(|file| file == "src/basic.ts"),
+                "{template} 应带共用基础命令"
+            );
+            let main = fs::read_to_string(scratch.0.join(ENTRY_MODULE)).expect("读 src/main.ts");
+            assert!(
+                main.contains("handleBasic"),
+                "{template} 入口应接入基础命令"
+            );
             let manifest = load(&scratch.0)
                 .unwrap_or_else(|error| panic!("模板 {template} 的清单必须合法：{error}"));
             assert_eq!(manifest.platform.kind, "local", "{template}");
+            if template == "embedded" {
+                assert!(
+                    !manifest.capabilities.state.kv,
+                    "embedded 模板只用 conversationId 与 reply，不应声明 state.kv"
+                );
+            }
             crate::compile::compile_project_with_entry(&scratch.0, &manifest.entry_name())
                 .unwrap_or_else(|error| panic!("模板 {template} 的代码必须能编译：{error}"));
         }
@@ -3236,6 +3266,10 @@ mod tests {
             assert!(
                 report.files.iter().any(|file| file == "preset.json"),
                 "{preset_id} 必须留下组合元数据"
+            );
+            assert!(
+                report.files.iter().any(|file| file == "src/basic.ts"),
+                "{preset_id} 应带共用基础命令"
             );
 
             let manifest = load(&scratch.0)
