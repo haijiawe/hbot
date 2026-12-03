@@ -626,10 +626,14 @@ fn capability_report_matches_landlock_availability() {
 fn helper() {
     use std::io::Write;
 
-    match std::env::var("HBOT_HELPER_KIND")
-        .unwrap_or_default()
-        .as_str()
-    {
+    let kind = std::env::var("HBOT_HELPER_KIND").unwrap_or_default();
+    if kind.trim().is_empty() {
+        // nightly 会统一跑 `--ignored`；helper 正常只由本文件的用例以子进程
+        // + HBOT_HELPER_KIND 启动，裸跑时没有分派参数，按约定跳过。
+        eprintln!("跳过 helper：没有 HBOT_HELPER_KIND");
+        return;
+    }
+    match kind.as_str() {
         "tree" => {
             let grandchild = spawn_grandchild();
             println!("HELPER_PID={}", std::process::id());

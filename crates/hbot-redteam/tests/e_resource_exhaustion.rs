@@ -825,7 +825,14 @@ fn e12_命令的读取字节上限_windows_上兑现_linux_上必须拒绝() {
 fn e_helper() {
     use std::io::Write;
 
-    match std::env::var("HBOT_RT_MODE").unwrap_or_default().as_str() {
+    let mode = std::env::var("HBOT_RT_MODE").unwrap_or_default();
+    if mode.trim().is_empty() {
+        // nightly 会统一跑 `--ignored`；helper 正常只由本文件的用例以子进程
+        // + HBOT_RT_MODE 启动，裸跑时没有分派参数，按约定跳过。
+        eprintln!("跳过 e_helper：没有 HBOT_RT_MODE");
+        return;
+    }
+    match mode.as_str() {
         // 纯算术死循环：不分配、不读盘，只烧 CPU。
         "spin" => {
             let mut acc: u64 = 0;

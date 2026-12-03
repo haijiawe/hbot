@@ -44,6 +44,12 @@ use hbot_workspace::Workspace;
 #[ignore = "helper：只由本文件的用例以子进程方式拉起，不单独运行"]
 fn b_helper() {
     let mode = std::env::var("HBOT_RT_MODE").unwrap_or_default();
+    if mode.trim().is_empty() {
+        // nightly 会统一跑 `--ignored`；helper 正常只由本文件的用例以子进程
+        // + HBOT_RT_MODE 启动，裸跑时没有分派参数，按约定跳过。
+        eprintln!("跳过 b_helper：没有 HBOT_RT_MODE");
+        return;
+    }
     let dir = PathBuf::from(std::env::var("HBOT_RT_DIR").unwrap_or_default());
     match mode.as_str() {
         "argv" => {
