@@ -25,7 +25,10 @@ jobs:
       CARGO_BUILD_JOBS: '2'
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.0
+      # 该 action 没有 1.100.1 的版本分支；工具链版本由 toolchain 输入钉死。
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           key: nightly-deep
@@ -67,8 +70,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.1
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
         with:

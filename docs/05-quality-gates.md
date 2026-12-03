@@ -22,7 +22,7 @@ cargo deny check
 cargo xtask deps                 # 依赖方向
 cargo xtask gen --check          # 生成物是否最新
 cargo nextest run --workspace    # 单元 + crate 内集成
-pnpm -C apps/web check           # tsc --noEmit + biome
+pnpm -C apps/web check           # tsc --noEmit + no-any + vitest + build + budget
 pnpm -C apps/web test            # vitest
 pnpm -C apps/web build           # 产物能构建
 ```
@@ -93,8 +93,8 @@ pnpm -C apps/web build           # 产物能构建
 | 桌面到 IPC 首次可用 | < 1500 ms | `scripts/startup-probe.ps1`：进程启动 → web 第一次 `dispatch`（实测 1049 ms 中位 / 1425 p95）。**不要用桌面「核心可用」套 800 ms**：其中 915 ms 在 Tauri/WebView2 进入 `setup` 之前，核心只占 33 ms |
 | UI 首屏 | < 1 s | 本地构建，中端机 |
 | 初始 JS（gzip） | < 1.5 MB | 构建报告 |
-| 首屏 JS（入口 + 首屏依赖） | ≤ 400 kB raw / ≤ 130 kB gzip / 入口单块 ≤ 350 kB | `node apps/web/scripts/check-budget.mjs`（2026-11-29 实测 397,086 B / 126,777 B / 344,406 B，四条口径均达到 R-06 目标；自动回灌提示拆成 `auto-repair` 懒加载 chunk，新增 0.43 kB；跳转定义只进 editor lazy chunk）。浏览器 mock 改为首次 `dispatch` 时动态加载，桌面端不进入首屏 |
-| 首屏 CSS | ≤ 60 kB | 同上（2026-11-29 实测 59,023 B，达到 R-06 目标）。页面样式按功能段拆到 `hub-pages.css` / `settings.css` / `debug.css` / `tryrun.css` / `replay.css` / `command-palette.css`，随懒加载入口加载 |
+| 首屏 JS（入口 + 首屏依赖） | ≤ 400 kB raw / ≤ 130 kB gzip / 入口单块 ≤ 350 kB | `node apps/web/scripts/check-budget.mjs`（2026-12-03 实测 389,775 B / 124,298 B / 139,213 B，四条口径均达到 R-06 目标；Vite 8.4 显式保留 `react` / `jsx-runtime` 分块；自动回灌提示拆成 `auto-repair` 懒加载 chunk；跳转定义只进 editor lazy chunk）。浏览器 mock 改为首次 `dispatch` 时动态加载，桌面端不进入首屏 |
+| 首屏 CSS | ≤ 60 kB | 同上（2026-12-03 实测 59,279 B，达到 R-06 目标）。页面样式按功能段拆到 `hub-pages.css` / `settings.css` / `debug.css` / `tryrun.css` / `replay.css` / `command-palette.css`，随懒加载入口加载 |
 | 入站 → 入队 p95 | < 10 ms | 注入 10k 条 |
 | handler p95（本地无网络） | < 20 ms | 固定脚本 |
 | 本地回复 p95 | < 50 ms | 端到端（mock 平台） |
@@ -125,8 +125,8 @@ pnpm -C apps/web build           # 产物能构建
 
 | Job | 平台 | 内容 |
 |---|---|---|
-| `rust` | ubuntu-latest + windows-latest | `cargo fmt --check`（仅 ubuntu）/ `cargo clippy --workspace --all-targets -D warnings` / `cargo test --workspace --all-targets` |
-| `web` | ubuntu-latest | `pnpm install --frozen-lockfile && pnpm run check`（`apps/web/package.json` 不存在时跳过） |
+| `rust` | ubuntu-latest + windows-latest | `cargo fmt --check`（仅 ubuntu）/ `cargo clippy --workspace --all-targets -D warnings` / `cargo test --workspace --all-targets`（Rust 1.100.1） |
+| `web` | ubuntu-latest | `pnpm install --frozen-lockfile && pnpm run check`（Node 26.14.0 / pnpm 12.25.1；`apps/web/package.json` 不存在时跳过） |
 | `gates` | ubuntu-latest | `cargo run -q -p xtask -- deps`（依赖方向）+ 禁止 `crates/**` 出现 `Command::new("node")`/`npx`/`npm` |
 | `desktop-verify` | windows-latest（PR / 手动） | 前端 dist + `scripts/build-sidecar.mjs` + debug 构建 + `scripts/verify-desktop.ps1 -Headless`（autostart / crash-report / single-instance；托盘两条要可见桌面，不跑） |
 | `bundle-windows` | windows-latest | sidecar + 真出 NSIS + `scripts/smoke-nsis-install.ps1 -SkipWindowCheck` + 体积/哈希 |
@@ -149,9 +149,9 @@ pnpm -C apps/web build           # 产物能构建
 
 | 检查 | 状态 | 证据 |
 |---|---|---|
-| Windows 全量 `fmt`/`clippy`/`test --workspace` | ✅ 本地实跑通过 | `125 suites / 2218 passed / 0 failed / 17 ignored`（`rustc 1.100.0`，2026-11-29） |
-| `apps/web` 的 `check`/`test` | ✅ 本地实跑通过 | `83 文件 / 969 用例`（2026-11-29）；首屏 397,189 B ≤ 400,000 B、gzip 126,801 ≤ 130,000 B |
-| Playwright 视觉回归 | ✅ 本地实跑通过 | 四视图 1920 + 首页 390，5 passed（阈值 2%）；负向探针/换基线两次按预期红，见 `audit/evidence/E-02-visual-regression.md` |
+| Windows 全量 `fmt`/`clippy`/`test --workspace` | ✅ 本地实跑通过 | `130 suites / 2574 passed / 0 failed / 31 ignored`（`rustc 1.100.1`，2026-12-03） |
+| `apps/web` 的 `check`/`test` | ✅ 本地实跑通过 | `97 文件 / 1064 用例`（2026-12-03，Node 26.14.0 / pnpm 12.25.1 / Vite 8.4.1 / Vitest 5.1.2）；首屏 389,775 B ≤ 400,000 B、gzip 124,298 B ≤ 130,000 B |
+| Playwright 视觉回归 | ✅ 本地实跑通过 | 四视图 1920 + 首页 390，5 passed（阈值 2%；Playwright 1.65.2，2026-12-03）；负向探针/换基线两次按预期红，见 `audit/evidence/E-02-visual-regression.md` |
 | gitleaks 密钥扫描 | ✅ 本地实跑通过 | 全仓 26.83 MB `no leaks found`；合成 Stripe key 负向对照命中 `stripe-access-token`，删除后复扫 0 |
 | Rust/Web 覆盖率基线 | ✅ 本地实跑通过 | Rust regions 81.54% / functions 83.13% / lines 83.10%；Web stmts 72.03% / branch 66.25% / funcs 70.48% / lines 73.66% |
 | `xtask deps` / `gen --check` | ✅ 本地实跑通过 | `0 violation(s)`、生成物一致 |
@@ -167,8 +167,9 @@ pnpm -C apps/web build           # 产物能构建
 | Linux 上**运行**测试 | ✅ 由 CI 覆盖 | 同上 job 的 `cargo test --workspace` |
 | `scripts/check.sh` 在**干净机器**上 | ❌ 未验 | 本机有 `node_modules`，`check.sh` 会走 web 分支；干净机器上会走 skip 分支，未实测 |
 
-> **工具链必须钉死**：`rust-toolchain.toml` 写 `channel = "1.100.0"`，`ci.yml` 四处 `dtolnay/rust-toolchain@1.100.0`。
-> 之前两边都写 `stable`，等于「各机器拿各自的最新 stable」，于是 CI 的 clippy 比本地新、只报在 CI（坑 115）。
+> **工具链必须钉死**：`rust-toolchain.toml` 写 `channel = "1.100.1"`，`ci.yml` / `nightly.yml` 用 `dtolnay/rust-toolchain@stable` + `toolchain: 1.100.1`。
+> action 没有 `1.100.1` 的版本分支，直接写 `@1.100.1` 会在 checkout 阶段找不到 action；`@stable` 只是 action 入口，真正工具链由 `toolchain` 输入钉死。
+> 之前 `rust-toolchain.toml` 和 CI 都只写 `stable`、没有 `toolchain` 输入，等于「各机器拿各自的最新 stable」，于是 CI 的 clippy 比本地新、只报在 CI（坑 115）。
 > 升级 Rust 时**两个文件一起改**，并在仓库根用 `cargo --version` 确认。
 
 ---

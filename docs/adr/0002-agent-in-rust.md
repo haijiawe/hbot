@@ -5,6 +5,7 @@
 - 取代：`0001-tech-stack.md`（Tauri + Node daemon + 低代码节点）
 - 相关：`docs/02-architecture.md`、`docs/03-directory.md`、`docs/04-implementation-plan.md`、`docs/14-per-bot-process.md`
 - 2026-11-26 修订：A 路线把进程形态改成「Tauri 宿主 + 每项目一个 `hbot serve` 项目 runtime」；仍是 Rust 运行时、仍没有 Node sidecar。本文 §2.1–§2.3 已同步。
+- 2026-12-03 修订：工具链升到 Rust 1.100.1 / Node 26.14.0 LTS / pnpm 12.25.1 / TypeScript 7 / Vite 8.4 / Vitest 5.1 / Monaco 0.58。
 
 ---
 
@@ -40,7 +41,7 @@ ADR-0001 选了 **Tauri 2 + Node 24 daemon + React**，理由是 bot 负载以 I
 | 核心 | Rust（stable，2024 edition） | 一个 `hbot-core` 库 + `hbot` 二进制 |
 | 桌面 | Tauri 2 | 只做窗口/托盘/更新/密钥 + 项目进程管理；**不打开业务库、不跑 adapter/sandbox**；启动的是 Rust 项目 runtime，不是 Node sidecar |
 | 后台 | 同一个 `hbot` 二进制 | `hbot serve --project <dir>` 每个项目一个进程，各自打开 `<project>/.hbot/hbot.db`；systemd 管理 |
-| UI | React 19 + TypeScript 6 + Vite 8 + Monaco | 只做聊天、文件树、编辑器、运行/日志、设置 |
+| UI | React 19 + TypeScript 7 + Vite 8.4 + Monaco 0.58 | 只做聊天、文件树、编辑器、运行/日志、设置 |
 | 契约 | Rust 类型为真源，`ts-rs` 生成 TS | 不再手写三份 IPC 契约 |
 | Agent | Rust | 循环、工具、审批、上下文、预算、LLM 客户端 |
 | LLM | OpenAI 兼容 + Anthropic 原生 | `reqwest` + SSE；工具 schema 用 `schemars` |

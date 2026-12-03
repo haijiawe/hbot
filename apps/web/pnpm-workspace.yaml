@@ -1,0 +1,6 @@
+# pnpm 12 默认启用 minimumReleaseAge 供应链策略；以下版本是本次升级目标，
+# 发布不足默认观察期，显式豁免，避免安装时被拦下。
+minimumReleaseAgeExclude:
+  - '@testing-library/user-event@14.6.14'
+  - '@vitejs/plugin-react@6.3.1'
+  - vite@8.4.1

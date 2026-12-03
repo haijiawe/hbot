@@ -38,8 +38,10 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.0
+      # 该 action 没有 1.100.1 的版本分支；工具链版本由 toolchain 输入钉死。
+      - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
@@ -100,10 +102,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26.14.0
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          version: 12.25.1
       - name: check
         working-directory: apps/web
         run: |
@@ -119,7 +121,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
       - name: dependency direction
         run: cargo run -q -p xtask -- deps
@@ -160,16 +164,18 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           key: desktop-verify
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          version: 12.25.1
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26.14.0
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - name: web dist
@@ -203,16 +209,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           key: bundle-windows
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          version: 12.25.1
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26.14.0
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - name: web dist
@@ -283,16 +291,18 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           key: bundle-macos
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          version: 12.25.1
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26.14.0
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - name: web dist
@@ -358,7 +368,9 @@ jobs:
       APPIMAGE_EXTRACT_AND_RUN: '1'
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           key: bundle-linux
@@ -371,10 +383,10 @@ jobs:
             librsvg2-dev libsoup-3.0-dev libxdo-dev libssl-dev patchelf
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          version: 12.25.1
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26.14.0
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
       - name: web dist

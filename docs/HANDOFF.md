@@ -225,13 +225,15 @@ cargo fmt --all -- --check
 cargo run -q -p xtask -- gen --check     # 生成物一致；注意是 run -p xtask --，没有 cargo xtask 别名
 cargo run -q -p xtask -- deps            # 依赖方向；当前 17 crate / 57 边 / 0 违规
 cargo clippy -j 2 --workspace --all-targets -- -D warnings
-cargo test -j 2 --workspace              # 当前 2061 passed / 0 failed / 129 target
-pnpm --dir apps/web run check            # 当前 69 文件 / 845 用例
+cargo test -j 2 --workspace              # 当前 2574 passed / 0 failed / 130 target
+pnpm --dir apps/web run check            # 当前 97 文件 / 1064 用例
 ```
 
-现状：**六道全绿**（2026-11-22 实测，`rustc 1.100.0`，2061 passed / 129 target / web 69 文件 845 用例）。
-**Rust 版本已钉死**：`rust-toolchain.toml` 的 `channel = "1.100.0"` 与 `ci.yml` 四处 `dtolnay/rust-toolchain@1.100.0`
-必须一起改（原来两处都写 `stable`，导致 CI 的 clippy 比本地新、只报在 CI，见 `docs/pitfalls.md` 坑 115）。
+现状：**六道全绿**（2026-12-03 实测，`rustc 1.100.1`，2574 passed / 130 target / web 97 文件 1064 用例；Node 26.14.0 / pnpm 12.25.1）。
+**Rust 版本已钉死**：`rust-toolchain.toml` 的 `channel = "1.100.1"` 与 `ci.yml` / `nightly.yml` 的 `dtolnay/rust-toolchain@stable` + `toolchain: 1.100.1`
+必须一起改（action 没有 `1.100.1` 的版本分支，`@1.100.1` 会在 checkout 阶段找不到 action；`@stable` 只是入口，工具链版本由 `toolchain` 输入钉死）。
+**Node/pnpm 也钉死**：根 `.nvmrc` 写 `26.14.0`，`apps/web/package.json` 的 `engines` / `packageManager` 与 CI 的 `node-version` / pnpm `version` 一起改。
+根 `.nvmrc` 与 `apps/web/pnpm-workspace.yaml` **都要入库**；后者承载 pnpm 12 的 `minimumReleaseAgeExclude`，漏提交会让干净安装报 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`。
 `apps/web/src/generated/*.ts` **要入库**；
 改 `dto` 后必须 `gen`（还要 `gen --check`）再提交。
 纯文档提交不需要跑全闸，但要在提交信息里说明"仅文档"。

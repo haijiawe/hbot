@@ -18,7 +18,7 @@ for (const view of VIEWS) {
   test(`${view.label} 1920 内容区`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
     await page.goto(`/?view=${view.id}`)
-    const main = page.locator('main')
+    const main = page.locator('main.bd-main')
     await expect(main).toBeVisible()
     await page.waitForLoadState('networkidle')
     await expect(main).toHaveScreenshot(`${view.id}-1920.png`)
@@ -28,7 +28,7 @@ for (const view of VIEWS) {
 test('首页 390 无横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?view=hub')
-  const main = page.locator('main')
+  const main = page.locator('main.bd-main')
   await expect(main).toBeVisible()
   await page.waitForLoadState('networkidle')
 
