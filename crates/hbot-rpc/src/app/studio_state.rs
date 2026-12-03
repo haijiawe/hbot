@@ -494,6 +494,16 @@ fn normalize_checks(checks: Vec<StudioCheckItem>) -> Result<Vec<StudioCheckItem>
 }
 
 fn is_project_relative(path: &str) -> bool {
+    // 这里不能只依赖宿主机的 `Path::is_relative()`：Linux 会把 `C:/secret.txt`
+    // 当成普通相对路径。路径在 normalize 时已把 `\` 换成 `/`，所以先按协议
+    // 拒绝 Unix 根路径和 Windows 盘符前缀，再交给 `Path` 做组件检查。
+    if path.starts_with('/') {
+        return false;
+    }
+    let bytes = path.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return false;
+    }
     let path = Path::new(path);
     path.is_relative()
         && !path.as_os_str().is_empty()
@@ -764,6 +774,17 @@ mod tests {
             ..ProjectPatch::default()
         });
         assert!(absolute_artifact.is_err());
+
+        let unix_absolute_artifact = normalize_project_patch(ProjectPatch {
+            artifacts: Some(vec![StudioArtifactItem {
+                id: "a1".to_owned(),
+                path: "/secret.txt".to_owned(),
+                kind: "source".to_owned(),
+                note: String::new(),
+            }]),
+            ..ProjectPatch::default()
+        });
+        assert!(unix_absolute_artifact.is_err());
 
         let parent_artifact = normalize_project_patch(ProjectPatch {
             artifacts: Some(vec![StudioArtifactItem {
