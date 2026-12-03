@@ -325,6 +325,17 @@ impl AppState {
         self.agent.set_bot_admin(control);
     }
 
+    /// 接线项目创建工具面（`project_create`）。
+    ///
+    /// 只生成、登记，不切 workspace：切换会绕过前端的未保存缓冲区门闩，
+    /// 由用户在「打开项目」里显式打开。不接线时这个工具不注册。
+    pub fn wire_agent_project(self: &Arc<Self>) {
+        let control = Arc::new(agent::project::StateProjectControl::new(Arc::downgrade(
+            self,
+        )));
+        self.agent.set_project(control);
+    }
+
     /// 换掉适配器工厂。
     ///
     /// 生产装配不调用它（缺省就是 `runtime::PlatformRouter`，按平台选 OneBot / QQ 官方）；

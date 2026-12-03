@@ -144,7 +144,7 @@ pub async fn project_create(
     template: Option<String>,
     preset: Option<String>,
 ) -> Response {
-    match create_project(state, path, name, template, preset).await {
+    match create_project_with(state, path, name, template, preset, true).await {
         Ok(summary) => match serde_json::to_value(&summary) {
             Ok(value) => Response::with_data(value),
             // `ProjectSummary` 只有字符串字段，理论上不会失败；仍然显式报错而不是
@@ -157,12 +157,18 @@ pub async fn project_create(
     }
 }
 
-async fn create_project(
+/// 建项目；`open = false` 只生成并登记，不切 workspace。
+///
+/// Agent 工具用 `open = false`：当前项目可能还有未保存的编辑器缓冲区，静默切换
+/// 会把它们留在旧项目里、甚至把随后的保存写到新项目。打开项目必须由 UI 的
+/// `switchProject` 先 flush 再调用，或由用户显式选择。
+pub(crate) async fn create_project_with(
     state: &AppState,
     path: String,
     name: String,
     template: Option<String>,
     preset: Option<String>,
+    open: bool,
 ) -> Result<ProjectSummary, HbotError> {
     let name = name.trim().to_owned();
     if name.is_empty() {
@@ -268,27 +274,43 @@ async fn create_project(
     }
 
     // Phase 3：切 workspace（`file_list` / `file_read` 从此对着新项目）。
-    let opened = match state.open_project(&scaffolded.root).await {
-        Ok(opened) => opened,
-        Err(error) => {
-            // 文件和库行都已经落地，回退会把"能用的项目"删掉；如实报告更安全。
-            return Err(HbotError::internal(format!(
-                "project_create: 项目已建好并登记在 {}，但切换 workspace 失败（{error}）；\
-                 可以再用 project_open 打开它",
-                scaffolded.root.display()
-            )));
-        }
-    };
+    //
+    // `open = false` 时到此为止：项目已经落盘并登记，但当前 workspace 不动。
+    // 这是 Agent 建项目的默认路径——它没有前端的未保存缓冲区，不能替用户决定
+    // “把当前项目换掉”。
+    if open {
+        let opened = match state.open_project(&scaffolded.root).await {
+            Ok(opened) => opened,
+            Err(error) => {
+                // 文件和库行都已经落地，回退会把"能用的项目"删掉；如实报告更安全。
+                return Err(HbotError::internal(format!(
+                    "project_create: 项目已建好并登记在 {}，但切换 workspace 失败（{error}）；\
+                     可以再用 project_open 打开它",
+                    scaffolded.root.display()
+                )));
+            }
+        };
+        tracing::info!(
+            project = %project.id,
+            path = %opened.display(),
+            entry = %scaffolded.entry,
+            "项目已创建并打开"
+        );
+        return Ok(ProjectSummary {
+            path: opened.display().to_string(),
+            name,
+            entry: scaffolded.entry,
+        });
+    }
 
     tracing::info!(
         project = %project.id,
-        path = %opened.display(),
+        path = %scaffolded.root.display(),
         entry = %scaffolded.entry,
-        "项目已创建"
+        "项目已创建（未切换 workspace）"
     );
-
     Ok(ProjectSummary {
-        path: opened.display().to_string(),
+        path: scaffolded.root.display().to_string(),
         name,
         entry: scaffolded.entry,
     })

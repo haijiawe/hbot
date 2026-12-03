@@ -47,6 +47,7 @@ pub(crate) mod custom_bots;
 pub(crate) mod edits;
 pub(crate) mod ledger;
 pub(crate) mod log;
+pub(crate) mod project;
 pub(crate) mod session;
 
 mod manager;
@@ -104,6 +105,8 @@ pub(crate) struct AgentManager {
     bot_dev: std::sync::RwLock<Option<Arc<dyn bot_dev::BotDevControl>>>,
     /// Bot 管理工具端口（任意平台的列/建/改/起停/删）。`None` = 宿主没有接这六个工具。
     bot_admin: std::sync::RwLock<Option<Arc<dyn bot_admin::BotAdminControl>>>,
+    /// 项目创建工具端口。`None` = 宿主没有接这一个工具。
+    project: std::sync::RwLock<Option<Arc<dyn project::ProjectControl>>>,
 }
 
 impl AgentManager {

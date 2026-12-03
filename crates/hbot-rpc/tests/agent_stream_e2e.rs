@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hbot_adapters::SystemClock;
-use hbot_core::{ApprovalDecision, SessionId};
+use hbot_core::{ApprovalDecision, BotId, ConversationId, SessionId};
 use hbot_rpc::AppState;
 use hbot_rpc::Dispatcher;
 use hbot_rpc::UuidIds;
@@ -372,6 +372,19 @@ fn final_text_turn() -> Script {
     vec![sse(&text), sse(&finish), done()]
 }
 
+fn project_final_text_turn() -> Script {
+    let text = json!({
+        "id": "p2",
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": "完整项目已建好，打开后即可启动。"}}]
+    });
+    let finish = json!({
+        "id": "p2",
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 30, "completion_tokens": 8, "total_tokens": 38}
+    });
+    vec![sse(&text), sse(&finish), done()]
+}
+
 /// 工具面端到端：真 Agent 回合里模型依次调 `custom_bot_create` / `custom_bot_start` /
 /// `custom_bot_stop`，外部 Node 子进程真的 ready 并在 stop 时写盘退出。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -532,6 +545,185 @@ fn ok_data(response: Response, command: &str) -> serde_json::Value {
         Response::Ok { data } => data.expect("命令应当返回 data"),
         other => panic!("{command} 失败：{other:?}"),
     }
+}
+
+/// 一句话造完整项目：Agent 调 `project_create` 生成脚手架 + 落库，但**不切换**
+/// 当前 workspace；随后测试按用户路径 `ProjectOpen`，再 `bot_start` / `bot_inject`，
+/// 证明生成物不是死文件，而是能真的跑起来回消息。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_turn_can_create_a_complete_project_that_runs_after_opening() {
+    let dir = TempDir::new("agent-project");
+    let current = dir.path().join("current");
+    let created = dir.path().join("created");
+    let model = ScriptedModel::start(vec![
+        one_tool_turn(
+            "project_create",
+            json!({
+                "path": created.display().to_string(),
+                "name": "售后知识库",
+                "preset": "support-kb"
+            }),
+            "p1",
+        ),
+        project_final_text_turn(),
+    ]);
+    write_project(&current, &model.base_url(), 4);
+
+    let state = Arc::new(
+        AppState::open(
+            current.join(".hbot"),
+            Arc::new(SystemClock),
+            Arc::new(UuidIds),
+        )
+        .expect("打开 AppState"),
+    );
+    state.open_project(&current).await.expect("打开当前项目");
+    state.wire_agent_project();
+    let dispatcher = Dispatcher::new().with_state(Arc::clone(&state));
+    let mut events = state.events().subscribe();
+
+    let session_id = session_from(
+        dispatcher
+            .dispatch(Command::AgentSend {
+                session_id: None,
+                text: "在隔壁目录建一个售后知识库 Bot 项目，类型 support-kb。".to_string(),
+            })
+            .await,
+    );
+
+    let mut deltas = String::new();
+    let mut approvals: Vec<String> = Vec::new();
+    let mut saw_finished = false;
+    let deadline = Instant::now() + Duration::from_secs(60);
+
+    loop {
+        let event = timeout_at(deadline, events.recv())
+            .await
+            .expect("60 秒内应收到下一条 Agent 事件")
+            .expect("事件通道未关闭");
+        match event {
+            Event::AgentTurn { state, .. } => {
+                if state == AgentTurnState::Finished {
+                    saw_finished = true;
+                }
+            }
+            Event::AgentDelta { text, .. } => deltas.push_str(&text),
+            Event::ApprovalRequest {
+                approval_id, tool, ..
+            } => {
+                approvals.push(tool);
+                ok_void(
+                    dispatcher
+                        .dispatch(Command::AgentApprove {
+                            approval_id,
+                            decision: ApprovalDecision::Approve,
+                            always: true,
+                        })
+                        .await,
+                    "agent_approve",
+                );
+            }
+            _ => {}
+        }
+        if saw_finished && deltas.contains("完整项目已建好") {
+            break;
+        }
+    }
+
+    assert!(saw_finished, "回合结束必须发 agent.turn finished");
+    assert_eq!(model.requests(), 2, "应两次模型请求：建项目 / 收尾");
+    assert!(
+        approvals.iter().any(|tool| tool == "project_create"),
+        "项目创建必须经过审批：{approvals:?}"
+    );
+    assert!(
+        created.join("hbot.json").is_file()
+            && created.join("src/main.ts").is_file()
+            && created.join("src/features/support/feature.json").is_file()
+            && created.join("bots.json").is_file(),
+        "project_create 必须生成完整项目文件"
+    );
+    hbot_code::compile_project(&created).expect("Agent 生成的项目必须可编译");
+    assert_eq!(
+        state.project_root(),
+        Some(std::fs::canonicalize(&current).expect("当前项目 realpath")),
+        "Agent 工具不能静默切走当前项目"
+    );
+
+    for _ in 0..40 {
+        if !state.agent_is_busy(session_id) {
+            break;
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+
+    // 模拟用户在「打开项目」里打开刚生成的路径；之后与 UI 新建项目走同一条运行链路。
+    ok_void(
+        dispatcher
+            .dispatch(Command::ProjectOpen {
+                path: created.display().to_string(),
+            })
+            .await,
+        "project_open",
+    );
+    let bots: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(created.join("bots.json")).expect("读 bots.json"),
+    )
+    .expect("bots.json 是 JSON");
+    let bot_id: BotId = bots["bots"][0]["id"]
+        .as_str()
+        .expect("project_create 应写入 local bot id")
+        .parse()
+        .expect("bot id 是 UUID");
+    ok_void(
+        dispatcher.dispatch(Command::BotStart { bot_id }).await,
+        "bot_start",
+    );
+    let conversations = ok_data(
+        dispatcher
+            .dispatch(Command::BotConversations { bot_id })
+            .await,
+        "bot_conversations",
+    );
+    let conversation_id: ConversationId = conversations[0]["conversationId"]
+        .as_str()
+        .expect("bot_start 后应有 local:default 会话")
+        .parse()
+        .expect("conversationId 是 UUID");
+    ok_void(
+        dispatcher
+            .dispatch(Command::BotInject {
+                bot_id,
+                conversation_id,
+                text: "你好".to_string(),
+            })
+            .await,
+        "bot_inject",
+    );
+
+    let reply_deadline = Instant::now() + Duration::from_secs(60);
+    let mut reply: Option<String> = None;
+    while reply.is_none() {
+        let event = timeout_at(reply_deadline, events.recv())
+            .await
+            .expect("60 秒内应收到 Bot 的回复事件")
+            .expect("事件通道未关闭");
+        if let Event::RunLog { line, .. } = event
+            && let Some(text) = line.strip_prefix("[reply] ")
+        {
+            reply = Some(text.to_owned());
+        }
+    }
+    let reply = reply.expect("Agent 生成的项目应回消息");
+    assert!(
+        reply.contains("转人工"),
+        "support-kb preset 的功能包应在运行时生效，实际回复：{reply:?}"
+    );
+
+    ok_void(
+        dispatcher.dispatch(Command::BotStop { bot_id }).await,
+        "bot_stop",
+    );
 }
 
 fn session_from(response: Response) -> SessionId {

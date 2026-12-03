@@ -21,11 +21,13 @@ Agent 要做的是**写项目文件**和 `bots.json` 条目；真正起进程仍
 ## Agent 工具面
 
 `hbot serve` 在组合根调用 `AppState::wire_agent_custom_bots()`、
-`AppState::wire_agent_bot_dev()` 与 `AppState::wire_agent_bot_admin()`，把三个控制端口
-挂到 `AgentManager`。接线后，模型在同一张工具表里看到自定义 Bot 生命周期工具：
+`AppState::wire_agent_bot_dev()`、`AppState::wire_agent_bot_admin()` 与
+`AppState::wire_agent_project()`，把四个控制端口挂到 `AgentManager`。接线后，
+模型在同一张工具表里看到项目创建工具与自定义 Bot 生命周期工具：
 
 | 工具 | 作用 | 风险档 | 审批 |
 |---|---|---|---|
+| `project_create` | 用 preset/template 生成完整项目（`hbot.json`、`src/main.ts`、功能包、`hbot.d.ts`、`bots.json`）并登记；**不切当前 workspace** | write | 每次 |
 | `custom_bot_create` | 写清单 + 脚本 + `bots.json` 条目 | write | 每次 |
 | `custom_bot_update` | 按 custom id 或 botId 定位；改 name/env/超时，或替换同一脚本文件 | write | 每次 |
 | `custom_bot_validate` | 校验清单并用 `node --check` 检查脚本语法，不启动进程 | command | 每次 |
@@ -33,6 +35,13 @@ Agent 要做的是**写项目文件**和 `bots.json` 条目；真正起进程仍
 | `custom_bot_stop` | 走 `bot_stop` 的同一套收尾 | command | 每次 |
 | `custom_bot_delete` | 先停，再删登记、key 与清单目录 | command | 每次 |
 | `custom_bot_probe` | 临时起一次子进程，等 ready、发 outbound 并等 ack，然后按 stop 收尾 | command | 每次 |
+
+`project_create` 只生成并登记，不调用 `open_project`：当前项目可能还有未保存的编辑器缓冲区，
+Agent 看不到前端的 dirty 状态，静默切项目会把“保存到哪个项目”变成不确定；而且
+`open_project` 会 `cancel_all` 当前 Agent 回合，工具自己切会把正在执行的这一轮取消。
+工具结果的 `opened` 固定为 `false`，模型应把 `path` 交给用户，用「打开项目」显式打开；
+打开后再用 `bot_start`，与 UI 新建项目走同一条运行链路。`path` 必须是绝对路径，
+`preset` 与 `template` 只能二选一。
 
 以及共享的 Bot 管理工具（任意平台；`platform=custom` 的条目一律指回 `custom_bot_*`）：
 

@@ -52,6 +52,11 @@ impl AgentManager {
         if let Some(control) = self.bot_admin() {
             super::bot_admin::register_tools(&mut registry, control);
         }
+        // 项目创建工具：只生成/登记，不切 workspace。接线见
+        // `AppState::wire_agent_project`。
+        if let Some(control) = self.project() {
+            super::project::register_tools(&mut registry, control);
+        }
         registry
     }
 

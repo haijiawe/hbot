@@ -111,7 +111,24 @@ impl AgentManager {
             custom_bots: std::sync::RwLock::new(None),
             bot_dev: std::sync::RwLock::new(None),
             bot_admin: std::sync::RwLock::new(None),
+            project: std::sync::RwLock::new(None),
         }
+    }
+
+    /// 接线项目创建工具面（组合根在 `Arc::new(AppState)` 之后调用）。
+    pub(crate) fn set_project(&self, control: Arc<dyn super::project::ProjectControl>) {
+        *self
+            .project
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(control);
+    }
+
+    /// 当前项目创建控制端口；未接线时为 `None`（工具不注册）。
+    pub(crate) fn project(&self) -> Option<Arc<dyn super::project::ProjectControl>> {
+        self.project
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// 接线 Bot 管理工具面（组合根在 `Arc::new(AppState)` 之后调用）。

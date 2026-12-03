@@ -296,6 +296,8 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
     state.wire_agent_bot_dev();
     // Bot 管理工具面：Agent 要能列/建/改/起停/删普通平台 Bot；未接线时六个工具不注册。
     state.wire_agent_bot_admin();
+    // 项目创建工具面：Agent 从一句话生成完整项目；只生成/登记，不切 workspace。
+    state.wire_agent_project();
 
     // 事件桥：业务代码把事件发到 `AppState` 的 `EventBus` 上，而 WS 只认
     // `WsServer::event_sink()`，两边之间必须有人转一趟。桌面壳是每个窗口一条事件泵
