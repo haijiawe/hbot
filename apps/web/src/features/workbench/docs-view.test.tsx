@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Command, FileNode } from '../../lib/ipc'
 import { dispatch } from '../../lib/ipc'
 import { useWorkspaceStore } from '../../stores/workspace-store'
-import { DocsView } from './docs-view'
+import { DocsSide, DocsView } from './docs-view'
 
 const FILES: FileNode[] = [
   { name: 'a.md', path: 'a.md', kind: 'file' },
@@ -92,6 +92,30 @@ describe('打开文档', () => {
 
     expect(editor().value).toBe('# AX')
     expect(reads['a.md']).toBe(1)
+  })
+
+  it('嵌进启动台时不再重复 DOCS 小标题', async () => {
+    render(<DocsView embedded />)
+    await screen.findByLabelText('文档正文')
+    expect(screen.queryByText('DOCS')).toBeNull()
+  })
+})
+
+describe('文档清单', () => {
+  it('嵌进启动台时只留清单头，当前项有 aria-current，点击能切文档', async () => {
+    const user = userEvent.setup()
+    render(<DocsSide embedded />)
+
+    // 启动台页头已经有「设计文档」；清单里不再重复一个大标题。
+    expect(screen.queryByRole('heading', { name: '设计文档' })).toBeNull()
+    expect(screen.getByText('文档清单')).toBeTruthy()
+
+    const current = screen.getByRole('button', { name: /a\.md/ })
+    expect(current.getAttribute('aria-current')).toBe('page')
+
+    await user.click(screen.getByRole('button', { name: /b\.md/ }))
+    expect(useWorkspaceStore.getState().docPath).toBe('b.md')
+    expect(screen.getByRole('button', { name: /b\.md/ }).getAttribute('aria-current')).toBe('page')
   })
 })
 

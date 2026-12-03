@@ -201,7 +201,7 @@
 
 .bd-bot-facts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
   margin: 10px 0 14px;
@@ -219,7 +219,7 @@
 .bd-bot-facts span {
   display: block;
   color: var(--bd-ink-3);
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -232,15 +232,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--bd-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .bd-bot-facts small {
   display: block;
+  overflow: hidden;
   margin-top: 1px;
   color: var(--bd-ink-3);
-  font-size: 8px;
+  font-size: 10px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bd-bot-home__grid,
@@ -843,6 +847,58 @@
   color: var(--bd-warn);
 }
 
+.bd-dev-side-health {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 5px 7px;
+  margin-top: 10px;
+  padding: 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface-soft);
+}
+
+.bd-dev-side-health > div {
+  min-width: 0;
+}
+
+.bd-dev-side-health b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--bd-ink);
+  font-size: 10px;
+}
+
+.bd-dev-side-health small {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--bd-ink-3);
+  font-size: 9px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.bd-dev-side-health .bd-check-row__icon {
+  margin-top: 1px;
+}
+
+.bd-dev-side-health[data-state='warn'] .bd-check-row__icon {
+  color: var(--bd-warn);
+}
+
+.bd-dev-side-health[data-state='todo'] .bd-check-row__icon {
+  color: var(--bd-danger);
+}
+
+.bd-dev-side-health .bd-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
 .bd-dev-resource-actions {
   display: flex;
   gap: 7px;
@@ -878,8 +934,7 @@
 }
 
 @media (max-width: 1100px) {
-  .bd-bot-home__grid,
-  .bd-dev-layout {
+  .bd-bot-home__grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -948,14 +1003,21 @@
   }
 }
 
-@container bd-bot-page (max-width: 560px) {
-  .bd-bot-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+/* 中型内容列（1440/1024 下 Agent 栏展开时）不要把 310px 侧栏硬塞到主列里，
+ * 也不要直接掉到三段卡片之后。232px 窄侧栏 + 双列主卡仍能放下标题与两行说明。 */
+@container bd-bot-page (min-width: 660px) and (max-width: 900px) {
+  .bd-dev-layout {
+    grid-template-columns: minmax(0, 1fr) 232px;
   }
 
-  /* 6 项事实排成 2 列时刚好三行，不留右下角灰底。 */
-  .bd-bot-facts > div:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
+  .bd-dev-side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container bd-bot-page (max-width: 680px) {
+  .bd-bot-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

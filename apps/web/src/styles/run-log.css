@@ -1,0 +1,122 @@
+/* 运行日志渲染器自己的样式：只在 RunLog 加载时进入，不依赖 replay.css。
+ *
+ * 之前筛选工具栏样式寄居在 replay.css，启动台「运行日志」页没有加载那支 CSS，
+ * 有日志时输入框、级别开关和计数会挤成一行并被裁掉（audit/ui-07/logs-390-populated.png）。
+ */
+
+.logs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.logs-toolbar__query {
+  flex: 1 1 140px;
+  min-width: 100px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 11px;
+}
+
+.logs-toolbar__query:focus {
+  border-color: var(--accent);
+}
+
+.logs-toolbar__level {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.logs-toolbar__level.is-on {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.logs-toolbar__count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+.logs-toolbar__level--error.is-on {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.logs-toolbar__level--warn.is-on {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.logs-toolbar__level--info.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.logs-toolbar__level--debug.is-on {
+  border-color: var(--fg-muted);
+}
+
+.logs-toolbar__reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.logs-toolbar__meta {
+  margin-left: auto;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 820px) {
+  .logs-toolbar {
+    gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .logs-toolbar__query {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .logs-toolbar__level {
+    flex: 0 0 auto;
+  }
+
+  .logs-toolbar__meta {
+    margin-left: auto;
+  }
+
+  /* 给消息列留出可读宽度；来源列在窄屏压到 56px（adapter 仍能完整显示）。 */
+  .log {
+    grid-template-columns: 52px 44px 56px minmax(0, 1fr);
+    gap: 6px;
+  }
+}

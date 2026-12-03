@@ -139,6 +139,21 @@ afterEach(() => {
 })
 
 describe('BotChatPanel', () => {
+  it('空对话给可点的开场句，点一下填入输入框并聚焦', async () => {
+    const empty = sessionView({ turns: [] })
+    mockedList.mockResolvedValue([summaryOf(empty)])
+    mockedGet.mockResolvedValue(empty)
+
+    render(<BotChatPanel botId="bot-1" botName="守夜人" />)
+
+    await screen.findByText('从一句话开始')
+    fireEvent.click(screen.getByRole('button', { name: '你现在能做什么？' }))
+
+    const textarea = screen.getByPlaceholderText('问它一句；Enter 发送，Shift+Enter 换行') as HTMLTextAreaElement
+    expect(textarea.value).toBe('你现在能做什么？')
+    expect(document.activeElement).toBe(textarea)
+  })
+
   it('长会话只先渲染最近 80 条，往前翻才补历史', async () => {
     const turns = Array.from({ length: 100 }, (_, index) => ({
       role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),

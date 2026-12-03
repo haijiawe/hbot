@@ -5,6 +5,7 @@
  */
 
 import { Suspense, lazy } from 'react'
+import '../../styles/hub-logs.css'
 import '../../styles/hub-pages.css'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { downloadText } from '../../lib/download'
@@ -42,7 +43,14 @@ export function HubLogs() {
   const current = bots.find((bot) => bot.botId === botId)
   const scoped = bots.find((bot) => bot.botId === logBotId)
   const running = status === 'running' || status === 'degraded'
-  const canStartScoped = scoped !== undefined && scoped.botId === botId && !running
+  // 空视图要能直接产生日志：选中单台时只允许启动当前 Bot；看“全部 Bot”时
+  // 也允许启动当前 Bot，避免用户明明有一台停止的 Bot，却只看到“刷新日志”。
+  const startTarget =
+    scoped !== undefined && scoped.botId === botId && !running
+      ? scoped
+      : scoped === undefined && current !== undefined && !running
+        ? current
+        : null
 
   function downloadCurrent(): void {
     const scope = scoped ? `${scoped.name}（${scoped.botId}）` : '全部 Bot'
@@ -110,24 +118,27 @@ export function HubLogs() {
             <h2>
               {scoped ? `${scoped.name} 还没有日志` : bots.length === 0 ? '项目里还没有 Bot' : '还没有运行日志'}
             </h2>
-            <p>
+            <p role="status">
               {scoped
-                ? running
+                ? scoped.status === 'running' || scoped.status === 'degraded'
                   ? '它正在运行，但还没有输出。触发一条消息，或稍后刷新。'
                   : '启动后，stdout、适配器与 Agent 行会实时汇总到这里。'
                 : bots.length === 0
                   ? '先在「当前 Bot」页登记一个 Bot；启动后，运行输出会按 Bot 汇总到这里。'
-                  : '当前项目还没有运行输出。启动 Bot 或触发一次会话后，stdout 与 Agent 行会出现在这里。'}
+                  : running
+                    ? '当前 Bot 已运行，但还没有输出。触发一条消息，或稍后刷新。'
+                    : '当前项目还没有运行输出。启动 Bot 或触发一次会话后，stdout 与 Agent 行会出现在这里。'}
             </p>
             <div className="bd-empty__actions">
-              {canStartScoped && scoped ? (
+              {startTarget !== null ? (
                 <button
                   type="button"
                   className="bd-btn bd-btn--primary"
                   onClick={() => void start()}
                   disabled={busy}
+                  title={`启动 ${startTarget.name}，产生运行日志`}
                 >
-                  {busy ? '正在启动…' : `启动 ${scoped.name}`}
+                  {busy ? '正在启动…' : `启动 ${startTarget.name}`}
                 </button>
               ) : null}
               <button type="button" className="bd-btn" onClick={() => void loadLogs()}>

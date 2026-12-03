@@ -199,9 +199,7 @@ describe('CapabilitiesCatalog', () => {
     expect(screen.getByText('已改默认 1 个', { exact: false })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('switch', { name: '关闭 群规 的 Bot 默认' }))
-    await waitFor(() =>
-      expect(setBotFeatureDefault).toHaveBeenCalledWith('bot-1', 'rules', false, null),
-    )
+    await waitFor(() => expect(setBotFeatureDefault).toHaveBeenCalledWith('bot-1', 'rules', false, null))
     expect(screen.getByRole('switch', { name: '开启 群规 的 Bot 默认' })).toBeTruthy()
   })
 
@@ -210,5 +208,14 @@ describe('CapabilitiesCatalog', () => {
     render(<CapabilitiesCatalog tab="plugins" botId="bot-1" />)
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('没有打开的项目'))
     expect(screen.queryByText(/没有已安装的运行时插件/)).toBeNull()
+  })
+
+  it('刷新令牌变化时重新读取当前目录', async () => {
+    vi.mocked(listPlugins).mockResolvedValue([])
+    const { rerender } = render(<CapabilitiesCatalog tab="plugins" botId="bot-1" refreshToken={0} />)
+    await waitFor(() => expect(listPlugins).toHaveBeenCalledTimes(1))
+
+    rerender(<CapabilitiesCatalog tab="plugins" botId="bot-1" refreshToken={1} />)
+    await waitFor(() => expect(listPlugins).toHaveBeenCalledTimes(2))
   })
 })

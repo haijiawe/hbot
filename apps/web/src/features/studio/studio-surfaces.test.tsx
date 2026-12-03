@@ -155,9 +155,7 @@ beforeEach(() => {
     refreshBotsFile: async () => undefined,
   })
   useRunStore.setState({
-    bots: [
-      { botId: 'bot-1', name: '客服助手', platform: 'local', status: 'stopped', updatedAt: 1000 },
-    ],
+    bots: [{ botId: 'bot-1', name: '客服助手', platform: 'local', status: 'stopped', updatedAt: 1000 }],
     runtimes: {},
     botId: 'bot-1',
     status: 'stopped',
@@ -175,19 +173,18 @@ afterEach(cleanup)
 describe('工坊工作面', () => {
   it('蓝图从清单、权限、预算与 Bot 列表推导，不画流程图', async () => {
     const snapshot = await vi.mocked(getStudioProject)()
-    render(
-      <BlueprintSurface
-        onOpenCode={() => undefined}
-        snapshot={snapshot}
-        onReload={async () => {}}
-      />,
-    )
+    render(<BlueprintSurface onOpenCode={() => undefined} snapshot={snapshot} onReload={async () => {}} />)
 
     expect(screen.getByText('蓝图摘要')).toBeTruthy()
+    expect(screen.getByText(/只读推导/)).toBeTruthy()
     expect(screen.getByText('模型调用')).toBeTruthy()
     expect(screen.getByText('api.example.com')).toBeTruthy()
     expect(screen.getByText('客服助手')).toBeTruthy()
+    expect(screen.getByText('项目元数据')).toBeTruthy()
     expect(screen.queryByText(/拖拽节点|流程画布/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑项目说明' }))
+    expect(document.activeElement).toBe(screen.getByLabelText(/项目简述/))
   })
 
   it('编排是真实的作业队列，不是节点画布', () => {
@@ -282,12 +279,37 @@ describe('工坊工作面', () => {
     )
 
     await waitFor(() => expect(screen.getByText('宿主 PID')).toBeTruthy())
+    expect(screen.getByLabelText('工坊流程进度（只读）')).toBeTruthy()
     expect(getStudioProject).toHaveBeenCalledOnce()
     expect(screen.getByText('4321')).toBeTruthy()
     expect(screen.getByText('4.0 kB')).toBeTruthy()
     expect(screen.getByText('3.5%')).toBeTruthy()
     expect(screen.getByText('队列')).toBeTruthy()
     expect(screen.getAllByText(/运行中/).length).toBeGreaterThan(0)
+  })
+
+  it('工作窗口首屏给出健康异常与下一步，并把长滚动拆成三个分区', async () => {
+    const onSurface = vi.fn()
+    render(
+      <StudioProjectPage
+        surface="workbench"
+        onSurface={onSurface}
+        onOpenCode={() => undefined}
+        onStudioHome={() => undefined}
+      />,
+    )
+
+    await waitFor(() => expect(screen.getByText('宿主 PID')).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('heading', { name: '先看：渠道没核对' })).toBeTruthy())
+    expect(screen.getByRole('navigation', { name: '工作窗口分区' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '运行' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '交付' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '工程' })).toBeTruthy()
+    // 项目状态卡已经并进首屏摘要，不再作为第 11 张卡重复一遍。
+    expect(screen.queryByRole('heading', { name: '项目状态' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '去渠道' }))
+    expect(onSurface).toHaveBeenCalledWith('channels')
   })
 
   it('Bot 本体面承接每 Bot 配置，渠道连接明确留在渠道面', async () => {
@@ -362,12 +384,36 @@ describe('工坊工作面', () => {
     expect(vi.mocked(setStudioSurface).mock.calls[0]).toEqual(['release', 'studio-1'])
   })
 
+  it('窄屏“更多工作面”仍能切到非置顶面', async () => {
+    const onSurface = vi.fn()
+    render(
+      <StudioProjectPage
+        surface="workbench"
+        onSurface={onSurface}
+        onOpenCode={() => undefined}
+        onStudioHome={() => undefined}
+      />,
+    )
+
+    await waitFor(() => expect(screen.getByText('宿主 PID')).toBeTruthy())
+    const nav = screen.getByRole('navigation', { name: '工坊工作面' })
+    expect(within(nav).getAllByRole('button')).toHaveLength(13)
+
+    fireEvent.change(screen.getByRole('combobox', { name: '更多工坊工作面' }), {
+      target: { value: 'release' },
+    })
+    expect(onSurface).toHaveBeenCalledWith('release')
+  })
+
   it('用户先切工作面时，晚到的 studio_project 不能把选择改回旧面', async () => {
     const snapshot = await getStudioProject()
     vi.mocked(getStudioProject).mockClear()
     let resolveProject: (value: typeof snapshot) => void = () => undefined
     vi.mocked(getStudioProject).mockImplementationOnce(
-      () => new Promise((resolve) => { resolveProject = resolve }),
+      () =>
+        new Promise((resolve) => {
+          resolveProject = resolve
+        }),
     )
     const onSurface = vi.fn()
     render(
@@ -430,6 +476,7 @@ describe('工坊工作面', () => {
     expect(first).toBeTruthy()
     if (!first) return
     fireEvent.click(first)
+    fireEvent.click(await screen.findByRole('button', { name: '确认写回' }))
 
     await waitFor(() => expect(screen.getByRole('button', { name: '已写回人设' })).toBeTruthy())
     expect(getBotProfile).toHaveBeenCalledWith('bot-1')
@@ -440,5 +487,46 @@ describe('工坊工作面', () => {
     expect(call?.[2]).toBe('hash-1')
     expect(screen.getByRole('status').textContent).toContain('已写回')
   })
-})
 
+  it('写回人设前先确认，取消不触发 bots.json 写入', async () => {
+    vi.mocked(setBotProfile).mockClear()
+    render(<StudioRoleLibrary onBack={() => undefined} />)
+
+    fireEvent.click(screen.getAllByRole('button', { name: '写回 Bot 人设' })[0]!)
+    expect(await screen.findByRole('dialog', { name: '确认写回 Bot 人设' })).toBeTruthy()
+    expect(vi.mocked(setBotProfile)).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('dialog', { name: '确认写回 Bot 人设' })).toBeNull()
+    expect(vi.mocked(setBotProfile)).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '写回 Bot 人设' })).toBeTruthy()
+  })
+
+  it('切换目标 Bot 后清掉上一个目标的写回状态', async () => {
+    useRunStore.setState((state) => ({
+      bots: [
+        ...state.bots,
+        { botId: 'bot-2', name: '另一个 Bot', platform: 'local', status: 'stopped', updatedAt: 1001 },
+      ],
+    }))
+    render(<StudioRoleLibrary onBack={() => undefined} />)
+
+    fireEvent.click(screen.getAllByRole('button', { name: '写回 Bot 人设' })[0]!)
+    fireEvent.click(await screen.findByRole('button', { name: '确认写回' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '已写回人设' })).toBeTruthy())
+
+    fireEvent.change(screen.getByLabelText('目标 Bot'), { target: { value: 'bot-2' } })
+
+    expect(screen.getByRole('button', { name: '写回 Bot 人设' })).toBeTruthy()
+    expect(screen.queryByText(/已写回「/)).toBeNull()
+  })
+
+  it('启动台角色库用运行侧口径，并把返回动作落在启动台', () => {
+    render(<StudioRoleLibrary surface="hub" onBack={() => undefined} />)
+
+    expect(screen.getByText('BOT RUNTIME · ROLE LIBRARY')).toBeTruthy()
+    expect(screen.getByText(/运行侧角色卡/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '返回启动台' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '返回工坊总览' })).toBeNull()
+  })
+})

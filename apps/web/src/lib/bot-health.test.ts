@@ -71,6 +71,15 @@ describe('botHealth', function () {
     expect(worstState(items)).toBe('ok')
   })
 
+  it('入口读盘未完成时先不报“入口还没读到”', function () {
+    const pending = botHealth(readyInput({ entrySource: null, entryLoading: true }))
+    expect(pending.some((item) => item.id === 'hooks')).toBe(false)
+    expect(pending).toHaveLength(5)
+
+    const settled = botHealth(readyInput({ entrySource: null, entryLoading: false }))
+    expect(find(settled, 'hooks').label).toBe('入口还没读到')
+  })
+
   it('清单读不出来是未完成，并且把原因原样带出来', function () {
     const items = botHealth({
       manifest: null,
@@ -161,8 +170,15 @@ describe('exportsHook：只认导出，不认注释与字符串', function () {
   })
 
   it('字符串字面量里的 onMessage 不算', function () {
-    expect(exportsHook('const hint = "export function onMessage"' + String.fromCharCode(10) + 'const a = 1', 'onMessage')).toBe(false)
-    expect(exportsHook('const t = ' + String.fromCharCode(96) + 'onMessage' + String.fromCharCode(96) + '\nconst a = 1', 'onMessage')).toBe(false)
+    expect(
+      exportsHook('const hint = "export function onMessage"' + String.fromCharCode(10) + 'const a = 1', 'onMessage'),
+    ).toBe(false)
+    expect(
+      exportsHook(
+        'const t = ' + String.fromCharCode(96) + 'onMessage' + String.fromCharCode(96) + '\nconst a = 1',
+        'onMessage',
+      ),
+    ).toBe(false)
   })
 
   it('只是把 onMessage 当参数传进工厂不算导出', function () {

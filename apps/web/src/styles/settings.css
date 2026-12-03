@@ -9,6 +9,24 @@
 }
 
 /*
+ * 宿主设置是长表单，外层卡片不能再当第二个滚动容器：
+ * 1920 的 1113px / 1440 的 1634px / 390 的 2048px 内容都被 840/660/604 的
+ * max-height 裁过。这里让卡片自然撑开，由 .bd-page--settings 统一滚动。
+ */
+.bd-page--settings .bd-card--embed {
+  max-height: none;
+  overflow: visible;
+}
+
+.bd-page--settings .settings {
+  height: auto;
+}
+
+.bd-page--settings .settings .panel-scroll {
+  overflow: visible;
+}
+
+/*
  * 设置页按内容区宽度分栏，而不是按视口：右侧 Agent 栏展开后视口仍是 1440，
  * 内容区却只剩 ~730px。容器查询能让布局跟着真正可用的宽度走。
  */
@@ -20,10 +38,49 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 0 12px 16px;
+  padding: 12px 12px 16px;
 }
 
 /* 窄容器下让分栏容器“消失”，保持 启动行为 → 模型 → 指标 → 关于 → 事实 的阅读顺序。 */
+.settings__group.settings__group--appearance {
+  order: 0;
+  margin: 0;
+}
+
+.settings__appearance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.settings__appearance-copy {
+  min-width: 0;
+}
+
+.settings__appearance-copy h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.settings__appearance-copy p {
+  margin: 2px 0 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings__group--appearance .settings__theme {
+  flex: 0 0 auto;
+  padding: 0;
+}
+
+.settings__group--appearance .settings__theme-note {
+  margin: 8px 0 0;
+  padding: 0;
+}
+
 .settings__column,
 .settings__wide {
   display: contents;
@@ -59,9 +116,15 @@
     display: grid;
     grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
     grid-template-areas:
-      "left model"
-      "wide wide";
+      'appearance appearance'
+      'left model'
+      'wide wide';
+    gap: 14px;
     align-items: start;
+  }
+
+  .settings__group--appearance {
+    grid-area: appearance;
   }
 
   .settings__column {
@@ -261,6 +324,15 @@
   }
 }
 
+@media (max-width: 620px) {
+  .bd-page--settings .settings__theme .button,
+  .bd-page--settings .settings__field input,
+  .bd-page--settings .settings__field select,
+  .bd-page--settings .settings__actions .button {
+    min-height: 34px;
+  }
+}
+
 /* ---------- 宿主设备设置卡片（features/device/settings-card.tsx） ---------- */
 
 /*
@@ -356,4 +428,3 @@
   outline: 2px solid var(--focus);
   outline-offset: -1px;
 }
-

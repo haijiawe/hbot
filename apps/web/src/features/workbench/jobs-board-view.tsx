@@ -24,6 +24,7 @@ import {
   inFlightCount,
   jobOutcome,
   jobStateLabel,
+  waitOutcome,
   waitScopeLabel,
   waitStateLabel,
 } from '../../lib/job-board'
@@ -310,13 +311,12 @@ export function JobsBoardView() {
             ) : (
               <ul className="wb-list">
                 {waits.map((wait) => (
-                  <li key={wait.id} className="wb-item">
+                  <li key={wait.id} className="wb-item wb-item--wait">
+                    <span className={'wb-tag wb-tag--' + waitOutcome(wait.state)}>{waitStateLabel(wait.state)}</span>
                     <div className="wb-item__main">
                       <span className="wb-item__name">{wait.key}</span>
-                      {/* 状态与范围走中文标签（未知值原样透出）：这里曾经直接打印
-                          pending · sender，和同一页作业列的中文标签对不上，用户得自己翻译。 */}
                       <span className="wb-item__meta">
-                        {waitStateLabel(wait.state)} · {waitScopeLabel(wait.scope)} · {wait.conversation}
+                        {waitScopeLabel(wait.scope)} · {wait.conversation}
                       </span>
                     </div>
                   </li>

@@ -18,8 +18,13 @@ import { errorMessage } from '../../lib/format'
 import { dispatch } from '../../lib/ipc'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 
-/** 侧栏的文档清单：点一项就切换主区域的正文。 */
-export function DocsSide() {
+/**
+ * 文档清单：侧栏版保留完整标题，嵌入启动台版只留一行清单头。
+ *
+ * 嵌入时不能再来一个「设计文档」大标题：启动台页头已经有一次，重复只会把
+ * 真正要选的文档往下压。
+ */
+export function DocsSide({ embedded = false }: { embedded?: boolean }) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const files = useWorkspaceStore((state) => state.files)
   const docPath = useWorkspaceStore((state) => state.docPath)
@@ -27,12 +32,19 @@ export function DocsSide() {
   const docs = pickDocs(files)
 
   return (
-    <div className="wb-page">
-      <header className="wb-head">
-        <div className="wb-eyebrow">DOCS</div>
-        <h2 className="wb-title">设计文档</h2>
-        <span className="wb-pill">{docs.length} 份</span>
-      </header>
+    <div className={embedded ? 'wb-page wb-page--doc-list' : 'wb-page'}>
+      {embedded ? (
+        <div className="wb-doc-list-head">
+          <span>文档清单</span>
+          <span>{docs.length} 份</span>
+        </div>
+      ) : (
+        <header className="wb-head">
+          <div className="wb-eyebrow">DOCS</div>
+          <h2 className="wb-title">设计文档</h2>
+          <span className="wb-pill">{docs.length} 份</span>
+        </header>
+      )}
       {projectRoot === null ? (
         <p className="wb-empty">先打开一个项目。</p>
       ) : docs.length === 0 ? (
@@ -46,6 +58,7 @@ export function DocsSide() {
                 className={'wb-item wb-item--button' + (doc.path === docPath ? ' wb-item--active' : '')}
                 onClick={() => setDocPath(doc.path)}
                 title={doc.path}
+                aria-current={doc.path === docPath ? 'page' : undefined}
               >
                 <span className="wb-item__main">
                   <span className="wb-item__name">{doc.name}</span>
@@ -62,7 +75,7 @@ export function DocsSide() {
 }
 
 /** 主区域：一个 textarea + 保存 + 切换前的确认。 */
-export function DocsView() {
+export function DocsView({ embedded = false }: { embedded?: boolean }) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const files = useWorkspaceStore((state) => state.files)
   const docPath = useWorkspaceStore((state) => state.docPath)
@@ -157,7 +170,7 @@ export function DocsView() {
   return (
     <div className="wb-page wb-page--editor">
       <header className="wb-head">
-        <div className="wb-eyebrow">DOCS</div>
+        {embedded ? null : <div className="wb-eyebrow">DOCS</div>}
         <h2 className="wb-title">{current ? current.name : '设计文档'}</h2>
         {current ? (
           <span className="wb-pill" title={current.path}>

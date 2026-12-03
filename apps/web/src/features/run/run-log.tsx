@@ -33,6 +33,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import '../../styles/run-log.css'
 import { formatClock } from '../../lib/format'
 import {
   LOG_LEVELS,

@@ -403,7 +403,7 @@ export function BotRunHome({
             <div role="listitem">
               <span>模型</span>
               <b title={model.model}>{model.model}</b>
-              <small title={model.endpoint}>{model.key}</small>
+              <small title={model.key}>{model.key}</small>
             </div>
             <div role="listitem">
               <span>运行位置</span>
@@ -413,20 +413,19 @@ export function BotRunHome({
               </small>
             </div>
             <div role="listitem">
-              <span>已运行</span>
-              <b>{runtime ? formatDuration(runtime.uptimeSec) : '—'}</b>
-            </div>
-            <div role="listitem">
-              <span>队列 / 失败</span>
-              <b>
-                {runtime
-                  ? `${runtime.queueDepth ?? '—'} / ${runtime.consecutiveFailures ?? '—'}`
-                  : '—'}
-              </b>
-            </div>
-            <div role="listitem">
-              <span>最近更新</span>
-              <b>{formatTime(currentBot.updatedAt)}</b>
+              <span>运行状态</span>
+              <b>{runtime?.uptimeSec != null ? `已运行 ${formatDuration(runtime.uptimeSec)}` : '未运行'}</b>
+              <small
+                title={
+                  runtime?.uptimeSec != null
+                    ? `队列 ${runtime.queueDepth ?? '—'} / 失败 ${runtime.consecutiveFailures ?? '—'} · 更新 ${formatTime(currentBot.updatedAt)}`
+                    : `更新 ${formatTime(currentBot.updatedAt)}`
+                }
+              >
+                {runtime?.uptimeSec != null
+                  ? `队列 ${runtime.queueDepth ?? '—'} / 失败 ${runtime.consecutiveFailures ?? '—'}`
+                  : '启动后显示队列与失败计数'}
+              </small>
             </div>
           </div>
 

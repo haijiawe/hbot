@@ -120,11 +120,37 @@ describe('BotDeckShell：启动 / 开发', () => {
     await user.click(within(sidebar).getByRole('button', { name: /模板库/ }))
     expect(await screen.findByText('11 个模板 · 可创建', {}, { timeout: 5000 })).toBeTruthy()
     expect(screen.getAllByText('从模板创建').length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: /^从模板创建：/ })).toHaveLength(11)
 
     await user.click(within(sidebar).getByRole('button', { name: /角色库/ }))
     expect(await screen.findByText('6 个角色 · 可写回人设', {}, { timeout: 5000 })).toBeTruthy()
+    expect(document.querySelector('.bd-page--roles')?.getAttribute('data-surface')).toBe('studio')
     expect(screen.getAllByRole('button', { name: '填入 Agent 草稿' }).length).toBeGreaterThan(0)
     expect(document.querySelector('.editor-area')).toBeNull()
+  })
+
+  it('工坊项目工作面入口直接落到对应 surface，并保留当前项', async () => {
+    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo', rootName: 'demo' })
+    const user = userEvent.setup()
+    render(<BotDeckShell />)
+
+    await user.click(screen.getByRole('tab', { name: /开发/ }))
+    const sidebar = screen.getByLabelText('BotDeck 导航')
+    const targets = [
+      ['蓝图', 'blueprint'],
+      ['能力', 'capability'],
+      ['工程', 'engineering'],
+      ['评测', 'evaluation'],
+      ['发布', 'release'],
+      ['观测', 'observe'],
+      ['会话覆盖', 'conversations'],
+    ] as const
+
+    for (const [label, surface] of targets) {
+      await user.click(within(sidebar).getByRole('button', { name: label }))
+      await waitFor(() => expect(window.location.search).toContain(`surface=${surface}`))
+      expect(within(sidebar).getByRole('button', { name: label }).getAttribute('aria-current')).toBe('page')
+    }
   })
 
   it('启动 / 开发切换不重置当前文件和未保存缓冲区', async () => {
@@ -141,6 +167,7 @@ describe('BotDeckShell：启动 / 开发', () => {
 
     await user.click(screen.getByRole('tab', { name: /开发/ }))
     await user.click(screen.getByRole('button', { name: /代码编辑子工作区/ }))
+    expect(screen.getByRole('button', { name: '保存' }).hasAttribute('disabled')).toBe(false)
     await user.click(screen.getByRole('button', { name: /返回 Bot 工作面/ }))
     await user.click(screen.getByRole('tab', { name: /启动/ }))
 

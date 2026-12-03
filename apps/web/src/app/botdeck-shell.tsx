@@ -39,12 +39,8 @@ import { readShellUrl, shellUrl } from './shell-url'
 const NOTICE_DURATION_MS = 4000
 
 // 页面按视图懒加载：启动台/工坊/代码互斥，没必要把三套页面都塞进首屏入口。
-const HubPageView = lazy(() =>
-  import('../features/hub/hub-pages').then((module) => ({ default: module.HubPageView })),
-)
-const BotDevHome = lazy(() =>
-  import('../features/bot/bot-dev-home').then((module) => ({ default: module.BotDevHome })),
-)
+const HubPageView = lazy(() => import('../features/hub/hub-pages').then((module) => ({ default: module.HubPageView })))
+const BotDevHome = lazy(() => import('../features/bot/bot-dev-home').then((module) => ({ default: module.BotDevHome })))
 const StudioHome = lazy(() =>
   import('../features/studio/studio-pages').then((module) => ({ default: module.StudioHome })),
 )
@@ -108,9 +104,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   const debugResume = useDebugStore((state) => state.resume)
   const debugStep = useDebugStore((state) => state.step)
 
-  const [initialUrl] = useState(() =>
-    readShellUrl(typeof window === 'undefined' ? '' : window.location.search),
-  )
+  const [initialUrl] = useState(() => readShellUrl(typeof window === 'undefined' ? '' : window.location.search))
   const [view, setView] = useState<ShellView>(initialUrl.view)
   const [hubPage, setHubPage] = useState<HubPage>(initialUrl.hubPage)
   const [studioPage, setStudioPage] = useState<StudioPage>(initialUrl.studioPage)
@@ -122,9 +116,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   const noticeTimer = useRef<number | null>(null)
   const reopenAttempted = useRef(false)
   const urlSynced = useRef(false)
-  const [viewportWidth, setViewportWidth] = useState(() =>
-    typeof window === 'undefined' ? 1440 : window.innerWidth,
-  )
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth))
 
   useEffect(() => {
     function handleResize(): void {
@@ -421,6 +413,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
           view={view}
           hubPage={hubPage}
           studioPage={studioPage}
+          studioSurface={studioSurface}
           onMode={handleMode}
           onHubPage={handleHubPage}
           onStudioHome={handleStudioHome}
@@ -432,7 +425,12 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
         />
       ) : null}
 
-      <main className="bd-main" aria-label={view === 'hub' ? '启动台' : view === 'studio' ? 'Bot 工坊' : view === 'project' ? '工坊项目' : '代码编辑器'}>
+      <main
+        className="bd-main"
+        aria-label={
+          view === 'hub' ? '启动台' : view === 'studio' ? 'Bot 工坊' : view === 'project' ? '工坊项目' : '代码编辑器'
+        }
+      >
         <ErrorBoundary
           name="主工作区"
           resetKey={`${projectRoot ?? ''}:${view}:${hubPage}:${studioPage}:${studioSurface}`}
@@ -441,9 +439,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
             fallback={
               <div className="bd-page" role="status" aria-live="polite">
                 <div className="bd-card bd-card--center">
-                  {view === 'code'
-                    ? '正在加载编辑器（首次打开需要载入 Monaco 组件）…'
-                    : '正在加载视图…'}
+                  {view === 'code' ? '正在加载编辑器（首次打开需要载入 Monaco 组件）…' : '正在加载视图…'}
                 </div>
               </div>
             }
@@ -453,6 +449,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
                 page={hubPage}
                 onNavigate={handleHubPage}
                 onOpenDev={() => handleMode('dev')}
+                onOpenBot={() => handleSurface('settings')}
                 onOpenSettings={() => handleSurface('settings')}
                 onOpenChannels={() => handleSurface('channels')}
               />
@@ -468,12 +465,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
               />
             ) : null}
             {view === 'studio' && studioPage !== 'overview' ? (
-              <StudioHome
-                page={studioPage}
-                onPage={handleStudioPage}
-                onOpenProject={handleProject}
-                onOpenCode={handleCode}
-              />
+              <StudioHome page={studioPage} onPage={handleStudioPage} />
             ) : null}
             {view === 'project' ? (
               <StudioProjectPage
@@ -494,7 +486,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
         </ErrorBoundary>
       </main>
 
-      {(resolved.agentVisible || (resolved.compact && agentDrawerOpen)) ? (
+      {resolved.agentVisible || (resolved.compact && agentDrawerOpen) ? (
         <aside
           className={resolved.compact ? 'bd-agent bd-agent--sheet' : 'bd-agent'}
           aria-label="Agent 栏"
@@ -511,11 +503,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
 
       {paletteMode !== null ? (
         <Suspense fallback={null}>
-          <CommandPalette
-            mode={paletteMode}
-            onClose={() => setPaletteMode(null)}
-            onNotice={notify}
-          />
+          <CommandPalette mode={paletteMode} onClose={() => setPaletteMode(null)} onNotice={notify} />
         </Suspense>
       ) : null}
       {projectDialog !== null ? (

@@ -21,7 +21,7 @@ const HUB_TITLES: Record<HubPage, { title: string; sub: string }> = {
   platforms: { title: '平台接入', sub: '适配器与 Bot' },
   capabilities: { title: '能力中心', sub: 'hbot.json 清单' },
   roles: { title: '角色库', sub: '角色读模型' },
-  settings: { title: '宿主设置', sub: '主题 / 运行 / 设备' },
+  settings: { title: '宿主设置', sub: '主题 / 模型 / 本地指标' },
   board: { title: '作业看板', sub: '定时器与等待' },
   docs: { title: '设计文档', sub: '项目文档' },
 }
@@ -61,6 +61,7 @@ export function BotDeckHeader({
 }: BotDeckHeaderProps) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const activePath = useWorkspaceStore((state) => state.activePath)
+  const activeDirty = useWorkspaceStore((state) => state.tabs.some((tab) => tab.path === state.activePath && tab.dirty))
   const tabCount = useWorkspaceStore((state) => state.tabs.length)
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
   const saveActive = useWorkspaceStore((state) => state.saveActive)
@@ -79,13 +80,7 @@ export function BotDeckHeader({
   const studio = STUDIO_TITLES[studioPage]
 
   const title =
-    view === 'hub'
-      ? hub.title
-      : view === 'studio'
-        ? studio.title
-        : view === 'project'
-          ? 'Bot 工作面'
-          : '代码编辑器'
+    view === 'hub' ? hub.title : view === 'studio' ? studio.title : view === 'project' ? 'Bot 工作面' : '代码编辑器'
   const sub =
     view === 'hub'
       ? hubPage === 'overview'
@@ -149,7 +144,13 @@ export function BotDeckHeader({
         >
           <BotDeckIcon name="menu" size={16} />
         </button>
-        <button type="button" className="bd-icon-btn" onClick={onOpenPalette} aria-label="打开命令面板" title="Ctrl / Cmd + Shift + P">
+        <button
+          type="button"
+          className="bd-icon-btn"
+          onClick={onOpenPalette}
+          aria-label="打开命令面板"
+          title="Ctrl / Cmd + Shift + P"
+        >
           <BotDeckIcon name="search" size={16} />
         </button>
         <button
@@ -202,7 +203,13 @@ export function BotDeckHeader({
 
         {view === 'code' ? (
           <>
-            <button type="button" className="bd-btn" onClick={() => void saveActive()}>
+            <button
+              type="button"
+              className="bd-btn"
+              disabled={!activeDirty}
+              title={activeDirty ? '保存当前文件' : '当前文件没有未保存修改'}
+              onClick={() => void saveActive()}
+            >
               保存
             </button>
             <button

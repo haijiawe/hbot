@@ -55,8 +55,9 @@
 }
 
 .bd-chat-log--empty {
-  place-content: center;
-  justify-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
 }
 
@@ -65,6 +66,7 @@
   justify-items: center;
   gap: 6px;
   width: min(100%, 440px);
+  min-height: 0;
   padding: 20px 12px;
 }
 
@@ -90,6 +92,30 @@
   font-size: 11px;
   line-height: 1.6;
   text-wrap: pretty;
+}
+
+.bd-chat-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.bd-chat-starter {
+  padding: 5px 9px;
+  border: 1px solid var(--bd-line);
+  border-radius: 999px;
+  background: var(--bd-surface);
+  color: var(--bd-ink-2);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.bd-chat-starter:hover {
+  border-color: color-mix(in srgb, var(--bd-brand) 38%, var(--bd-line));
+  background: var(--bd-brand-soft);
+  color: var(--bd-brand-strong);
 }
 
 .bd-chat-turn {

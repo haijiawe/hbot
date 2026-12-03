@@ -155,6 +155,11 @@ export function BotDevHome({
   const stop = useRunStore((state) => state.stop)
   const { health, manifest, entrySource } = useBotHealth()
   const currentBot = bots.find((bot) => bot.botId === botId) ?? bots[0] ?? null
+  const healthIssue =
+    health.find((item) => item.state === 'todo') ??
+    health.find((item) => item.state !== 'ok') ??
+    null
+  const healthOk = health.filter((item) => item.state === 'ok').length
   const roleplayAvailability = useRoleplayAvailability(currentBot?.botId ?? null)
 
   if (projectRoot === null) return <DevEmpty />
@@ -268,7 +273,7 @@ export function BotDevHome({
                 <h2 id="bd-dev-content">内容</h2>
                 <p>这个 Bot 是谁、记得什么、怎么说话。</p>
               </div>
-              <span className="bd-dev-group__count">5 个工作面</span>
+              <span className="bd-dev-group__count">4 个工作面</span>
             </header>
             <div className="bd-dev-grid">
               <DevCard
@@ -382,7 +387,7 @@ export function BotDevHome({
           </section>
         </main>
 
-        <aside className="bd-dev-side">
+        <aside className="bd-dev-side" aria-label="Bot 文件与项目摘要">
           <section className="bd-card bd-dev-side-card">
             <header className="bd-card__head">
               <div>
@@ -444,15 +449,11 @@ export function BotDevHome({
           <section className="bd-card bd-dev-side-card">
             <header className="bd-card__head">
               <div>
-                <h2>项目状态</h2>
-                <p>只读当前文件夹，不汇总别的 Bot。</p>
+                <h2>项目摘要</h2>
+                <p>当前文件夹的清单与文件；健康详情留在工作窗口，不在这里重复一遍。</p>
               </div>
             </header>
             <dl className="bd-dev-meta">
-              <div>
-                <dt>Bot</dt>
-                <dd>{currentBot ? currentBot.name : '未登记'}</dd>
-              </div>
               <div>
                 <dt>清单</dt>
                 <dd>{manifest?.name ?? '未读取'}</dd>
@@ -466,22 +467,33 @@ export function BotDevHome({
                 <dd>{currentBot ? formatTime(currentBot.updatedAt) : '—'}</dd>
               </div>
             </dl>
-            <ul className="bd-dev-health">
-              {health.slice(0, 4).map((item) => (
-                <li key={item.id} data-state={item.state}>
-                  <span className="bd-check-row__icon">
-                    {item.state === 'ok' ? (
-                      <BotDeckIcon name="check" size={12} />
-                    ) : item.state === 'warn' ? (
-                      <BotDeckIcon name="alert" size={12} />
-                    ) : (
-                      <span className="bd-check-idle" />
-                    )}
-                  </span>
-                  <span>{item.label}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="bd-dev-side-health" data-state={healthIssue?.state ?? 'ok'}>
+              <span className="bd-check-row__icon">
+                {healthIssue === null ? (
+                  <BotDeckIcon name="check" size={12} />
+                ) : healthIssue.state === 'warn' ? (
+                  <BotDeckIcon name="alert" size={12} />
+                ) : (
+                  <span className="bd-check-idle" />
+                )}
+              </span>
+              <div>
+                <b>{healthIssue === null ? '健康检查全通过' : `下一步：${healthIssue.label}`}</b>
+                <small>
+                  {healthIssue === null
+                    ? `${healthOk}/${health.length} 项通过，可以启动或去观测看运行态。`
+                    : healthIssue.detail}
+                </small>
+              </div>
+              <button
+                type="button"
+                className="bd-btn bd-btn--sm"
+                onClick={() => onSurface('workbench')}
+              >
+                去工作窗口
+                <BotDeckIcon name="arrow" size={12} />
+              </button>
+            </div>
           </section>
 
           <section className="bd-card bd-dev-side-card bd-dev-side-card--quiet">

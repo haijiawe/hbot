@@ -20,6 +20,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import '../../styles/capabilities.css'
 import { dispatch } from '../../lib/ipc'
 import type { BotManifestSaveResult } from '../../lib/ipc'
+import type { CapabilityRow } from '../../lib/bot-manifest'
 import { getBotProfile } from '../../lib/hub-api'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
@@ -49,6 +50,23 @@ const DEVICE_LABELS: Record<string, string> = {
   clipboard: '剪贴板',
 }
 
+/** 一行能力：名字、声明标记、字段来源。声明项没有参数时只显示字段，不补一个空冒号。 */
+function CapabilityLine({ row }: { row: CapabilityRow }) {
+  return (
+    <div className={row.declared ? 'wb-cap wb-cap--on' : 'wb-cap'}>
+      <span className="wb-cap__name">{row.label}</span>
+      <span className={row.declared ? 'wb-tag wb-tag--on' : 'wb-tag'}>{row.declared ? '声明' : '未声明'}</span>
+      <span className="wb-cap__detail">
+        {row.declared
+          ? row.detail.length > 0
+            ? row.source + '：' + row.detail
+            : row.source
+          : 'hbot.json 里没有 ' + (row.source.length > 0 ? row.source : row.id)}
+      </span>
+    </div>
+  )
+}
+
 export function CapabilitiesView() {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const manifest = useWorkspaceStore((state) => state.manifest)
@@ -68,6 +86,7 @@ export function CapabilitiesView() {
   const [editBusy, setEditBusy] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [saveNotice, setSaveNotice] = useState<string | null>(null)
+  const [catalogRefresh, setCatalogRefresh] = useState(0)
 
   async function beginEdit() {
     if (botId === '') {
@@ -93,9 +112,7 @@ export function CapabilitiesView() {
       }
       const root = raw as Record<string, unknown>
       const objectOf = (value: unknown): Record<string, unknown> =>
-        typeof value === 'object' && value !== null && !Array.isArray(value)
-          ? (value as Record<string, unknown>)
-          : {}
+        typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
       setEditor({
         capabilities: objectOf(root.capabilities),
         permissions: objectOf(root.permissions),
@@ -118,13 +135,13 @@ export function CapabilitiesView() {
     void refreshManifest()
   }
 
-
   useEffect(() => {
     if (projectRoot === null) return
     void refreshManifest()
   }, [projectRoot, refreshManifest])
 
   const declared = manifest === null ? [] : manifest.capabilities.filter((row) => row.declared)
+  const undeclared = manifest === null ? [] : manifest.capabilities.filter((row) => !row.declared)
   const granted = manifest === null ? null : manifest.device
   const pill =
     projectRoot === null
@@ -138,7 +155,7 @@ export function CapabilitiesView() {
   return (
     <div className="wb-capabilities">
       <div className="wb-capabilities__toolbar">
-        <span className="wb-pill">{tab === 'declared' ? pill : TAB_LABELS[tab]}</span>
+        <span className="wb-pill">{tab === 'declared' ? pill : tab === 'defaults' ? '当前 Bot 共享' : '只读目录'}</span>
         <div className="wb-actions">
           {tab === 'declared' ? (
             <>
@@ -162,7 +179,16 @@ export function CapabilitiesView() {
                 {editBusy ? '读取清单…' : '编辑声明与授权'}
               </button>
             </>
-          ) : null}
+          ) : (
+            <button
+              className="wb-btn"
+              type="button"
+              disabled={projectRoot === null}
+              onClick={() => setCatalogRefresh((token) => token + 1)}
+            >
+              {tab === 'defaults' ? '刷新默认' : '刷新目录'}
+            </button>
+          )}
         </div>
       </div>
       {editError !== null ? (
@@ -179,10 +205,7 @@ export function CapabilitiesView() {
             className={item === tab ? 'wb-tab wb-tab--active' : 'wb-tab'}
             aria-pressed={item === tab}
             onClick={() => setTab(item)}
-            disabled={
-              (projectRoot === null && item !== 'declared') ||
-              (item === 'defaults' && botId === '')
-            }
+            disabled={(projectRoot === null && item !== 'declared') || (item === 'defaults' && botId === '')}
             title={
               projectRoot === null && item !== 'declared'
                 ? '先打开项目再读目录'
@@ -212,7 +235,7 @@ export function CapabilitiesView() {
             </p>
           }
         >
-          <LazyCapabilitiesCatalog tab={tab} botId={botId} />
+          <LazyCapabilitiesCatalog tab={tab} botId={botId} refreshToken={catalogRefresh} />
         </Suspense>
       ) : manifest === null && manifestError !== null ? (
         // 核心对坏清单是整体拒绝加载（deny_unknown_fields / 超限），这里必须报原因而不是显示"未声明"。
@@ -249,8 +272,8 @@ export function CapabilitiesView() {
           {declared.length === 0 ? (
             <>
               <p className="wb-empty">
-                hbot.json 里一条能力都没声明：ctx.state.kv / ctx.ai / ctx.sql / ctx.jobs / ctx.timer /
-                ctx.session 调了都会命中 HBOT_*_NOT_DECLARED。下面逐行给出字段名（设备能力在
+                hbot.json 里一条能力都没声明：ctx.state.kv / ctx.ai / ctx.sql / ctx.jobs / ctx.timer / ctx.session
+                调了都会命中 HBOT_*_NOT_DECLARED。下面「未声明」里逐行给出字段名（设备能力在
                 permissions.device），想用哪一项就照那一行补上，再点「重读清单」。
               </p>
               <div className="wb-actions">
@@ -262,70 +285,88 @@ export function CapabilitiesView() {
           ) : null}
           <section className="wb-card" aria-label="能力声明">
             <div className="wb-card__title">声明（capabilities）</div>
-            {manifest.capabilities.map((row) => (
-              <div key={row.id} className={row.declared ? 'wb-cap wb-cap--on' : 'wb-cap'}>
-                <span className="wb-cap__name">{row.label}</span>
-                <span className={row.declared ? 'wb-tag wb-tag--on' : 'wb-tag'}>
-                  {row.declared ? '声明' : '未声明'}
-                </span>
-                <span className="wb-cap__detail">
-                  {row.declared
-                    ? row.source.length > 0
-                      ? row.source + '：' + row.detail
-                      : row.detail
-                    : 'hbot.json 里没有 ' + (row.source.length > 0 ? row.source : row.id)}
-                </span>
+            <p className="wb-note">
+              已声明 {declared.length} 项，未声明 {undeclared.length} 项。声明只说明清单写了什么，不等于运行时可用。
+            </p>
+            {declared.length > 0 ? (
+              <div className="wb-cap-list">
+                {declared.map((row) => (
+                  <CapabilityLine key={row.id} row={row} />
+                ))}
               </div>
-            ))}
+            ) : null}
+            {undeclared.length > 0 ? (
+              <details className="wb-cap-missing">
+                <summary>
+                  <span>未声明 {undeclared.length} 项</span>
+                  <span className="wb-cap-missing__hint">展开看缺什么</span>
+                </summary>
+                <div className="wb-cap-list">
+                  {undeclared.map((row) => (
+                    <CapabilityLine key={row.id} row={row} />
+                  ))}
+                </div>
+              </details>
+            ) : null}
           </section>
           <section className="wb-card" aria-label="授权">
             <div className="wb-card__title">授权（permissions）</div>
-            <div className="wb-cap">
-              <span className="wb-cap__name">HTTP 主机</span>
-              <span className={manifest.httpHosts.length > 0 ? 'wb-tag wb-tag--on' : 'wb-tag'}>
-                {manifest.httpHosts.length > 0 ? '已授权' : '未授权'}
-              </span>
-              <span className="wb-cap__detail">
-                {manifest.httpHosts.length === 0
-                  ? 'permissions.http 是空数组：fetch 只能打这个列表里的主机'
-                  : manifest.httpHosts.join('、')}
-              </span>
-            </div>
-            <div className="wb-cap">
-              <span className="wb-cap__name">设备子能力</span>
-              <span className={granted !== null && granted.sub.length > 0 ? 'wb-tag wb-tag--on' : 'wb-tag'}>
-                {granted !== null && granted.sub.length > 0 ? '已授权' : '未授权'}
-              </span>
-              <span className="wb-cap__detail">
-                {granted === null || granted.sub.length === 0
-                  ? 'permissions.device.sub 为空或没写：ctx.device.* 一律 HBOT_DEVICE_NOT_DECLARED'
-                  : granted.sub.map((sub) => DEVICE_LABELS[sub] ?? sub).join('、')}
-              </span>
-            </div>
-            <div className="wb-cap">
-              <span className="wb-cap__name">设备可操作的应用</span>
-              <span className={granted !== null && granted.apps.length > 0 ? 'wb-tag wb-tag--on' : 'wb-tag'}>
-                {granted !== null && granted.apps.length > 0 ? '已授权' : '未授权'}
-              </span>
-              <span className="wb-cap__detail">
-                {granted === null || granted.apps.length === 0
-                  ? 'permissions.device.apps 为空：设备能力只对列表里的进程生效'
-                  : granted.apps.join('、')}
-              </span>
+            <div className="wb-cap-list">
+              <div className="wb-cap">
+                <span className="wb-cap__name">HTTP 主机</span>
+                <span className={manifest.httpHosts.length > 0 ? 'wb-tag wb-tag--on' : 'wb-tag'}>
+                  {manifest.httpHosts.length > 0 ? '已授权' : '未授权'}
+                </span>
+                <span className="wb-cap__detail">
+                  {manifest.httpHosts.length === 0
+                    ? 'permissions.http 是空数组：fetch 只能打这个列表里的主机'
+                    : manifest.httpHosts.join('、')}
+                </span>
+              </div>
+              <div className="wb-cap">
+                <span className="wb-cap__name">设备子能力</span>
+                <span className={granted !== null && granted.sub.length > 0 ? 'wb-tag wb-tag--on' : 'wb-tag'}>
+                  {granted !== null && granted.sub.length > 0 ? '已授权' : '未授权'}
+                </span>
+                <span className="wb-cap__detail">
+                  {granted === null || granted.sub.length === 0
+                    ? 'permissions.device.sub 为空或没写：ctx.device.* 一律 HBOT_DEVICE_NOT_DECLARED'
+                    : granted.sub.map((sub) => DEVICE_LABELS[sub] ?? sub).join('、')}
+                </span>
+              </div>
+              <div className="wb-cap">
+                <span className="wb-cap__name">设备可操作的应用</span>
+                <span className={granted !== null && granted.apps.length > 0 ? 'wb-tag wb-tag--on' : 'wb-tag'}>
+                  {granted !== null && granted.apps.length > 0 ? '已授权' : '未授权'}
+                </span>
+                <span className="wb-cap__detail">
+                  {granted === null || granted.apps.length === 0
+                    ? 'permissions.device.apps 为空：设备能力只对列表里的进程生效'
+                    : granted.apps.join('、')}
+                </span>
+              </div>
             </div>
           </section>
           <section className="wb-card" aria-label="装配">
-            <div className="wb-card__title">装配（运行时）</div>
-            <p className="wb-note">
-              这一层界面看不到：宿主有没有接上模型、设备驱动装没装、你有没有在弹窗里批过，都要到运行时才有答案。
-              上面两层的"已声明/已授权"只说明清单写了什么 —— 声明不等于可用。
-            </p>
+            <div className="wb-cap-card-head">
+              <div>
+                <div className="wb-card__title">装配（运行时）</div>
+                <p className="wb-note">
+                  这里不显示“已就绪”：宿主是否接上模型、设备驱动是否安装、设备会话是否批准，
+                  都要到运行时才有答案。上面两层只说明清单写了什么。
+                </p>
+              </div>
+              <span className="wb-tag">未知</span>
+            </div>
           </section>
-          <p className="wb-note">
-            每条能力的错误码写在 hbot.d.ts 里（例如
-            HBOT_STATE_NOT_DECLARED / HBOT_AI_UNAVAILABLE / HBOT_DEVICE_NOT_DECLARED / HBOT_TIMER_NO_TARGET）。
-            清单写错时核心是整体拒绝加载（HBOT_MANIFEST_INVALID），不会降级成"少一项能力"。
-          </p>
+          <details className="wb-cap-footnotes">
+            <summary>错误码与清单加载规则</summary>
+            <p className="wb-note">
+              每条能力的错误码写在 hbot.d.ts 里（例如 HBOT_STATE_NOT_DECLARED / HBOT_AI_UNAVAILABLE /
+              HBOT_DEVICE_NOT_DECLARED / HBOT_TIMER_NO_TARGET）。
+              清单写错时核心是整体拒绝加载（HBOT_MANIFEST_INVALID），不会降级成“少一项能力”。
+            </p>
+          </details>
         </>
       )}
     </div>

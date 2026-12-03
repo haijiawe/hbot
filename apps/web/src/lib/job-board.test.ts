@@ -6,6 +6,7 @@ import {
   inFlightCount,
   jobOutcome,
   jobStateLabel,
+  waitOutcome,
   waitScopeLabel,
   waitStateLabel,
 } from './job-board'
@@ -103,6 +104,15 @@ describe('jobOutcome', () => {
     expect(jobOutcome('failed')).toBe('bad')
     expect(jobOutcome('running')).toBe('neutral')
     expect(jobOutcome('quarantined')).toBe('neutral')
+  })
+})
+
+describe('waitOutcome', () => {
+  it('已回应是 ok、已超时是 bad、等待中与未知值保持 neutral', () => {
+    expect(waitOutcome('fulfilled')).toBe('ok')
+    expect(waitOutcome('expired')).toBe('bad')
+    expect(waitOutcome('pending')).toBe('neutral')
+    expect(waitOutcome('paused2')).toBe('neutral')
   })
 })
 

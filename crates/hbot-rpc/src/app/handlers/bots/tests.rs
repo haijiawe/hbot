@@ -394,6 +394,13 @@ async fn bot_profile_set_changes_only_the_profile() {
     assert_eq!(view["persona"]["name"], json!("新名字"));
     assert_eq!(view["personaSource"], json!("bots"));
     assert_eq!(view["profile"]["systemPrompt"], json!("新的系统提示。"));
+
+    // profile_set 必须真的落盘，而不只是改内存视图。
+    let root = state.project_root().expect("已打开项目");
+    let raw = std::fs::read_to_string(root.join(BOTS_FILE)).expect("bots.json 应该已落盘");
+    let doc: serde_json::Value = serde_json::from_str(&raw).expect("合法 JSON");
+    assert_eq!(doc["bots"][0]["profile"]["persona"]["name"], json!("新名字"));
+    assert_eq!(doc["bots"][0]["profile"]["systemPrompt"], json!("新的系统提示。"));
 }
 
 #[tokio::test]

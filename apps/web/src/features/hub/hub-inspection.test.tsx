@@ -82,23 +82,21 @@ vi.mock('../../lib/hub-api', () => ({
     perBotDisabled: [],
     hash: 'mock-hash',
   })),
-  setInspectionAlert: vi.fn(
-    async (_botId: string, action: 'ack' | 'silence' | 'clear', minutes: number | null) => {
-      if (action === 'ack') {
-        state.phase = 'acknowledged'
-        state.acknowledgedAt = 1_700_000_000_000
-        state.silencedUntil = null
-      } else if (action === 'silence') {
-        state.phase = 'silenced'
-        state.silencedUntil = 1_700_000_000_000 + (minutes ?? 0) * 60_000
-      } else {
-        state.phase = 'open'
-        state.acknowledgedAt = null
-        state.silencedUntil = null
-      }
-      return null
-    },
-  ),
+  setInspectionAlert: vi.fn(async (_botId: string, action: 'ack' | 'silence' | 'clear', minutes: number | null) => {
+    if (action === 'ack') {
+      state.phase = 'acknowledged'
+      state.acknowledgedAt = 1_700_000_000_000
+      state.silencedUntil = null
+    } else if (action === 'silence') {
+      state.phase = 'silenced'
+      state.silencedUntil = 1_700_000_000_000 + (minutes ?? 0) * 60_000
+    } else {
+      state.phase = 'open'
+      state.acknowledgedAt = null
+      state.silencedUntil = null
+    }
+    return null
+  }),
 }))
 
 afterEach(() => {
@@ -112,12 +110,16 @@ describe('HubInspection 告警处置', () => {
   it('确认后显示已确认，恢复后回到未处置；静默显示截止时间', async () => {
     render(<HubInspection onNavigate={() => undefined} />)
 
-    expect(await screen.findByText('未处置')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '先看：演示 bot' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '定位这台' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '启动' })).toBeTruthy()
+    expect(screen.getAllByText('未处置')).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: '确认' }))
-    await waitFor(() => expect(screen.getByText(/已确认/)).toBeTruthy())
+    await waitFor(() => expect(screen.getAllByText('未处置')).toHaveLength(1))
+    expect(screen.getByText(/已确认/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: '恢复告警' }))
-    await waitFor(() => expect(screen.getByText('未处置')).toBeTruthy())
+    await waitFor(() => expect(screen.getAllByText('未处置')).toHaveLength(2))
 
     fireEvent.click(screen.getByRole('button', { name: '静默 1h' }))
     await waitFor(() => expect(screen.getByText(/静默至/)).toBeTruthy())
@@ -125,6 +127,10 @@ describe('HubInspection 告警处置', () => {
 
   it('保存自动恢复设置时带上旧 hash，不回写前端猜测的状态', async () => {
     render(<HubInspection onNavigate={() => undefined} />)
+
+    const settingsButton = await screen.findByRole('button', { name: /阈值与自动恢复/ })
+    expect(settingsButton.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(settingsButton)
 
     const toggle = await screen.findByRole('checkbox', { name: '自动恢复' })
     fireEvent.click(toggle)

@@ -63,14 +63,13 @@ function listOf(value: string): string[] {
     .filter((item) => item.length > 0)
 }
 
-export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
+export function StudioRoleLibrary({ onBack, surface = 'studio' }: { onBack: () => void; surface?: 'hub' | 'studio' }) {
+  const isHub = surface === 'hub'
   const setDraft = useAgentStore((state) => state.setDraft)
   const bots = useRunStore((state) => state.bots)
-  const categories = useMemo(
-    () => ['全部', ...Array.from(new Set(STUDIO_ROLES.map((role) => role.category)))],
-    [],
-  )
+  const categories = useMemo(() => ['全部', ...Array.from(new Set(STUDIO_ROLES.map((role) => role.category)))], [])
   const [category, setCategory] = useState('全部')
+  const [searchQuery, setSearchQuery] = useState('')
   const [selectedId, setSelectedId] = useState(STUDIO_ROLES[0]?.id ?? '')
   const [filled, setFilled] = useState<string | null>(null)
   const [target, setTarget] = useState('')
@@ -78,26 +77,60 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
   const [applied, setApplied] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [editing, setEditing] = useState<PersonaDraft | null>(null)
+  const [confirming, setConfirming] = useState<(typeof STUDIO_ROLES)[number] | null>(null)
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const dialogRef = useRef<HTMLElement | null>(null)
+  const confirmRef = useRef<HTMLElement | null>(null)
   useFocusTrap(dialogRef, {
     active: editing !== null,
     onClose: () => {
       if (!saving) setEditing(null)
     },
   })
-  const roles = category === '全部' ? STUDIO_ROLES : STUDIO_ROLES.filter((role) => role.category === category)
+  useFocusTrap(confirmRef, {
+    active: confirming !== null,
+    onClose: () => setConfirming(null),
+  })
+  const normalizedQuery = searchQuery.trim().toLowerCase()
+  const roles = (category === '全部' ? STUDIO_ROLES : STUDIO_ROLES.filter((role) => role.category === category)).filter(
+    (role) =>
+      normalizedQuery.length === 0 ||
+      [role.name, role.title, role.category, role.summary, ...role.boundaries, ...role.channels, ...role.tags]
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedQuery),
+  )
   const selectedRole = roles.find((role) => role.id === selectedId) ?? roles[0] ?? null
+  const targetBot = bots.find((bot) => bot.botId === target) ?? null
   const channelOptions = Array.from(new Set([...CHANNEL_OPTIONS, ...(editing?.channels ?? [])]))
 
   const chooseCategory = (nextCategory: string) => {
     const nextRoles =
-      nextCategory === '全部'
-        ? STUDIO_ROLES
-        : STUDIO_ROLES.filter((role) => role.category === nextCategory)
+      nextCategory === '全部' ? STUDIO_ROLES : STUDIO_ROLES.filter((role) => role.category === nextCategory)
     setCategory(nextCategory)
     setSelectedId(nextRoles[0]?.id ?? '')
+  }
+
+  const changeTarget = (nextTarget: string) => {
+    setTarget(nextTarget)
+    // “已写回”属于上一个 Bot，切换目标后不能继续沿用。
+    setApplied(null)
+    setNotice(null)
+  }
+
+  const clearSearch = () => {
+    setSearchQuery('')
+    setCategory('全部')
+  }
+
+  const requestApply = (role: (typeof STUDIO_ROLES)[number]) => {
+    if (target.length === 0) {
+      setNotice('当前项目还没有 Bot：先在启动台启动 / 登记一个 Bot，再写回人设。')
+      return
+    }
+    setNotice(null)
+    setConfirming(role)
   }
 
   const toggleChannel = (channel: string) => {
@@ -116,7 +149,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
       setTarget('')
       return
     }
-    setTarget((current) => (bots.some((bot) => bot.botId === current) ? current : bots[0]?.botId ?? ''))
+    setTarget((current) => (bots.some((bot) => bot.botId === current) ? current : (bots[0]?.botId ?? '')))
   }, [bots])
 
   /** 把角色卡的真实字段写回选中 Bot 的 `bots.json` profile（带 botsHash，外部改动会被拒绝）。 */
@@ -126,6 +159,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
       return
     }
     setApplying(role.id)
+    setApplied(null)
     setNotice(null)
     try {
       const profile = await getBotProfile(target)
@@ -187,6 +221,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
     }
     setSaving(true)
     setEditError(null)
+    setApplied(null)
     try {
       const profile = await getBotProfile(target)
       const current: BotProfileConfig = profile.profile ?? EMPTY_BOT_PROFILE
@@ -235,19 +270,24 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <div className="bd-page bd-page--catalog">
+    <div className="bd-page bd-page--catalog bd-page--roles" data-surface={surface}>
       <StudioCatalogHead
-        eyebrow="BOT STUDIO · ROLE LIBRARY"
+        eyebrow={isHub ? 'BOT RUNTIME · ROLE LIBRARY' : 'BOT STUDIO · ROLE LIBRARY'}
         icon="users"
         title="角色库"
-        detail="角色卡是只读模板；点「编辑人设」可改成当前 Bot 的自定义人设，保存写回 bots.json，不修改模板库。"
+        detail={
+          isHub
+            ? '运行侧角色卡：写回当前 Bot 人设，或填进 Agent 草稿；不改模板库与工具。'
+            : '角色卡是只读模板；点「编辑人设」可改成当前 Bot 的自定义人设，保存写回 bots.json，不修改模板库。'
+        }
         count={`${STUDIO_ROLES.length} 个角色 · 可写回人设`}
+        backLabel={isHub ? '返回启动台' : '返回工坊总览'}
         onBack={onBack}
       />
       <div className="bd-catalog-toolbar">
         <label className="bd-catalog-target">
           <span>目标 Bot</span>
-          <select value={target} onChange={(event) => setTarget(event.target.value)} aria-label="目标 Bot">
+          <select value={target} onChange={(event) => changeTarget(event.target.value)} aria-label="目标 Bot">
             {bots.length === 0 ? <option value="">（当前项目没有 Bot）</option> : null}
             {bots.map((bot) => (
               <option key={bot.botId} value={bot.botId}>
@@ -256,15 +296,29 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
             ))}
           </select>
         </label>
-        {notice === null ? null : <p className="bd-catalog-notice" role="status">{notice}</p>}
+        {isHub ? null : (
+          <label className="bd-role-search">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="搜索角色"
+              aria-label="搜索角色"
+            />
+          </label>
+        )}
+        {notice === null ? null : (
+          <p className="bd-catalog-notice" role="status">
+            {notice}
+          </p>
+        )}
       </div>
-      <div className="bd-catalog-toolbar" role="tablist" aria-label="角色分类">
+      <div className="bd-catalog-toolbar" role="group" aria-label="角色分类">
         {categories.map((item) => (
           <button
             key={item}
             type="button"
-            role="tab"
-            aria-selected={category === item}
+            aria-pressed={category === item}
             data-active={category === item}
             className="bd-filter"
             onClick={() => chooseCategory(item)}
@@ -277,73 +331,172 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
       {selectedRole === null ? null : (
         <div className="bd-role-actions" role="region" aria-label="当前角色操作">
           <div className="bd-role-actions__current">
-            <span
-              className="bd-role-avatar"
-              style={{ background: selectedRole.color }}
-              aria-hidden="true"
-            >
+            <span className="bd-role-avatar" style={{ background: selectedRole.color }} aria-hidden="true">
               {selectedRole.name.slice(0, 1)}
             </span>
             <div className="bd-role-actions__name">
               <b aria-live="polite">{selectedRole.name}</b>
-              <span>{selectedRole.category} · {selectedRole.title}</span>
+              <span>
+                {selectedRole.category} · {selectedRole.title}
+              </span>
             </div>
           </div>
           <div className="bd-role-actions__buttons">
-            <button type="button" className="bd-btn bd-btn--sm" onClick={() => beginEdit(selectedRole)}>
-              编辑人设
+            <button
+              type="button"
+              className="bd-btn bd-btn--sm"
+              aria-label="编辑人设"
+              onClick={() => beginEdit(selectedRole)}
+            >
+              <span className="bd-role-long">编辑人设</span>
+              <span className="bd-role-short">编辑</span>
             </button>
-            <button type="button" className="bd-btn bd-btn--sm" onClick={() => fillDraft(selectedRole)}>
-              {filled === selectedRole.id ? '已填入 Agent' : '填入 Agent 草稿'}
+            <button
+              type="button"
+              className="bd-btn bd-btn--sm"
+              aria-label={filled === selectedRole.id ? '已填入 Agent' : '填入 Agent 草稿'}
+              onClick={() => fillDraft(selectedRole)}
+            >
+              <span className="bd-role-long">{filled === selectedRole.id ? '已填入 Agent' : '填入 Agent 草稿'}</span>
+              <span className="bd-role-short">{filled === selectedRole.id ? '已填入' : '填入草稿'}</span>
             </button>
             <button
               type="button"
               className="bd-btn bd-btn--sm bd-btn--primary"
+              aria-label={
+                applying === selectedRole.id ? '写入中…' : applied === selectedRole.id ? '已写回人设' : '写回 Bot 人设'
+              }
               disabled={applying !== null}
-              onClick={() => void applyRole(selectedRole)}
+              onClick={() => requestApply(selectedRole)}
             >
-              {applying === selectedRole.id ? '写入中…' : applied === selectedRole.id ? '已写回人设' : '写回 Bot 人设'}
+              <span className="bd-role-long">
+                {applying === selectedRole.id ? '写入中…' : applied === selectedRole.id ? '已写回人设' : '写回 Bot 人设'}
+              </span>
+              <span className="bd-role-short">
+                {applying === selectedRole.id ? '写入中…' : applied === selectedRole.id ? '已写回' : '写回人设'}
+              </span>
             </button>
           </div>
         </div>
       )}
-      <section className="bd-catalog-grid" aria-label="角色列表">
-        {roles.map((role) => {
-          const selected = selectedRole?.id === role.id
-          return (
-            <article
-              key={role.id}
-              className="bd-catalog-card bd-catalog-card--role"
-              data-kind="role"
-              data-selected={selected}
-              style={{ borderTopColor: role.color }}
-            >
-              <div className="bd-catalog-card__top">
-                <span className="bd-role-avatar" style={{ background: role.color }}>{role.name.slice(0, 1)}</span>
-                <span className="bd-chip">{role.category} · {role.title}</span>
-                <span className="bd-role-pick" aria-hidden="true">{selected ? '✓' : ''}</span>
+      {roles.length === 0 ? (
+        <div className="bd-role-empty" role="status">
+          <b>没有匹配「{searchQuery.trim()}」的角色</b>
+          <span>换一个关键词，或清空搜索回到全部角色。</span>
+          <button type="button" className="bd-btn bd-btn--sm" onClick={clearSearch}>
+            清空搜索
+          </button>
+        </div>
+      ) : (
+        <section className="bd-catalog-grid" aria-label="角色列表">
+          {roles.map((role) => {
+            const selected = selectedRole?.id === role.id
+            return (
+              <article
+                key={role.id}
+                className="bd-catalog-card bd-catalog-card--role"
+                data-kind="role"
+                data-selected={selected}
+                style={{ borderTopColor: role.color }}
+              >
+                <div className="bd-catalog-card__top">
+                  <span className="bd-role-avatar" style={{ background: role.color }}>
+                    {role.name.slice(0, 1)}
+                  </span>
+                  <span className="bd-chip">
+                    {role.category} · {role.title}
+                  </span>
+                  <span className="bd-role-pick" aria-hidden="true">
+                    {selected ? '✓' : ''}
+                  </span>
+                </div>
+                <h2>{role.name}</h2>
+                <p title={role.summary}>{role.summary}</p>
+                <dl className="bd-catalog-meta">
+                  <div>
+                    <dt>边界</dt>
+                    <dd title={role.boundaries.slice(0, 2).join('；')}>{role.boundaries.slice(0, 2).join('；')}</dd>
+                  </div>
+                  <div>
+                    <dt>渠道</dt>
+                    <dd title={role.channels.join(' · ')}>{role.channels.join(' · ')}</dd>
+                  </div>
+                </dl>
+                <footer className="bd-catalog-card__foot">
+                  <span>{role.tags.join(' · ')}</span>
+                  <span className="bd-role-pick__hint">{selected ? '当前角色' : '点击选择'}</span>
+                </footer>
+                <button
+                  type="button"
+                  className="bd-catalog-card__pick"
+                  aria-label={`选择角色 ${role.name}`}
+                  aria-pressed={selected}
+                  onClick={() => setSelectedId(role.id)}
+                />
+              </article>
+            )
+          })}
+        </section>
+      )}
+      {confirming === null ? null : (
+        <div
+          className="bd-persona-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && applying === null) setConfirming(null)
+          }}
+        >
+          <section
+            ref={confirmRef}
+            className="bd-persona-dialog bd-role-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="确认写回 Bot 人设"
+            tabIndex={-1}
+          >
+            <header className="bd-persona-dialog__head">
+              <div>
+                <h2>写回 Bot 人设？</h2>
+                <p>确认后立即覆盖当前 Bot 的 persona 字段，不修改角色库模板。</p>
               </div>
-              <h2>{role.name}</h2>
-              <p>{role.summary}</p>
-              <dl className="bd-catalog-meta">
-                <div><dt>边界</dt><dd>{role.boundaries.slice(0, 2).join('；')}</dd></div>
-                <div><dt>渠道</dt><dd>{role.channels.join(' · ')}</dd></div>
-              </dl>
-              <footer className="bd-catalog-card__foot">
-                <span>{role.tags.join(' · ')}</span>
-                <span className="bd-role-pick__hint">{selected ? '当前角色' : '点击选择'}</span>
-              </footer>
               <button
                 type="button"
-                className="bd-catalog-card__pick"
-                aria-label={`选择角色 ${role.name}`}
-                aria-pressed={selected}
-                onClick={() => setSelectedId(role.id)}
-              />
-            </article>
-          )
-        })}
-      </section>
+                className="bd-persona-dialog__close"
+                aria-label="关闭"
+                onClick={() => setConfirming(null)}
+                disabled={applying !== null}
+              >
+                ×
+              </button>
+            </header>
+            <div className="bd-role-confirm__body">
+              <p>
+                把「{confirming.name}」的姓名、职位、简介、边界、渠道与标签写回{' '}
+                <b>{targetBot?.name ?? '当前 Bot'}</b> 的 bots.json。
+              </p>
+              <p>systemPrompt、模型、知识与工具权限保持原样；这一步不会撤销，请确认目标 Bot 没选错。</p>
+            </div>
+            <footer className="bd-persona-dialog__foot">
+              <button type="button" className="bd-btn" onClick={() => setConfirming(null)} disabled={applying !== null}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="bd-btn bd-btn--primary"
+                onClick={() => {
+                  if (confirming === null) return
+                  const role = confirming
+                  setConfirming(null)
+                  void applyRole(role)
+                }}
+                disabled={applying !== null}
+              >
+                确认写回
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
       {editing === null ? null : (
         <div
           className="bd-persona-backdrop"
@@ -393,7 +546,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
                     onChange={(event) => setEditing({ ...editing, title: event.target.value })}
                   />
                 </label>
-                <label>
+                <label className="bd-form-grid__full">
                   简介
                   <textarea
                     aria-label="人设简介"
@@ -444,13 +597,22 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
                   />
                 </label>
               </div>
-              {editError === null ? null : <p className="bd-form-error" role="alert">{editError}</p>}
+              {editError === null ? null : (
+                <p className="bd-form-error" role="alert">
+                  {editError}
+                </p>
+              )}
             </div>
             <footer className="bd-persona-dialog__foot">
               <button type="button" className="bd-btn" onClick={() => setEditing(null)} disabled={saving}>
                 取消
               </button>
-              <button type="button" className="bd-btn bd-btn--primary" onClick={() => void saveEditing()} disabled={saving}>
+              <button
+                type="button"
+                className="bd-btn bd-btn--primary"
+                onClick={() => void saveEditing()}
+                disabled={saving}
+              >
                 {saving ? '保存中…' : '保存到 Bot'}
               </button>
             </footer>
@@ -460,4 +622,3 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
     </div>
   )
 }
-

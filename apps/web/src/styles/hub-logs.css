@@ -1,0 +1,55 @@
+/* 运行日志页：整页做成固定高度的日志控制台，页头不挤压标题。
+ * 只随运行日志页 lazy 加载，不进入启动台首屏 CSS。
+ */
+
+.bd-page--logs {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.bd-page--logs .bd-page__head {
+  flex: 0 0 auto;
+}
+
+.bd-page--logs .bd-card--logs {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.bd-page--logs .bd-empty--logs {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@media (max-width: 820px) {
+  .bd-page--logs .bd-page__head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .bd-page--logs .bd-page__actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .bd-page--logs .bd-select {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .bd-page--logs .bd-select select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .bd-page--logs .bd-page__actions .bd-btn {
+    flex: 0 0 auto;
+  }
+
+  .bd-page--logs .bd-empty--logs {
+    padding: 28px 18px;
+  }
+}

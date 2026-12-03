@@ -29,6 +29,7 @@ export interface BotDeckSidebarProps {
   view: ShellView
   hubPage: HubPage
   studioPage: StudioPage
+  studioSurface: StudioSurface
   onMode: (mode: ShellMode) => void
   onHubPage: (page: HubPage) => void
   onStudioHome: () => void
@@ -49,6 +50,12 @@ interface NavItem {
   disabled?: boolean
 }
 
+interface SurfaceLink {
+  key: StudioSurface
+  label: string
+  icon: Parameters<typeof BotDeckIcon>[0]['name']
+}
+
 const RUN_NAV: NavItem[] = [
   { key: 'overview', label: '当前 Bot', icon: 'home', hint: '运行现场' },
   { key: 'inspection', label: '巡检告警', icon: 'alert' },
@@ -62,12 +69,24 @@ const RUN_NAV: NavItem[] = [
 ]
 
 const CODE_TOOLS: { tab: BottomPanelTab; label: string; icon: Parameters<typeof BotDeckIcon>[0]['name'] }[] = [
-  { tab: 'search', label: '搜索', icon: 'search' },
   { tab: 'problems', label: '问题', icon: 'alert' },
+  { tab: 'search', label: '搜索', icon: 'search' },
   { tab: 'debug', label: '调试', icon: 'bug' },
+  { tab: 'tryrun', label: '试跑', icon: 'play' },
   { tab: 'device', label: '设备', icon: 'device' },
   { tab: 'replay', label: '回放', icon: 'replay' },
-  { tab: 'tryrun', label: '试跑', icon: 'play' },
+]
+
+const DEV_SURFACE_LINKS: SurfaceLink[] = [
+  { key: 'blueprint', label: '蓝图', icon: 'docs' },
+  { key: 'capability', label: '能力', icon: 'layers' },
+  { key: 'engineering', label: '工程', icon: 'code' },
+]
+
+const DELIVERY_SURFACE_LINKS: SurfaceLink[] = [
+  { key: 'evaluation', label: '评测', icon: 'check' },
+  { key: 'release', label: '发布', icon: 'arrow' },
+  { key: 'observe', label: '观测', icon: 'logs' },
 ]
 
 function navClass(active: boolean): string {
@@ -78,6 +97,7 @@ export function BotDeckSidebar({
   view,
   hubPage,
   studioPage,
+  studioSurface,
   onMode,
   onHubPage,
   onStudioHome,
@@ -175,6 +195,7 @@ export function BotDeckSidebar({
           projectRoot={projectRoot}
           view={view}
           studioPage={studioPage}
+          studioSurface={studioSurface}
           onStudioHome={onStudioHome}
           onStudioPage={onStudioPage}
           onSurface={onSurface}
@@ -225,6 +246,7 @@ function StudioSidebarContent({
   projectRoot,
   view,
   studioPage,
+  studioSurface,
   onStudioHome,
   onStudioPage,
   onSurface,
@@ -237,6 +259,7 @@ function StudioSidebarContent({
   projectRoot: string | null
   view: ShellView
   studioPage: StudioPage
+  studioSurface: StudioSurface
   onStudioHome: () => void
   onStudioPage: (page: StudioPage) => void
   onSurface: (surface: StudioSurface) => void
@@ -246,15 +269,22 @@ function StudioSidebarContent({
   onNewProject: () => void
 }) {
   const atHome = view === 'studio' && studioPage === 'overview'
+  const projectSurface = view === 'project' ? studioSurface : null
   return (
     <nav className="bd-nav" aria-label="工坊导航">
-      <button type="button" className={navClass(atHome)} onClick={onStudioHome}>
+      <button
+        type="button"
+        className={navClass(atHome)}
+        aria-current={atHome ? 'page' : undefined}
+        onClick={onStudioHome}
+      >
         <BotDeckIcon name="grid" size={15} />
         <span>Bot 工作台</span>
       </button>
       <button
         type="button"
         className={navClass(view === 'studio' && studioPage === 'templates')}
+        aria-current={view === 'studio' && studioPage === 'templates' ? 'page' : undefined}
         onClick={() => onStudioPage('templates')}
       >
         <BotDeckIcon name="template" size={15} />
@@ -264,6 +294,7 @@ function StudioSidebarContent({
       <button
         type="button"
         className={navClass(view === 'studio' && studioPage === 'roles')}
+        aria-current={view === 'studio' && studioPage === 'roles' ? 'page' : undefined}
         onClick={() => onStudioPage('roles')}
       >
         <BotDeckIcon name="users" size={15} />
@@ -278,7 +309,11 @@ function StudioSidebarContent({
           <span>打开项目…</span>
         </button>
       ) : (
-        <button type="button" className={navClass(view === 'project' || view === 'code')} onClick={onProject}>
+        <button
+          type="button"
+          className={navClass(view === 'project')}
+          onClick={onProject}
+        >
           <span className="bd-nav-project-icon">HB</span>
           <span>{projectFolder}</span>
           <i>当前</i>
@@ -292,27 +327,56 @@ function StudioSidebarContent({
       {projectRoot !== null ? (
         <>
           <p className="bd-nav-label">代码</p>
-          <button type="button" className={navClass(view === 'code')} onClick={onCode}>
+          <button
+            type="button"
+            className={navClass(view === 'code')}
+            aria-current={view === 'code' ? 'page' : undefined}
+            onClick={onCode}
+          >
             <BotDeckIcon name="code" size={15} />
             <span>代码编辑子工作区</span>
             <BotDeckIcon name="chevron" size={11} />
           </button>
           <p className="bd-nav-label">开发工作面</p>
-          <button type="button" className="bd-nav-item" onClick={() => onSurface('conversations')}>
+          <button
+            type="button"
+            className={navClass(projectSurface === 'conversations')}
+            aria-current={projectSurface === 'conversations' ? 'page' : undefined}
+            onClick={() => onSurface('conversations')}
+          >
             <BotDeckIcon name="users" size={15} />
             <span>会话覆盖</span>
             <BotDeckIcon name="chevron" size={11} />
           </button>
-          <button type="button" className="bd-nav-item" onClick={onProject}>
-            <BotDeckIcon name="layers" size={15} />
-            <span>蓝图 / 能力 / 工程</span>
-            <BotDeckIcon name="chevron" size={11} />
-          </button>
-          <button type="button" className="bd-nav-item" onClick={onProject}>
-            <BotDeckIcon name="check" size={15} />
-            <span>评测 / 发布 / 观测</span>
-            <BotDeckIcon name="chevron" size={11} />
-          </button>
+          <div className="bd-nav-subgrid" role="group" aria-label="蓝图、能力与工程">
+            {DEV_SURFACE_LINKS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className={'bd-nav-subitem' + (projectSurface === item.key ? ' is-active' : '')}
+                aria-current={projectSurface === item.key ? 'page' : undefined}
+                onClick={() => onSurface(item.key)}
+              >
+                <BotDeckIcon name={item.icon} size={12} />
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+          <p className="bd-nav-label">交付工作面</p>
+          <div className="bd-nav-subgrid" role="group" aria-label="评测、发布与观测">
+            {DELIVERY_SURFACE_LINKS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className={'bd-nav-subitem' + (projectSurface === item.key ? ' is-active' : '')}
+                aria-current={projectSurface === item.key ? 'page' : undefined}
+                onClick={() => onSurface(item.key)}
+              >
+                <BotDeckIcon name={item.icon} size={12} />
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
         </>
       ) : null}
     </nav>
@@ -329,6 +393,8 @@ function CodeSidebarContent({
   onOpenProject: () => void
 }) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const bottomPanelTab = useWorkspaceStore((state) => state.bottomPanelTab)
+  const bottomPanelCollapsed = useWorkspaceStore((state) => state.layout.bottomPanelCollapsed)
   return (
     <div className="bd-code-sidebar">
       <button type="button" className="bd-back-project" onClick={onProject}>
@@ -337,16 +403,25 @@ function CodeSidebarContent({
       </button>
 
       <div className="bd-code-tools">
-        <button type="button" className="bd-code-tool is-active">
+        <div className="bd-code-tool bd-code-tool--static is-active" aria-current="page">
           <BotDeckIcon name="file" size={14} />
           <span>文件</span>
-        </button>
-        {CODE_TOOLS.map((tool) => (
-          <button key={tool.tab} type="button" className="bd-code-tool" onClick={() => onCodeTool(tool.tab)}>
-            <BotDeckIcon name={tool.icon} size={14} />
-            <span>{tool.label}</span>
-          </button>
-        ))}
+        </div>
+        {CODE_TOOLS.map((tool) => {
+          const active = !bottomPanelCollapsed && bottomPanelTab === tool.tab
+          return (
+            <button
+              key={tool.tab}
+              type="button"
+              className={'bd-code-tool' + (active ? ' is-active' : '')}
+              aria-pressed={active}
+              onClick={() => onCodeTool(tool.tab)}
+            >
+              <BotDeckIcon name={tool.icon} size={14} />
+              <span>{tool.label}</span>
+            </button>
+          )
+        })}
       </div>
 
       <p className="bd-nav-label">文件树</p>

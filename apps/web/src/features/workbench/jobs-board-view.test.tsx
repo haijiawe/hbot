@@ -91,13 +91,24 @@ describe('JobsBoardView 空态与等待标签', () => {
     expect(screen.getByText(/还没有选中的 bot/).textContent).toContain('首页')
   })
 
-  it('等待行显示中文状态与范围，未知值原样透出', async () => {
+  it('等待行把状态做成标签，范围与会话单独一组', async () => {
     waits = [wait(), wait({ id: 'w2' as WaitView['id'], state: 'paused2', scope: 'everyone' })]
     render(<JobsBoardView />)
 
-    expect(await screen.findByText('等待中 · 仅发送者 · c-001')).toBeTruthy()
+    const pendingTag = await screen.findByText('等待中')
+    expect(pendingTag.className).toContain('wb-tag--neutral')
+    expect(screen.getByText('仅发送者 · c-001')).toBeTruthy()
     // 契约是开放字符串：不认识的原样显示，绝不替换成「未知」。
-    expect(screen.getByText('paused2 · everyone · c-001')).toBeTruthy()
+    expect(screen.getByText('paused2')).toBeTruthy()
+    expect(screen.getByText('everyone · c-001')).toBeTruthy()
+  })
+
+  it('超时等待用红标签，和等待中一眼能分开', async () => {
+    waits = [wait({ state: 'expired' })]
+    render(<JobsBoardView />)
+
+    const expired = await screen.findByText('已超时')
+    expect(expired.className).toContain('wb-tag--bad')
   })
 })
 

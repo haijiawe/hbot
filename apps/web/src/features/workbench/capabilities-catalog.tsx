@@ -13,20 +13,12 @@ import {
   sharedCapabilityLabels,
   splitPlatformCapabilities,
 } from '../../lib/platform-capabilities'
-import {
-  getPlatformCatalog,
-  listAgentTools,
-  listPlugins,
-  listProjectFeatures,
-} from '../../lib/hub-api'
+import { getPlatformCatalog, listAgentTools, listPlugins, listProjectFeatures } from '../../lib/hub-api'
 import { BotFeatureDefaults } from './bot-feature-defaults'
 
 type CatalogTab = 'features' | 'defaults' | 'plugins' | 'platforms' | 'tools'
 
-type LoadState<T> =
-  | { status: 'loading' }
-  | { status: 'ready'; value: T }
-  | { status: 'error'; message: string }
+type LoadState<T> = { status: 'loading' } | { status: 'ready'; value: T } | { status: 'error'; message: string }
 
 function ErrorLine({ message }: { message: string }) {
   return (
@@ -51,13 +43,7 @@ function ProjectFeaturesTable({ features }: { features: ProjectFeatureView[] }) 
     normalized.length === 0
       ? features
       : features.filter((feature) =>
-          [
-            feature.id,
-            feature.name,
-            feature.description,
-            ...feature.commands,
-            ...feature.capabilities,
-          ]
+          [feature.id, feature.name, feature.description, ...feature.commands, ...feature.capabilities]
             .join(' ')
             .toLowerCase()
             .includes(normalized),
@@ -67,8 +53,8 @@ function ProjectFeaturesTable({ features }: { features: ProjectFeatureView[] }) 
   if (features.length === 0) {
     return (
       <p className="wb-empty">
-        项目里没有功能包（`src/features` 为空）。功能包是项目自己的 TypeScript，不是宿主插件；
-        在 <code>src/features/&lt;id&gt;/feature.json</code> 写清单、<code>index.ts</code> 写玩法。
+        项目里没有功能包（`src/features` 为空）。功能包是项目自己的 TypeScript，不是宿主插件； 在{' '}
+        <code>src/features/&lt;id&gt;/feature.json</code> 写清单、<code>index.ts</code> 写玩法。
       </p>
     )
   }
@@ -96,24 +82,21 @@ function ProjectFeaturesTable({ features }: { features: ProjectFeatureView[] }) 
       {filtered.length === 0 ? (
         <p className="wb-empty">没有匹配的功能包。</p>
       ) : (
-        <table className="wb-table wb-table--features">
+        <table className="wb-table wb-table--features wb-table--responsive">
           <thead>
             <tr>
-              <th>功能包</th>
-              <th>默认</th>
-              <th>命令</th>
-              <th>依赖能力</th>
+              <th scope="col">功能包</th>
+              <th scope="col">默认</th>
+              <th scope="col">命令</th>
+              <th scope="col">依赖能力</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((feature) => (
               <tr key={feature.id}>
-                <td>
+                <td data-label="功能包">
                   <strong>{feature.name}</strong>
-                  <div
-                    className="wb-cap__detail wb-table__clamp"
-                    title={feature.description || undefined}
-                  >
+                  <div className="wb-cap__detail wb-table__clamp" title={feature.description || undefined}>
                     <code>{feature.id}</code>
                     {feature.description ? ` · ${feature.description}` : ''}
                   </div>
@@ -122,19 +105,17 @@ function ProjectFeaturesTable({ features }: { features: ProjectFeatureView[] }) 
                     <div>{feature.manifestPath}</div>
                   </div>
                 </td>
-                <td>
+                <td data-label="默认">
                   <span className={feature.defaultEnabled ? 'wb-tag wb-tag--on' : 'wb-tag'}>
                     {feature.defaultEnabled ? '默认启用' : '默认停用'}
                   </span>
                 </td>
-                <td>
+                <td data-label="命令">
                   {feature.commands.length === 0
                     ? '无命令'
-                    : feature.commands.map((command) => (
-                        <code key={command}>/{command} </code>
-                      ))}
+                    : feature.commands.map((command) => <code key={command}>/{command} </code>)}
                 </td>
-                <td>
+                <td data-label="依赖能力">
                   {feature.capabilities.length === 0
                     ? '—'
                     : feature.capabilities.map((capability) => (
@@ -149,8 +130,7 @@ function ProjectFeaturesTable({ features }: { features: ProjectFeatureView[] }) 
         </table>
       )}
       <p className="wb-note">
-        依赖能力是功能包“声明用到什么”，不是授权；能不能调用仍由 `hbot.json` 的
-        `capabilities` / `permissions` 决定。
+        依赖能力是功能包“声明用到什么”，不是授权；能不能调用仍由 `hbot.json` 的 `capabilities` / `permissions` 决定。
       </p>
     </section>
   )
@@ -160,47 +140,47 @@ function PluginsTable({ plugins }: { plugins: PluginView[] }) {
   if (plugins.length === 0) {
     return (
       <p className="wb-empty">
-        项目里没有已安装的运行时插件（目录 `.hbot/plugins` 为空）。声明式插件不会自动
-        出现在这里，必须先从 `.hbot/plugin-catalog` 安装。
+        项目里没有已安装的运行时插件（目录 `.hbot/plugins` 为空）。声明式插件不会自动 出现在这里，必须先从
+        `.hbot/plugin-catalog` 安装。
       </p>
     )
   }
   return (
     <section className="wb-card" aria-label="运行时插件">
       <div className="wb-card__title">运行时插件（.hbot/plugins）</div>
-      <table className="wb-table">
+      <table className="wb-table wb-table--responsive">
         <thead>
           <tr>
-            <th>插件</th>
-            <th>状态</th>
-            <th>工具</th>
-            <th>来源</th>
+            <th scope="col">插件</th>
+            <th scope="col">状态</th>
+            <th scope="col">工具</th>
+            <th scope="col">来源</th>
           </tr>
         </thead>
         <tbody>
           {plugins.map((plugin) => (
             <tr key={plugin.id}>
-              <td>
+              <td data-label="插件">
                 <strong>{plugin.name}</strong>
                 <div className="wb-cap__detail">
                   {plugin.id} · v{plugin.version}
                   {plugin.description ? ` · ${plugin.description}` : ''}
                 </div>
               </td>
-              <td>
+              <td data-label="状态">
                 <span className={plugin.enabled && plugin.valid ? 'wb-tag wb-tag--on' : 'wb-tag'}>
                   {plugin.valid ? (plugin.enabled ? '已启用' : '已停用') : '清单无效'}
                 </span>
-                {plugin.error !== null ? (
-                  <div className="wb-cap__detail">{plugin.error}</div>
-                ) : null}
+                {plugin.error !== null ? <div className="wb-cap__detail">{plugin.error}</div> : null}
               </td>
-              <td>
+              <td data-label="工具">
                 {plugin.tools.length === 0
                   ? '—'
                   : plugin.tools.map((tool) => `${tool.label}（${tool.risk}/${tool.transport}）`).join('、')}
               </td>
-              <td className="wb-cap__detail">{plugin.dir}</td>
+              <td data-label="来源" className="wb-cap__detail">
+                {plugin.dir}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -246,13 +226,13 @@ function PlatformsTable({ entries }: { entries: PlatformCatalogEntry[] }) {
       </section>
       <section className="wb-card" aria-label="平台目录">
         <div className="wb-card__title">平台目录（platform_catalog）</div>
-        <table className="wb-table">
+        <table className="wb-table wb-table--platforms wb-table--responsive">
           <thead>
             <tr>
-              <th>平台</th>
-              <th>状态</th>
-              <th>连接字段</th>
-              <th>平台专属能力</th>
+              <th scope="col">平台</th>
+              <th scope="col">状态</th>
+              <th scope="col">连接字段</th>
+              <th scope="col">平台专属能力</th>
             </tr>
           </thead>
           <tbody>
@@ -260,18 +240,20 @@ function PlatformsTable({ entries }: { entries: PlatformCatalogEntry[] }) {
               const { exclusive, groupActions } = splitPlatformCapabilities(entry)
               return (
                 <tr key={entry.id}>
-                  <td>
+                  <td data-label="平台">
                     <strong>{entry.name}</strong>
                     <div className="wb-cap__detail">{entry.id}</div>
                   </td>
-                  <td>
+                  <td data-label="状态">
                     <span className={entry.status === 'native' ? 'wb-tag wb-tag--on' : 'wb-tag'}>
                       {entry.status === 'native' ? '原生可用' : '仅目录'}
                     </span>
                     {entry.adapter !== null ? <div className="wb-cap__detail">{entry.adapter}</div> : null}
                   </td>
-                  <td>{entry.connectionFields.length === 0 ? '无' : entry.connectionFields.join('、')}</td>
-                  <td>
+                  <td data-label="连接字段">
+                    {entry.connectionFields.length === 0 ? '无' : entry.connectionFields.join('、')}
+                  </td>
+                  <td data-label="平台专属能力">
                     {entry.status !== 'native' ? (
                       '—'
                     ) : (
@@ -301,11 +283,14 @@ function PlatformsTable({ entries }: { entries: PlatformCatalogEntry[] }) {
             })}
           </tbody>
         </table>
-        {entries.map((entry) => (
-          <p className="wb-note" key={`${entry.id}-note`}>
-            <strong>{entry.name}</strong>：{entry.note}
-          </p>
-        ))}
+        <details className="wb-catalog__notes">
+          <summary>平台说明（{entries.length}）</summary>
+          {entries.map((entry) => (
+            <p className="wb-note" key={`${entry.id}-note`}>
+              <strong>{entry.name}</strong>：{entry.note}
+            </p>
+          ))}
+        </details>
         <p className="wb-note">目录可见不等于能连：`仅目录` 的平台在 bots.json 里会被配置校验拒绝。</p>
       </section>
     </>
@@ -319,28 +304,30 @@ function ToolsTable({ value }: { value: AgentToolList }) {
   return (
     <section className="wb-card" aria-label="Agent 工具">
       <div className="wb-card__title">Agent 工具（agent_tool_list）</div>
-      <table className="wb-table">
+      <table className="wb-table wb-table--tools wb-table--responsive">
         <thead>
           <tr>
-            <th>工具名</th>
-            <th>来源</th>
-            <th>风险</th>
-            <th>说明</th>
+            <th scope="col">工具名</th>
+            <th scope="col">来源</th>
+            <th scope="col">风险</th>
+            <th scope="col">说明</th>
           </tr>
         </thead>
         <tbody>
           {value.tools.map((tool) => (
             <tr key={tool.name}>
-              <td>
+              <td data-label="工具名">
                 <code>{tool.name}</code>
               </td>
-              <td>
+              <td data-label="来源">
                 <span className={tool.source === 'builtin' ? 'wb-tag wb-tag--on' : 'wb-tag'}>
                   {tool.source === 'builtin' ? '内置' : '插件'}
                 </span>
               </td>
-              <td>{tool.risk}</td>
-              <td className="wb-cap__detail">{tool.description}</td>
+              <td data-label="风险">{tool.risk}</td>
+              <td data-label="说明" className="wb-cap__detail">
+                {tool.description}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -353,15 +340,16 @@ function ToolsTable({ value }: { value: AgentToolList }) {
 export function CapabilitiesCatalog({
   tab,
   botId,
+  refreshToken = 0,
 }: {
   tab: Exclude<CatalogTab, 'declared'>
   botId: string
+  refreshToken?: number
 }) {
   const [features, setFeatures] = useState<LoadState<ProjectFeatureView[]>>({ status: 'loading' })
   const [plugins, setPlugins] = useState<LoadState<PluginView[]>>({ status: 'loading' })
   const [platforms, setPlatforms] = useState<LoadState<PlatformCatalogEntry[]>>({ status: 'loading' })
   const [tools, setTools] = useState<LoadState<AgentToolList>>({ status: 'loading' })
-  const [refreshToken, setRefreshToken] = useState(0)
 
   const load = useCallback(async () => {
     if (tab === 'defaults') return
@@ -402,25 +390,10 @@ export function CapabilitiesCatalog({
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, refreshToken])
 
   return (
     <div className="wb-catalog">
-      <div className="wb-actions">
-        <button
-          className="wb-btn"
-          type="button"
-          onClick={() => {
-            if (tab === 'defaults') {
-              setRefreshToken((token) => token + 1)
-              return
-            }
-            void load()
-          }}
-        >
-          刷新
-        </button>
-      </div>
       {tab === 'defaults' ? (
         <BotFeatureDefaults botId={botId} refreshToken={refreshToken} />
       ) : tab === 'features' ? (

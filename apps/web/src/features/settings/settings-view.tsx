@@ -402,39 +402,45 @@ export function SettingsView() {
   }
 
   return (
-    <section className="settings" aria-label="设置">
+    <section className="settings" aria-label="宿主设置">
       <div className="panel-scroll">
-        <p className="panel-hint">
-          主题与布局偏好存在这台机器上（本地存储，不上传）。宽度请拖分隔线调整，这里只列允许范围。
-        </p>
         {hostDirty ? (
           <p className="settings__dirty" role="status">
             宿主设置还有未保存的修改；切换页面或关闭窗口前会先确认。
           </p>
         ) : null}
-        <div className="settings__theme" role="group" aria-label="主题">
-          {THEME_OPTIONS.map((option) => {
-            const active = preference === option.value
-            return (
-              <button
-                key={option.value}
-                type="button"
-                className={active ? 'button button--primary' : 'button'}
-                aria-pressed={active}
-                onClick={() => choose(option.value)}
-              >
-                {option.label}
-              </button>
-            )
-          })}
-        </div>
-        {persisted ? null : (
-          <p className="settings__theme-note" role="status">
-            本地存储写不进去（隐私模式或配额满）：这次选择只在本次会话生效。
-          </p>
-        )}
 
         <div className="settings__grid">
+          <div className="settings__group settings__group--appearance" role="group" aria-label="外观">
+            <div className="settings__appearance-row">
+              <div className="settings__appearance-copy">
+                <h3>外观</h3>
+                <p>主题偏好存在本机，不上传；布局宽度在分隔线上拖，这里只列范围。</p>
+              </div>
+              <div className="settings__theme" role="group" aria-label="主题">
+                {THEME_OPTIONS.map((option) => {
+                  const active = preference === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={active ? 'button button--primary' : 'button'}
+                      aria-pressed={active}
+                      onClick={() => choose(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            {persisted ? null : (
+              <p className="settings__theme-note" role="status">
+                本地存储写不进去（隐私模式或配额满）：这次选择只在本次会话生效。
+              </p>
+            )}
+          </div>
+
           <div className="settings__column">
             <div className="settings__group settings__group--startup" aria-label="启动行为">
               <header className="settings__group-head">

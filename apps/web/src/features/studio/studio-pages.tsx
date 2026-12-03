@@ -7,8 +7,10 @@
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import '../../styles/hub-pages.css'
+import '../../styles/studio-project.css'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
+import type { HealthItem } from '../../lib/bot-health'
 import type { ManifestView } from '../../lib/bot-manifest'
 import { limitsSummary } from '../../lib/bot-manifest'
 import { errorMessage } from '../../lib/format'
@@ -49,7 +51,7 @@ import { RpgPlayersSurface } from '../rpg/rpg-players-surface'
 import { ReleaseSurface } from './studio-release'
 
 export { ReleaseSurface } from './studio-release'
-import { STUDIO_ROLES, STUDIO_TEMPLATES } from './studio-catalog'
+import { STUDIO_TEMPLATES } from './studio-catalog'
 import { StudioCatalogHead } from './studio-catalog-head'
 import { StudioRoleLibrary } from './role-library'
 import {
@@ -98,6 +100,10 @@ const SURFACES: { key: StudioSurface; label: string; icon: Parameters<typeof Bot
   { key: 'observe', label: '观测', icon: 'logs' },
   { key: 'engineering', label: '工程', icon: 'code' },
 ]
+
+// 窄屏只保留四个核心面，其余面进“更多工作面”下拉；宽屏仍全部平铺。
+const PINNED_SURFACES: StudioSurface[] = ['settings', 'blueprint', 'roleplay', 'workbench']
+const WIDE_SURFACES: StudioSurface[] = ['capability', 'channels', 'conversations', 'players']
 
 const STEPS = ['需求', '蓝图', '生成', '校验', '试跑', '发布'] as const
 
@@ -178,169 +184,22 @@ function HealthList({ health }: { health: ReturnType<typeof useBotHealth> }) {
 }
 
 export function StudioHome({
-  page = 'overview',
+  page,
   onPage,
-  onOpenProject,
-  onOpenCode,
 }: {
-  page?: StudioPage
+  page: StudioPage
   onPage: (page: StudioPage) => void
-  onOpenProject: () => void
-  onOpenCode: (path?: string) => void
 }) {
-  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
-  const rootName = useWorkspaceStore((state) => state.rootName)
-  const files = useWorkspaceStore((state) => state.files)
-  const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
-  const bots = useRunStore((state) => state.bots)
-  const health = useBotHealth()
-
+  // overview 已经是 BotDevHome 的职责；这里只保留两个目录页，避免出现第三套“首页”。
   if (page === 'templates') return <StudioTemplateLibrary onBack={() => onPage('overview')} />
   if (page === 'roles') return <StudioRoleLibrary onBack={() => onPage('overview')} />
-  if (projectRoot === null) return <StudioEmptyProject />
-
-  const name = projectName(rootName, projectRoot)
-  const fileCount = countFiles(files)
-  const running = bots.filter((bot) => isRunning(bot.status)).length
-  const ready = health.counts.total > 0 ? `${health.counts.ok}/${health.counts.total}` : '—'
-
-  return (
-    <div className="bd-page bd-page--studio">
-      <section className="bd-hero">
-        <div className="bd-hero__copy">
-          <span className="bd-eyebrow">
-            <BotDeckIcon name="spark" size={13} />
-            BOT STUDIO · CONSTRAINED DEVELOPMENT
-          </span>
-          <h1>从一句话，到一个能跑的 Bot。</h1>
-          <p>
-            当前项目 <b>{name}</b>。清单与入口决定它能做什么，Agent 的每一步都落在项目文件里；
-            运行面与开发面共用同一份 Rust 核心。
-          </p>
-          <div className="bd-flow" aria-label="工坊流程">
-            {STEPS.slice(0, 5).map((step, index) => (
-              <span key={step} className="bd-flow__step" data-active={index === 0}>
-                <b>{String(index + 1).padStart(2, '0')}</b>
-                {step}
-                {index < 4 ? <BotDeckIcon name="chevron" size={10} /> : null}
-              </span>
-            ))}
-          </div>
-        </div>
-        <aside className="bd-hero__side">
-          <button type="button" className="bd-btn bd-btn--primary bd-btn--lg" onClick={onOpenProject}>
-            <BotDeckIcon name="project" size={15} />
-            打开工坊项目
-          </button>
-          <button type="button" className="bd-btn bd-btn--lg" onClick={() => onOpenCode()}>
-            <BotDeckIcon name="code" size={15} />
-            代码编辑器
-          </button>
-          <p className="bd-hero__note">
-            <BotDeckIcon name="shield" size={13} />
-            清单校验通过前不接生产流量
-          </p>
-        </aside>
-      </section>
-
-      <div className="bd-kpis">
-        <article className="bd-kpi bd-kpi--accent">
-          <div className="bd-kpi__head"><span>开发项目</span><BotDeckIcon name="project" size={16} /></div>
-          <b>1</b>
-          <p>当前打开的项目根</p>
-        </article>
-        <article className="bd-kpi bd-kpi--plain">
-          <div className="bd-kpi__head"><span>项目文件</span><BotDeckIcon name="file" size={16} /></div>
-          <b>{fileCount}</b>
-          <p>资源管理器快照</p>
-        </article>
-        <article className="bd-kpi bd-kpi--ok">
-          <div className="bd-kpi__head"><span>Bot</span><BotDeckIcon name="bot" size={16} /></div>
-          <b>{bots.length}</b>
-          <p>{running} 个在跑</p>
-        </article>
-        <article className="bd-kpi bd-kpi--warn">
-          <div className="bd-kpi__head"><span>健康项</span><BotDeckIcon name="check" size={16} /></div>
-          <b>{ready}</b>
-          <p>{health.worst === 'ok' ? '全部通过' : health.worst === 'warn' ? '有警告' : '待完成'}</p>
-        </article>
-      </div>
-
-      <section className="bd-section">
-        <div className="bd-section__head">
-          <div>
-            <h2>当前工坊项目</h2>
-            <p>项目卡进入项目页；代码编辑是项目里的子工作区，不是第三个顶层模式。</p>
-          </div>
-          <span className="bd-chip bd-chip--ok">本地项目</span>
-        </div>
-        <button type="button" className="bd-project-card" onClick={onOpenProject}>
-          <div className="bd-project-card__top">
-            <span className="bd-project-code">HB</span>
-            <span className="bd-chip bd-chip--ok">
-              <span className="status-dot status-dot--running" aria-hidden="true" />
-              已打开
-            </span>
-          </div>
-          <h3>{name}</h3>
-          <p className="bd-project-card__path" title={projectPath(projectRoot)}>{projectPath(projectRoot)}</p>
-          <div className="bd-project-card__meta">
-            <span>{health.manifest === null ? '清单待生成' : '清单已读取'}</span>
-            <span className="bd-dot-sep" />
-            <span>{bots.length} 个 Bot</span>
-            <span className="bd-dot-sep" />
-            <span>{fileCount} 个文件</span>
-          </div>
-          <div className="bd-project-card__foot">
-            <span>当前项目已打开</span>
-            <BotDeckIcon name="arrow" size={13} />
-          </div>
-        </button>
-      </section>
-
-      <section className="bd-section">
-        <div className="bd-section__head">
-          <div>
-            <h2>工坊能力</h2>
-            <p>模板可生成真实项目骨架；角色可填入 Agent 草稿，也可带哈希写回当前项目的人设。</p>
-          </div>
-        </div>
-        <div className="bd-studio-tools">
-          <button type="button" className="bd-tool-card" onClick={() => showProjectDialog('create')}>
-            <span className="bd-tool-icon"><BotDeckIcon name="plus" size={18} /></span>
-            <div><b>新建 Bot 项目</b><small>核心脚手架：hbot.json + src/main.ts + bots.json</small></div>
-            <BotDeckIcon name="arrow" size={12} />
-          </button>
-          <button type="button" className="bd-tool-card" onClick={onOpenProject}>
-            <span className="bd-tool-icon"><BotDeckIcon name="template" size={18} /></span>
-            <div><b>项目工作面</b><small>蓝图 / 能力 / 编排 / 评测 / 发布 / 观测 / 工程</small></div>
-            <BotDeckIcon name="arrow" size={12} />
-          </button>
-          <button type="button" className="bd-tool-card" onClick={() => onOpenCode()}>
-            <span className="bd-tool-icon"><BotDeckIcon name="code" size={18} /></span>
-            <div><b>代码编辑</b><small>Monaco + Agent Diff + 问题面板</small></div>
-            <BotDeckIcon name="arrow" size={12} />
-          </button>
-          <button type="button" className="bd-tool-card" onClick={() => onPage('templates')}>
-            <span className="bd-tool-icon"><BotDeckIcon name="template" size={18} /></span>
-            <div><b>模板库</b><small>{STUDIO_TEMPLATES.length} 个业务原型 · 可从模板创建</small></div>
-            <BotDeckIcon name="arrow" size={12} />
-          </button>
-          <button type="button" className="bd-tool-card" onClick={() => onPage('roles')}>
-            <span className="bd-tool-icon"><BotDeckIcon name="users" size={18} /></span>
-            <div><b>角色库</b><small>{STUDIO_ROLES.length} 个角色卡 · 可写回人设</small></div>
-            <BotDeckIcon name="arrow" size={12} />
-          </button>
-        </div>
-      </section>
-    </div>
-  )
+  return null
 }
 
 function StudioTemplateLibrary({ onBack }: { onBack: () => void }) {
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
   return (
-    <div className="bd-page bd-page--catalog">
+    <div className="bd-page bd-page--catalog bd-page--templates">
       <StudioCatalogHead
         eyebrow="BOT STUDIO · TEMPLATE LIBRARY"
         icon="template"
@@ -371,6 +230,7 @@ function StudioTemplateLibrary({ onBack }: { onBack: () => void }) {
               <button
                 type="button"
                 className="bd-btn bd-btn--sm"
+                aria-label={`从模板创建：${template.name}`}
                 onClick={() => showProjectDialog('create', template.id)}
               >
                 从模板创建
@@ -383,22 +243,51 @@ function StudioTemplateLibrary({ onBack }: { onBack: () => void }) {
   )
 }
 
+function healthActionFor(
+  item: HealthItem,
+  onSurface: (surface: StudioSurface) => void,
+  onOpenCode: (path?: string) => void,
+): { label: string; run: () => void } {
+  switch (item.id) {
+    case 'channels':
+      return { label: '去渠道', run: () => onSurface('channels') }
+    case 'manifest':
+    case 'capabilities':
+      return { label: '去能力修清单', run: () => onSurface('capability') }
+    case 'bots':
+      return { label: '打开 bots.json', run: () => onOpenCode(item.file ?? 'bots.json') }
+    case 'entry':
+    case 'hooks':
+      return {
+        label: item.file === null || item.file === undefined ? '打开代码' : `打开 ${item.file}`,
+        run: () => onOpenCode(item.file ?? undefined),
+      }
+    default:
+      return item.file === null || item.file === undefined
+        ? { label: '去工程', run: () => onSurface('engineering') }
+        : { label: `打开 ${item.file}`, run: () => onOpenCode(item.file ?? undefined) }
+  }
+}
+
 function WorkbenchSurface({
   onOpenCode,
+  onSurface,
   snapshotBots,
   snapshot,
   onReload,
 }: {
   onOpenCode: (path?: string) => void
+  onSurface: (surface: StudioSurface) => void
   snapshotBots: StudioProjectBotView[]
   snapshot: StudioProjectView | null
   onReload: () => Promise<void>
 }) {
-  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const files = useWorkspaceStore((state) => state.files)
   const bots = useRunStore((state) => state.bots)
   const runtimes = useRunStore((state) => state.runtimes)
   const selectedBotId = useRunStore((state) => state.botId)
+  const busy = useRunStore((state) => state.busy)
+  const start = useRunStore((state) => state.start)
   const health = useBotHealth()
   const [ledger, setLedger] = useState<AgentRunLedger | null>(null)
   const [ledgerError, setLedgerError] = useState<string | null>(null)
@@ -436,141 +325,268 @@ function WorkbenchSurface({
   const ticketBot = roster.find((row) => row.summary.botId === selectedBotId) ?? roster[0]
   const ticketBotId = ticketBot?.summary.botId ?? ''
   const ticketBotName = ticketBot?.summary.name ?? '未选择 Bot'
+  const currentBot = bots.find((bot) => bot.botId === selectedBotId) ?? bots[0] ?? null
+  const runningCount = bots.filter((bot) => isRunning(bot.status)).length
+  const firstIssue =
+    health.health.find((item) => item.state === 'todo') ??
+    health.health.find((item) => item.state !== 'ok') ??
+    null
+  const healthTone = health.worst === 'ok' ? 'ok' : health.worst === 'warn' ? 'warn' : 'danger'
+  const healthLabel = health.worst === 'ok' ? '全部通过' : health.worst === 'warn' ? '有警告' : '待修复'
+
+  const jump = (id: string): void => {
+    document.getElementById(id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }
+
+  const next =
+    firstIssue !== null
+      ? {
+          title: `${firstIssue.state === 'todo' ? '先修' : '先看'}：${firstIssue.label}`,
+          detail: firstIssue.detail,
+          action: healthActionFor(firstIssue, onSurface, onOpenCode),
+        }
+      : currentBot !== null && isRunning(currentBot.status)
+        ? {
+            title: '运行中，下一站看观测',
+            detail: '这个 Bot 正在跑；日志、队列与失败计数都在观测面，工作窗口只保留当前这一刻的交接状态。',
+            action: { label: '打开观测', run: () => onSurface('observe') },
+          }
+        : currentBot !== null && (currentBot.status === 'starting' || currentBot.status === 'stopping')
+          ? {
+              title: '运行态切换中',
+              detail: '启动或停止还没落定；等状态回来后，这里会给出下一步。',
+              action: { label: '等待状态', run: () => undefined, disabled: true },
+            }
+          : currentBot !== null
+            ? {
+                title: '项目已就绪，可以启动',
+                detail: '清单、入口、Bot 与渠道都通过；启动后运行态会回到这里。',
+                action: {
+                  label: busy ? '启动中…' : '启动 Bot',
+                  run: () => void start(),
+                  disabled: busy,
+                },
+              }
+            : {
+                title: '还没有可启动的 Bot',
+                detail: '先把项目里的 bots.json 补一条；本地平台可以先试跑。',
+                action: { label: '打开 bots.json', run: () => onOpenCode('bots.json') },
+              }
 
   return (
-    <div className="bd-workbench">
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div>
-            <h2>项目状态</h2>
-            <p>当前项目根、清单与入口；不补不存在的字段。</p>
+    <div className="bd-workbench bd-workbench--zones">
+      <section className="bd-workbench__hero" data-state={health.worst} aria-labelledby="bd-workbench-next">
+        <div className="bd-workbench__hero-main">
+          <div className="bd-workbench__hero-top">
+            <span className="bd-workbench__eyebrow">
+              <BotDeckIcon name="grid" size={13} />
+              工作窗口 · 运行与交付
+            </span>
+            <span className={`bd-chip bd-chip--${healthTone}`}>
+              {health.counts.ok}/{health.counts.total} · {healthLabel}
+            </span>
           </div>
-          <button type="button" className="bd-link" onClick={() => onOpenCode()}>
-            打开代码 <BotDeckIcon name="arrow" size={12} />
-          </button>
-        </header>
-        <ProjectFacts manifest={health.manifest} />
-        <p className="bd-note" title={projectRoot === null ? '' : projectPath(projectRoot)}>
-          {projectRoot === null ? '—' : projectPath(projectRoot)}
-        </p>
-      </section>
-
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div>
-            <h2>健康检查</h2>
-            <p>{health.counts.ok}/{health.counts.total} 项通过；判定来自清单、入口与 Bot 列表。</p>
-          </div>
-          <span className={'bd-chip bd-chip--' + (health.worst === 'ok' ? 'ok' : health.worst === 'warn' ? 'warn' : 'danger')}>
-            {health.worst === 'ok' ? '通过' : health.worst === 'warn' ? '警告' : '待完成'}
-          </span>
-        </header>
-        <HealthList health={health} />
-      </section>
-
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div>
-            <h2>Bot 登记</h2>
-            <p>来自 <code>studio_project</code> 快照与 <code>bot.list</code>；状态实时合并，声明了但没启动也会列出。</p>
-          </div>
-        </header>
-        {roster.length === 0 ? (
-          <p className="bd-inline-empty">还没有 Bot。清单与入口就绪后由核心拉起。</p>
-        ) : (
-          roster.map(({ summary, runtime }) => (
-            <div key={summary.botId} className="bd-bot-snapshot">
-              <div className="bd-bot-snapshot__head">
-                <span className={statusDotClass(summary.status)} aria-hidden="true" />
-                <b>{summary.name}</b>
-                <small>{platformLabel(summary.platform)} · {BOT_STATUS_LABEL[summary.status]}</small>
-              </div>
-              {runtime === null ? null : (
-                <dl className="bd-facts">
-                  <div><dt>宿主 PID</dt><dd>{runtime.hostPid ?? '—'}</dd></div>
-                  <div>
-                    <dt>隔离内存</dt>
-                    <dd>{runtime.isolateMemoryBytes == null ? '—' : formatBytes(runtime.isolateMemoryBytes)}</dd>
-                  </div>
-                  <div><dt>isolate</dt><dd>{runtime.isolateCount ?? '—'}</dd></div>
-                  <div>
-                    <dt>平均 CPU</dt>
-                    <dd>{runtime.cpuPercent == null ? '—' : `${runtime.cpuPercent.toFixed(1)}%`}</dd>
-                  </div>
-                  <div><dt>队列</dt><dd>{runtime.queueDepth ?? '—'}</dd></div>
-                </dl>
-              )}
+          <h2 id="bd-workbench-next">{next.title}</h2>
+          <p>{next.detail}</p>
+          <dl className="bd-workbench__hero-facts" aria-label="项目运行摘要">
+            <div>
+              <dt>Bot</dt>
+              <dd>
+                {bots.length} 个
+                <small>{runningCount > 0 ? `${runningCount} 个在跑` : '未运行'}</small>
+              </dd>
             </div>
-          ))
-        )}
-      </section>
-
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div>
-            <h2>Agent 运行账本</h2>
-            <p>从 <code>source = agent</code> 的日志按会话短前缀聚合；短前缀不是可恢复的完整会话 ID。</p>
-          </div>
-          <button
-            type="button"
-            className="bd-btn bd-btn--sm"
-            onClick={() => {
-              setLedgerError(null)
-              void getAgentRunLedger(20)
-                .then(setLedger)
-                .catch((reason: unknown) => setLedgerError(errorMessage(reason)))
-            }}
-          >
-            刷新
-          </button>
-        </header>
-        {ledgerError !== null ? <p className="bd-form-error">{ledgerError}</p> : null}
-        {ledger === null || ledger.entries.length === 0 ? (
-          <p className="bd-inline-empty">还没有 Agent 日志；跑一轮对话后这里会出现工具成功/失败与 token 计数。</p>
-        ) : (
-          <ul className="bd-ledger-list">
-            {ledger.entries.map((entry) => (
-              <li key={entry.session}>
-                <b>session {entry.session}</b>
-                <small>{entry.lines} 行 · {new Date(entry.lastAt).toLocaleString()}</small>
-                <span>
-                  工具 {entry.toolOk}/{entry.toolOk + entry.toolFailed} 成功 · 轮失败 {entry.turnFailures} · 取消 {entry.cancellations} · token {entry.totalTokens}
-                </span>
-                {entry.lastError === null ? null : <code>{entry.lastError}</code>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <TicketsBoard botId={ticketBotId} botName={ticketBotName} />
-
-      {snapshot === null ? (
-        <section className="bd-card">
-          <p className="bd-inline-empty">正在读取工坊元数据；读不到时不显示空表单。</p>
-        </section>
-      ) : (
-        <>
-          <StudioPlanEditor snapshot={snapshot} onReload={onReload} />
-          <StudioArtifactEditor snapshot={snapshot} onReload={onReload} onOpenCode={onOpenCode} />
-          <StudioCheckEditor snapshot={snapshot} onReload={onReload} />
-          <StudioAutoSummary snapshot={snapshot} onOpenCode={onOpenCode} />
-        </>
-      )}
-
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div><h2>工程摘要</h2><p>文件树里真实的文件数量与入口。</p></div>
-        </header>
-        <div className="bd-summary-row">
-          <span><b>{fileCount}</b> 个文件</span>
-          <span><b>{health.entryPath || '—'}</b> 入口</span>
-          <span><b>{health.manifest ? health.manifest.declaredCount : '—'}</b> 能力</span>
+            <div>
+              <dt>清单</dt>
+              <dd>{health.manifest?.name ?? '未读取'}</dd>
+            </div>
+            <div>
+              <dt>文件</dt>
+              <dd>{fileCount} 个</dd>
+            </div>
+          </dl>
         </div>
-        <button type="button" className="bd-btn bd-btn--sm" onClick={() => onOpenCode()}>
-          <BotDeckIcon name="code" size={13} />
-          进入代码编辑
+        <div className="bd-workbench__hero-side">
+          <div className="bd-workbench__hero-actions">
+            <button
+              type="button"
+              className="bd-btn bd-btn--primary bd-btn--sm"
+              onClick={next.action.run}
+              disabled={'disabled' in next.action ? next.action.disabled : false}
+            >
+              {next.action.label}
+            </button>
+            <button
+              type="button"
+              className="bd-btn bd-btn--sm"
+              onClick={() => jump('bd-workbench-health')}
+            >
+              看完整 {health.counts.total} 项
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <nav className="bd-workbench__nav" aria-label="工作窗口分区">
+        <span className="bd-workbench__nav-label">跳到</span>
+        <button type="button" onClick={() => jump('bd-workbench-run')} aria-controls="bd-workbench-run">
+          运行 <small>4</small>
         </button>
+        <button type="button" onClick={() => jump('bd-workbench-delivery')} aria-controls="bd-workbench-delivery">
+          交付 <small>4</small>
+        </button>
+        <button type="button" onClick={() => jump('bd-workbench-engineering')} aria-controls="bd-workbench-engineering">
+          工程 <small>1</small>
+        </button>
+      </nav>
+
+      <section className="bd-workbench__zone" id="bd-workbench-run" aria-labelledby="bd-workbench-run-title">
+        <header className="bd-workbench__zone-head">
+          <div>
+            <h2 id="bd-workbench-run-title">运行</h2>
+            <p>先看健康异常，再看 Bot 登记、Agent 账本与工单；四张卡只回答“现在能不能跑”。</p>
+          </div>
+          <span className="bd-chip">健康 {health.counts.ok}/{health.counts.total} · Bot {bots.length}</span>
+        </header>
+        <div className="bd-workbench__grid">
+          <section className="bd-card" id="bd-workbench-health">
+            <header className="bd-card__head">
+              <div>
+                <h2>健康检查</h2>
+                <p>{health.counts.ok}/{health.counts.total} 项通过；判定来自清单、入口与 Bot 列表。</p>
+              </div>
+              <span className={'bd-chip bd-chip--' + healthTone}>{healthLabel}</span>
+            </header>
+            <HealthList health={health} />
+          </section>
+
+          <section className="bd-card">
+            <header className="bd-card__head">
+              <div>
+                <h2>Bot 登记</h2>
+                <p>来自 <code>studio_project</code> 快照与 <code>bot.list</code>；状态实时合并，声明了但没启动也会列出。</p>
+              </div>
+            </header>
+            {roster.length === 0 ? (
+              <p className="bd-inline-empty">还没有 Bot。清单与入口就绪后由核心拉起。</p>
+            ) : (
+              roster.map(({ summary, runtime }) => (
+                <div key={summary.botId} className="bd-bot-snapshot">
+                  <div className="bd-bot-snapshot__head">
+                    <span className={statusDotClass(summary.status)} aria-hidden="true" />
+                    <b>{summary.name}</b>
+                    <small>{platformLabel(summary.platform)} · {BOT_STATUS_LABEL[summary.status]}</small>
+                  </div>
+                  {runtime === null ? null : (
+                    <dl className="bd-facts">
+                      <div><dt>宿主 PID</dt><dd>{runtime.hostPid ?? '—'}</dd></div>
+                      <div>
+                        <dt>隔离内存</dt>
+                        <dd>{runtime.isolateMemoryBytes == null ? '—' : formatBytes(runtime.isolateMemoryBytes)}</dd>
+                      </div>
+                      <div><dt>isolate</dt><dd>{runtime.isolateCount ?? '—'}</dd></div>
+                      <div>
+                        <dt>平均 CPU</dt>
+                        <dd>{runtime.cpuPercent == null ? '—' : `${runtime.cpuPercent.toFixed(1)}%`}</dd>
+                      </div>
+                      <div><dt>队列</dt><dd>{runtime.queueDepth ?? '—'}</dd></div>
+                    </dl>
+                  )}
+                </div>
+              ))
+            )}
+          </section>
+
+          <section className="bd-card">
+            <header className="bd-card__head">
+              <div>
+                <h2>Agent 运行账本</h2>
+                <p>从 <code>source = agent</code> 的日志按会话短前缀聚合；短前缀不是可恢复的完整会话 ID。</p>
+              </div>
+              <button
+                type="button"
+                className="bd-btn bd-btn--sm"
+                onClick={() => {
+                  setLedgerError(null)
+                  void getAgentRunLedger(20)
+                    .then(setLedger)
+                    .catch((reason: unknown) => setLedgerError(errorMessage(reason)))
+                }}
+              >
+                刷新
+              </button>
+            </header>
+            {ledgerError !== null ? <p className="bd-form-error">{ledgerError}</p> : null}
+            {ledger === null || ledger.entries.length === 0 ? (
+              <p className="bd-inline-empty">还没有 Agent 日志；跑一轮对话后这里会出现工具成功/失败与 token 计数。</p>
+            ) : (
+              <ul className="bd-ledger-list">
+                {ledger.entries.map((entry) => (
+                  <li key={entry.session}>
+                    <b>session {entry.session}</b>
+                    <small>{entry.lines} 行 · {new Date(entry.lastAt).toLocaleString()}</small>
+                    <span>
+                      工具 {entry.toolOk}/{entry.toolOk + entry.toolFailed} 成功 · 轮失败 {entry.turnFailures} · 取消 {entry.cancellations} · token {entry.totalTokens}
+                    </span>
+                    {entry.lastError === null ? null : <code>{entry.lastError}</code>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <TicketsBoard botId={ticketBotId} botName={ticketBotName} />
+        </div>
+      </section>
+
+      <section className="bd-workbench__zone" id="bd-workbench-delivery" aria-labelledby="bd-workbench-delivery-title">
+        <header className="bd-workbench__zone-head">
+          <div>
+            <h2 id="bd-workbench-delivery-title">交付</h2>
+            <p>计划、产物、自检与自动摘要；这四张卡决定“这次改动能不能交出去”。</p>
+          </div>
+          <span className="bd-chip">4 张卡 · 写回项目文件</span>
+        </header>
+        <div className="bd-workbench__grid bd-workbench__grid--even">
+          {snapshot === null ? (
+            <section className="bd-card">
+              <p className="bd-inline-empty">正在读取工坊元数据；读不到时不显示空表单。</p>
+            </section>
+          ) : (
+            <>
+              <StudioPlanEditor snapshot={snapshot} onReload={onReload} />
+              <StudioArtifactEditor snapshot={snapshot} onReload={onReload} onOpenCode={onOpenCode} />
+              <StudioCheckEditor snapshot={snapshot} onReload={onReload} />
+              <StudioAutoSummary snapshot={snapshot} onOpenCode={onOpenCode} />
+            </>
+          )}
+        </div>
+      </section>
+
+      <section className="bd-workbench__zone" id="bd-workbench-engineering" aria-labelledby="bd-workbench-engineering-title">
+        <header className="bd-workbench__zone-head">
+          <div>
+            <h2 id="bd-workbench-engineering-title">工程</h2>
+            <p>文件树里真实的文件数量与入口；要改代码就进单壳编辑器。</p>
+          </div>
+          <span className="bd-chip">{fileCount} 个文件</span>
+        </header>
+        <div className="bd-workbench__grid bd-workbench__grid--single">
+          <section className="bd-card">
+            <header className="bd-card__head">
+              <div><h2>工程摘要</h2><p>文件树里真实的文件数量与入口。</p></div>
+            </header>
+            <div className="bd-summary-row">
+              <span><b>{fileCount}</b> 个文件</span>
+              <span><b>{health.entryPath || '—'}</b> 入口</span>
+              <span><b>{health.manifest ? health.manifest.declaredCount : '—'}</b> 能力</span>
+            </div>
+            <button type="button" className="bd-btn bd-btn--sm" onClick={() => onOpenCode()}>
+              <BotDeckIcon name="code" size={13} />
+              进入代码编辑
+            </button>
+          </section>
+        </div>
       </section>
     </div>
   )
@@ -636,9 +652,15 @@ export function BlueprintSurface({
   const bots = useRunStore((state) => state.bots)
   const paths = useMemo(() => new Set(flattenFiles(files).map((file) => file.path)), [files])
   const manifest = health.manifest
+  const briefRef = useRef<HTMLElement>(null)
 
   const openIfPresent = (path: string) => {
     if (paths.has(path)) onOpenCode(path)
+  }
+
+  const focusBrief = (): void => {
+    briefRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    briefRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
   }
 
   if (manifest === null) {
@@ -653,109 +675,116 @@ export function BlueprintSurface({
   const declared = manifest.capabilities.filter((row) => row.declared)
 
   return (
-    <div className="bd-workbench">
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div>
-            <h2>蓝图摘要</h2>
-            <p>全部从当前项目的 <code>hbot.json</code>、文件树与 <code>bot.list</code> 推导；不是流程图，也不是演示稿。</p>
+    <div className="bd-workbench bd-blueprint">
+      <div>
+        <section className="bd-card">
+          <header className="bd-card__head">
+            <div>
+              <h2>蓝图摘要</h2>
+              <p>全部从当前项目的 <code>hbot.json</code>、文件树与 <code>bot.list</code> 推导；不是流程图，也不是演示稿。</p>
+            </div>
+            <span className="bd-chip">只读推导 · {declared.length} 项能力</span>
+          </header>
+          <ProjectFacts manifest={manifest} />
+          <div className="bd-summary-row">
+            <span><b>{manifest.platform || '—'}</b> 平台</span>
+            <span><b>{manifest.httpHosts.length}</b> HTTP 源</span>
+            <span><b>{manifest.device?.sub.length ?? 0}</b> 设备子能力</span>
           </div>
-          <span className="bd-chip bd-chip--ok">{declared.length} 项能力</span>
-        </header>
-        <ProjectFacts manifest={manifest} />
-        <div className="bd-summary-row">
-          <span><b>{manifest.platform || '—'}</b> 平台</span>
-          <span><b>{manifest.httpHosts.length}</b> HTTP 源</span>
-          <span><b>{manifest.device?.sub.length ?? 0}</b> 设备子能力</span>
-        </div>
-        <div className="bd-hero__actions">
-          <button
-            type="button"
-            className="bd-btn bd-btn--sm"
-            disabled={!paths.has(manifest.entry)}
-            onClick={() => openIfPresent(manifest.entry)}
-          >
-            打开入口 {manifest.entry}
-          </button>
-          <button
-            type="button"
-            className="bd-btn bd-btn--sm"
-            disabled={!paths.has('hbot.json')}
-            onClick={() => openIfPresent('hbot.json')}
-          >
-            编辑 hbot.json
-          </button>
-        </div>
-      </section>
+          <div className="bd-hero__actions">
+            <button
+              type="button"
+              className="bd-btn bd-btn--sm"
+              disabled={!paths.has(manifest.entry)}
+              onClick={() => openIfPresent(manifest.entry)}
+            >
+              打开入口 {manifest.entry}
+            </button>
+            <button
+              type="button"
+              className="bd-btn bd-btn--sm"
+              disabled={!paths.has('hbot.json')}
+              onClick={() => openIfPresent('hbot.json')}
+            >
+              编辑 hbot.json
+            </button>
+            <button type="button" className="bd-btn bd-btn--primary bd-btn--sm" onClick={focusBrief}>
+              编辑项目说明
+            </button>
+          </div>
+        </section>
 
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div><h2>能力声明</h2><p>声明不等于授权：宿主装配与运行时授权仍按三层求交。</p></div>
-        </header>
-        <dl className="bd-facts">
-          {manifest.capabilities.map((row) => (
-            <div key={row.id}>
-              <dt>{row.label}</dt>
-              <dd title={row.source}>
-                {row.declared ? (row.detail.length > 0 ? row.detail : '已声明') : '—'}
+        <section className="bd-card">
+          <header className="bd-card__head">
+            <div><h2>能力声明</h2><p>声明不等于授权：宿主装配与运行时授权仍按三层求交。</p></div>
+          </header>
+          <dl className="bd-facts">
+            {manifest.capabilities.map((row) => (
+              <div key={row.id}>
+                <dt>{row.label}</dt>
+                <dd title={row.source}>
+                  {row.declared ? (row.detail.length > 0 ? row.detail : '已声明') : '—'}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section className="bd-card">
+          <header className="bd-card__head">
+            <div><h2>权限与预算</h2><p>来自 <code>permissions</code> 与 <code>limits</code>；未知键在读取清单时已被拒绝。</p></div>
+          </header>
+          <dl className="bd-facts">
+            <div>
+              <dt>HTTP 源</dt>
+              <dd title={manifest.httpHosts.join('、')}>
+                {manifest.httpHosts.length === 0 ? '未声明' : manifest.httpHosts.join('、')}
               </dd>
             </div>
-          ))}
-        </dl>
-      </section>
-
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div><h2>权限与预算</h2><p>来自 <code>permissions</code> 与 <code>limits</code>；未知键在读取清单时已被拒绝。</p></div>
-        </header>
-        <dl className="bd-facts">
-          <div>
-            <dt>HTTP 源</dt>
-            <dd title={manifest.httpHosts.join('、')}>
-              {manifest.httpHosts.length === 0 ? '未声明' : manifest.httpHosts.join('、')}
-            </dd>
-          </div>
-          <div>
-            <dt>设备授权</dt>
-            <dd>
-              {manifest.device === null || manifest.device.sub.length === 0
-                ? '未声明'
-                : manifest.device.sub.join(' / ')}
-            </dd>
-          </div>
-          <div>
-            <dt>预算</dt>
-            <dd>{limitsSummary(manifest) || '全部使用宿主默认值'}</dd>
-          </div>
-        </dl>
-      </section>
-
-      {snapshot === null ? (
-        <section className="bd-card">
-          <p className="bd-inline-empty">正在读取工坊元数据；读不到时不显示空表单。</p>
+            <div>
+              <dt>设备授权</dt>
+              <dd>
+                {manifest.device === null || manifest.device.sub.length === 0
+                  ? '未声明'
+                  : manifest.device.sub.join(' / ')}
+              </dd>
+            </div>
+            <div>
+              <dt>预算</dt>
+              <dd>{limitsSummary(manifest) || '全部使用宿主默认值'}</dd>
+            </div>
+          </dl>
         </section>
-      ) : (
-        <StudioBriefEditor snapshot={snapshot} onReload={onReload} />
-      )}
 
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div><h2>Bot 映射</h2><p>来自 <code>bots.json</code> 与 <code>bot.list</code>；声明了但没启动也会列出。</p></div>
-        </header>
-        {bots.length === 0 ? (
-          <p className="bd-inline-empty">还没有登记 Bot。</p>
+        <section className="bd-card">
+          <header className="bd-card__head">
+            <div><h2>Bot 映射</h2><p>来自 <code>bots.json</code> 与 <code>bot.list</code>；声明了但没启动也会列出。</p></div>
+          </header>
+          {bots.length === 0 ? (
+            <p className="bd-inline-empty">还没有登记 Bot。</p>
+          ) : (
+            <ul className="bd-mini-bots">
+              {bots.map((bot) => (
+                <li key={bot.botId}>
+                  <span className={statusDotClass(bot.status)} aria-hidden="true" />
+                  <b>{bot.name}</b>
+                  <small>{platformLabel(bot.platform)} · {BOT_STATUS_LABEL[bot.status]}</small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <aside ref={briefRef} aria-label="项目元数据编辑">
+        {snapshot === null ? (
+          <section className="bd-card">
+            <p className="bd-inline-empty">正在读取工坊元数据；读不到时不显示空表单。</p>
+          </section>
         ) : (
-          <ul className="bd-mini-bots">
-            {bots.map((bot) => (
-              <li key={bot.botId}>
-                <span className={statusDotClass(bot.status)} aria-hidden="true" />
-                <b>{bot.name}</b>
-                <small>{platformLabel(bot.platform)} · {BOT_STATUS_LABEL[bot.status]}</small>
-              </li>
-            ))}
-          </ul>
+          <StudioBriefEditor snapshot={snapshot} onReload={onReload} />
         )}
-      </section>
+      </aside>
     </div>
   )
 }
@@ -951,6 +980,8 @@ export function StudioProjectPage({
   const [snapshot, setSnapshot] = useState<StudioProjectView | null>(null)
   const surfaceChosen = useRef(false)
   const activeSurface = surface ?? surfaceState
+  const overflowSurfaces = SURFACES.filter((item) => !PINNED_SURFACES.includes(item.key))
+  const activeOverflow = overflowSurfaces.find((item) => item.key === activeSurface) ?? null
 
   useEffect(() => {
     if (projectRoot === null) {
@@ -1047,7 +1078,7 @@ export function StudioProjectPage({
         </div>
       </header>
 
-      <div className="bd-stepper" aria-label="工坊步骤">
+      <div className="bd-stepper bd-stepper--readonly" aria-label="工坊流程进度（只读）">
         {STEPS.map((step, index) => (
           <span key={step} className="bd-stepper__item" data-active={index === activeStep} data-done={index < activeStep}>
             <b>{String(index + 1).padStart(2, '0')}</b>
@@ -1058,20 +1089,56 @@ export function StudioProjectPage({
       </div>
 
       <nav className="bd-surface-tabs" aria-label="工坊工作面">
-        {SURFACES.map((item) => (
-          <button key={item.key} type="button" data-active={activeSurface === item.key} onClick={() => choose(item.key)}>
-            <BotDeckIcon name={item.icon} size={14} />
-            <span>{item.label}</span>
-            {item.key === 'engineering' ? <i>{fileCount}</i> : null}
-            {item.key === 'capability' ? <i>{health.manifest?.declaredCount ?? '—'}</i> : null}
-          </button>
-        ))}
+        {SURFACES.map((item) => {
+          const level = PINNED_SURFACES.includes(item.key)
+            ? 'always'
+            : WIDE_SURFACES.includes(item.key)
+              ? 'wide'
+              : 'more'
+          return (
+            <button
+              key={item.key}
+              type="button"
+              data-active={activeSurface === item.key}
+              data-primary={level}
+              data-surface={item.key}
+              aria-current={activeSurface === item.key ? 'page' : undefined}
+              onClick={() => choose(item.key)}
+            >
+              <BotDeckIcon name={item.icon} size={14} />
+              <span>{item.label}</span>
+              {item.key === 'engineering' ? <i>{fileCount}</i> : null}
+              {item.key === 'capability' ? <i>{health.manifest?.declaredCount ?? '—'}</i> : null}
+            </button>
+          )
+        })}
+        <label className="bd-surface-tabs__more" data-active={activeOverflow !== null}>
+          <select
+            value={activeOverflow?.key ?? ''}
+            aria-label="更多工坊工作面"
+            title="更多工坊工作面"
+            onChange={(event) => {
+              if (event.target.value === '') return
+              choose(event.target.value as StudioSurface)
+            }}
+          >
+            <option value="" disabled>
+              更多工作面
+            </option>
+            {overflowSurfaces.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </nav>
 
       <div className="bd-surface">
         {activeSurface === 'workbench' ? (
           <WorkbenchSurface
             onOpenCode={onOpenCode}
+            onSurface={choose}
             snapshotBots={snapshot?.bots ?? []}
             snapshot={snapshot}
             onReload={reloadSnapshot}

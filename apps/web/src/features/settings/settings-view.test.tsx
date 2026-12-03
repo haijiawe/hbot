@@ -10,7 +10,7 @@
  * - 布局宽度是"只显示范围"的事实，必须来自 `lib/layout.ts`，不能在这里写死一个 320。
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { EDITOR_MIN_WIDTH } from '../../lib/layout'
@@ -57,6 +57,14 @@ afterEach(() => {
 })
 
 describe('主题三选一', () => {
+  it('主题按钮收在“外观”分组里，不再悬在提示文字下面', () => {
+    render(<SettingsView />)
+
+    const appearance = screen.getByRole('group', { name: '外观' })
+    expect(within(appearance).getByRole('group', { name: '主题' })).toBeTruthy()
+    expect(within(appearance).getByRole('button', { name: '浅色' })).toBeTruthy()
+  })
+
   it('默认是浅色：三档都在，只有浅色被按下', () => {
     render(<SettingsView />)
 

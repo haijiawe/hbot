@@ -1,0 +1,164 @@
+/* 巡检页专属样式：结论卡、折叠设置与口径说明。
+ * 只在巡检页 lazy 加载时引入，不进入启动台首屏 CSS。
+ */
+
+/* ---------- 巡检结论：先给异常与下一步，再给明细 ---------- */
+
+.bd-inspection-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin: 0 0 14px;
+  padding: 13px 16px 14px;
+  border: 1px solid var(--bd-line);
+  border-left: 3px solid var(--bd-line-strong);
+  border-radius: var(--bd-radius-lg);
+  background: var(--bd-surface);
+  box-shadow: var(--bd-shadow);
+}
+
+.bd-inspection-hero[data-tone='ok'] {
+  border-left-color: var(--bd-ok);
+}
+
+.bd-inspection-hero[data-tone='warn'] {
+  border-left-color: var(--bd-warn);
+}
+
+.bd-inspection-hero[data-tone='bad'] {
+  border-left-color: var(--bd-danger);
+}
+
+.bd-inspection-hero__main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.bd-inspection-hero__top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.bd-inspection-hero__meta {
+  color: var(--bd-ink-3);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-inspection-hero h2 {
+  margin: 5px 0 0;
+  font-size: 17px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.bd-inspection-hero p {
+  max-width: 880px;
+  margin: 5px 0 0;
+  color: var(--bd-ink-2);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.bd-inspection-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+/* 低频设置：默认收起，摘要先告诉当前阈值，不占巡检首屏。 */
+.bd-inspection-settings {
+  margin: 14px 0;
+  overflow: hidden;
+}
+
+.bd-inspection-settings__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bd-inspection-settings__summary:hover {
+  background: var(--bd-surface-strong);
+}
+
+.bd-inspection-settings__summary:focus-visible {
+  outline: 2px solid var(--bd-brand);
+  outline-offset: -2px;
+}
+
+.bd-inspection-settings__title {
+  display: block;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.bd-inspection-settings__meta {
+  display: block;
+  margin-top: 3px;
+  color: var(--bd-ink-3);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.bd-inspection-settings__toggle {
+  flex: 0 0 auto;
+  color: var(--bd-ink-2);
+  font-size: 10px;
+}
+
+.bd-inspection-settings__body {
+  padding-top: 12px;
+  border-top: 1px solid var(--bd-line);
+}
+
+.bd-inspection-settings__content > .bd-note {
+  margin: 0 16px 10px;
+}
+
+/* 口径说明是细则，默认收起；首屏保留日志入口。 */
+.bd-inspection-note {
+  margin: 12px 0 0;
+  color: var(--bd-ink-3);
+  font-size: 10px;
+}
+
+.bd-inspection-note summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.bd-inspection-note .bd-note {
+  margin: 7px 0 0;
+  line-height: 1.65;
+}
+
+@media (max-width: 820px) {
+  .bd-inspection-hero {
+    padding: 12px 14px 13px;
+  }
+
+  .bd-inspection-hero h2 {
+    font-size: 16px;
+  }
+
+  .bd-inspection-hero__actions .bd-btn {
+    flex: 1 1 140px;
+  }
+
+  .bd-inspection-settings__summary {
+    padding: 10px 14px;
+  }
+}

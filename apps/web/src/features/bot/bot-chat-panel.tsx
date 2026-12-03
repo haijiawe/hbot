@@ -38,6 +38,9 @@ const BotLiveTrial = lazy(() => import('./bot-live-trial'))
 /** 一次渲染的最近消息数；更早的历史按需往前翻，避免长会话把 DOM 无限撑大。 */
 const CHAT_PAGE_SIZE = 80
 
+/** 空对话先给一句能直接发的话，降低“第一句说什么”的门槛；只填入，不自动发送。 */
+const STARTER_PROMPTS = ['介绍一下你自己', '你现在能做什么？', '用一句话说明设定'] as const
+
 /** 流式预览；它不是后端轮次，命令返回后立刻被权威 `session` 替换。 */
 interface ChatStream {
   mode: 'send' | 'regenerate'
@@ -190,6 +193,7 @@ export function BotChatPanel({
   const [visibleCount, setVisibleCount] = useState(CHAT_PAGE_SIZE)
   const [stream, setStream] = useState<ChatStream | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
+  const composeRef = useRef<HTMLTextAreaElement>(null)
   const copyTimer = useRef<number | null>(null)
 
   const busy = loading || sending
@@ -629,8 +633,25 @@ export function BotChatPanel({
                 </span>
               }
               title="从一句话开始"
+              actions={
+                <div className="bd-chat-starters">
+                  {STARTER_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      className="bd-chat-starter"
+                      onClick={() => {
+                        setInput(prompt)
+                        composeRef.current?.focus({ preventScroll: true })
+                      }}
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              }
             >
-              这个对话还没有消息。发一句开始；配置了角色卡时，真实开场白会由后端写入。
+              这个对话还没有消息。选一句开始，或直接输入；配置了角色卡时，开场白由后端写入。
             </EmptyState>
           ) : (
             <>
@@ -695,6 +716,7 @@ export function BotChatPanel({
       {session !== null ? (
         <div className="bd-chat-compose">
           <textarea
+            ref={composeRef}
             rows={compact ? 2 : 3}
             value={input}
             disabled={busy}

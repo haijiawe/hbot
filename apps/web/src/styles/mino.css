@@ -199,6 +199,22 @@
   background: var(--accent-soft);
 }
 
+/* 等待行：状态做独立标签，右侧才是「谁能答 / 哪个会话」。
+ * 之前把状态塞进同一行灰字里，等待中与已超时看起来完全一样。 */
+.wb-item--wait {
+  align-items: flex-start;
+}
+
+.wb-item--wait .wb-tag {
+  margin-top: 2px;
+}
+
+.wb-item--wait .wb-item__meta {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .wb-item__main {
   display: flex;
   flex-direction: column;
@@ -973,5 +989,16 @@
 
   .wb-stat__num {
     font-size: 20px;
+  }
+}
+
+/* 小窗里的页头按钮和文档清单行给足触控高度；桌面端保持紧凑。 */
+@media (max-width: 620px) {
+  .bd-page .wb-head .wb-actions .wb-btn {
+    min-height: 34px;
+  }
+
+  .wb-page--doc-list .wb-item {
+    min-height: 36px;
   }
 }

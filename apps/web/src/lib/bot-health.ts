@@ -58,6 +58,11 @@ export interface HealthInput {
   /** 入口文件源码；`null` = 还没读到（不是"没有"）。 */
   entrySource: string | null
   /**
+   * 入口正在读盘：为 `true` 时先不生成 `hooks` 项，避免把"还没读完"误报成
+   * "入口还没读到"（首屏会闪一条假警告）。读完后无论成功/失败都必须落回 `false`。
+   */
+  entryLoading?: boolean
+  /**
    * `bots.json` 的原文；`undefined` / `null` = 没拿到（渠道项只能给 `warn`）。
    *
    * 为什么不用 `bots` 里的平台名推断：`bot.list` 的条目**不带 url**（见
@@ -203,7 +208,7 @@ export function botHealth(input: HealthInput): HealthItem[] {
             id: 'manifest',
             label: 'hbot.json 有 ' + issues.length + ' 处会被核心拒绝',
             state: 'todo',
-            detail: issues[0] === undefined ? manifestError ?? '' : issues[0].path + ' ' + issues[0].message,
+            detail: issues[0] === undefined ? (manifestError ?? '') : issues[0].path + ' ' + issues[0].message,
             goto: 'capabilities',
           }
         : {
@@ -231,38 +236,40 @@ export function botHealth(input: HealthInput): HealthItem[] {
         },
   )
 
-  if (entrySource === null) {
-    items.push({
-      id: 'hooks',
-      label: '入口还没读到',
-      state: 'warn',
-      detail: entry.length > 0 ? '文件 ' + entry + ' 读不到：入口可能还没建，或路径写错了' : '先声明入口文件',
-      goto: 'explorer',
-    })
-  } else if (exportsHook(entrySource, 'onMessage')) {
-    items.push({
-      id: 'hooks',
-      label: '收到消息时有处理函数',
-      state: 'ok',
-      detail: entry + ' 导出了 onMessage',
-      goto: 'explorer',
-    })
-  } else if (hasDefaultExport(entrySource)) {
-    items.push({
-      id: 'hooks',
-      label: '没有 onMessage',
-      state: 'warn',
-      detail: entry + ' 有 export default，但没有 onMessage：消息进来不会调用你的代码',
-      goto: 'explorer',
-    })
-  } else {
-    items.push({
-      id: 'hooks',
-      label: '入口没有导出',
-      state: 'warn',
-      detail: entry + ' 里没看到 export default：这个模块不会被当成 bot 入口',
-      goto: 'explorer',
-    })
+  if (input.entryLoading !== true) {
+    if (entrySource === null) {
+      items.push({
+        id: 'hooks',
+        label: '入口还没读到',
+        state: 'warn',
+        detail: entry.length > 0 ? '文件 ' + entry + ' 读不到：入口可能还没建，或路径写错了' : '先声明入口文件',
+        goto: 'explorer',
+      })
+    } else if (exportsHook(entrySource, 'onMessage')) {
+      items.push({
+        id: 'hooks',
+        label: '收到消息时有处理函数',
+        state: 'ok',
+        detail: entry + ' 导出了 onMessage',
+        goto: 'explorer',
+      })
+    } else if (hasDefaultExport(entrySource)) {
+      items.push({
+        id: 'hooks',
+        label: '没有 onMessage',
+        state: 'warn',
+        detail: entry + ' 有 export default，但没有 onMessage：消息进来不会调用你的代码',
+        goto: 'explorer',
+      })
+    } else {
+      items.push({
+        id: 'hooks',
+        label: '入口没有导出',
+        state: 'warn',
+        detail: entry + ' 里没看到 export default：这个模块不会被当成 bot 入口',
+        goto: 'explorer',
+      })
+    }
   }
 
   const names = bots.map((bot) => bot.name)

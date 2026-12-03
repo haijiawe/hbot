@@ -96,5 +96,12 @@ export function jobOutcome(state: string): 'ok' | 'bad' | 'neutral' {
   return 'neutral'
 }
 
+/** 等待状态的色调：已回应是 ok，已超时是 bad，等待中/已取消仍是 neutral。 */
+export function waitOutcome(state: string): 'ok' | 'bad' | 'neutral' {
+  if (state === 'fulfilled') return 'ok'
+  if (state === 'expired') return 'bad'
+  return 'neutral'
+}
+
 // 时间戳格式化不在这里：`formatClock`（`lib/format.ts`）是唯一实现，
 // 作业看板与日志/设备面共用它。原先这里有一份 `clockOf`，两份实现漂移过。

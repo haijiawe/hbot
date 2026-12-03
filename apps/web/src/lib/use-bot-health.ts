@@ -29,6 +29,8 @@ export interface BotHealthState {
   entryPath: string
   /** 入口源码；null = 还没读到。 */
   entrySource: string | null
+  /** 入口读盘是否已经落定；false 时不要把 null 当成"读不到"报警告。 */
+  entryReady: boolean
 }
 
 export function useBotHealth(): BotHealthState {
@@ -39,7 +41,11 @@ export function useBotHealth(): BotHealthState {
   const refreshBotsFile = useWorkspaceStore((state) => state.refreshBotsFile)
   const refreshManifest = useWorkspaceStore((state) => state.refreshManifest)
   const bots = useRunStore((state) => state.bots)
-  const [entrySource, setEntrySource] = useState<string | null>(null)
+  const [entry, setEntry] = useState<{
+    key: string
+    source: string | null
+    ready: boolean
+  }>({ key: '', source: null, ready: false })
 
   useEffect(() => {
     if (projectRoot === null) return
@@ -48,29 +54,47 @@ export function useBotHealth(): BotHealthState {
   }, [projectRoot, refreshManifest, refreshBotsFile])
 
   const entryPath = manifest !== null ? manifest.entry : ''
+  const entryKey = (projectRoot ?? '') + '\u0000' + entryPath
 
   useEffect(() => {
     if (projectRoot === null || entryPath.length === 0) {
-      setEntrySource(null)
+      setEntry({ key: entryKey, source: null, ready: true })
       return
     }
     let alive = true
+    // 先把状态切回“读取中”，避免换项目/换入口的一帧里沿用上一个项目的源码。
+    setEntry({ key: entryKey, source: null, ready: false })
     void (async () => {
+      let source: string | null = null
       try {
         const file = await dispatch({ type: 'fs.read', path: entryPath })
-        if (alive) setEntrySource(file.content)
+        source = file.content
       } catch {
-        if (alive) setEntrySource(null)
+        source = null
       }
+      if (alive) setEntry({ key: entryKey, source, ready: true })
     })()
     return () => {
       alive = false
     }
-  }, [projectRoot, entryPath])
+  }, [projectRoot, entryPath, entryKey])
+
+  const entryCurrent = entry.key === entryKey
+  const entrySource = entryCurrent ? entry.source : null
+  const entryReady = entryCurrent && entry.ready
+  const entryLoading = entryPath.length > 0 && !entryReady
 
   const health = useMemo(
-    () => botHealth({ manifest, manifestError, bots, entrySource, channelsRaw: botsFile }),
-    [manifest, manifestError, bots, entrySource, botsFile],
+    () =>
+      botHealth({
+        manifest,
+        manifestError,
+        bots,
+        entrySource,
+        entryLoading,
+        channelsRaw: botsFile,
+      }),
+    [manifest, manifestError, bots, entrySource, entryLoading, botsFile],
   )
 
   return {
@@ -81,5 +105,6 @@ export function useBotHealth(): BotHealthState {
     manifestError,
     entryPath,
     entrySource,
+    entryReady,
   }
 }

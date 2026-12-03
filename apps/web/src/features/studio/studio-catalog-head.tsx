@@ -10,6 +10,7 @@ export function StudioCatalogHead({
   title,
   detail,
   count,
+  backLabel = '返回工坊总览',
   onBack,
 }: {
   eyebrow: string
@@ -17,6 +18,7 @@ export function StudioCatalogHead({
   title: string
   detail: string
   count: string
+  backLabel?: string
   onBack: () => void
 }) {
   return (
@@ -33,7 +35,7 @@ export function StudioCatalogHead({
         <span className="bd-chip bd-chip--ok">{count}</span>
         <button type="button" className="bd-btn" onClick={onBack}>
           <BotDeckIcon name="chevron" size={12} />
-          返回工坊总览
+          {backLabel}
         </button>
       </div>
     </header>
