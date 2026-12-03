@@ -184,6 +184,17 @@ fn dispatch(
     sender: &str,
     text: &str,
 ) -> Vec<String> {
+    dispatch_kind(sandbox, features, conversation, sender, "group", text)
+}
+
+fn dispatch_kind(
+    sandbox: &Sandbox,
+    features: &[FeatureState],
+    conversation: &str,
+    sender: &str,
+    kind: &str,
+    text: &str,
+) -> Vec<String> {
     static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     let mut event = json!({
@@ -192,7 +203,7 @@ fn dispatch(
         "senderId": sender,
         "messageId": format!("m-{id}"),
         "externalId": format!("e-{id}"),
-        "kind": "group",
+        "kind": kind,
         "conversationExternalId": conversation,
         "receivedAt": 1_700_000_000_000_i64 + i64::try_from(id).unwrap_or(0),
         "text": text,
@@ -1599,6 +1610,61 @@ fn voice_agent_creates_a_ticket_and_completes_a_callback() {
     assert!(
         removed.iter().any(|reply| reply.contains("已删除回拨")),
         "管理员应能删除回拨，实际：{removed:?}"
+    );
+}
+
+#[test]
+fn basic_feature_is_injected_and_reports_ids_only_in_private() {
+    let project = Project::preset("support-kb");
+    let compiled = compile_project(&project.0).expect("support-kb 应编译");
+    let features = all_enabled(compiled.features());
+    assert!(
+        features.iter().any(|feature| feature.id == "basic"),
+        "所有 preset 应自动带 basic，实际：{:?}",
+        features
+            .iter()
+            .map(|feature| &feature.id)
+            .collect::<Vec<_>>()
+    );
+    let sandbox = Sandbox::spawn_with_http(compiled, Limits::default(), HttpConfig::deny_all())
+        .expect("启动 isolate");
+
+    let ping = dispatch(&sandbox, &features, "conv-basic", "u1", "/ping");
+    assert!(
+        ping.iter().any(|reply| reply.starts_with("pong")),
+        "`/ping` 应回 pong，实际：{ping:?}"
+    );
+
+    let about = dispatch(&sandbox, &features, "conv-basic", "u1", "/关于");
+    assert!(
+        about.iter().any(|reply| {
+            reply.contains("基础 Bot 运行正常")
+                && reply.contains("/ping")
+                && reply.contains("/我的ID")
+        }),
+        "`/关于` 应列出基础命令，实际：{about:?}"
+    );
+
+    let group_id = dispatch(&sandbox, &features, "conv-basic", "u1", "/我的ID");
+    assert!(
+        group_id.iter().any(|reply| reply.contains("请私聊")),
+        "群聊不应暴露平台 ID，实际：{group_id:?}"
+    );
+
+    let private_id = dispatch_kind(
+        &sandbox,
+        &features,
+        "conv-basic",
+        "u1",
+        "private",
+        "/我的ID",
+    );
+    assert!(
+        private_id
+            .iter()
+            .any(|reply| reply.contains("senderId：u1")
+                && reply.contains("conversationId：conv-basic")),
+        "私聊应显示 senderId / conversationId，实际：{private_id:?}"
     );
 }
 

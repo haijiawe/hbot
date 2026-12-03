@@ -1,0 +1,9 @@
+{
+  "id": "basic",
+  "name": "基础功能",
+  "description": "所有 Bot 的最小自检面：ping、关于、我的ID；不依赖状态与外部 API",
+  "defaultEnabled": true,
+  "commands": ["ping", "关于", "我的ID"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 6 }
+}

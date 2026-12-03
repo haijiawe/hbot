@@ -1167,7 +1167,12 @@ pub fn scaffold_preset(
     preset_id: &str,
 ) -> Result<ScaffoldReport, CodeError> {
     let preset = load_preset(preset_id)?;
-    let bundle = load_bundle(&preset.feature_bundle)?;
+    let mut bundle = load_bundle(&preset.feature_bundle)?;
+    // 平台基线：所有 preset 至少带 basic（ping / 关于 / 我的ID）。
+    // 不在每个 bundle 里重复声明，避免新增 bundle 时漏掉；已有声明则保持原顺序。
+    if !bundle.features.iter().any(|feature| feature == "basic") {
+        bundle.features.insert(0, "basic".to_owned());
+    }
     let name = if name.trim().is_empty() {
         FALLBACK_NAME
     } else {
@@ -2444,6 +2449,14 @@ fn community_feature_files() -> &'static [(&'static str, &'static str)] {
 fn starter_feature_files() -> &'static [(&'static str, &'static str)] {
     &[
         (
+            "src/features/basic/feature.json",
+            include_str!("../templates/features/basic/feature.json"),
+        ),
+        (
+            "src/features/basic/index.ts",
+            include_str!("../templates/features/basic/index.ts"),
+        ),
+        (
             "src/features/admin/feature.json",
             include_str!("../templates/features/admin/feature.json"),
         ),
@@ -3237,6 +3250,13 @@ mod tests {
             assert!(
                 !registry.features().is_empty(),
                 "{preset_id} 至少应带一个功能包"
+            );
+            assert!(
+                registry
+                    .features()
+                    .iter()
+                    .any(|feature| feature.id == "basic"),
+                "{preset_id} 应自动带 basic 平台基线"
             );
 
             let main = fs::read_to_string(scratch.0.join(ENTRY_MODULE)).expect("读 src/main.ts");

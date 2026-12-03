@@ -339,6 +339,7 @@ crates/hbot-code/templates/
 2. 企业审批 preset 已作为 `workflow-approval` 落地；下一步是补真实飞书/企微审批 API 或外部工单系统插件，而不是继续加本地命令。
 3. 把 `community` 的 88 包按 `community-core` / `community-fun` 继续拆目录时，保留 `community` 全量模板作为兼容入口。
 4. 若要给 Web 工坊加 preset 卡片，直接读 `templates/presets/*.json` 生成，不再手写第二份文案。
+5. 运行时与语言分层（手机 TS/QuickJS、桌面普通 Bot TS/QuickJS、游戏自动化 Rust/Go 原生）见 [30-bot-tech-stack.md](30-bot-tech-stack.md)；preset 只选玩法，不在这里重复写技术栈。
 
 ## 8. 参考
 

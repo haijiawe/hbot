@@ -21,6 +21,7 @@
 | 改能力面（6 组能力 / 4 类 bot） | [07-bot-runtime-blueprint.md](07-bot-runtime-blueprint.md) |
 | 加插件式扩展 | [10-plugin-model.md](10-plugin-model.md) |
 | 设计/扩展 Bot 类型脚手架 | [29-bot-type-scaffolds.md](29-bot-type-scaffolds.md) |
+| 选 Bot 技术栈 / 判断什么 Bot 跑在手机、桌面还是服务器 | [30-bot-tech-stack.md](30-bot-tech-stack.md) |
 | 在项目里加自定义 Bot（游戏 SDK / 私有协议 / 任意有状态服务） | [19-custom-bot-runtime.md](19-custom-bot-runtime.md) |
 | 把 BotDeck 启动台/工坊和 hbot 代码编辑器合成一个壳 | [12-hub-ui-migration.md](12-hub-ui-migration.md) |
 | 设计 Bot 为主角的启动/开发布局与执行顺序 | [21-bot-first-ui.md](21-bot-first-ui.md) |
@@ -62,6 +63,7 @@
 | [27-bot-lifecycle.md](27-bot-lifecycle.md) | P9–P27 生命周期补齐：首张角色卡向导与编译顺序、能力/授权结构化编辑与强类型写盘、独立 `channels` 工作面的渠道接入编辑、启动页运行现场与唯一 `settings` 配置入口、启动页“本地试聊 / 渠道会话”双路径、设置面 embedded 保存不覆盖渠道连接与保存反馈保留、旧 Hub Bot 页物理清理、自动启动反馈与双项目切换真实桌面验收、可连接的远程 runtime、运行诊断事件流与落盘、外部平台 loopback 全链路与真实模型联调、角色扮演试聊的记忆/变量工具调用与逐轮快照、角色卡/世界书项目内导入导出与系统文件选择器、远程 runtime 会话内自动重连与凭据加密持久化、PNG 内嵌世界书导出 JSON、QQ 官方机器人真实账号收发与 `bot_history` 渠道账本、旧行 `senderId` 读取回填与“玩家 openid / 非 QQ 号”隐私边界、`webhook` / `telegram` / `feishu` 真实 runtime 链路与本机协议服务验收、跨平台玩家标识与飞书被动回复目标修正；含全量闸门、预算与已知边界 |
 | [28-zerobot-feature-map.md](28-zerobot-feature-map.md) | ZeroBot-Plugin 分类对照：逐项标注已落地/可替代/需平台 API/不做，说明 88 个 `community` 功能包覆盖范围、群管矩阵与明确不实现项 |
 | [29-bot-type-scaffolds.md](29-bot-type-scaffolds.md) | Bot 类型脚手架：主流类型矩阵、11 模板/88 功能包审计、玩法/插件/宿主三层归属、`BotPreset` 组合模型，以及已落地的 20 个 preset、bundle 生成链路与验收状态 |
+| [30-bot-tech-stack.md](30-bot-tech-stack.md) | Bot 技术栈与运行时选择：手机 TS + QuickJS、桌面普通 Bot TS + QuickJS（Node 可选）、游戏自动化 Rust/Go 原生；含当前实现/目标契约边界、基础功能包与迁移顺序 |
 | [plans/2026-11-28-game-runtime-execution.md](plans/2026-11-28-game-runtime-execution.md) | 共享层执行计划（**未开工**）：M0–M8、验收指标、停工条件、只狼/蔚蓝/鬼泣 5/街霸 6 训练模式测试矩阵 |
 | [previews/botdeck-single-shell.html](previews/botdeck-single-shell.html) | 单壳静态预览：`?view=studio` 看工坊，`?view=project` 看工坊项目，`?view=code` 看代码编辑面，`?view=hub` 看启动台；`?studio=templates\|roles` 看只读目录；不接后端 |
 | [HANDOFF.md](HANDOFF.md) | 交接快照：当前 HEAD、闸门数字、剩余清单、卡住的外部条件 |
