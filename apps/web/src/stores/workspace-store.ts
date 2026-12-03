@@ -94,6 +94,18 @@ export interface ClosedTab {
 /** 项目对话框的两种模式：「打开项目…」/「新建项目…」。 */
 export type ProjectDialogMode = 'open' | 'create' | 'remote'
 
+/**
+ * Agent 刚生成、但还没打开的项目。
+ *
+ * 这是 `project.created` 事件的 UI 现场：核心在 `project_create`（Agent 工具）里
+ * 只生成不切换，前端用它显示「打开项目」卡片。打开动作必须由用户点击，走
+ * `openProject`（先 flush 未保存缓冲区），不能由事件自动切。
+ */
+export interface CreatedProject {
+  path: string
+  name: string
+}
+
 /** `undoLastApply` 实际动了哪些路径（界面据此说明"哪些退回去了、哪些没动"）。 */
 export interface UndoApplyResult {
   /** 缓冲区已回到应用前文本的文件。 */
@@ -178,6 +190,8 @@ export interface WorkspaceState {
   projectDialog: ProjectDialogMode | null
   /** 新建项目时预选的模板 id（`null` = 标准脚手架）；由模板库「从模板创建」传入。 */
   projectTemplate: string | null
+  /** Agent 刚生成、等待用户点击「打开项目」的项目；`null` = 没有待打开项。 */
+  createdProject: CreatedProject | null
   /**
    * 最近一次成功应用的「应用前快照」（`null` = 没有可撤销的应用）。
    *
@@ -194,6 +208,8 @@ export interface WorkspaceState {
   showProjectDialog: (mode: ProjectDialogMode, template?: string | null) => void
   /** 关掉项目对话框（确定成功 / 取消 / Esc）。 */
   closeProjectDialog: () => void
+  /** 关掉「Agent 已创建项目」卡片（用户暂不打开 / 已打开）。 */
+  dismissCreatedProject: () => void
   /**
    * 把一句"该让用户看到"的错误放进状态栏（`error` 字段由 `StatusBar` 渲染）。
    *
@@ -426,6 +442,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   botsFileError: null,
   projectDialog: null,
   projectTemplate: null,
+  createdProject: null,
   lastApply: null,
 
   async loadTree() {
@@ -440,6 +457,8 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   setProjectRoot(root) {
     set((state) => ({
       projectRoot: root,
+      // 打开任何项目后，待打开卡片都过期：用户已经在「打开项目」里做了选择。
+      createdProject: root === null ? state.createdProject : null,
       // 项目名不能一直是初始的 hbot-project：打开 examples/chat 后侧栏、状态栏、
       // 工坊项目页都应显示 chat。mock:// 保持原显示名，避免演示截图变形。
       rootName:
@@ -453,6 +472,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
 
   closeProjectDialog() {
     set({ projectDialog: null, projectTemplate: null })
+  },
+
+  dismissCreatedProject() {
+    set({ createdProject: null })
   },
 
   reportError(message) {
@@ -556,6 +579,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     }
   },
   ingestEvent(event) {
+    if (event.type === 'project.created') {
+      set({ createdProject: { path: event.path, name: event.name } })
+      return
+    }
     if (event.type !== 'diagnostics') return
     diagnosticsEventSeq += 1
     set((state) => ({ diagnostics: mergeDiagnostics(state.diagnostics, event.path, event.items) }))

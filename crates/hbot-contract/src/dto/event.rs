@@ -175,6 +175,19 @@ pub enum Event {
         kind: FileChangeKind,
     },
 
+    /// Agent 创建了一个项目，但**没有**切换过去。
+    ///
+    /// UI 收到后显示「打开项目」卡片；真正的切换仍由用户点击，走
+    /// `project.open`（先 flush 未保存缓冲区）。事件丢失不致命：Agent 的最终回答
+    /// 里也会带路径，用户仍可手动打开。
+    #[serde(rename = "project.created")]
+    ProjectCreated {
+        /// 新项目根的绝对路径（已去掉 Windows `\\?\` 前缀）。
+        path: String,
+        /// 用户/模型给的项目名。
+        name: String,
+    },
+
     /// 搜索结果增量（流式，可能多次）。
     #[serde(rename = "file.search")]
     FileSearch {

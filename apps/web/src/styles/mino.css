@@ -913,6 +913,45 @@
   color: var(--accent);
 }
 
+/* Agent 建完项目后的“待打开”卡片：路径可能很长，正文可缩、按钮不缩。 */
+.agent__created {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.agent__created-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.agent__created-text strong {
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.agent__created-path {
+  overflow: hidden;
+  color: var(--fg-dim);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent__created-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
 .wb-home__facts {
   display: flex;
   flex-wrap: wrap;

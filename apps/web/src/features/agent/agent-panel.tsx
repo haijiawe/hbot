@@ -26,6 +26,7 @@ import type { AgentSessionUsage, ToolCall } from '../../generated'
 import { agentSuggestions } from '../../lib/agent-suggestions'
 import { basename } from '../../lib/paths'
 import { formatClock } from '../../lib/format'
+import { openProject } from '../../lib/project-actions'
 import { isAtBottom } from '../../lib/log-window'
 import { useBotHealth } from '../../lib/use-bot-health'
 import { useAgentStore } from '../../stores/agent-store'
@@ -143,12 +144,15 @@ export function AgentPanel() {
   const tabs = useWorkspaceStore((state) => state.tabs)
   const activePath = useWorkspaceStore((state) => state.activePath)
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const createdProject = useWorkspaceStore((state) => state.createdProject)
+  const dismissCreatedProject = useWorkspaceStore((state) => state.dismissCreatedProject)
   const { health, manifest, entryPath } = useBotHealth()
   const [prices, setPrices] = useState<{
     prompt: number | null
     completion: number | null
   }>({ prompt: null, completion: null })
   const [pruneOpen, setPruneOpen] = useState(false)
+  const [openingCreated, setOpeningCreated] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -212,6 +216,20 @@ export function AgentPanel() {
     scrollToLatest()
   }, [scrollToLatest])
 
+  /** 用户点击「打开项目」：走 `openProject`（先 flush 未保存缓冲区，失败不切）。 */
+  async function openCreatedProject(): Promise<void> {
+    if (createdProject === null || openingCreated) return
+    setOpeningCreated(true)
+    try {
+      await openProject(createdProject.path)
+      dismissCreatedProject()
+    } catch {
+      // `openProject` 已经把原因写进状态栏；卡片留着，用户可以改完手动重试。
+    } finally {
+      setOpeningCreated(false)
+    }
+  }
+
   // 建议只在"这一轮还没开始"时出现：已经聊起来之后，建议条只会占地方。
   // 判据用"有没有用户消息"而不是 `sessionId === null` —— 会话建立后用户清空了草稿依然不该再被推荐。
   const started = messages.some((message) => message.role === 'user')
@@ -247,6 +265,19 @@ export function AgentPanel() {
         : edit?.status === 'pending'
           ? '还有待审阅的改动：先接受或拒绝，才能开新会话'
           : '开始新会话（当前对话会从界面上清掉，核心那边的会话仍保留）'
+
+  // 打开新项目会切 workspace、停掉当前项目运行中的 Bot；Agent 还在跑时更会取消本轮。
+  // 卡片可以出现，但按钮必须等本轮/审批/Diff 收口，和「新会话」同一套门闩。
+  const openCreatedBlocked = newSessionBlocked
+  const openCreatedReason = sending
+    ? '这一轮还没结束：结束再打开，避免取消 Agent 回合'
+    : cancelling
+      ? '正在停止当前回合，等核心收口后再打开'
+      : approval !== null
+        ? '还有待答复的审批：先处理审批再打开'
+        : edit?.status === 'pending'
+          ? '还有待审阅的改动：先接受或拒绝再打开'
+          : '打开后会切换项目；未保存的缓冲区会先 flush，失败则不切换'
 
   return (
     <section className="agent" aria-label="Agent">
@@ -436,6 +467,37 @@ export function AgentPanel() {
           >
             ×
           </button>
+        </div>
+      ) : null}
+
+      {createdProject !== null ? (
+        <div className="agent__created" aria-label="Agent 已创建项目">
+          <div className="agent__created-text">
+            <strong>项目已创建：{createdProject.name}</strong>
+            <span className="agent__created-path" title={createdProject.path}>
+              {createdProject.path}
+            </span>
+          </div>
+          <div className="agent__created-actions">
+            <button
+              type="button"
+              className="button button--primary"
+              disabled={openCreatedBlocked || openingCreated}
+              title={openCreatedReason}
+              onClick={() => void openCreatedProject()}
+            >
+              {openingCreated ? '打开中…' : '打开项目'}
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={dismissCreatedProject}
+              aria-label="关闭项目提示"
+              title="先不打开；项目仍保留在磁盘上"
+            >
+              ×
+            </button>
+          </div>
         </div>
       ) : null}
 

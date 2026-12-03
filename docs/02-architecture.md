@@ -726,6 +726,7 @@ Tauri #[command] ┘        │
 ### 9.2 事件
 
 ```text
+agent.turn         { sessionId, state, error? }
 agent.delta        { sessionId, text }
 agent.step         { sessionId, step }
 agent.tool         { sessionId, call }
@@ -733,6 +734,7 @@ approval.request   { approvalId, tool, args, risk }
 bot.status         { botId, status, error? }
 run.log            { botId, level, line, at }
 project.changed    { path, kind }
+project.created    { path, name }          // Agent 建完但未切换；UI 显示“打开项目”卡片
 file.search        { searchId, matches }   // 流式
 diagnostics        { path, items }
 agent.diff         { editId, files }       // 待审查的写入
@@ -746,7 +748,7 @@ device.settings    { settings }                      // 宿主设置被改写/�
 
 - 每连接有界发送队列（1024）；`agent.delta` 可合并，`approval.request`/`bot.status` 优先。
 - UI 断线重连后先拉快照，再订阅增量；不做“只靠事件”的状态。
-- 事件名清单（UI 侧订阅用，共 16 个）：`agent.delta` `agent.step` `agent.tool` `agent.diff` `approval.request` `bot.status` `run.log` `project.changed` `file.search` `diagnostics` `debug.paused` `debug.resumed` `debug.log` `device.status` `device.request` `device.settings`。改名等于改协议；`crates/hbot-rpc/tests/events.rs` 钉住这 16 个名字。
+- 事件名清单（UI 侧订阅用，共 18 个）：`agent.turn` `agent.delta` `agent.step` `agent.tool` `agent.diff` `approval.request` `bot.status` `run.log` `project.changed` `project.created` `file.search` `diagnostics` `debug.paused` `debug.resumed` `debug.log` `device.status` `device.request` `device.settings`。改名等于改协议；`crates/hbot-rpc/tests/events.rs` 钉住这 18 个名字。
 
 ### 9.3 鉴权与来源
 

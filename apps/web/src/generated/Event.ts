@@ -150,7 +150,15 @@ path: string,
 /**
  * 变化类型。
  */
-kind: FileChangeKind, } | { "type": "file.search", 
+kind: FileChangeKind, } | { "type": "project.created", 
+/**
+ * 新项目根的绝对路径（已去掉 Windows `\\?\` 前缀）。
+ */
+path: string, 
+/**
+ * 用户/模型给的项目名。
+ */
+name: string, } | { "type": "file.search", 
 /**
  * 搜索 ID（用于 `SearchCancel`）。
  */

@@ -593,6 +593,7 @@ async fn an_agent_turn_can_create_a_complete_project_that_runs_after_opening() {
 
     let mut deltas = String::new();
     let mut approvals: Vec<String> = Vec::new();
+    let mut created_event: Option<(String, String)> = None;
     let mut saw_finished = false;
     let deadline = Instant::now() + Duration::from_secs(60);
 
@@ -608,6 +609,7 @@ async fn an_agent_turn_can_create_a_complete_project_that_runs_after_opening() {
                 }
             }
             Event::AgentDelta { text, .. } => deltas.push_str(&text),
+            Event::ProjectCreated { path, name } => created_event = Some((path, name)),
             Event::ApprovalRequest {
                 approval_id, tool, ..
             } => {
@@ -635,6 +637,12 @@ async fn an_agent_turn_can_create_a_complete_project_that_runs_after_opening() {
     assert!(
         approvals.iter().any(|tool| tool == "project_create"),
         "项目创建必须经过审批：{approvals:?}"
+    );
+    let (event_path, event_name) = created_event.expect("必须发 project.created 事件给 UI");
+    assert_eq!(event_name, "售后知识库");
+    assert!(
+        !event_path.starts_with(r"\\?\"),
+        "事件路径不应带 Windows canonicalize 前缀：{event_path}"
     );
     assert!(
         created.join("hbot.json").is_file()

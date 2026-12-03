@@ -39,7 +39,8 @@ Agent 要做的是**写项目文件**和 `bots.json` 条目；真正起进程仍
 `project_create` 只生成并登记，不调用 `open_project`：当前项目可能还有未保存的编辑器缓冲区，
 Agent 看不到前端的 dirty 状态，静默切项目会把“保存到哪个项目”变成不确定；而且
 `open_project` 会 `cancel_all` 当前 Agent 回合，工具自己切会把正在执行的这一轮取消。
-工具结果的 `opened` 固定为 `false`，模型应把 `path` 交给用户，用「打开项目」显式打开；
+工具结果的 `opened` 固定为 `false`，并同时推 `project.created` 事件：前端 Agent 栏显示
+「项目已创建 / 打开项目」卡片，用户点击后走 `openProject`（先 flush 未保存缓冲区），
 打开后再用 `bot_start`，与 UI 新建项目走同一条运行链路。`path` 必须是绝对路径，
 `preset` 与 `template` 只能二选一。
 

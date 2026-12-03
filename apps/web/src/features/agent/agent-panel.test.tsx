@@ -28,6 +28,11 @@ vi.mock('../../lib/ipc', async (importOriginal) => {
   return { ...actual, dispatch: vi.fn(async () => null) }
 })
 
+const { openProjectMock } = vi.hoisted(() => ({ openProjectMock: vi.fn() }))
+
+// 打开项目的真实实现要走 journal flush 与 `project.open`；这里只验证卡片把点击交出去。
+vi.mock('../../lib/project-actions', () => ({ openProject: openProjectMock }))
+
 const FILES: EditFile[] = [
   {
     path: 'src/a.ts',
@@ -70,8 +75,9 @@ beforeEach(() => {
     error: null,
     streamId: null,
   })
-  useWorkspaceStore.setState({ tabs: [], activePath: null, projectRoot: null })
+  useWorkspaceStore.setState({ tabs: [], activePath: null, projectRoot: null, createdProject: null })
   vi.mocked(dispatch).mockClear()
+  openProjectMock.mockReset()
 })
 
 afterEach(cleanup)
@@ -288,6 +294,40 @@ describe('Agent 栏：清理历史会话', () => {
     await user.click(screen.getByRole('button', { name: '预演' }))
     expect(screen.getByRole('status').textContent).toContain('命中 2 个')
     expect(screen.getByRole('status').textContent).toContain('运行中跳过 1 个')
+  })
+})
+
+describe('Agent 栏：Agent 创建项目卡片', () => {
+  function createdEvent(): CoreEvent {
+    return { type: 'project.created', path: 'C:/work/created', name: '新项目' }
+  }
+
+  it('项目创建事件显示卡片；回合未结束禁用，结束后点击走 openProject 并清掉卡片', async () => {
+    const user = userEvent.setup()
+    openProjectMock.mockResolvedValue('C:/work/created')
+    act(() => useAgentStore.setState({ sending: true }))
+    render(<AgentPanel />)
+
+    act(() => useWorkspaceStore.getState().ingestEvent(createdEvent()))
+    expect(screen.getByLabelText('Agent 已创建项目').textContent).toContain('新项目')
+    const open = screen.getByRole('button', { name: '打开项目' }) as HTMLButtonElement
+    expect(open.disabled).toBe(true)
+    expect(open.title).toContain('这一轮还没结束')
+
+    act(() => useAgentStore.setState({ sending: false }))
+    await waitFor(() => expect(open.disabled).toBe(false))
+    await user.click(open)
+
+    expect(openProjectMock).toHaveBeenCalledWith('C:/work/created')
+    await waitFor(() => expect(screen.queryByLabelText('Agent 已创建项目')).toBeNull())
+  })
+
+  it('可以关闭卡片而不打开；项目仍留在磁盘上，由用户自己决定', () => {
+    render(<AgentPanel />)
+    act(() => useWorkspaceStore.getState().ingestEvent(createdEvent()))
+    fireEvent.click(screen.getByRole('button', { name: '关闭项目提示' }))
+    expect(screen.queryByLabelText('Agent 已创建项目')).toBeNull()
+    expect(openProjectMock).not.toHaveBeenCalled()
   })
 })
 

@@ -1,4 +1,4 @@
-//! 事件契约测试：12 个 `Event` 的点分 `type` 值与 camelCase 字段。
+//! 事件契约测试：18 个 `Event` 的点分 `type` 值与 camelCase 字段。
 
 mod support;
 
@@ -219,6 +219,18 @@ fn approval_bot_run_and_project_events_use_dotted_type_and_camel_case_fields() {
             "kind": "updated",
         }),
     );
+
+    assert_event(
+        Event::ProjectCreated {
+            path: "C:/work/new-bot".to_string(),
+            name: "新项目".to_string(),
+        },
+        json!({
+            "type": "project.created",
+            "path": "C:/work/new-bot",
+            "name": "新项目",
+        }),
+    );
 }
 
 #[test]
@@ -350,7 +362,7 @@ fn diff_and_debug_events_use_dotted_type_and_camel_case_fields() {
 
 #[test]
 fn event_names_are_exactly_the_documented_set() {
-    // 防止改名/加变体时悄悄破坏 UI 订阅表：这里逐一列出 Event 的全部 wire 名（17 个）。
+    // 防止改名/加变体时悄悄破坏 UI 订阅表：这里逐一列出 Event 的全部 wire 名（18 个）。
     let names = [
         "agent.turn",
         "agent.delta",
@@ -360,6 +372,7 @@ fn event_names_are_exactly_the_documented_set() {
         "bot.status",
         "run.log",
         "project.changed",
+        "project.created",
         "file.search",
         "diagnostics",
         "agent.diff",
@@ -370,7 +383,7 @@ fn event_names_are_exactly_the_documented_set() {
         "device.request",
         "device.settings",
     ];
-    assert_eq!(names.len(), 17);
+    assert_eq!(names.len(), 18);
 
     for name in names {
         let err = serde_json::from_value::<Event>(json!({ "type": name }));

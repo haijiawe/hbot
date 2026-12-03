@@ -13,7 +13,7 @@ use hbot_store::Project;
 
 use super::failed;
 use crate::app::{AppState, store_failed};
-use crate::dto::{AppInfo, ProjectOpenResult, ProjectSummary, Response};
+use crate::dto::{AppInfo, Event, ProjectOpenResult, ProjectSummary, Response};
 
 /// 产品名（与 `tauri.conf.json` 的 `productName`、`Cargo.toml` 的包名分开写：
 /// 前者是给用户看的，后者是给 cargo 看的）。
@@ -309,6 +309,12 @@ pub(crate) async fn create_project_with(
         entry = %scaffolded.entry,
         "项目已创建（未切换 workspace）"
     );
+    // UI 用它显示「打开项目」卡片。事件只是提示：真正的切换必须由用户点击，
+    // 再走 `project.open`（先 flush 未保存缓冲区）。
+    state.events().send(Event::ProjectCreated {
+        path: display_path(&scaffolded.root.to_string_lossy()),
+        name: name.clone(),
+    });
     Ok(ProjectSummary {
         path: scaffolded.root.display().to_string(),
         name,
@@ -442,6 +448,17 @@ fn registration_key(dir: &Path) -> String {
         .unwrap_or_else(|_| dir.to_path_buf())
         .to_string_lossy()
         .into_owned()
+}
+
+/// 去掉 Windows canonicalize 的 `\\?\` 前缀，给用户一个能直接粘贴的路径。
+pub(crate) fn display_path(path: &str) -> String {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(unc) => format!(r"\\{unc}"),
+            None => rest.to_owned(),
+        },
+        None => path.to_owned(),
+    }
 }
 
 /// 落库失败后回退脚手架。

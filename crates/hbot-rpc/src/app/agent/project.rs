@@ -68,7 +68,7 @@ impl ProjectControl for StateProjectControl {
         )
         .await?;
         Ok(json!({
-            "path": user_facing_path(&summary.path),
+            "path": crate::app::handlers::system::display_path(&summary.path),
             "name": summary.name,
             "entry": summary.entry,
             "opened": false,
@@ -144,17 +144,6 @@ impl Tool for ProjectCreateTool {
             Ok(value) => Ok(ToolOutput::text(value.to_string())),
             Err(error) => Ok(ToolOutput::error(error.to_string())),
         }
-    }
-}
-
-/// 去掉 Windows canonicalize 的 `\\?\` 前缀，给用户一个能直接粘贴的路径。
-fn user_facing_path(path: &str) -> String {
-    match path.strip_prefix(r"\\?\") {
-        Some(rest) => match rest.strip_prefix(r"UNC\") {
-            Some(unc) => format!(r"\\{unc}"),
-            None => rest.to_owned(),
-        },
-        None => path.to_owned(),
     }
 }
 
