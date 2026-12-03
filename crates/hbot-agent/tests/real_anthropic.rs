@@ -85,6 +85,20 @@ fn required_env(name: &str) -> String {
 #[tokio::test]
 #[ignore = "需要真 provider"]
 async fn real_anthropic_endpoint_returns_a_parsable_tool_use() {
+    // nightly 会统一跑 `--ignored`；没有真凭据时按约定自行跳过，不能把
+    // “本机没配 key”变成夜间红灯。只要有一项缺失就整条跳过。
+    let missing: Vec<&str> = ["HBOT_LLM_BASE_URL", "HBOT_LLM_MODEL", "HBOT_LLM_API_KEY"]
+        .into_iter()
+        .filter(|name| match std::env::var(name) {
+            Ok(value) => value.trim().is_empty(),
+            Err(_) => true,
+        })
+        .collect();
+    if !missing.is_empty() {
+        eprintln!("跳过 real_anthropic：缺少环境变量 {}", missing.join(", "));
+        return;
+    }
+
     // ---- 配置：全部来自 HBOT_LLM_* ----
     let provider_name = std::env::var("HBOT_LLM_PROVIDER").unwrap_or_else(|_| "anthropic".into());
     let provider_kind = LlmProvider::from_name(&provider_name).expect("HBOT_LLM_PROVIDER 非法");
