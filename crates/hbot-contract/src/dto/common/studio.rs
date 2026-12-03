@@ -268,6 +268,7 @@ pub struct PlatformCatalogEntry {
     /// 建 Bot 时要填的连接字段名；没有连接概念时为空。
     pub connection_fields: Vec<String>,
     /// 适配器支持的能力标签（发送、接收、健康探测等）。
+    /// `group:<action>` 是群管动作标签；没有该标签表示适配器没实现这个动作。
     pub capabilities: Vec<String>,
     /// 一行说明；`catalog` 必须写明“目录可见、运行时不可用”。
     pub note: String,

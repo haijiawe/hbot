@@ -1,0 +1,9 @@
+{
+  "id": "guessmusic",
+  "name": "猜歌",
+  "description": "从 iTunes Search 公开接口取 30 秒试听，发语音让人猜歌名；/猜歌 答案 看上一题答案。需要 permissions.http 允许 itunes.apple.com 与 audio-ssl.itunes.apple.com，发语音需要 capabilities.send 和 state.kv",
+  "defaultEnabled": false,
+  "commands": ["猜歌", "guessmusic"],
+  "capabilities": ["http", "send", "state.kv"],
+  "rateLimit": { "perMinute": 6, "perUserPerMinute": 2 }
+}

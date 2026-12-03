@@ -102,7 +102,7 @@
 .bd-roleplay__summary p {
   margin: 3px 0 7px;
   color: var(--bd-ink-3);
-  font-family: var(--bd-font-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
   word-break: break-all;
 }
@@ -125,7 +125,7 @@
   padding: 8px 10px;
   border: 1px solid var(--bd-line);
   border-radius: var(--bd-radius);
-  background: var(--bd-surface-2);
+  background: var(--bd-surface-soft);
 }
 
 .bd-roleplay__metric span,
@@ -182,7 +182,7 @@
 
 .bd-roleplay__tabs button:hover {
   color: var(--bd-ink);
-  background: var(--bd-surface-2);
+  background: var(--bd-surface-soft);
 }
 
 .bd-roleplay__tabs button[data-active='true'] {
@@ -194,7 +194,7 @@
   min-width: 17px;
   padding: 1px 5px;
   border-radius: 999px;
-  background: var(--bd-surface-3);
+  background: var(--bd-surface-strong);
   color: var(--bd-ink-3);
   font-size: 10px;
   font-style: normal;
@@ -228,7 +228,7 @@
 .bd-roleplay__identity p {
   margin: 4px 0 0;
   color: var(--bd-ink-3);
-  font-family: var(--bd-font-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
   word-break: break-all;
 }
@@ -277,9 +277,9 @@
   overflow: auto;
   border: 1px solid var(--bd-line);
   border-radius: var(--bd-radius);
-  background: var(--bd-surface-2);
+  background: var(--bd-surface-soft);
   color: var(--bd-ink);
-  font-family: var(--bd-font-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.7;
   white-space: pre-wrap;
@@ -326,7 +326,7 @@
 .bd-roleplay__world-entry header p {
   margin: 3px 0 0;
   color: var(--bd-ink-3);
-  font-family: var(--bd-font-mono);
+  font-family: var(--font-mono);
   font-size: 10px;
   word-break: break-all;
 }
@@ -393,7 +393,7 @@
 
 .bd-roleplay__table pre {
   margin: 0;
-  font-family: var(--bd-font-mono);
+  font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -459,7 +459,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--bd-ink-2);
-  font-family: var(--bd-font-mono);
+  font-family: var(--font-mono);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -491,7 +491,7 @@
 .bd-roleplay__settings dd {
   margin: 0;
   color: var(--bd-ink-2);
-  font-family: var(--bd-font-mono);
+  font-family: var(--font-mono);
   text-align: right;
 }
 
@@ -543,7 +543,7 @@
   padding: 14px;
   border: 1px solid var(--bd-line);
   border-radius: var(--bd-radius);
-  background: var(--bd-surface-2);
+  background: var(--bd-surface-soft);
 }
 
 .bd-rp-order header {
@@ -560,7 +560,7 @@
 
 .bd-rp-order p {
   margin: 0;
-  color: var(--bd-text-dim);
+  color: var(--bd-ink-3);
   font-size: 12px;
 }
 
@@ -585,7 +585,7 @@
 
 .bd-rp-order__index {
   width: 18px;
-  color: var(--bd-text-dim);
+  color: var(--bd-ink-3);
   font-size: 11px;
   text-align: right;
 }
@@ -600,7 +600,7 @@
 }
 
 .bd-rp-order__name code {
-  color: var(--bd-text-dim);
+  color: var(--bd-ink-3);
   font-size: 11px;
 }
 
@@ -624,7 +624,7 @@
   padding: 12px;
   border: 1px solid var(--bd-line);
   border-radius: var(--bd-radius);
-  background: var(--bd-surface-2);
+  background: var(--bd-surface-soft);
 }
 
 .bd-roleplay__spin {
@@ -1101,6 +1101,107 @@
 
 .bd-rp-world-add {
   align-self: flex-start;
+}
+
+.bd-rp-transfer {
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface-soft);
+}
+
+.bd-rp-transfer > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  color: var(--bd-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.bd-rp-transfer > summary::-webkit-details-marker {
+  display: none;
+}
+
+.bd-rp-transfer[open] > summary {
+  border-bottom: 1px solid var(--bd-line);
+}
+
+.bd-rp-transfer__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+.bd-rp-transfer__path {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--bd-ink-2);
+  font-size: 11px;
+}
+
+.bd-rp-transfer__path input {
+  width: 100%;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+}
+
+.bd-rp-transfer__path input:focus-visible {
+  outline: 2px solid var(--bd-brand);
+  outline-offset: 1px;
+}
+
+.bd-rp-transfer__check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--bd-ink-2);
+  font-size: 11px;
+}
+
+.bd-rp-transfer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bd-rp-transfer__native {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--bd-line);
+}
+
+.bd-rp-transfer__ok,
+.bd-rp-transfer__error {
+  margin: 0;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.bd-rp-transfer__ok {
+  color: var(--bd-ok);
+}
+
+.bd-rp-transfer__error {
+  color: var(--bd-danger);
+}
+
+.bd-rp-transfer__hint {
+  margin: 0;
+  color: var(--bd-ink-3);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 @media (max-width: 760px) {

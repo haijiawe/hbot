@@ -1,0 +1,9 @@
+{
+  "id": "pick",
+  "name": "帮我选",
+  "description": "从空格或竖线分隔的选项里随机选一个",
+  "defaultEnabled": true,
+  "commands": ["选择", "pick"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 120, "perUserPerMinute": 30 }
+}

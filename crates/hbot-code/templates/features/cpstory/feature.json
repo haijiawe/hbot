@@ -1,0 +1,9 @@
+{
+  "id": "cpstory",
+  "name": "CP 短打",
+  "description": "给两个名字随机生成一段短故事；/cp 小明 小红",
+  "defaultEnabled": true,
+  "commands": ["cp", "CP", "cp短打", "cpstory"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 3 }
+}

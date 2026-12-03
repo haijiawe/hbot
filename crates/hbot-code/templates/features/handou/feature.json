@@ -1,0 +1,9 @@
+{
+  "id": "handou",
+  "name": "猜成语",
+  "description": "猜一个 4 字成语，最多 8 次；/猜成语、/猜成语 一马当先、/结束猜成语",
+  "defaultEnabled": true,
+  "commands": ["猜成语", "结束猜成语"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 12 }
+}

@@ -372,6 +372,7 @@ async fn handle_http(mut stream: TcpStream, state: Arc<State>, gateway_url: Stri
                 (200, json!({"id": "MSG-OK", "timestamp": 1}))
             }
         }
+        ("DELETE", path) if path.starts_with("/v2/") => (200, json!({})),
         _ => (404, json!({"code": 404, "message": "not found"})),
     };
     state.requests.lock().await.push(request);

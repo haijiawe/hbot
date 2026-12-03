@@ -1,0 +1,164 @@
+[
+  {
+    "title": "公众号介绍",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/README.md",
+    "local": "pages/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "快速入门",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/dev/start.md",
+    "local": "pages/quickstart.md",
+    "status": "ok"
+  },
+  {
+    "title": "服务端 API 调用说明",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/dev/api/README.md",
+    "local": "pages/api-call.md",
+    "status": "ok"
+  },
+  {
+    "title": "接口调用额度说明",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/dev/api/limit.md",
+    "local": "pages/api-limit.md",
+    "status": "ok"
+  },
+  {
+    "title": "接口报警和排查指引",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/dev/api/warn_guide.md",
+    "local": "pages/api-warn.md",
+    "status": "ok"
+  },
+  {
+    "title": "消息与事件推送介绍",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/dev/push/README.md",
+    "local": "pages/push-overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "消息加解密说明",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/dev/push/encryption.md",
+    "local": "pages/push-encryption.md",
+    "status": "ok"
+  },
+  {
+    "title": "接收普通消息",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/product/message/Receiving_standard_messages.md",
+    "local": "pages/message-receive.md",
+    "status": "ok"
+  },
+  {
+    "title": "接收事件推送",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/product/message/Receiving_event_pushes.md",
+    "local": "pages/event-receive.md",
+    "status": "ok"
+  },
+  {
+    "title": "被动回复用户消息",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/product/message/Passive_user_reply_message.md",
+    "local": "pages/message-passive-reply.md",
+    "status": "ok"
+  },
+  {
+    "title": "自定义菜单介绍",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/product/menu/intro.md",
+    "local": "pages/menu.md",
+    "status": "ok"
+  },
+  {
+    "title": "自定义菜单的事件推送",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/product/menu/Custom_Menu_Push_Events.md",
+    "local": "pages/menu-event.md",
+    "status": "ok"
+  },
+  {
+    "title": "客服消息介绍",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/product/kf/intro.md",
+    "local": "pages/kf-message.md",
+    "status": "ok"
+  },
+  {
+    "title": "将消息转发到客服",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/product/kf/forwarding.md",
+    "local": "pages/kf-forwarding.md",
+    "status": "ok"
+  },
+  {
+    "title": "素材管理",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/product/asset.md",
+    "local": "pages/asset.md",
+    "status": "ok"
+  },
+  {
+    "title": "用户管理",
+    "url": "https://developers.weixin.qq.com/doc/subscription/guide/product/unionid.md",
+    "local": "pages/user-unionid.md",
+    "status": "ok"
+  },
+  {
+    "title": "服务号介绍",
+    "url": "https://developers.weixin.qq.com/doc/service/guide/README.md",
+    "local": "pages/service-overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取接口调用凭据",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/base/api_getaccesstoken.md",
+    "local": "pages/api-access-token.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取稳定版接口调用凭据",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/base/api_getstableaccesstoken.md",
+    "local": "pages/api-stable-token.md",
+    "status": "ok"
+  },
+  {
+    "title": "网络通信检测",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/base/api_callbackcheck.md",
+    "local": "pages/api-callback-check.md",
+    "status": "ok"
+  },
+  {
+    "title": "创建自定义菜单",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/custommenu/api_createcustommenu.md",
+    "local": "pages/api-menu-create.md",
+    "status": "ok"
+  },
+  {
+    "title": "发送客服消息",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/customer/message/api_sendcustommessage.md",
+    "local": "pages/api-kf-send.md",
+    "status": "ok"
+  },
+  {
+    "title": "客服输入状态",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/customer/message/api_typing.md",
+    "local": "pages/api-kf-typing.md",
+    "status": "ok"
+  },
+  {
+    "title": "新增临时素材",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/material/temporary/api_uploadtempmedia.md",
+    "local": "pages/api-upload-temp-media.md",
+    "status": "ok"
+  },
+  {
+    "title": "上传永久素材",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/material/permanent/api_addmaterial.md",
+    "local": "pages/api-add-material.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取永久素材",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/material/permanent/api_getmaterial.md",
+    "local": "pages/api-get-material.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取用户基本信息",
+    "url": "https://developers.weixin.qq.com/doc/subscription/api/usermanage/userinfo/api_userinfo.md",
+    "local": "pages/api-user-info.md",
+    "status": "ok"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "id": "breakrepeat",
+  "name": "打断复读",
+  "description": "同一会话连续三次相同消息时提醒一次；无命令、默认启用",
+  "defaultEnabled": true,
+  "commands": [],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 120, "perUserPerMinute": 30 }
+}

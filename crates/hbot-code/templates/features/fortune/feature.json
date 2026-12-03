@@ -1,0 +1,9 @@
+{
+  "id": "fortune",
+  "name": "今日运势",
+  "description": "按日期和用户生成一句稳定的今日运势",
+  "defaultEnabled": true,
+  "commands": ["运势", "今日运势", "fortune"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 3 }
+}

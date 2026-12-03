@@ -1,8 +1,8 @@
 use super::*;
 
 use crate::models::{
-    InspectionAlertState, InspectionRecovery, MessageBucket, MetricsAggregate,
-    NewInspectionRecovery, NewMetric,
+    BotFeatureDefaultRow, InspectionAlertState, InspectionRecovery, MessageBucket,
+    MetricsAggregate, NewInspectionRecovery, NewMetric,
 };
 
 /// 单次请求的回复通道（容量 1：一对一应答）。
@@ -241,6 +241,14 @@ pub(super) enum StoreOp {
         now: i64,
         reply: Reply<Vec<String>>,
     },
+    /// 列出未过期的完整 KV 行（按 key 升序，可选前缀）。只读快照用。
+    ListKvRows {
+        bot_id: BotId,
+        prefix: Option<String>,
+        limit: u32,
+        now: i64,
+        reply: Reply<Vec<KvRow>>,
+    },
     /// 一次事务里批量 upsert（全成或全不成）。
     SetKvMany {
         bot_id: BotId,
@@ -276,6 +284,52 @@ pub(super) enum StoreOp {
         bot_id: BotId,
         bytes: u64,
         now: i64,
+        reply: Reply<()>,
+    },
+    /// 列出一个会话的功能包状态。
+    ///
+    /// 走 db 线程而不是只读池：UI 刚 `set` 完紧接着 `list` 必须看到新值，
+    /// 与 `get_kv` 同一条「读写同序」理由。
+    ListBotFeatures {
+        bot_id: BotId,
+        conversation_id: ConversationId,
+        reply: Reply<Vec<BotFeatureRow>>,
+    },
+    /// 写一条功能包状态（upsert）。
+    SetBotFeature {
+        bot_id: BotId,
+        conversation_id: ConversationId,
+        feature_id: String,
+        enabled: bool,
+        config_json: String,
+        updated_at: i64,
+        reply: Reply<()>,
+    },
+    /// 删除一条功能包会话覆盖（幂等）。
+    DeleteBotFeature {
+        bot_id: BotId,
+        conversation_id: ConversationId,
+        feature_id: String,
+        reply: Reply<()>,
+    },
+    /// 列出一个 Bot 的功能包默认状态。
+    ListBotFeatureDefaults {
+        bot_id: BotId,
+        reply: Reply<Vec<BotFeatureDefaultRow>>,
+    },
+    /// 写一条 Bot 级功能包默认（upsert）。
+    SetBotFeatureDefault {
+        bot_id: BotId,
+        feature_id: String,
+        enabled: bool,
+        config_json: String,
+        updated_at: i64,
+        reply: Reply<()>,
+    },
+    /// 删除一条 Bot 级功能包默认（幂等）。
+    DeleteBotFeatureDefault {
+        bot_id: BotId,
+        feature_id: String,
         reply: Reply<()>,
     },
     /// 合成 `inbound` / `outbound` 的会话历史，最近 `limit` 条、升序。

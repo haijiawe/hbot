@@ -26,8 +26,8 @@ pub(crate) fn enqueue(
     conn.execute(
         "INSERT INTO outbound
              (id, bot_id, conversation_id, target_json, text, reply_to, kind, attachment_json,
-              state, attempts, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10)",
+              keyboard_json, state, attempts, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11)",
         params![
             message.id.to_string(),
             message.bot_id.to_string(),
@@ -37,6 +37,7 @@ pub(crate) fn enqueue(
             target.reply_to,
             kind,
             target.attachment_json,
+            target.keyboard_json,
             OUTBOUND_STATE_PENDING,
             message.created_at
         ],

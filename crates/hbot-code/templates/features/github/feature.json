@@ -1,0 +1,9 @@
+{
+  "id": "github",
+  "name": "GitHub 搜索",
+  "description": "搜索 GitHub 仓库并返回前 3 个结果；默认关闭，需要 permissions.http 允许 api.github.com",
+  "defaultEnabled": false,
+  "commands": ["github", "gh"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 12, "perUserPerMinute": 2 }
+}

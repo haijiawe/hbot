@@ -55,11 +55,12 @@ use async_trait::async_trait;
 use hbot_adapters::AdapterError;
 use hbot_adapters::HeartbeatMetrics;
 use hbot_adapters::qq::{
-    NormalizedInbound, QqClient, QqConfig, QqSender, SendReceipt, probe_access_token,
+    NormalizedInbound, QqClient, QqConfig, QqMenuItem, QqSender, SendReceipt, probe_access_token,
 };
 use hbot_bot::supervisor::ADAPTER_EVENT_CAPACITY;
 use hbot_bot::{AdapterSubscription, BotAdapter, ConversationRef, OutboundEnvelope, PlatformEvent};
-use hbot_core::{ConversationKind, HbotError};
+use hbot_core::bot_action::{GroupActionError, GroupActionKind, GroupActionRequest};
+use hbot_core::{ConversationKind, HbotError, MessageKeyboard};
 use hbot_store::Bot;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -104,6 +105,39 @@ pub trait PassiveReply: Send + Sync + 'static {
         msg_id: &str,
         content: &str,
     ) -> Result<SendReceipt, AdapterError>;
+
+    /// 群被动回复 + 内嵌键盘。默认实现只在没有键盘时放行：
+    /// 测试里的假端口不需要懂键盘，但也不能静默把按钮吞掉。
+    async fn send_group_keyboard(
+        &self,
+        group_openid: &str,
+        msg_id: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        if keyboard.is_some() {
+            return Err(AdapterError::unsupported(
+                "this qq reply port does not implement inline keyboards",
+            ));
+        }
+        self.send_group(group_openid, msg_id, content).await
+    }
+
+    /// 单聊被动回复 + 内嵌键盘。默认实现同 [`Self::send_group_keyboard`]。
+    async fn send_c2c_keyboard(
+        &self,
+        user_openid: &str,
+        msg_id: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        if keyboard.is_some() {
+            return Err(AdapterError::unsupported(
+                "this qq reply port does not implement inline keyboards",
+            ));
+        }
+        self.send_c2c(user_openid, msg_id, content).await
+    }
 }
 
 #[async_trait]
@@ -125,6 +159,100 @@ impl PassiveReply for QqSender {
     ) -> Result<SendReceipt, AdapterError> {
         self.send_c2c_passive(user_openid, msg_id, content).await
     }
+
+    async fn send_group_keyboard(
+        &self,
+        group_openid: &str,
+        msg_id: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_group_passive_with_keyboard(group_openid, msg_id, content, keyboard)
+            .await
+    }
+
+    async fn send_c2c_keyboard(
+        &self,
+        user_openid: &str,
+        msg_id: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_c2c_passive_with_keyboard(user_openid, msg_id, content, keyboard)
+            .await
+    }
+}
+
+/// QQ 官方群管端口：把「契约动作」收窄成四个平台调用。
+///
+/// 和 [`PassiveReply`] 一样，这层存在的意义是让 `QqAdapter::group_action` 的参数映射
+/// 能在不连真网络的情况下被测；生产实现就是 [`QqSender`] 的四个方法。
+#[async_trait]
+pub trait GroupAdmin: Send + Sync + 'static {
+    /// 禁言一个成员；`seconds` 由契约层保证在 1..=30 天。
+    async fn mute_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+        seconds: u32,
+    ) -> Result<(), AdapterError>;
+
+    /// 解除一个成员的禁言。
+    async fn unmute_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError>;
+
+    /// 把一个成员移出群。
+    async fn remove_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError>;
+
+    /// 撤回一条群消息。
+    async fn recall_group_message(
+        &self,
+        group_openid: &str,
+        message_id: &str,
+    ) -> Result<(), AdapterError>;
+}
+
+#[async_trait]
+impl GroupAdmin for QqSender {
+    async fn mute_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+        seconds: u32,
+    ) -> Result<(), AdapterError> {
+        QqSender::mute_group_member(self, group_openid, member_openid, seconds).await
+    }
+
+    async fn unmute_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        QqSender::unmute_group_member(self, group_openid, member_openid).await
+    }
+
+    async fn remove_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        QqSender::remove_group_member(self, group_openid, member_openid).await
+    }
+
+    async fn recall_group_message(
+        &self,
+        group_openid: &str,
+        message_id: &str,
+    ) -> Result<(), AdapterError> {
+        QqSender::recall_group_message(self, group_openid, message_id).await
+    }
 }
 
 /// 一个 bot 的 QQ 官方适配器：一个读者任务 + 一个被动回复端口。
@@ -133,6 +261,8 @@ pub struct QqAdapter {
     config: QqConfig,
     /// 出站端口：`subscribe()` 成功时由 `QqClient::sender()` 填入；测试可预置假端口。
     reply: Mutex<Option<Arc<dyn PassiveReply>>>,
+    /// 群管端口：与 `reply` 同一次 `subscribe()` 填入；测试可预置假端口。
+    group: Mutex<Option<Arc<dyn GroupAdmin>>>,
     /// 读者任务句柄；`Drop` 时 abort（client 在任务里，随之取消）。
     reader: Mutex<Option<JoinHandle<()>>>,
     /// 事件流是一次性交付口：第二次 `subscribe` 必须报错，不能返回一个永远收不到事件的
@@ -144,6 +274,8 @@ pub struct QqAdapter {
     connect_latency: Mutex<Option<Duration>>,
     /// 客户端 `op:1`→`op:11` ACK 的最近往返槽位；`subscribe` 前为 `None`。
     heartbeat: Mutex<Option<Arc<HeartbeatMetrics>>>,
+    /// 启动时要同步到 QQ 的全局指令菜单（仅单聊可见）；空 = 不同步。
+    menu_items: Vec<QqMenuItem>,
 }
 
 impl QqAdapter {
@@ -161,12 +293,21 @@ impl QqAdapter {
         Ok(Self {
             config,
             reply: Mutex::new(None),
+            group: Mutex::new(None),
             reader: Mutex::new(None),
             subscribed: AtomicBool::new(false),
             last_activity: Arc::new(Mutex::new(None)),
             connect_latency: Mutex::new(None),
             heartbeat: Mutex::new(None),
+            menu_items: Vec::new(),
         })
+    }
+
+    /// 装配启动时要同步的全局指令菜单（仅单聊）。
+    #[must_use]
+    pub fn with_menu_items(mut self, menu_items: Vec<QqMenuItem>) -> Self {
+        self.menu_items = menu_items;
+        self
     }
 
     /// 从项目配置（`bots.json`）建一个 QQ 官方适配器（生产路径）。
@@ -194,6 +335,18 @@ impl QqAdapter {
         Ok(adapter)
     }
 
+    /// 预置一个群管端口（**测试缝**，生产路径由 `subscribe()` 自己填）。
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_group_port(
+        config: QqConfig,
+        group: Arc<dyn GroupAdmin>,
+    ) -> Result<Self, HbotError> {
+        let adapter = Self::new(config)?;
+        *lock(&adapter.group) = Some(group);
+        Ok(adapter)
+    }
+
     /// 这个适配器用的 AppID（诊断用；不是密钥，但仍然只在 debug 级别打）。
     pub fn app_id(&self) -> &str {
         self.config.app_id()
@@ -207,6 +360,7 @@ impl std::fmt::Debug for QqAdapter {
             .field("app_id", &self.config.app_id())
             .field("subscribed", &self.subscribed.load(Ordering::SeqCst))
             .field("has_reply_port", &lock(&self.reply).is_some())
+            .field("has_group_port", &lock(&self.group).is_some())
             .finish_non_exhaustive()
     }
 }
@@ -276,7 +430,26 @@ impl BotAdapter for QqAdapter {
         })?;
         // 出站端口在 client 被移交给读者任务之前取出来（`QqSender` 是 Clone + 内部有界
         // channel，不借用 client）。心跳槽位同样在移交前 clone。
-        *lock(&self.reply) = Some(Arc::new(client.sender()));
+        let sender = client.sender();
+        // 全局指令菜单是**尽力而为**：它只影响单聊的输入框上方快捷入口，
+        // 同步失败（权限/限额/旧版客户端）不应该让 bot 启动失败。失败只记 warn，
+        // 用户仍可用 `/帮助` 的消息内按钮。
+        if !self.menu_items.is_empty() {
+            match sender.set_menu(&self.menu_items).await {
+                Ok(()) => tracing::info!(
+                    app_id = self.config.app_id(),
+                    items = self.menu_items.len(),
+                    "qq 全局指令菜单已同步（仅单聊可见）"
+                ),
+                Err(error) => tracing::warn!(
+                    app_id = self.config.app_id(),
+                    error = %error,
+                    "qq 全局指令菜单同步失败；消息内按钮仍然可用"
+                ),
+            }
+        }
+        *lock(&self.reply) = Some(Arc::new(sender.clone()));
+        *lock(&self.group) = Some(Arc::new(sender));
         *lock(&self.heartbeat) = Some(client.heartbeat_metrics());
 
         let (tx, rx) = mpsc::channel::<PlatformEvent>(ADAPTER_EVENT_CAPACITY);
@@ -296,6 +469,12 @@ impl BotAdapter for QqAdapter {
     }
 
     async fn send(&self, envelope: OutboundEnvelope) -> Result<(), HbotError> {
+        if envelope.attachment.is_some() {
+            return Err(HbotError::denied(
+                "qq 官方适配器没有媒体上传接口，附件（图片/音频/文件）不能发送；请改发正文或换有媒体 \
+                 能力的平台",
+            ));
+        }
         let reply = lock(&self.reply).clone().ok_or_else(|| {
             // 还没订阅就来发：这是**运行顺序错了**，不是用户配置问题。
             HbotError::internal(format!(
@@ -324,11 +503,172 @@ impl BotAdapter for QqAdapter {
             }
         }
     }
+
+    async fn group_action(&self, request: &GroupActionRequest) -> Result<(), GroupActionError> {
+        let group = lock(&self.group)
+            .clone()
+            .ok_or_else(|| GroupActionError::Unavailable {
+                reason: "qq 官方适配器尚未订阅，群管出口没有绑定".to_owned(),
+            })?;
+        match request.action {
+            GroupActionKind::Mute => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "mute 需要 user（群成员 openid）".to_owned(),
+                    })?;
+                let seconds =
+                    request
+                        .duration_seconds
+                        .ok_or_else(|| GroupActionError::Invalid {
+                            message: "mute 需要 duration_seconds".to_owned(),
+                        })?;
+                group
+                    .mute_group_member(&request.conversation, user, seconds)
+                    .await
+                    .map_err(group_failed)
+            }
+            GroupActionKind::Unmute => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "unmute 需要 user（群成员 openid）".to_owned(),
+                    })?;
+                group
+                    .unmute_group_member(&request.conversation, user)
+                    .await
+                    .map_err(group_failed)
+            }
+            GroupActionKind::Kick => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "kick 需要 user（群成员 openid）".to_owned(),
+                    })?;
+                group
+                    .remove_group_member(&request.conversation, user)
+                    .await
+                    .map_err(group_failed)
+            }
+            GroupActionKind::Recall => {
+                let message_id =
+                    request
+                        .message_id
+                        .as_deref()
+                        .ok_or_else(|| GroupActionError::Invalid {
+                            message: "recall 需要 message_id（平台消息 ID）".to_owned(),
+                        })?;
+                group
+                    .recall_group_message(&request.conversation, message_id)
+                    .await
+                    .map_err(group_failed)
+            }
+            GroupActionKind::SetCard => Err(GroupActionError::Unsupported {
+                action: request.action,
+                reason: "QQ 官方群接口没有修改群名片的能力".to_owned(),
+            }),
+            GroupActionKind::SetAdmin => Err(GroupActionError::Unsupported {
+                action: request.action,
+                reason: "QQ 官方群接口没有设置管理员的能力".to_owned(),
+            }),
+            GroupActionKind::SetWholeBan => Err(GroupActionError::Unsupported {
+                action: request.action,
+                reason: "QQ 的 restrict_chat_setting 只支持成员级禁言，没有全员禁言开关".to_owned(),
+            }),
+            GroupActionKind::SetTitle => Err(GroupActionError::Unsupported {
+                action: request.action,
+                reason: "QQ 官方群接口没有群头衔能力".to_owned(),
+            }),
+        }
+    }
+}
+
+/// 把项目里最常用的功能包命令变成 QQ 全局菜单项。
+///
+/// 只取**声明过**的命令：菜单里出现一个项目里不存在的命令，用户点了只会得到沉默，
+/// 比没有菜单更糟。顺序是固定的优先级列表，不按目录名排 —— 目录名排序会把
+/// `ahsai`、`aiimage` 排到最前，`帮助` 反而掉出 10 项之外。
+fn menu_items_from_project(root: &std::path::Path) -> Vec<QqMenuItem> {
+    // 与 `/帮助` 的消息内按钮共用同一套标签和顺序：单聊底部的全局菜单与消息里的
+    // 按钮必须是同一组命令，否则用户会看到两套名字，还得猜哪个对应哪个。
+    // 第三个字段是点击后填入输入框的完整文本（`画图` 留一个尾空格等参数）。
+    const PRIORITY: &[(&str, &str, &str)] = &[
+        ("帮助", "帮助", "/帮助"),
+        ("功能", "功能", "/功能"),
+        ("签到", "签到", "/签到"),
+        ("钱包", "钱包", "/钱包"),
+        ("今日签", "今日签", "/今日签"),
+        ("画图", "画图", "/画图 "),
+        ("小说", "小说", "/小说"),
+        ("猜单词", "猜单词", "/猜单词"),
+        ("炉石", "炉石", "/炉石"),
+        ("一言", "一言", "/一言"),
+    ];
+    let registry = match hbot_code::FeatureRegistry::load(root) {
+        Ok(registry) => registry,
+        Err(error) => {
+            tracing::warn!(
+                root = %root.display(),
+                error = %error,
+                "读取功能包清单失败：QQ 全局菜单留空；消息内按钮不受影响"
+            );
+            return Vec::new();
+        }
+    };
+    let mut items = Vec::new();
+    let mut used_names = std::collections::HashSet::new();
+    for (label, declared, command) in PRIORITY {
+        let Some(_feature) = registry
+            .features()
+            .iter()
+            .find(|feature| feature.commands.iter().any(|item| item == declared))
+        else {
+            continue;
+        };
+        if !used_names.insert((*label).to_owned()) {
+            continue;
+        }
+        items.push(QqMenuItem {
+            name: (*label).to_owned(),
+            command: (*command).to_owned(),
+        });
+    }
+    items
 }
 
 /// 通过 `bots.json` 里的 `appId` / `clientSecret` 造真 QQ 官方适配器（生产路径）。
 #[derive(Debug, Default, Clone, Copy)]
 pub struct QqAdapterFactory;
+
+impl QqAdapterFactory {
+    /// 生产装配：从项目根读 `src/features/*/feature.json`，把最常用的命令同步成
+    /// QQ 的全局指令菜单。读不到功能包不是错误（项目可以纯手写路由），菜单为空。
+    pub fn create_with_project(
+        &self,
+        bot: &Bot,
+        config: &BotConfig,
+        project_root: &std::path::Path,
+    ) -> Result<Arc<dyn BotAdapter>, HbotError> {
+        if bot.platform != PLATFORM {
+            return Err(HbotError::invalid(format!(
+                "bot {} 的平台是 `{}`，不是 `{PLATFORM}`：不能用 QQ 官方适配器启动",
+                bot.id, bot.platform
+            )));
+        }
+        let menu_items = menu_items_from_project(project_root);
+        let adapter = QqAdapter::from_bot_config(config)?.with_menu_items(menu_items);
+        tracing::info!(
+            bot = %bot.id,
+            menu_items = adapter.menu_items.len(),
+            "qq 官方适配器已就绪（凭据已校验；事件读者任务在 subscribe 时启动）"
+        );
+        tracing::debug!(bot = %bot.id, app_id = adapter.app_id(), "qq 官方适配器配置");
+        Ok(Arc::new(adapter))
+    }
+}
 
 impl AdapterFactory for QqAdapterFactory {
     fn create(&self, bot: &Bot, config: &BotConfig) -> Result<Arc<dyn BotAdapter>, HbotError> {
@@ -517,10 +857,28 @@ async fn dispatch_passive_reply(
         _ => return Err(passive_required(envelope.conversation.kind)),
     };
     let sent = match target {
-        PassiveTarget::Group => reply.send_group(openid, msg_id, &envelope.text).await,
-        PassiveTarget::C2c => reply.send_c2c(openid, msg_id, &envelope.text).await,
+        PassiveTarget::Group => {
+            reply
+                .send_group_keyboard(openid, msg_id, &envelope.text, envelope.keyboard.as_ref())
+                .await
+        }
+        PassiveTarget::C2c => {
+            reply
+                .send_c2c_keyboard(openid, msg_id, &envelope.text, envelope.keyboard.as_ref())
+                .await
+        }
     };
     sent.map_err(HbotError::from)
+}
+
+/// 适配器错误 → 群管契约错误。
+///
+/// 保留平台侧原因（状态码 / 平台 code），但不额外包一层“群管失败”前缀；错误码已经由
+/// [`GroupActionError::Failed`] 的 `code()` 给出。
+fn group_failed(error: AdapterError) -> GroupActionError {
+    GroupActionError::Failed {
+        message: error.to_string(),
+    }
 }
 
 /// 会话类型 → 端点；QQ 官方只有群与单聊两个被动回复端点。

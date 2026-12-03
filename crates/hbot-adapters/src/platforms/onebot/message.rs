@@ -40,6 +40,8 @@ pub const SEGMENT_TEXT: &str = "text";
 pub const SEGMENT_AT: &str = "at";
 /// 段类型：图片。
 pub const SEGMENT_IMAGE: &str = "image";
+/// 音频段：OneBot 11 的 `record`（语音）。
+pub const SEGMENT_RECORD: &str = "record";
 /// 段类型：QQ 表情。
 pub const SEGMENT_FACE: &str = "face";
 /// 段类型：引用回复。
@@ -292,6 +294,9 @@ pub fn attachment_segment(attachment: &AttachmentRef) -> Result<Segment, Adapter
     data.insert("file".to_string(), Value::String(encoded));
     let kind = match attachment.kind {
         AttachmentKind::Image => SEGMENT_IMAGE,
+        // `record` 的 `file` 字段同样接受 `base64://`；多数 OneBot 实现会把它转成
+        // 平台语音，但部分实现只支持 amr/silk，失败由平台返回，宿主不猜格式。
+        AttachmentKind::Audio => SEGMENT_RECORD,
         AttachmentKind::File => {
             // `file` 段没有文件名时多数实现在客户端显示成一串数字 id。
             data.insert("name".to_string(), Value::String(name.to_string()));
@@ -396,6 +401,19 @@ mod tests {
         assert_eq!(array[0]["type"], "text");
         assert_eq!(array[1]["type"], "image");
         assert_eq!(array[1]["data"]["file"], "base64://iVBORw==");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn an_audio_attachment_becomes_a_record_segment() {
+        let path = temp_file("audio", b"ID3");
+        let reference =
+            AttachmentRef::new(AttachmentKind::Audio, path.to_string_lossy().into_owned());
+        let value = outbound_json_with_attachment("听", None, Some(&reference)).expect("序列化");
+        let array = value.as_array().expect("段数组");
+        assert_eq!(array.len(), 2);
+        assert_eq!(array[1]["type"], "record");
+        assert_eq!(array[1]["data"]["file"], "base64://SUQz");
         let _ = std::fs::remove_file(&path);
     }
 

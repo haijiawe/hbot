@@ -9,7 +9,7 @@
 import { lazy, Suspense } from 'react'
 import { BotDeckIcon } from './botdeck-icons'
 import type { HubPage } from '../features/hub/hub-pages'
-import type { StudioPage } from '../features/studio/studio-pages'
+import type { StudioPage, StudioSurface } from '../features/studio/studio-pages'
 import { STUDIO_ROLES, STUDIO_TEMPLATES } from '../features/studio/studio-catalog'
 import { BOT_STATUS_LABEL, isRunning } from '../lib/bot-action'
 import { projectName } from '../lib/project-facts'
@@ -33,6 +33,7 @@ export interface BotDeckSidebarProps {
   onHubPage: (page: HubPage) => void
   onStudioHome: () => void
   onStudioPage: (page: StudioPage) => void
+  onSurface: (surface: StudioSurface) => void
   onProject: () => void
   onCode: () => void
   onCodeTool: (tab: BottomPanelTab) => void
@@ -81,6 +82,7 @@ export function BotDeckSidebar({
   onHubPage,
   onStudioHome,
   onStudioPage,
+  onSurface,
   onProject,
   onCode,
   onCodeTool,
@@ -175,6 +177,7 @@ export function BotDeckSidebar({
           studioPage={studioPage}
           onStudioHome={onStudioHome}
           onStudioPage={onStudioPage}
+          onSurface={onSurface}
           onProject={onProject}
           onCode={onCode}
           onOpenProject={() => showProjectDialog('open')}
@@ -205,7 +208,7 @@ export function BotDeckSidebar({
             打开项目…
           </button>
         ) : null}
-        <button type="button" className="bd-theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="切换主题">
+        <button type="button" className="bd-theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           <BotDeckIcon name={theme === 'dark' ? 'sun' : 'moon'} size={14} />
           {theme === 'dark' ? '浅色主题' : '深色主题'}
         </button>
@@ -224,6 +227,7 @@ function StudioSidebarContent({
   studioPage,
   onStudioHome,
   onStudioPage,
+  onSurface,
   onProject,
   onCode,
   onOpenProject,
@@ -235,6 +239,7 @@ function StudioSidebarContent({
   studioPage: StudioPage
   onStudioHome: () => void
   onStudioPage: (page: StudioPage) => void
+  onSurface: (surface: StudioSurface) => void
   onProject: () => void
   onCode: () => void
   onOpenProject: () => void
@@ -293,6 +298,11 @@ function StudioSidebarContent({
             <BotDeckIcon name="chevron" size={11} />
           </button>
           <p className="bd-nav-label">开发工作面</p>
+          <button type="button" className="bd-nav-item" onClick={() => onSurface('conversations')}>
+            <BotDeckIcon name="users" size={15} />
+            <span>会话覆盖</span>
+            <BotDeckIcon name="chevron" size={11} />
+          </button>
           <button type="button" className="bd-nav-item" onClick={onProject}>
             <BotDeckIcon name="layers" size={15} />
             <span>蓝图 / 能力 / 工程</span>

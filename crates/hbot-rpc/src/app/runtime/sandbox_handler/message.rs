@@ -16,6 +16,52 @@ use crate::app::store_failed;
 use super::SandboxHandler;
 use super::util::{is_crash_class, lock, release_isolate, remap_error, stable_index};
 
+/// 宿主层限流命中时回给用户的一句话。
+///
+/// 不进入功能包：模板还在跑，但这条命令不该再消耗业务逻辑与 AI 预算。
+const FEATURE_RATE_LIMIT_REPLY: &str = "操作太频繁，请稍后再试。";
+
+/// 把清单、Bot 默认和本会话覆盖合成为一条消息的功能包快照。
+///
+/// 解析顺序固定为「本会话覆盖 > Bot 默认 > 清单默认」；`enabled` 与 `config` 同序。
+/// 清单里已经没有的孤儿行忽略；配置不是 JSON 对象时回落到下一层，最后才是 `{}`，
+/// 不让一个坏配置把整条消息变成失败。
+fn merge_feature_states(
+    registry: &hbot_code::FeatureRegistry,
+    session_rows: Vec<hbot_store::BotFeatureRow>,
+    default_rows: Vec<hbot_store::BotFeatureDefaultRow>,
+) -> Vec<hbot_code::FeatureState> {
+    let overrides: std::collections::HashMap<_, _> = session_rows
+        .into_iter()
+        .map(|row| (row.feature_id.clone(), row))
+        .collect();
+    let defaults: std::collections::HashMap<_, _> = default_rows
+        .into_iter()
+        .map(|row| (row.feature_id.clone(), row))
+        .collect();
+    registry
+        .features()
+        .iter()
+        .map(|manifest| {
+            let session = overrides.get(&manifest.id);
+            let bot = defaults.get(&manifest.id);
+            let bot_enabled = bot.map_or(manifest.default_enabled, |row| row.enabled);
+            let enabled = session.map_or(bot_enabled, |row| row.enabled);
+            let config = session
+                .and_then(|row| config_object(&row.config_json))
+                .or_else(|| bot.and_then(|row| config_object(&row.config_json)))
+                .unwrap_or_else(|| serde_json::json!({}));
+            manifest.state(enabled, config)
+        })
+        .collect()
+}
+
+fn config_object(raw: &str) -> Option<serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(raw)
+        .ok()
+        .filter(serde_json::Value::is_object)
+}
+
 #[async_trait]
 impl HandlerExecutor for SandboxHandler {
     async fn on_message(&self, ctx: MessageCtx) -> Result<(), HbotError> {
@@ -33,6 +79,38 @@ impl HandlerExecutor for SandboxHandler {
 }
 
 impl SandboxHandler {
+    /// 合成这条消息的功能包快照：本会话覆盖 > Bot 默认 > 清单默认。
+    ///
+    /// 没有功能包的项目不查库；有功能包时一次 db 线程任务同时读两层状态，
+    /// 与写同序。清单里已经没有的孤儿行直接忽略，避免删掉功能包后 UI 还显示它。
+    async fn feature_states(
+        &self,
+        project: &hbot_code::CompiledProject,
+        ctx: &MessageCtx,
+    ) -> Result<Vec<hbot_code::FeatureState>, HbotError> {
+        let registry = project.features();
+        if registry.is_empty() {
+            return Ok(Vec::new());
+        }
+        let store = Arc::clone(&self.store);
+        let bot_id = self.bot_id;
+        let conversation_id = ctx.conversation_id();
+        let (session_rows, default_rows) = tokio::task::spawn_blocking(move || {
+            let session_rows = store.list_bot_features(&bot_id, &conversation_id)?;
+            let default_rows = store.list_bot_feature_defaults(&bot_id)?;
+            Ok::<_, hbot_store::StoreError>((session_rows, default_rows))
+        })
+        .await
+        .map_err(|error| {
+            HbotError::internal(format!(
+                "读取功能包状态的任务失败（bot {}）：{error}",
+                self.bot_id
+            ))
+        })?
+        .map_err(store_failed)?;
+        Ok(merge_feature_states(registry, session_rows, default_rows))
+    }
+
     /// 这条消息是否唤醒了一个等待；命中就返回它（`claim` 是一条 SQL，改状态与返回同一句）。
     ///
     /// 没装配等待端口、或清单没声明 `state.session` 时直接返回 `None`：那是「这个项目
@@ -147,6 +225,7 @@ impl SandboxHandler {
                 text,
                 reply_to: None,
                 attachment: None,
+                keyboard: None,
             };
             self.replies.send(request).await.map_err(|_| {
                 HbotError::internal(format!(
@@ -159,8 +238,9 @@ impl SandboxHandler {
     }
     /// 一条消息的完整处理：编译 → 取 worker → dispatch → 日志 → 回复。
     async fn run(&self, ctx: &MessageCtx) -> Result<(), HbotError> {
+        let (fingerprint, project) = self.compiled().await?;
         // 事件对象的唯一拼装在 `hbot-bot::event_json`（生产与回放共用）。
-        let event = event_json(&EventSource {
+        let mut event = event_json(&EventSource {
             bot_id: ctx.bot_id,
             conversation_id: ctx.conversation_id(),
             message_id: ctx.message_id(),
@@ -172,6 +252,55 @@ impl SandboxHandler {
             received_at: ctx.received_at(),
             payload: ctx.payload(),
         });
+        let features = self.feature_states(&project, ctx).await?;
+        if !features.is_empty() {
+            let command = hbot_code::route_command(ctx.text().unwrap_or(""), &features);
+            if let Some(command) = &command
+                && let Some(manifest) = project.features().get(&command.feature_id)
+            {
+                let decision = self.feature_limits.check(
+                    &command.feature_id,
+                    &ctx.conversation_id().to_string(),
+                    &ctx.message.sender_id,
+                    manifest.rate_limit,
+                    self.clock.now().unix_millis(),
+                );
+                if decision == hbot_code::RateDecision::Limited {
+                    let line = format!(
+                        "功能 `{}` 命令 `{}` 触发宿主限流，本条消息未进入功能包",
+                        command.feature_id, command.name
+                    );
+                    tracing::warn!(
+                        bot = %self.bot_id,
+                        feature = %command.feature_id,
+                        sender = %ctx.message.sender_id,
+                        "功能包命令触发限流"
+                    );
+                    self.record_logs(vec![line]).await;
+                    self.deliver_replies(
+                        ctx,
+                        vec![FEATURE_RATE_LIMIT_REPLY.to_owned()],
+                        vec![None],
+                    )
+                    .await?;
+                    return Ok(());
+                }
+            }
+            event["features"] = serde_json::to_value(&features).map_err(|error| {
+                HbotError::internal(format!(
+                    "功能包快照无法序列化（bot {}）：{error}",
+                    self.bot_id
+                ))
+            })?;
+            if let Some(command) = command {
+                event["command"] = serde_json::json!({
+                    "featureId": command.feature_id,
+                    "name": command.name,
+                    "args": command.args,
+                    "raw": command.raw,
+                });
+            }
+        }
         // **唤醒优先于 onMessage**：这条消息可能正是某个等待在等的那一句。
         //
         // 顺序不能反：先跑 `onMessage` 会让「用户在回答一个提问」与「用户发起新话题」
@@ -183,7 +312,6 @@ impl SandboxHandler {
         let conversation_id = ctx.conversation_id();
         let worker_index = stable_index(&conversation_id.to_string(), self.workers.len());
 
-        let (fingerprint, project) = self.compiled().await?;
         let mut guard = self.worker(worker_index, &fingerprint, &project).await?;
         let sandbox = guard
             .as_ref()
@@ -260,10 +388,12 @@ impl SandboxHandler {
         };
 
         let reply_count = outcome.replies.len();
+        let keyboards = outcome.keyboards;
         // 先落日志（诊据），再交付回复：回复进 outbox 后 RecordingHandler 才会标记
         // inbound 已处理，所以这两步的顺序是 "证据先于结果"。
         self.record_logs(outcome.logs).await;
-        self.deliver_replies(ctx, outcome.replies).await?;
+        self.deliver_replies(ctx, outcome.replies, keyboards)
+            .await?;
 
         tracing::debug!(
             bot = %self.bot_id,
@@ -279,5 +409,103 @@ impl SandboxHandler {
     async fn record_failure(&self, ctx: &MessageCtx, error: &HbotError) {
         self.record_error_line(format!("消息 {} 处理失败：{error}", ctx.message_id()))
             .await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_feature(root: &std::path::Path, id: &str, default_enabled: bool, commands: &str) {
+        let dir = root.join("src/features").join(id);
+        std::fs::create_dir_all(&dir).expect("建功能包目录");
+        std::fs::write(
+            dir.join("feature.json"),
+            format!(
+                r#"{{"id":"{id}","defaultEnabled":{default_enabled},"commands":[{commands}]}}"#
+            ),
+        )
+        .expect("写清单");
+    }
+
+    fn row(feature_id: &str, enabled: bool, config_json: &str) -> hbot_store::BotFeatureRow {
+        hbot_store::BotFeatureRow {
+            bot_id: "00000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("bot id"),
+            conversation_id: "00000000-0000-0000-0000-000000000002"
+                .parse()
+                .expect("conversation id"),
+            feature_id: feature_id.to_owned(),
+            enabled,
+            config_json: config_json.to_owned(),
+            updated_at: 1_700_000_000_000,
+        }
+    }
+
+    fn default_row(
+        feature_id: &str,
+        enabled: bool,
+        config_json: &str,
+    ) -> hbot_store::BotFeatureDefaultRow {
+        hbot_store::BotFeatureDefaultRow {
+            bot_id: "00000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("bot id"),
+            feature_id: feature_id.to_owned(),
+            enabled,
+            config_json: config_json.to_owned(),
+            updated_at: 1_700_000_000_000,
+        }
+    }
+
+    #[test]
+    fn merge_feature_states_prefers_session_then_bot_then_manifest() {
+        let root = std::env::temp_dir().join(format!(
+            "hbot-merge-features-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or_default()
+        ));
+        write_feature(&root, "checkin", true, r#""签到""#);
+        write_feature(&root, "rules", false, r#""规则""#);
+        write_feature(&root, "weather", false, r#""天气""#);
+        let registry = hbot_code::FeatureRegistry::load(&root).expect("加载清单");
+
+        let states = merge_feature_states(
+            &registry,
+            vec![
+                // 本会话覆盖压过 Bot 默认。
+                row("checkin", false, r#"{"pointsPerDay":5}"#),
+                // 不是对象 → 回落到 Bot 默认配置。
+                row("rules", true, r#"["not","an","object"]"#),
+                // 清单里已经删掉的包 → 忽略。
+                row("gone", true, r#"{"x":1}"#),
+            ],
+            vec![
+                // 被会话覆盖压住，但配置仍应作为回退层存在。
+                default_row("checkin", true, r#"{"coins":2}"#),
+                // 没有会话行时生效；坏配置回落到 `{}`。
+                default_row("rules", true, r#"["not","an","object"]"#),
+                // 没有会话行时用 Bot 默认配置。
+                default_row("weather", false, r#"{"city":"宿州"}"#),
+                // 孤儿默认也不能进快照。
+                default_row("gone", true, r#"{"x":2}"#),
+            ],
+        );
+        std::fs::remove_dir_all(&root).ok();
+
+        assert_eq!(states.len(), 3, "孤儿行不能出现在快照里");
+        assert_eq!(states[0].id, "checkin");
+        assert!(!states[0].enabled);
+        assert_eq!(states[0].config, serde_json::json!({ "pointsPerDay": 5 }));
+        assert_eq!(states[1].id, "rules");
+        assert!(states[1].enabled);
+        assert_eq!(states[1].config, serde_json::json!({}));
+        assert_eq!(states[2].id, "weather");
+        assert!(!states[2].enabled);
+        assert_eq!(states[2].config, serde_json::json!({ "city": "宿州" }));
     }
 }

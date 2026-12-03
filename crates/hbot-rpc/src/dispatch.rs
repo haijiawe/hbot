@@ -117,12 +117,14 @@ impl Dispatcher {
                 path,
                 name,
                 template,
+                preset,
             } => {
                 let response = crate::app::handlers::system::project_create(
                     state,
                     path.clone(),
                     name.clone(),
                     template.clone(),
+                    preset.clone(),
                 )
                 .await;
                 if matches!(response, Response::Ok { .. }) {
@@ -160,6 +162,8 @@ impl Dispatcher {
             | Command::BotRoleplayBackups { .. }
             | Command::BotRoleplayRestore { .. }
             | Command::BotRoleplayCardCreate { .. }
+            | Command::BotRoleplayImport { .. }
+            | Command::BotRoleplayExport { .. }
             | Command::BotManifestSet { .. }
             | Command::BotCreate { .. }
             | Command::BotUpdate { .. }
@@ -182,9 +186,18 @@ impl Dispatcher {
             | Command::BotProcessModeSet { .. }
             | Command::AdapterList
             | Command::BotConversations { .. }
+            | Command::ProjectFeatures
+            | Command::BotFeatures { .. }
+            | Command::BotFeatureSet { .. }
+            | Command::BotFeatureReset { .. }
+            | Command::BotFeatureDefaults { .. }
+            | Command::BotFeatureDefaultSet { .. }
+            | Command::BotFeatureDefaultReset { .. }
+            | Command::BotHistory { .. }
             | Command::BotJobs { .. }
             | Command::BotWaits { .. }
             | Command::BotTickets { .. }
+            | Command::BotKvList { .. }
             | Command::LogsTail { .. } => crate::app::handlers::bots::handle(state, command).await,
             Command::InspectionSnapshot
             | Command::InspectionAlertSet { .. }
@@ -375,6 +388,7 @@ mod tests {
                 path: "C:\\work\\created".to_owned(),
                 name: "created".to_owned(),
                 template: None,
+                preset: None,
             },
             Command::AgentSend {
                 session_id: Some(parse(SESSION)),
@@ -490,6 +504,11 @@ mod tests {
             Command::BotSecretStatus { bot_id: parse(BOT) },
             Command::BotModelTest { bot_id: parse(BOT) },
             Command::BotConversations { bot_id: parse(BOT) },
+            Command::BotHistory {
+                bot_id: parse(BOT),
+                conversation_id: parse(CONVERSATION),
+                limit: 50,
+            },
             Command::BotJobs {
                 bot_id: parse(BOT),
                 limit: 50,
@@ -613,7 +632,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            64,
+            65,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

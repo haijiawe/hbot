@@ -20,7 +20,7 @@ mod search;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use files::{DirEntryInfo, FileContent, hash_bytes};
+pub use files::{DirEntryInfo, FileContent, WrittenFile, hash_bytes};
 pub use project::{MAX_READ_BYTES, Workspace, WorkspaceConfig};
 pub use search::{
     DEFAULT_MAX_FILE_SIZE, DEFAULT_MAX_RESULTS, MAX_SEARCH_FILE_BYTES, SearchHit, SearchOptions,

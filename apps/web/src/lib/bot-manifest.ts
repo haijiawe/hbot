@@ -189,6 +189,8 @@ function byteLength(value: string): number {
 
 /** 有没有控制字符（对应 `char::is_control()`，含 C0 与 C1 两段）。 */
 function hasControlChar(value: string): boolean {
+  // 与核心 `char::is_control()` 对齐，必须覆盖 C0 与 C1；不是误写的控制字符正则。
+  // eslint-disable-next-line no-control-regex
   return /[\u0000-\u001F\u007F-\u009F]/.test(value)
 }
 

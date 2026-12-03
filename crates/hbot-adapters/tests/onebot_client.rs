@@ -366,6 +366,112 @@ async fn invalid_urls_are_rejected_before_starting() {
     assert!(OneBotClient::start(OneBotConfig::new("http://127.0.0.1:1")).is_err());
 }
 
+/// 群管七个动作的线上字段必须与 OneBot 11 一致：`action` 名与 `params` 的键名都是
+/// 协议契约，改错一个 NapCat 就会静默不执行。这里用真实 WebSocket 走一遍动作队列。
+#[tokio::test]
+async fn group_actions_use_documented_onebot_wire_shapes() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let address = listener.local_addr().expect("local addr");
+    let url = format!("ws://{address}");
+    let (seen_tx, mut seen_rx) = tokio::sync::mpsc::channel(16);
+
+    tokio::spawn(async move {
+        let (stream, _peer) = listener.accept().await.expect("accept");
+        let mut ws = tokio_tungstenite::accept_async(stream)
+            .await
+            .expect("handshake");
+        while let Some(frame) = ws.next().await {
+            let Ok(frame) = frame else { break };
+            let Some(text) = frame.to_text().ok() else {
+                continue;
+            };
+            let Ok(value) = serde_json::from_str::<Value>(text) else {
+                continue;
+            };
+            let Some(echo) = value.get("echo").and_then(Value::as_str) else {
+                continue;
+            };
+            seen_tx.send(value.clone()).await.expect("record action");
+            let response = json!({ "status": "ok", "retcode": 0, "data": {}, "echo": echo });
+            ws.send(WsMessage::text(response.to_string()))
+                .await
+                .expect("reply ok");
+        }
+    });
+
+    let client = OneBotClient::start(fast_config(url)).expect("client starts");
+    let actions = client.action_handle();
+    actions.set_group_ban(30001, 20001, 600).await.expect("ban");
+    actions.set_group_ban(30001, 20001, 0).await.expect("unban");
+    actions
+        .set_group_kick(30001, 20001, false)
+        .await
+        .expect("kick");
+    actions.delete_msg(4321).await.expect("recall");
+    actions
+        .set_group_card(30001, 20001, "新名片")
+        .await
+        .expect("card");
+    actions
+        .set_group_admin(30001, 20001, true)
+        .await
+        .expect("admin");
+    actions
+        .set_group_whole_ban(30001, true)
+        .await
+        .expect("whole ban");
+    actions
+        .set_group_special_title(30001, 20001, "头衔")
+        .await
+        .expect("title");
+
+    let mut seen = Vec::new();
+    while seen.len() < 8 {
+        let value = seen_rx.recv().await.expect("server saw action");
+        seen.push(value);
+    }
+
+    let expected = [
+        (
+            "set_group_ban",
+            json!({ "group_id": 30001, "user_id": 20001, "duration": 600 }),
+        ),
+        (
+            "set_group_ban",
+            json!({ "group_id": 30001, "user_id": 20001, "duration": 0 }),
+        ),
+        (
+            "set_group_kick",
+            json!({ "group_id": 30001, "user_id": 20001, "reject_add_request": false }),
+        ),
+        ("delete_msg", json!({ "message_id": 4321 })),
+        (
+            "set_group_card",
+            json!({ "group_id": 30001, "user_id": 20001, "card": "新名片" }),
+        ),
+        (
+            "set_group_admin",
+            json!({ "group_id": 30001, "user_id": 20001, "enable": true }),
+        ),
+        (
+            "set_group_whole_ban",
+            json!({ "group_id": 30001, "enable": true }),
+        ),
+        (
+            "set_group_special_title",
+            json!({ "group_id": 30001, "user_id": 20001, "special_title": "头衔" }),
+        ),
+    ];
+    for (actual, (action, params)) in seen.iter().zip(expected) {
+        assert_eq!(actual.get("action").and_then(Value::as_str), Some(action));
+        assert_eq!(actual.get("params"), Some(&params), "action {action}");
+    }
+
+    client.shutdown().await;
+}
+
 #[tokio::test]
 async fn active_ping_pong_records_the_heartbeat_round_trip() {
     let listener = TcpListener::bind("127.0.0.1:0")

@@ -1,0 +1,9 @@
+{
+  "id": "draw",
+  "name": "抽卡",
+  "description": "单抽与十连；卡池由本会话配置，默认示例池",
+  "defaultEnabled": true,
+  "commands": ["抽卡", "十连", "draw"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

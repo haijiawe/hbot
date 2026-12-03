@@ -97,6 +97,8 @@ pub struct OutboundTarget {
     ///
     /// 与 `target_json` 一样由适配器/领域层解释，store 不解析它的内部结构。
     pub attachment_json: Option<String>,
+    /// 内嵌键盘的 JSON（`hbot_core::MessageKeyboard`）；`None` = 不带键盘。
+    pub keyboard_json: Option<String>,
 }
 
 impl OutboundTarget {
@@ -106,6 +108,7 @@ impl OutboundTarget {
             target_json: target_json.into(),
             reply_to,
             attachment_json: None,
+            keyboard_json: None,
         }
     }
 
@@ -115,6 +118,7 @@ impl OutboundTarget {
             target_json: "{}".to_owned(),
             reply_to: None,
             attachment_json: None,
+            keyboard_json: None,
         }
     }
 
@@ -122,6 +126,13 @@ impl OutboundTarget {
     #[must_use]
     pub fn with_attachment(mut self, attachment_json: impl Into<String>) -> Self {
         self.attachment_json = Some(attachment_json.into());
+        self
+    }
+
+    /// 带一个内嵌键盘（`keyboard_json` 是 `hbot_core::MessageKeyboard` 的 JSON）。
+    #[must_use]
+    pub fn with_keyboard(mut self, keyboard_json: impl Into<String>) -> Self {
+        self.keyboard_json = Some(keyboard_json.into());
         self
     }
 }
@@ -147,6 +158,8 @@ pub struct OutboundRow {
     pub kind: String,
     /// 附件的 JSON 描述；`None` = 不带附件。
     pub attachment_json: Option<String>,
+    /// 内嵌键盘的 JSON；`None` = 不带键盘。
+    pub keyboard_json: Option<String>,
     /// 已尝试次数（含首次）。
     pub attempts: u32,
     pub created_at: i64,
@@ -450,6 +463,7 @@ pub struct NewDeviceAudit {
 pub struct KvRow {
     pub key: String,
     pub value_json: String,
+    pub updated_at: i64,
     pub expires_at: Option<i64>,
 }
 
@@ -462,6 +476,44 @@ pub struct NewKvEntry {
     pub key: String,
     pub value_json: String,
     pub expires_at: Option<i64>,
+}
+
+/// 一条会话级功能包状态。
+///
+/// `config_json` 是**原样字符串**：存储层不解析 JSON（与 [`KvRow`] 同口径）。
+/// `enabled` 在 SQLite 里是 INTEGER，这里在 mapper 里转成 `bool`（只接受 0/1）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotFeatureRow {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 会话 ID（本地 `conversations.id`）。
+    pub conversation_id: ConversationId,
+    /// 功能包 id（`feature.json` 的 `id`）。
+    pub feature_id: String,
+    /// 本会话是否启用。
+    pub enabled: bool,
+    /// 配置 JSON 文本。
+    pub config_json: String,
+    /// 最后写入时刻（Unix 毫秒，调用方注入）。
+    pub updated_at: i64,
+}
+
+/// 一条 Bot 级功能包默认状态。
+///
+/// 与会话级 [`BotFeatureRow`] 同形，但作用域是 `(bot_id, feature_id)`：同一 Bot 的
+/// 所有会话在没有会话覆盖时都用它。`config_json` 同样是原样字符串，存储层不解析。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotFeatureDefaultRow {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 功能包 id（`feature.json` 的 `id`）。
+    pub feature_id: String,
+    /// 默认是否启用。
+    pub enabled: bool,
+    /// 配置 JSON 文本。
+    pub config_json: String,
+    /// 最后写入时刻（Unix 毫秒，调用方注入）。
+    pub updated_at: i64,
 }
 
 /// 历史里的一条消息（`inbound` 或 `outbound`）。
@@ -487,6 +539,8 @@ pub struct HistoryRow {
     pub text: String,
     /// `inbound.received_at` / `outbound.created_at`（Unix 毫秒）。
     pub at: i64,
+    /// `inbound` 恒为 `""`；`outbound` 是 `outbound.state`（`pending` / `sent` / `failed`）。
+    pub state: String,
 }
 
 /// 后台作业行（[`crate::Store::get_job`] / [`crate::Store::list_jobs_for_bot`] 的返回形状）。

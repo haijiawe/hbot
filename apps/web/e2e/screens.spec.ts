@@ -46,3 +46,23 @@ test('首页 390 无横向溢出', async ({ page }) => {
 
   await expect(main).toHaveScreenshot('hub-390.png')
 })
+
+test('启动台 1440 内容区', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=hub')
+  const main = page.locator('main.bd-main')
+  await expect(main).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await expect(main).toHaveScreenshot('hub-1440.png')
+})
+
+test('启动台 1440 深色内容区', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=hub')
+  const main = page.locator('main.bd-main')
+  await expect(main).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.getByRole('button', { name: '深色主题' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(main).toHaveScreenshot('hub-1440-dark.png')
+})

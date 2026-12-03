@@ -1,0 +1,9 @@
+{
+  "id": "word_count",
+  "name": "聊天热词",
+  "description": "统计本会话最近 50 条消息里的高频词；/热词",
+  "defaultEnabled": true,
+  "commands": ["热词", "聊天热词", "wordcount"],
+  "capabilities": ["state.history"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 6 }
+}

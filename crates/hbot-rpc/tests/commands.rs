@@ -47,6 +47,7 @@ fn app_project_and_agent_commands_use_camel_case_fields() {
             path: "E:\\demo-new".to_string(),
             name: "演示项目".to_string(),
             template: None,
+            preset: None,
         },
         json!({
             "type": "project_create",
@@ -456,6 +457,7 @@ fn command_fields_never_serialize_as_snake_case() {
             path: "p".to_string(),
             name: "n".to_string(),
             template: None,
+            preset: None,
         },
         Command::AgentSend {
             session_id: Some(session()),
@@ -531,6 +533,11 @@ fn command_fields_never_serialize_as_snake_case() {
             bot_id: bot(),
             limit: 25,
         },
+        Command::BotKvList {
+            bot_id: bot(),
+            prefix: "rpg:".to_string(),
+            limit: 25,
+        },
         Command::AdapterList,
         Command::InspectionSnapshot,
         Command::InspectionAlertSet {
@@ -603,7 +610,7 @@ fn command_fields_never_serialize_as_snake_case() {
             path: ".hbot/fixtures/a.json".to_string(),
         },
     ];
-    assert_eq!(commands.len(), 45, "命令数量变化时同步这张表");
+    assert_eq!(commands.len(), 46, "命令数量变化时同步这张表");
 
     for command in &commands {
         let value = serde_json::to_value(command).expect("ser");

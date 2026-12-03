@@ -111,6 +111,75 @@ impl Loopback {
     }
 }
 
+/// A loopback server that echoes the whole request (head + body) back.
+///
+/// Used only by the POST case: it proves the method, `Content-Type` and body
+/// crossed every layer instead of being dropped on the way.
+struct EchoServer {
+    addr: SocketAddr,
+    count: Arc<AtomicUsize>,
+}
+
+impl EchoServer {
+    fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind echo loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let count = Arc::new(AtomicUsize::new(0));
+        let hits = Arc::clone(&count);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else {
+                    continue;
+                };
+                hits.fetch_add(1, Ordering::SeqCst);
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                // Read the head.
+                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                // Read exactly Content-Length more bytes.
+                let head_end = request
+                    .windows(4)
+                    .position(|window| window == b"\r\n\r\n")
+                    .map_or(request.len(), |position| position + 4);
+                let head = String::from_utf8_lossy(&request[..head_end]).to_ascii_lowercase();
+                let length = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                while request.len() < head_end + length {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n",
+                    request.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.write_all(&request);
+                let _ = stream.flush();
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+        });
+        Self { addr, count }
+    }
+
+    fn url(&self) -> String {
+        format!("http://{}/search", self.addr)
+    }
+
+    fn count(&self) -> usize {
+        self.count.load(Ordering::SeqCst)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 临时项目目录
 // ---------------------------------------------------------------------------
@@ -153,6 +222,50 @@ export default defineBot({
   async onMessage(ctx) {
     try {
       const res = await http.get('__URL__');
+      ctx.reply('OK ' + res.status + ' ' + res.body);
+    } catch (error) {
+      ctx.reply('ERR ' + (error && error.message ? error.message : String(error)));
+    }
+  },
+});
+"#;
+    template.replace("__URL__", url)
+}
+
+/// 同一份 handler，但走 `ctx.http.get` 且**不传 options**：验证事件上下文上的
+/// HTTP 面与模块级 `http.get` 等价，`options` 可省略。
+fn ctx_handler_source(url: &str) -> String {
+    let template = r#"import { defineBot } from 'hbot';
+
+export default defineBot({
+  async onMessage(ctx) {
+    try {
+      const res = await ctx.http.get('__URL__');
+      ctx.reply('OK ' + res.status + ' ' + res.body);
+    } catch (error) {
+      ctx.reply('ERR ' + (error && error.message ? error.message : String(error)));
+    }
+  },
+});
+"#;
+    template.replace("__URL__", url)
+}
+
+/// Same handler, but `ctx.http.post(url, body, { contentType })`.
+///
+/// The body is a real form body (the shape `animetrace` uses), so a dropped
+/// body or a missing `Content-Type` shows up in the echoed request text.
+fn ctx_post_handler_source(url: &str) -> String {
+    let template = r#"import { defineBot } from 'hbot';
+
+export default defineBot({
+  async onMessage(ctx) {
+    try {
+      const res = await ctx.http.post(
+        '__URL__',
+        'url=https%3A%2F%2Fexample.test%2Fa.png&is_multi=1',
+        { contentType: 'application/x-www-form-urlencoded', maxBytes: 8192 },
+      );
       ctx.reply('OK ' + res.status + ' ' + res.body);
     } catch (error) {
       ctx.reply('ERR ' + (error && error.message ? error.message : String(error)));
@@ -345,6 +458,64 @@ async fn the_production_transport_reaches_loopback_when_the_manifest_allows_it()
         replies,
         vec!["OK 200 hello from production transport".to_owned()],
         "生产传输必须按清单授权真的连上回环：{replies:?}"
+    );
+    assert_eq!(server.count(), 1, "应当恰好发出一条真请求");
+}
+
+/// 消息上下文上的 `ctx.http.get(url)`（不传 options）与模块级 `http.get` 等价。
+///
+/// 功能包都按 `ctx.http` 写；事件对象没挂这个面时它们会在运行时
+/// `Cannot read properties of undefined (reading 'get')`，而只测模块级
+/// `http.get` 的用例仍然是绿的 —— 所以这里必须从 `ctx` 走一遍真请求。
+#[tokio::test]
+async fn the_message_context_http_surface_reaches_the_same_transport() {
+    let server = Loopback::start(b"hello from ctx.http".to_vec());
+    let harness = Harness::new(
+        "ctx-http",
+        &ctx_handler_source(&server.url("/x")),
+        &["*".to_owned()],
+    )
+    .await;
+
+    let replies = harness.say("hi").await;
+
+    assert_eq!(
+        replies,
+        vec!["OK 200 hello from ctx.http".to_owned()],
+        "ctx.http.get 必须能按清单授权真的连上回环，且 options 可省略：{replies:?}"
+    );
+    assert_eq!(server.count(), 1, "应当恰好发出一条真请求");
+}
+
+/// `ctx.http.post` 真的把方法、`Content-Type` 与正文送到服务端。
+///
+/// 这是 `animetrace` / 百度审核这类 POST-only 接口的地基：只测 `get` 时，
+/// POST 被悄悄降级成空 GET 也不会红。
+#[tokio::test]
+async fn the_message_context_http_post_carries_method_content_type_and_body() {
+    let server = EchoServer::start();
+    let harness = Harness::new(
+        "ctx-http-post",
+        &ctx_post_handler_source(&server.url()),
+        &["*".to_owned()],
+    )
+    .await;
+
+    let replies = harness.say("hi").await;
+    let reply = replies.join("\n");
+
+    assert!(
+        reply.starts_with("url=https%3A%2F%2Fexample.test%2Fa.png&is_multi=1")
+            && reply.contains("OK 200 POST /search HTTP/1.1"),
+        "POST 必须成功并回显请求：{reply:?}"
+    );
+    assert!(
+        reply.contains("Content-Type: application/x-www-form-urlencoded"),
+        "Content-Type 必须送到：{reply:?}"
+    );
+    assert!(
+        reply.contains("url=https%3A%2F%2Fexample.test%2Fa.png&is_multi=1"),
+        "表单正文必须送到：{reply:?}"
     );
     assert_eq!(server.count(), 1, "应当恰好发出一条真请求");
 }

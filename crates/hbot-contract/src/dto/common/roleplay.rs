@@ -393,6 +393,33 @@ impl BotRoleplaySection {
     }
 }
 
+/// 角色扮演导入导出的对象类型。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum BotRoleplayTransferKind {
+    /// 角色卡（JSON 或 PNG；PNG 原样复制）。
+    Card,
+    /// 世界书（JSON；外挂世界书或 JSON 卡内嵌 `character_book`）。
+    World,
+}
+
+/// 一次角色卡 / 世界书导入导出的结果。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotRoleplayTransferResult {
+    /// 操作后的角色扮演视图。
+    pub view: BotRoleplayView,
+    /// 目标文件的项目内相对路径。
+    pub path: String,
+    /// 导入时配置文件写前快照；导出时为 `None`。
+    #[serde(default)]
+    pub backup_path: Option<String>,
+    /// 写入的字节数。
+    pub bytes: u64,
+    /// 写入内容的哈希。
+    pub hash: String,
+}
+
 /// 创建第一张角色卡时用户填写的字段。
 ///
 /// 这是**新建**协议，不用于覆盖已有角色卡；后端会拒绝配置里已有 `character`

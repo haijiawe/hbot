@@ -37,6 +37,30 @@
   gap: 8px;
 }
 
+/* 能力面嵌在 Hub / 工坊卡片里，不再自带一层 wb-page 标题和 padding。 */
+.wb-capabilities {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wb-capabilities__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.wb-capabilities__toolbar .wb-pill {
+  align-self: auto;
+}
+
+.wb-capabilities__toolbar .wb-actions {
+  margin: 0;
+}
+
 .wb-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -90,7 +114,7 @@
   margin: 0;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
 }
 
 .wb-manifest-editor__fieldset legend {
@@ -147,7 +171,7 @@
 .wb-manifest-editor__advanced {
   padding: 10px 12px;
   border: 1px dashed var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
 }
 
 .wb-manifest-editor__advanced summary {
@@ -200,4 +224,68 @@
   .wb-manifest-editor__head {
     flex-direction: column;
   }
+}
+
+/* 项目功能包目录：搜索行 + 源路径。 */
+.wb-catalog__search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+
+.wb-catalog__search .wb-input {
+  flex: 1;
+}
+
+.wb-catalog__source {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+
+/* 88 个项目功能包要能扫读：固定列宽，默认列不竖排，长描述收两行。 */
+.wb-table--features {
+  table-layout: fixed;
+}
+
+.wb-table--features th:nth-child(1) {
+  width: 46%;
+}
+
+.wb-table--features th:nth-child(2) {
+  width: 12%;
+}
+
+.wb-table--features th:nth-child(3) {
+  width: 21%;
+}
+
+.wb-table--features th:nth-child(4) {
+  width: 21%;
+}
+
+.wb-table--features td:nth-child(2) {
+  white-space: nowrap;
+}
+
+.wb-table--features td:nth-child(3) code {
+  overflow-wrap: anywhere;
+}
+
+.wb-table--features td:nth-child(4) .wb-tag {
+  margin: 0 3px 3px 0;
+}
+
+.wb-table--features .wb-catalog__source {
+  margin-top: 4px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.wb-table__clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }

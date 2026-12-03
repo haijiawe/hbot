@@ -127,3 +127,33 @@ pub struct BotRuntimeView {
     #[serde(default)]
     pub recent_events: Vec<BotRuntimeEventView>,
 }
+
+/// `bot_kv_list` 的一条原始 KV 行。
+///
+/// 核心不解析 `value_json` 的业务语义；`expiresAt = null` 表示永不过期。
+/// 这是只读快照，不含删除/写入能力。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotKvEntryView {
+    /// 完整 key（含前缀）。
+    pub key: String,
+    /// 原样 JSON 字符串；坏数据由调用方决定是否跳过。
+    pub value_json: String,
+    /// 最后一次写入时刻（Unix 毫秒）。
+    pub updated_at: i64,
+    /// 到期时刻（Unix 毫秒）；`null` = 永不过期。
+    pub expires_at: Option<i64>,
+}
+
+/// `bot_kv_list` 的完整返回。
+///
+/// `truncated = true` 表示按前缀取到了超过 `limit` 的行，当前只返回前 `limit` 条；
+/// 调用方可以提示“结果被截断”，但不要把它当成错误。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotKvSnapshotView {
+    /// 按 key 升序的 KV 行。
+    pub entries: Vec<BotKvEntryView>,
+    /// 是否因 `limit` 截断。
+    pub truncated: bool,
+}

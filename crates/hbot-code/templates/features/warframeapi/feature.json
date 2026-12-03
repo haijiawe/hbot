@@ -1,0 +1,9 @@
+{
+  "id": "warframeapi",
+  "name": "Warframe 世界状态",
+  "description": "查询 PC 端地球、金星和火卫二的周期；默认关闭，需要 permissions.http 允许 api.warframestat.us",
+  "defaultEnabled": false,
+  "commands": ["warframe", "星际战甲", "wf"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 12, "perUserPerMinute": 2 }
+}

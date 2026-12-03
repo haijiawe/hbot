@@ -1,0 +1,14 @@
+{
+  "id": "commerce-sales",
+  "name": "电商与销售 Bot",
+  "summary": "商品目录、库存、下单、订单、发货、售前线索与客服 FAQ；不接支付和真实物流",
+  "baseTemplate": "workflow",
+  "featureBundle": "commerce-core",
+  "targetPlatforms": ["webhook", "qq_official", "telegram", "feishu", "wecom"],
+  "verifiedPlatforms": [],
+  "persona": "售前售后助手：只报目录里的价格和库存，不承诺物流时效，不索取支付信息。",
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "defaultConfig": {
+    "commerce": { "managers": [] }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "mcfish",
+  "name": "钓鱼模拟器",
+  "description": "在群里钓鱼、看鱼篓、卖鱼换鱼币；/钓鱼、/鱼篓、/卖鱼",
+  "defaultEnabled": true,
+  "commands": ["钓鱼", "鱼篓", "卖鱼"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 12 }
+}

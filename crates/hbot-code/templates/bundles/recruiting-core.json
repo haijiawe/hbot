@@ -1,0 +1,6 @@
+{
+  "id": "recruiting-core",
+  "name": "招聘与面试",
+  "features": ["system", "recruiting"],
+  "always": []
+}

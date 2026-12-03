@@ -28,6 +28,7 @@
 | 层 | 选择 |
 |---|---|
 | 核心 | Rust（stable，2024 edition），tokio |
+| 工具链 | Rust 1.100.1 · Node 26.14.0 LTS · pnpm 12.25.1 · TypeScript 7.0.2 · Vite 8.4.1 · Vitest 5.1.2 |
 | 桌面 | Tauri 2 宿主 + 项目 runtime sidecar（`hbot serve --project`） |
 | UI | React 19 + TypeScript 7 + Vite 8 + Monaco + Zustand 5；CSS 变量主题（无 Tailwind） |
 | 契约 | Rust DTO → `ts-rs` 生成 TS |
@@ -72,9 +73,9 @@ Linux：hbot serve --project（同一 runtime，本机 WS RPC，systemd）
 | 技术栈 ADR | Proposed（`0002`；转 Accepted 还差 QuickJS 长跑、真 OneBot 网关、macOS 隔离） |
 | 架构 / 目录 / 计划 / 闸门 / IDE | Draft，已按实现回填实测口径（`02`–`06`） |
 | 代码 | **已落地 M0–M2 主体 + M3/M4/M5 绝大部分 + C6 设备能力窄版（Windows）+ M7 第 1–5.5 步全部（`ctx.kv` / `ctx.history` / `ctx.ai` / `onSchedule`（旧名 `onTimer`）/ `ctx.jobs` / `ctx.session` / `ctx.sql`）+ `ctx.send` / `ctx.notify` / `ctx.webhook`（`onWebhook`）+ `onStart` / `onStop` + `ctx.files` + `ctx.device.screen({ window })`（按窗口截图）**（`crates/` 下 17 个 crate + `xtask`，`apps/web` 可构建） |
-| 前端 | **参考项目单壳迁移任务已闭环**：BotDeck 单壳四视图 + 10 个启动页 + 8 个工坊 surface + Agent / 设置 / 会话历史；`apps/web` 83 文件 969 用例，真实 Tauri 桌面已验收。功能 1:1 对齐见 `docs/15-botdeck-parity-audit.md`；后端不由参考项目提供，留在 Rust 运行时（含声明式运行时插件与可选外部 Node 传输、进程模式与 `hbot.deploy/v1` 远端部署，见 `docs/16`） |
-| 测试 | 最近一次本地全量 `cargo test --workspace --tests` 全绿（125 个测试目标 / 2218 passed / 17 ignored / 0 failed，`rustc 1.100.0`）；CI 的 `rust` 两平台 `test` 也已通过（run `46066411950`）。`apps/web`：83 文件 969 用例；详细计数见 `docs/05` 与报告附录 E |
-| CI | GitHub Actions 全绿（`haijiawe/hbot`，2026-11-21 起 public）：许可证+README 提交 `1c2c9e4` 的 run `46068448290` 全部 success；此前 H-04 记录提交 `3e4587b` 的 run `46066411950` 也全绿。两轮都覆盖 `rust` 两平台、`web`、`gates`、`bundle (ubuntu)`、`bundle (windows, nsis)` 与 **`desktop verify (windows, headless)`**；`desktop-verify` 三条 `autostart` / `crash-report` / `single-instance` 全 PASS。`bundle (macos, dmg)` 默认 `skipped`（≠ 通过），需要 `workflow_dispatch` + `ENABLE_MACOS_BUNDLE=true` 且账号有 macOS runner 容量。2026-11-29 新增的 gitleaks / nightly / Linux deb+AppImage 与本地指标代码**尚未在远端跑过**，待推送到可触发 CI 的分支后补 run 记录 |
+| 前端 | **参考项目单壳迁移任务已闭环**：BotDeck 单壳四视图 + 10 个启动页 + 8 个工坊 surface + Agent / 设置 / 会话历史；`apps/web` 97 文件 1064 用例，真实 Tauri 桌面已验收。功能 1:1 对齐见 `docs/15-botdeck-parity-audit.md`；后端不由参考项目提供，留在 Rust 运行时（含声明式运行时插件与可选外部 Node 传输、进程模式与 `hbot.deploy/v1` 远端部署，见 `docs/16`） |
+| 测试 | 最近一次本地全量 `cargo test --workspace --tests` 全绿（130 个测试目标 / 2574 passed / 31 ignored / 0 failed，`rustc 1.100.1`，2026-12-03）；CI 的 `rust` 两平台 `test` 也已通过（run `46066411950`）。`apps/web`：97 文件 1064 用例；详细计数见 `docs/05` 与报告附录 E |
+| CI | GitHub Actions 历史全绿（`haijiawe/hbot`，2026-11-21 起 public）：许可证+README 提交 `1c2c9e4` 的 run `46068448290` 全部 success；此前 H-04 记录提交 `3e4587b` 的 run `46066411950` 也全绿。两轮都覆盖 `rust` 两平台、`web`、`gates`、`bundle (ubuntu)`、`bundle (windows, nsis)` 与 **`desktop verify (windows, headless)`**；`desktop-verify` 三条 `autostart` / `crash-report` / `single-instance` 全 PASS。`bundle (macos, dmg)` 默认 `skipped`（≠ 通过），需要 `workflow_dispatch` + `ENABLE_MACOS_BUNDLE=true` 且账号有 macOS runner 容量。2026-11-29 新增的 gitleaks / nightly / Linux deb+AppImage 与本地指标代码**尚未在远端跑过**，待推送到可触发 CI 的分支后补 run 记录。2026-12-03 的工具链升级（Rust 1.100.1 / Node 26.14.0 / pnpm 12.25.1）**也尚未推送触发远端 CI**，需补 run 记录 |
 | 真机验证 | QQ 官方群/私聊被动回复已端到端跑通（`docs/spikes/S9-e2e-qq-official.md`）；Windows NSIS 安装包 9.14 MiB、安装冒烟 11/11；Windows 设备能力（截屏/原生 OCR/输入/多显示器）真机验证；DPI 声明 `unaware → per-monitor-v2` 实测；真实 NapCat 4.18.41 + Linux QQ 3.2.28 已登录，测试群完成 6 条真实入站冒烟 |
 | 未完成 | M6 迁移/影子（缺测试账号）、云端执行宿主（`M9` 只剩真机那一半：`wss`/多客户端 token/备份/24h 验收）、Linux 安装包已实打但裸机 GUI 未跑、macOS 安装包/运行未跑（Linux systemd 已用 Docker Ubuntu 24.04 容器通过）、设备混合 DPI 跨屏拼图/中文以外的 OCR 语言包与手机宿主；H-05 第 4 项仍只完成 6 条真实冒烟，100 条/断网 30s/重投未做 |
 
@@ -166,10 +167,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -q -p xtask -- gen --check   # 契约生成物是否漂移（51 个文件 + 3 个示例的 hbot.d.ts）
 cargo run -q -p xtask -- deps          # 依赖方向（18 个 crate，59 条内部边；含 xtask）
-pnpm --dir apps/web run check          # tsc + IPC 无 any + vitest + vite build
+pnpm --dir apps/web run check          # tsc + IPC 无 any + vitest + vite build + 预算
 
 # 运行
 cargo run -p hbot-cli -- serve --bind 127.0.0.1:0 --token <tok> --data-dir <dir>
+cargo run -p hbot-cli -- new <项目目录> --preset crm-desk   # 按 Bot 类型 preset 建项目
+cargo run -p hbot-cli -- new <项目目录> --template chat     # 或按架构模板建项目
+cargo run -p hbot-cli -- presets --json                     # 列出全部 preset 元数据
 cargo run -p hbot-cli -- check <项目目录>          # 解析 hbot.json + 真跑 SWC 编译
 cargo run -p hbot-cli -- replay <项目目录> --bot <id>   # 回放历史入站，退出码 0/1/2
 cargo run -p hbot-desktop                          # 桌面端（需要 apps/web/dist）

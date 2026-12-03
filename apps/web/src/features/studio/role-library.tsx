@@ -71,6 +71,7 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
     [],
   )
   const [category, setCategory] = useState('全部')
+  const [selectedId, setSelectedId] = useState(STUDIO_ROLES[0]?.id ?? '')
   const [filled, setFilled] = useState<string | null>(null)
   const [target, setTarget] = useState('')
   const [applying, setApplying] = useState<string | null>(null)
@@ -87,7 +88,17 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
     },
   })
   const roles = category === '全部' ? STUDIO_ROLES : STUDIO_ROLES.filter((role) => role.category === category)
+  const selectedRole = roles.find((role) => role.id === selectedId) ?? roles[0] ?? null
   const channelOptions = Array.from(new Set([...CHANNEL_OPTIONS, ...(editing?.channels ?? [])]))
+
+  const chooseCategory = (nextCategory: string) => {
+    const nextRoles =
+      nextCategory === '全部'
+        ? STUDIO_ROLES
+        : STUDIO_ROLES.filter((role) => role.category === nextCategory)
+    setCategory(nextCategory)
+    setSelectedId(nextRoles[0]?.id ?? '')
+  }
 
   const toggleChannel = (channel: string) => {
     if (editing === null) return
@@ -256,55 +267,82 @@ export function StudioRoleLibrary({ onBack }: { onBack: () => void }) {
             aria-selected={category === item}
             data-active={category === item}
             className="bd-filter"
-            onClick={() => setCategory(item)}
+            onClick={() => chooseCategory(item)}
           >
             {item}
           </button>
         ))}
         <span className="bd-catalog-toolbar__count">{roles.length} 个</span>
       </div>
-      <section className="bd-catalog-grid" aria-label="角色列表">
-        {roles.map((role) => (
-          <article key={role.id} className="bd-catalog-card" data-kind="role" style={{ borderTopColor: role.color }}>
-            <div className="bd-catalog-card__top">
-              <span className="bd-role-avatar" style={{ background: role.color }}>{role.name.slice(0, 1)}</span>
-              <span className="bd-chip">{role.category} · {role.title}</span>
+      {selectedRole === null ? null : (
+        <div className="bd-role-actions" role="region" aria-label="当前角色操作">
+          <div className="bd-role-actions__current">
+            <span
+              className="bd-role-avatar"
+              style={{ background: selectedRole.color }}
+              aria-hidden="true"
+            >
+              {selectedRole.name.slice(0, 1)}
+            </span>
+            <div className="bd-role-actions__name">
+              <b aria-live="polite">{selectedRole.name}</b>
+              <span>{selectedRole.category} · {selectedRole.title}</span>
             </div>
-            <h2>{role.name}</h2>
-            <p>{role.summary}</p>
-            <dl className="bd-catalog-meta">
-              <div><dt>边界</dt><dd>{role.boundaries.slice(0, 2).join('；')}</dd></div>
-              <div><dt>渠道</dt><dd>{role.channels.join(' · ')}</dd></div>
-            </dl>
-            <footer className="bd-catalog-card__foot">
-              <span>{role.tags.join(' · ')}</span>
-              <div className="bd-catalog-card__actions">
-                <button
-                  type="button"
-                  className="bd-btn bd-btn--sm"
-                  onClick={() => beginEdit(role)}
-                >
-                  编辑人设
-                </button>
-                <button
-                  type="button"
-                  className="bd-btn bd-btn--sm"
-                  onClick={() => fillDraft(role)}
-                >
-                  {filled === role.id ? '已填入 Agent' : '填入 Agent 草稿'}
-                </button>
-                <button
-                  type="button"
-                  className="bd-btn bd-btn--sm bd-btn--primary"
-                  disabled={applying !== null}
-                  onClick={() => void applyRole(role)}
-                >
-                  {applying === role.id ? '写入中…' : applied === role.id ? '已写回人设' : '写回 Bot 人设'}
-                </button>
+          </div>
+          <div className="bd-role-actions__buttons">
+            <button type="button" className="bd-btn bd-btn--sm" onClick={() => beginEdit(selectedRole)}>
+              编辑人设
+            </button>
+            <button type="button" className="bd-btn bd-btn--sm" onClick={() => fillDraft(selectedRole)}>
+              {filled === selectedRole.id ? '已填入 Agent' : '填入 Agent 草稿'}
+            </button>
+            <button
+              type="button"
+              className="bd-btn bd-btn--sm bd-btn--primary"
+              disabled={applying !== null}
+              onClick={() => void applyRole(selectedRole)}
+            >
+              {applying === selectedRole.id ? '写入中…' : applied === selectedRole.id ? '已写回人设' : '写回 Bot 人设'}
+            </button>
+          </div>
+        </div>
+      )}
+      <section className="bd-catalog-grid" aria-label="角色列表">
+        {roles.map((role) => {
+          const selected = selectedRole?.id === role.id
+          return (
+            <article
+              key={role.id}
+              className="bd-catalog-card bd-catalog-card--role"
+              data-kind="role"
+              data-selected={selected}
+              style={{ borderTopColor: role.color }}
+            >
+              <div className="bd-catalog-card__top">
+                <span className="bd-role-avatar" style={{ background: role.color }}>{role.name.slice(0, 1)}</span>
+                <span className="bd-chip">{role.category} · {role.title}</span>
+                <span className="bd-role-pick" aria-hidden="true">{selected ? '✓' : ''}</span>
               </div>
-            </footer>
-          </article>
-        ))}
+              <h2>{role.name}</h2>
+              <p>{role.summary}</p>
+              <dl className="bd-catalog-meta">
+                <div><dt>边界</dt><dd>{role.boundaries.slice(0, 2).join('；')}</dd></div>
+                <div><dt>渠道</dt><dd>{role.channels.join(' · ')}</dd></div>
+              </dl>
+              <footer className="bd-catalog-card__foot">
+                <span>{role.tags.join(' · ')}</span>
+                <span className="bd-role-pick__hint">{selected ? '当前角色' : '点击选择'}</span>
+              </footer>
+              <button
+                type="button"
+                className="bd-catalog-card__pick"
+                aria-label={`选择角色 ${role.name}`}
+                aria-pressed={selected}
+                onClick={() => setSelectedId(role.id)}
+              />
+            </article>
+          )
+        })}
       </section>
       {editing === null ? null : (
         <div

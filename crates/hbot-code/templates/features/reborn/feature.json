@@ -1,0 +1,9 @@
+{
+  "id": "reborn",
+  "name": "投胎",
+  "description": "随机生成一段投胎结果；/投胎",
+  "defaultEnabled": true,
+  "commands": ["投胎", "reborn", "重开"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 3 }
+}

@@ -250,6 +250,13 @@ pub struct Capabilities {
     /// 那时任何 `POST /hook/…` 都回 `HBOT_WEBHOOK_NOT_DECLARED`，而不是悄悄收下。
     #[serde(default)]
     pub webhook: Vec<hbot_core::WebhookRoute>,
+    /// 群管动作（C6）：允许 `ctx.group.perform(...)` 执行的动作白名单。
+    ///
+    /// 不是布尔：踢人、禁言、撤回各自的风险不同，一个 `true` 会把整个平台后台
+    /// 交出去。空数组 = 没声明 —— `ctx.group.perform` 会直接报
+    /// `HBOT_GROUP_NOT_DECLARED`，而不是收下一个越权的动作。
+    #[serde(default)]
+    pub group: Vec<hbot_core::GroupActionKind>,
 }
 
 /// 状态能力（`docs/07` §5）。
@@ -851,6 +858,532 @@ pub const TEMPLATE_IDS: [&str; 11] = [
     "node",
 ];
 
+/// 首批 Bot 类型 preset。preset 是**组合层**：基础模板 + 功能包 bundle +
+/// 能力声明 + 人设 + 默认配置，不 fork 一份 `src/main.ts`。
+pub const PRESET_IDS: [&str; 20] = [
+    "community-admin",
+    "community-fun",
+    "community-moderator",
+    "support-kb",
+    "utility-query",
+    "game-economy",
+    "game-community",
+    "feed-push",
+    "ai-companion",
+    "workflow-approval",
+    "commerce-sales",
+    "hr-helpdesk",
+    "it-helpdesk",
+    "education-tutor",
+    "booking-desk",
+    "content-creator",
+    "crm-desk",
+    "recruiting-desk",
+    "live-ops",
+    "voice-agent",
+];
+
+/// `templates/presets/<id>.json` 的反序列化形状。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PresetManifest {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    pub base_template: String,
+    pub feature_bundle: String,
+    #[serde(default)]
+    pub target_platforms: Vec<String>,
+    #[serde(default)]
+    pub verified_platforms: Vec<String>,
+    #[serde(default)]
+    pub persona: String,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub default_config: serde_json::Value,
+}
+
+/// `templates/bundles/<id>.json`：只列功能包 id 和 always 路由，不复制源码。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FeatureBundle {
+    pub id: String,
+    pub name: String,
+    pub features: Vec<String>,
+    #[serde(default)]
+    pub always: Vec<String>,
+}
+
+const PRESET_SOURCES: &[(&str, &str)] = &[
+    (
+        "community-admin",
+        include_str!("../templates/presets/community-admin.json"),
+    ),
+    (
+        "community-fun",
+        include_str!("../templates/presets/community-fun.json"),
+    ),
+    (
+        "community-moderator",
+        include_str!("../templates/presets/community-moderator.json"),
+    ),
+    (
+        "support-kb",
+        include_str!("../templates/presets/support-kb.json"),
+    ),
+    (
+        "utility-query",
+        include_str!("../templates/presets/utility-query.json"),
+    ),
+    (
+        "game-economy",
+        include_str!("../templates/presets/game-economy.json"),
+    ),
+    (
+        "game-community",
+        include_str!("../templates/presets/game-community.json"),
+    ),
+    (
+        "feed-push",
+        include_str!("../templates/presets/feed-push.json"),
+    ),
+    (
+        "ai-companion",
+        include_str!("../templates/presets/ai-companion.json"),
+    ),
+    (
+        "workflow-approval",
+        include_str!("../templates/presets/workflow-approval.json"),
+    ),
+    (
+        "commerce-sales",
+        include_str!("../templates/presets/commerce-sales.json"),
+    ),
+    (
+        "hr-helpdesk",
+        include_str!("../templates/presets/hr-helpdesk.json"),
+    ),
+    (
+        "it-helpdesk",
+        include_str!("../templates/presets/it-helpdesk.json"),
+    ),
+    (
+        "education-tutor",
+        include_str!("../templates/presets/education-tutor.json"),
+    ),
+    (
+        "booking-desk",
+        include_str!("../templates/presets/booking-desk.json"),
+    ),
+    (
+        "content-creator",
+        include_str!("../templates/presets/content-creator.json"),
+    ),
+    (
+        "crm-desk",
+        include_str!("../templates/presets/crm-desk.json"),
+    ),
+    (
+        "recruiting-desk",
+        include_str!("../templates/presets/recruiting-desk.json"),
+    ),
+    (
+        "live-ops",
+        include_str!("../templates/presets/live-ops.json"),
+    ),
+    (
+        "voice-agent",
+        include_str!("../templates/presets/voice-agent.json"),
+    ),
+];
+
+const BUNDLE_SOURCES: &[(&str, &str)] = &[
+    (
+        "community-core",
+        include_str!("../templates/bundles/community-core.json"),
+    ),
+    (
+        "community-fun-core",
+        include_str!("../templates/bundles/community-fun-core.json"),
+    ),
+    (
+        "community-moderation-core",
+        include_str!("../templates/bundles/community-moderation-core.json"),
+    ),
+    (
+        "support-core",
+        include_str!("../templates/bundles/support-core.json"),
+    ),
+    (
+        "utility-core",
+        include_str!("../templates/bundles/utility-core.json"),
+    ),
+    (
+        "game-core",
+        include_str!("../templates/bundles/game-core.json"),
+    ),
+    (
+        "game-community-core",
+        include_str!("../templates/bundles/game-community-core.json"),
+    ),
+    (
+        "feed-core",
+        include_str!("../templates/bundles/feed-core.json"),
+    ),
+    (
+        "companion-core",
+        include_str!("../templates/bundles/companion-core.json"),
+    ),
+    (
+        "workflow-core",
+        include_str!("../templates/bundles/workflow-core.json"),
+    ),
+    (
+        "commerce-core",
+        include_str!("../templates/bundles/commerce-core.json"),
+    ),
+    (
+        "helpdesk-core",
+        include_str!("../templates/bundles/helpdesk-core.json"),
+    ),
+    (
+        "education-core",
+        include_str!("../templates/bundles/education-core.json"),
+    ),
+    (
+        "booking-core",
+        include_str!("../templates/bundles/booking-core.json"),
+    ),
+    (
+        "creator-core",
+        include_str!("../templates/bundles/creator-core.json"),
+    ),
+    (
+        "crm-core",
+        include_str!("../templates/bundles/crm-core.json"),
+    ),
+    (
+        "recruiting-core",
+        include_str!("../templates/bundles/recruiting-core.json"),
+    ),
+    (
+        "live-core",
+        include_str!("../templates/bundles/live-core.json"),
+    ),
+    (
+        "voice-core",
+        include_str!("../templates/bundles/voice-core.json"),
+    ),
+];
+
+fn scaffold_error(dir: &Path, message: impl Into<String>) -> CodeError {
+    CodeError::Scaffold {
+        path: dir.to_owned(),
+        message: message.into(),
+    }
+}
+
+/// 读取 preset 元数据；id 必须在 [`PRESET_IDS`] 中。
+pub fn load_preset(id: &str) -> Result<PresetManifest, CodeError> {
+    let source = PRESET_SOURCES
+        .iter()
+        .find(|(candidate, _)| *candidate == id)
+        .map(|(_, source)| *source)
+        .ok_or_else(|| {
+            scaffold_error(
+                Path::new("preset.json"),
+                format!(
+                    "未知 preset `{id}`；可用 preset：{}",
+                    PRESET_IDS.join(" / ")
+                ),
+            )
+        })?;
+    let preset: PresetManifest = serde_json::from_str(source).map_err(|error| {
+        scaffold_error(
+            Path::new("preset.json"),
+            format!("preset `{id}` 解析失败：{error}"),
+        )
+    })?;
+    if !TEMPLATE_IDS.contains(&preset.base_template.as_str()) {
+        return Err(scaffold_error(
+            Path::new("preset.json"),
+            format!(
+                "preset `{id}` 的 baseTemplate `{}` 不在模板列表中",
+                preset.base_template
+            ),
+        ));
+    }
+    Ok(preset)
+}
+
+fn load_bundle(id: &str) -> Result<FeatureBundle, CodeError> {
+    let source = BUNDLE_SOURCES
+        .iter()
+        .find(|(candidate, _)| *candidate == id)
+        .map(|(_, source)| *source)
+        .ok_or_else(|| {
+            scaffold_error(
+                Path::new("preset.json"),
+                format!("未知 feature bundle `{id}`"),
+            )
+        })?;
+    let bundle: FeatureBundle = serde_json::from_str(source).map_err(|error| {
+        scaffold_error(
+            Path::new("preset.json"),
+            format!("feature bundle `{id}` 解析失败：{error}"),
+        )
+    })?;
+    if bundle.features.is_empty() {
+        return Err(scaffold_error(
+            Path::new("preset.json"),
+            format!("feature bundle `{id}` 至少需要一个功能包"),
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for feature in &bundle.features {
+        if !seen.insert(feature) {
+            return Err(scaffold_error(
+                Path::new("preset.json"),
+                format!("feature bundle `{id}` 重复列出功能包 `{feature}`"),
+            ));
+        }
+    }
+    for feature in &bundle.always {
+        if !bundle.features.contains(feature) {
+            return Err(scaffold_error(
+                Path::new("preset.json"),
+                format!("feature bundle `{id}` 的 always `{feature}` 不在 features 中"),
+            ));
+        }
+    }
+    Ok(bundle)
+}
+
+/// 生成一个 preset 项目。所有文件一次列出再交给 [`write_files`]，失败时能整体回滚。
+pub fn scaffold_preset(
+    dir: &Path,
+    name: &str,
+    preset_id: &str,
+) -> Result<ScaffoldReport, CodeError> {
+    let preset = load_preset(preset_id)?;
+    let bundle = load_bundle(&preset.feature_bundle)?;
+    let name = if name.trim().is_empty() {
+        FALLBACK_NAME
+    } else {
+        name.trim()
+    };
+    let preset_json = serde_json::to_string_pretty(&preset)
+        .map_err(|error| scaffold_error(dir, format!("序列化 preset 失败：{error}")))?;
+
+    let mut files: Vec<(String, String)> = vec![
+        (
+            MANIFEST_FILE.to_owned(),
+            preset_manifest_skeleton(name, &preset)?,
+        ),
+        ("tsconfig.json".to_owned(), TSCONFIG.to_owned()),
+        (dts::HOST_DTS_FILE.to_owned(), dts::host_dts().to_owned()),
+        (
+            "AGENTS.md".to_owned(),
+            preset_agents_skeleton(&preset, &bundle),
+        ),
+        (".gitignore".to_owned(), GITIGNORE.to_owned()),
+        (
+            ENTRY_MODULE.to_owned(),
+            preset_main_skeleton(&preset, &bundle)?,
+        ),
+        ("preset.json".to_owned(), preset_json + "\n"),
+    ];
+    files.extend(preset_feature_files(&preset, &bundle)?);
+    write_files(dir, &files)
+}
+
+fn preset_manifest_skeleton(name: &str, preset: &PresetManifest) -> Result<String, CodeError> {
+    let mut capabilities = template_capabilities(&preset.base_template)?;
+    for capability in &preset.capabilities {
+        apply_preset_capability(&mut capabilities, capability)?;
+    }
+    let persona = Persona {
+        name: preset.name.clone(),
+        title: preset.summary.clone(),
+        summary: preset.persona.clone(),
+        boundaries: vec![
+            "不自动执行踢人、禁言等破坏性动作，除非用户显式配置并授权".to_owned(),
+            "不编造未配置的数据、价格、时效或外部系统状态".to_owned(),
+        ],
+        channels: preset.target_platforms.clone(),
+        tags: vec!["preset".to_owned(), preset.id.clone()],
+        source: Some(format!("preset:{}", preset.id)),
+    };
+    validate_persona(&persona).map_err(|message| {
+        scaffold_error(
+            Path::new(MANIFEST_FILE),
+            format!("preset `{}` 的人设不合法：{message}", preset.id),
+        )
+    })?;
+    serialize_manifest(Manifest {
+        name: name.to_owned(),
+        entry: default_entry(),
+        platform: PlatformSpec {
+            kind: "local".to_owned(),
+            ws: None,
+        },
+        permissions: Permissions::default(),
+        limits: ManifestLimits::default(),
+        capabilities,
+        persona: Some(persona),
+    })
+}
+
+fn apply_preset_capability(
+    capabilities: &mut Capabilities,
+    capability: &str,
+) -> Result<(), CodeError> {
+    match capability {
+        "state.kv" => capabilities.state.kv = true,
+        "state.history" => capabilities.state.history = true,
+        "state.sql" => capabilities.state.sql = true,
+        "state.files" => capabilities.state.files.read = true,
+        "state.files.write" => capabilities.state.files.write = true,
+        "state.session" => capabilities.state.session = true,
+        "ai" => capabilities.ai = true,
+        "send" => capabilities.send = true,
+        _ => {
+            if let Some(action) = capability.strip_prefix("group.") {
+                let kind = hbot_core::GroupActionKind::parse(action).ok_or_else(|| {
+                    scaffold_error(
+                        Path::new("preset.json"),
+                        format!("未知群管能力 `{capability}`"),
+                    )
+                })?;
+                if !capabilities.group.contains(&kind) {
+                    capabilities.group.push(kind);
+                }
+                return Ok(());
+            }
+            return Err(scaffold_error(
+                Path::new("preset.json"),
+                format!("未知 preset 能力 `{capability}`"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn preset_feature_files(
+    preset: &PresetManifest,
+    bundle: &FeatureBundle,
+) -> Result<Vec<(String, String)>, CodeError> {
+    let all: Vec<&(&str, &str)> = community_feature_files()
+        .iter()
+        .chain(starter_feature_files().iter())
+        .collect();
+    let mut files = Vec::new();
+    for feature in &bundle.features {
+        let prefix = format!("src/features/{feature}/");
+        let matched: Vec<_> = all
+            .iter()
+            .filter(|(relative, _)| relative.starts_with(&prefix))
+            .collect();
+        if matched.is_empty() {
+            return Err(scaffold_error(
+                Path::new("preset.json"),
+                format!("preset `{}` 的功能包 `{feature}` 没有找到源文件", preset.id),
+            ));
+        }
+        for (relative, contents) in matched {
+            files.push(((*relative).to_owned(), (*contents).to_owned()));
+        }
+    }
+    Ok(files)
+}
+
+fn preset_main_skeleton(
+    preset: &PresetManifest,
+    bundle: &FeatureBundle,
+) -> Result<String, CodeError> {
+    let mut imports = String::new();
+    let mut routed = Vec::new();
+    let mut always = Vec::new();
+    for feature in &bundle.features {
+        let ident = js_ident(feature);
+        imports.push_str(&format!("import {ident} from './features/{feature}';\n"));
+        routed.push(ident.clone());
+        if bundle.always.contains(feature) {
+            always.push(ident);
+        }
+    }
+    let routed = routed.join(", ");
+    let always = always.join(", ");
+    Ok(format!(
+        "// 由 `{presetId}` preset 生成：显式 import 选中的功能包，宿主只按 commands 路由。\n\
+         // 新增玩法 = 新建 `src/features/<id>/` + 在这里 import；不要改成动态加载。\n\
+         import {{ defineBot, type FeatureModule }} from 'hbot';\n\
+         {imports}\n\
+         const ROUTED: FeatureModule[] = [{routed}];\n\
+         const ALWAYS: FeatureModule[] = [{always}];\n\n\
+         export default defineBot({{\n\
+           async onMessage(ctx) {{\n\
+             const text = (ctx.text ?? '').trim();\n\
+             if (text.length === 0 && (ctx.attachments?.length ?? 0) === 0) return;\n\n\
+             // 命令已经被宿主路由到唯一一个功能包；这里只负责调用它。\n\
+             if (ctx.command) {{\n\
+               const feature = ROUTED.find((item) => item.id === ctx.command?.featureId);\n\
+               if (feature) await feature.onMessage(ctx);\n\
+               return;\n\
+             }}\n\n\
+             // 无命令消息只交给 always 包（客服 / 陪伴 / 风控等）。\n\
+             for (const feature of ALWAYS) {{\n\
+               if (!ctx.feature.enabled(feature.id)) continue;\n\
+               await feature.onMessage(ctx);\n\
+             }}\n\
+           }},\n\
+         }});\n",
+        presetId = preset.id,
+    ))
+}
+
+fn js_ident(feature: &str) -> String {
+    let sanitized: String = feature
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("f_{sanitized}")
+}
+
+fn preset_agents_skeleton(preset: &PresetManifest, bundle: &FeatureBundle) -> String {
+    let mut text = agents_skeleton().to_owned();
+    text.push_str(&format!(
+        "\n## Preset：{}（`{}`）\n\n\
+         {}\n\n\
+         基础模板：`{}`；功能包 bundle：`{}`。\n\
+         功能包：{}。\n\
+         路由：命令由宿主按 `feature.json.commands` 分发；无命令消息只交给 always 包（{}）。\n\n\
+         - `preset.json` 是生成时的组合元数据副本；`hbot.json` 才是运行时真源。\n\
+         - 能力声明已按实际功能包合并；删掉功能包时也要同步删掉 `hbot.json` 里不再使用的能力。\n\
+         - 破坏性群管动作默认没有打开；需要时先声明 `capabilities.group`，再在功能包里显式调用。\n\
+         - 改完先跑 `hbot check`，再按目标平台做一次入站/出站冒烟。\n",
+        preset.name,
+        preset.id,
+        preset.summary,
+        preset.base_template,
+        preset.feature_bundle,
+        bundle.features.join(" / "),
+        if bundle.always.is_empty() {
+            "无".to_owned()
+        } else {
+            bundle.always.join(" / ")
+        },
+    ));
+    text
+}
+
 /// 从模板脚手架一个项目。未知模板 id 直接报 `Scaffold` 错误，不退回默认模板。
 ///
 /// 模板只影响 `hbot.json` 的能力声明与 `src/main.ts` 的起始代码；其余文件与
@@ -890,10 +1423,9 @@ pub fn scaffold_template(
         files.push((CHAT_KB_FILE.to_owned(), chat_kb_skeleton().to_owned()));
     }
     if template == "community" {
-        files.push((
-            COMMUNITY_RULES_FILE.to_owned(),
-            community_rules_skeleton().to_owned(),
-        ));
+        for (relative, contents) in community_feature_files() {
+            files.push(((*relative).to_owned(), (*contents).to_owned()));
+        }
     }
     if template == "workflow" {
         files.push((
@@ -919,31 +1451,31 @@ fn write_files(dir: &Path, files: &[(String, String)]) -> Result<ScaffoldReport,
     // Phase 2: create, remembering what we made so a failure can be undone.
     let mut created_files: Vec<String> = Vec::new();
     let mut created_dirs: Vec<PathBuf> = Vec::new();
-    for directory in [dir.to_path_buf(), dir.join("src")] {
-        if directory.exists() {
-            continue;
-        }
-        // `dir` may be nested (`hbot new ~/bots/echo`), so parents are created
-        // too. Only the two levels this function owns are remembered for
-        // rollback: deleting an ancestor the user already had would be worse than
-        // leaving an empty parent directory behind after a failed write.
-        let result = if directory == dir {
-            fs::create_dir_all(&directory)
-        } else {
-            fs::create_dir(&directory)
-        };
-        if let Err(source) = result {
+    match ensure_dirs(dir) {
+        Ok(made) => created_dirs.extend(made),
+        Err((path, source)) => {
             rollback(dir, &created_files, &created_dirs);
             return Err(CodeError::Scaffold {
-                path: directory,
+                path,
                 message: format!("创建目录失败：{source}"),
             });
         }
-        created_dirs.push(directory);
     }
 
     for (relative, contents) in files {
         let target = dir.join(relative);
+        if let Some(parent) = target.parent() {
+            match ensure_dirs(parent) {
+                Ok(made) => created_dirs.extend(made),
+                Err((path, source)) => {
+                    rollback(dir, &created_files, &created_dirs);
+                    return Err(CodeError::Scaffold {
+                        path,
+                        message: format!("创建目录失败：{source}"),
+                    });
+                }
+            }
+        }
         match fs::write(&target, contents) {
             Ok(()) => created_files.push(relative.clone()),
             Err(source) => {
@@ -960,6 +1492,25 @@ fn write_files(dir: &Path, files: &[(String, String)]) -> Result<ScaffoldReport,
         dir: dir.to_owned(),
         files: created_files,
     })
+}
+
+/// Create `path` and its missing parents, returning only the directories this
+/// call actually created (shallow → deep) so [`rollback`] can remove exactly
+/// those and never an ancestor the user already had.
+fn ensure_dirs(path: &Path) -> Result<Vec<PathBuf>, (PathBuf, std::io::Error)> {
+    let mut missing = Vec::new();
+    let mut current = Some(path);
+    while let Some(directory) = current {
+        if directory.exists() {
+            break;
+        }
+        missing.push(directory.to_path_buf());
+        current = directory.parent();
+    }
+    fs::create_dir_all(path).map_err(|source| (path.to_path_buf(), source))?;
+    // `missing` is deep → shallow; rollback pops in reverse, so store shallow → deep.
+    missing.reverse();
+    Ok(missing)
 }
 
 /// Delete what a failed [`scaffold`] managed to create, best effort.
@@ -998,29 +1549,11 @@ fn manifest_skeleton(name: &str) -> Result<String, CodeError> {
 /// 模板清单：平台固定为 `local`（新项目自带 `bots.json` 的 local 条目，
 /// `project_create` 后立刻能启动）。
 ///
-/// 能力声明按模板起始代码**实际调用**来写：chat/agent 用历史与模型，workflow/
-/// game/community/embedded/stream 用 kv，其余模板只用 `reply` 与 `log`。
+/// 能力声明按模板起始代码**实际调用**来写：chat/agent 用历史与模型，community
+/// 用 kv + 最近 50 条历史（`chatcount`），workflow/game/embedded/stream 用 kv，
+/// 其余模板只用 `reply` 与 `log`。
 fn template_manifest_skeleton(name: &str, template: &str) -> Result<String, CodeError> {
-    let mut capabilities = Capabilities::default();
-    match template {
-        "chat" => {
-            capabilities.state.history = true;
-            capabilities.state.kv = true;
-            capabilities.ai = true;
-            // 管理员会话由项目清单钉死；模板留占位符，真实项目必须替换。
-            capabilities.notify = Some(hbot_core::NotifyTarget {
-                conversation: "REPLACE_WITH_ADMIN_CONVERSATION_ID".to_owned(),
-                kind: hbot_core::ConversationKind::Group,
-            });
-        }
-        "agent" => capabilities.ai = true,
-        "workflow" | "game" | "community" | "embedded" | "stream" => {
-            capabilities.state.kv = true;
-        }
-        // voice / multi-agent / realtime / node：宿主没有对应传输或编排能力，
-        // 模板只生成文本骨架，不声明不存在的 capability。
-        _ => {}
-    }
+    let capabilities = template_capabilities(template)?;
     let manifest = Manifest {
         name: name.to_owned(),
         entry: default_entry(),
@@ -1034,6 +1567,44 @@ fn template_manifest_skeleton(name: &str, template: &str) -> Result<String, Code
         persona: None,
     };
     serialize_manifest(manifest)
+}
+
+fn template_capabilities(template: &str) -> Result<Capabilities, CodeError> {
+    if !TEMPLATE_IDS.contains(&template) {
+        return Err(scaffold_error(
+            Path::new(MANIFEST_FILE),
+            format!(
+                "未知模板 `{template}`；可用模板：{}",
+                TEMPLATE_IDS.join(" / ")
+            ),
+        ));
+    }
+    let mut capabilities = Capabilities::default();
+    match template {
+        "chat" => {
+            capabilities.state.history = true;
+            capabilities.state.kv = true;
+            capabilities.ai = true;
+            // 管理员会话由项目清单钉死；模板留占位符，真实项目必须替换。
+            capabilities.notify = Some(hbot_core::NotifyTarget {
+                conversation: "REPLACE_WITH_ADMIN_CONVERSATION_ID".to_owned(),
+                kind: hbot_core::ConversationKind::Group,
+            });
+        }
+        "agent" => capabilities.ai = true,
+        "workflow" | "game" | "embedded" | "stream" => {
+            capabilities.state.kv = true;
+        }
+        "community" => {
+            capabilities.state.kv = true;
+            // `chatcount` 读本会话最近 50 条历史；模板的能力声明必须跟实际调用一致。
+            capabilities.state.history = true;
+        }
+        // voice / multi-agent / realtime / node：宿主没有对应传输或编排能力，
+        // 模板只生成文本骨架，不声明不存在的 capability。
+        _ => {}
+    }
+    Ok(capabilities)
 }
 
 fn serialize_manifest(manifest: Manifest) -> Result<String, CodeError> {
@@ -1072,11 +1643,42 @@ fn template_agents_skeleton(template: &str) -> String {
     if template == "community" {
         text.push_str(
             "\n## community 模板额外说明\n\n\
-             - 群聊默认沉默：只有 `/命令`、同一会话每分钟第 6 条消息、或命中风控词时才回复。\n\
-             - `src/rules.ts` 保存群规、帮助文案和风控词；真实项目请替换，不要照抄示例。\n\
-             - 风控只做「提醒 + KV 记录」，不会踢人/禁言：宿主没有群管理 API，别在这里伪造权限。\n\
+             - 群聊默认沉默：只有宿主路由到功能包的命令、同一会话每分钟第 6 条消息、或命中风控词时才回复。\n\
+             - 八十八个示例功能包，完整清单在 `src/features/`；常用入口：`system` 帮助菜单、\n\
+               `checkin` 签到/我的、`rules` 群规、`guard` 风控提醒、`keyword` 关键词回复、\n\
+               `dice` 掷骰、`draw` 抽卡、`rank` 积分/财富排行、`poll` 投票、`quote` 语录、\n\
+               `pick` 帮我选、`translate` 翻译（默认关闭）、`guess` 猜数字、`fortune` 今日运势、\n\
+               `weather` 天气（默认关闭，需 `permissions.http`）、`music` 点歌（默认关闭，\n\
+               需允许 `music.163.com`）、`rss` 订阅（默认关闭，需允许目标站点）；\n\
+               `src/main.ts` 显式 import，宿主不动态加载功能包。\n\
+             - `feature.json` 的 `commands` 由宿主路由，`ctx.command` 说明是谁的命令；\n\
+               `rateLimit` 是宿主级滑动一分钟限流，命中时根本不进入功能包。\n\
+             - `ctx.feature.config(id)` 是本会话配置；签到读 `pointsPerDay`（默认 3，夹到 0–100）；\n\
+               `guard` 读 `words` 覆盖默认风控词，最多 50 个。\n\
+             - `translate` 默认关闭，且需要项目已配置模型能力；打开前先补 `hbot.json` 的 AI 配置，\n\
+               否则只会回「翻译失败」。\n\
+             - `weather` 默认关闭；打开前把 `permissions.http` 加上 `wttr.in`，否则会回授权失败。\n\
+             - `music` 默认关闭；打开前把 `permissions.http` 加上 `music.163.com`。\n\
+             - `rss` 默认关闭；打开前把 `permissions.http` 加上目标站点；它只读一次，不定时轮询。\n\
+             - `github` / `bilibiliparse` / `warframeapi` 默认关闭；打开前分别允许\n\
+               `api.github.com` / `api.bilibili.com` / `api.warframestat.us`。\n\
+             - `bilibili` / `steam` / `ygocdb` / `ygotrade` 默认关闭；打开前分别允许\n\
+               `api.bilibili.com` / `store.steampowered.com` / `db.ygoprodeck.com`。\n\
+             - `bilicover` 默认关闭；除 `permissions.http` 允许 `api.bilibili.com` 与封面域名\n\
+               （如 `i1.hdslb.com`）外，还需要 `capabilities.send` 才能把封面发出来。\n\
+             - `ymgal` 默认关闭；在功能配置里填月幕 OAuth 的 `clientId` / `clientSecret`，\n\
+               并允许 `www.ymgal.games` 与 `cdn.ymgal.games`；只有非限制级条目才发封面。\n\
+             - `kokomi` 默认关闭；打开前允许 `enka.network`。它只读公开角色橱窗的\n\
+               玩家名片、成就与深渊摘要，不渲染完整面板图，也不需要米游社 Cookie。\n\
+             - `movies` / `minecraftobserver` 默认关闭；打开前分别允许\n\
+               `m.maoyan.com` / `api.mcsrvstat.us`；两者都是单次查询，不做定时推送。\n\
+             - 风控只做「提醒 + KV 记录」，不会自动踢人/禁言；需要群管时显式调用\n\
+               `ctx.group.perform`，并先在 `hbot.json` 声明 `capabilities.group`。\n\
              - `/签到` 和 `/我的` 用 `points:<conversationId>:<senderId>` 记积分，\n\
-               签到标记按 `checkin:<conversationId>:<senderId>:<date>` 隔离。\n\
+               签到标记按 `checkin:<conversationId>:<senderId>:<date>` 隔离；\n\
+               `streak:<conversationId>:<senderId>` 记连续天数，每连续 7 天额外 +7 分。\n\
+             - `/晚安` / `/早安` / `/睡眠` 用 `sleep:` 存当前记录，用 `sleep-history:`\n\
+               存最近 7 次已结算时长并显示平均。\n\
              - 刷屏计数键是 `rate:<conversationId>:<senderId>:<minute>`，命中记录键是 `risk:<conversationId>:<senderId>`。\n",
         );
     }
@@ -1125,8 +1727,899 @@ fn chat_kb_skeleton() -> &'static str {
     include_str!("../templates/chat/kb.ts")
 }
 
-fn community_rules_skeleton() -> &'static str {
-    include_str!("../templates/community/rules.ts")
+/// `community` 模板附带的功能包：清单 + 实现，全部是可复制示例。
+///
+/// 这些文件与普通项目代码同权：宿主不内置它们，删掉某个目录就等于删掉那个玩法。
+fn community_feature_files() -> &'static [(&'static str, &'static str)] {
+    &[
+        (
+            "src/features/system/feature.json",
+            include_str!("../templates/features/system/feature.json"),
+        ),
+        (
+            "src/features/system/index.ts",
+            include_str!("../templates/features/system/index.ts"),
+        ),
+        (
+            "src/features/checkin/feature.json",
+            include_str!("../templates/features/checkin/feature.json"),
+        ),
+        (
+            "src/features/checkin/index.ts",
+            include_str!("../templates/features/checkin/index.ts"),
+        ),
+        (
+            "src/features/rules/feature.json",
+            include_str!("../templates/features/rules/feature.json"),
+        ),
+        (
+            "src/features/rules/index.ts",
+            include_str!("../templates/features/rules/index.ts"),
+        ),
+        (
+            "src/features/guard/feature.json",
+            include_str!("../templates/features/guard/feature.json"),
+        ),
+        (
+            "src/features/guard/index.ts",
+            include_str!("../templates/features/guard/index.ts"),
+        ),
+        (
+            "src/features/keyword/feature.json",
+            include_str!("../templates/features/keyword/feature.json"),
+        ),
+        (
+            "src/features/keyword/index.ts",
+            include_str!("../templates/features/keyword/index.ts"),
+        ),
+        (
+            "src/features/dice/feature.json",
+            include_str!("../templates/features/dice/feature.json"),
+        ),
+        (
+            "src/features/dice/index.ts",
+            include_str!("../templates/features/dice/index.ts"),
+        ),
+        (
+            "src/features/draw/feature.json",
+            include_str!("../templates/features/draw/feature.json"),
+        ),
+        (
+            "src/features/draw/index.ts",
+            include_str!("../templates/features/draw/index.ts"),
+        ),
+        (
+            "src/features/rank/feature.json",
+            include_str!("../templates/features/rank/feature.json"),
+        ),
+        (
+            "src/features/rank/index.ts",
+            include_str!("../templates/features/rank/index.ts"),
+        ),
+        (
+            "src/features/translate/feature.json",
+            include_str!("../templates/features/translate/feature.json"),
+        ),
+        (
+            "src/features/translate/index.ts",
+            include_str!("../templates/features/translate/index.ts"),
+        ),
+        (
+            "src/features/quote/feature.json",
+            include_str!("../templates/features/quote/feature.json"),
+        ),
+        (
+            "src/features/quote/index.ts",
+            include_str!("../templates/features/quote/index.ts"),
+        ),
+        (
+            "src/features/pick/feature.json",
+            include_str!("../templates/features/pick/feature.json"),
+        ),
+        (
+            "src/features/pick/index.ts",
+            include_str!("../templates/features/pick/index.ts"),
+        ),
+        (
+            "src/features/poll/feature.json",
+            include_str!("../templates/features/poll/feature.json"),
+        ),
+        (
+            "src/features/poll/index.ts",
+            include_str!("../templates/features/poll/index.ts"),
+        ),
+        (
+            "src/features/guess/feature.json",
+            include_str!("../templates/features/guess/feature.json"),
+        ),
+        (
+            "src/features/guess/index.ts",
+            include_str!("../templates/features/guess/index.ts"),
+        ),
+        (
+            "src/features/fortune/feature.json",
+            include_str!("../templates/features/fortune/feature.json"),
+        ),
+        (
+            "src/features/fortune/index.ts",
+            include_str!("../templates/features/fortune/index.ts"),
+        ),
+        (
+            "src/features/weather/feature.json",
+            include_str!("../templates/features/weather/feature.json"),
+        ),
+        (
+            "src/features/weather/index.ts",
+            include_str!("../templates/features/weather/index.ts"),
+        ),
+        (
+            "src/features/music/feature.json",
+            include_str!("../templates/features/music/feature.json"),
+        ),
+        (
+            "src/features/music/index.ts",
+            include_str!("../templates/features/music/index.ts"),
+        ),
+        (
+            "src/features/rss/feature.json",
+            include_str!("../templates/features/rss/feature.json"),
+        ),
+        (
+            "src/features/rss/index.ts",
+            include_str!("../templates/features/rss/index.ts"),
+        ),
+        (
+            "src/features/tarot/feature.json",
+            include_str!("../templates/features/tarot/feature.json"),
+        ),
+        (
+            "src/features/tarot/index.ts",
+            include_str!("../templates/features/tarot/index.ts"),
+        ),
+        (
+            "src/features/poker/feature.json",
+            include_str!("../templates/features/poker/feature.json"),
+        ),
+        (
+            "src/features/poker/index.ts",
+            include_str!("../templates/features/poker/index.ts"),
+        ),
+        (
+            "src/features/wordle/feature.json",
+            include_str!("../templates/features/wordle/feature.json"),
+        ),
+        (
+            "src/features/wordle/index.ts",
+            include_str!("../templates/features/wordle/index.ts"),
+        ),
+        (
+            "src/features/chatcount/feature.json",
+            include_str!("../templates/features/chatcount/feature.json"),
+        ),
+        (
+            "src/features/chatcount/index.ts",
+            include_str!("../templates/features/chatcount/index.ts"),
+        ),
+        (
+            "src/features/sleep_manage/feature.json",
+            include_str!("../templates/features/sleep_manage/feature.json"),
+        ),
+        (
+            "src/features/sleep_manage/index.ts",
+            include_str!("../templates/features/sleep_manage/index.ts"),
+        ),
+        (
+            "src/features/drift_bottle/feature.json",
+            include_str!("../templates/features/drift_bottle/feature.json"),
+        ),
+        (
+            "src/features/drift_bottle/index.ts",
+            include_str!("../templates/features/drift_bottle/index.ts"),
+        ),
+        (
+            "src/features/handou/feature.json",
+            include_str!("../templates/features/handou/feature.json"),
+        ),
+        (
+            "src/features/handou/index.ts",
+            include_str!("../templates/features/handou/index.ts"),
+        ),
+        (
+            "src/features/joke/feature.json",
+            include_str!("../templates/features/joke/feature.json"),
+        ),
+        (
+            "src/features/joke/index.ts",
+            include_str!("../templates/features/joke/index.ts"),
+        ),
+        (
+            "src/features/omikuji/feature.json",
+            include_str!("../templates/features/omikuji/feature.json"),
+        ),
+        (
+            "src/features/omikuji/index.ts",
+            include_str!("../templates/features/omikuji/index.ts"),
+        ),
+        (
+            "src/features/chrev/feature.json",
+            include_str!("../templates/features/chrev/feature.json"),
+        ),
+        (
+            "src/features/chrev/index.ts",
+            include_str!("../templates/features/chrev/index.ts"),
+        ),
+        (
+            "src/features/word_count/feature.json",
+            include_str!("../templates/features/word_count/feature.json"),
+        ),
+        (
+            "src/features/word_count/index.ts",
+            include_str!("../templates/features/word_count/index.ts"),
+        ),
+        (
+            "src/features/dish/feature.json",
+            include_str!("../templates/features/dish/feature.json"),
+        ),
+        (
+            "src/features/dish/index.ts",
+            include_str!("../templates/features/dish/index.ts"),
+        ),
+        (
+            "src/features/reborn/feature.json",
+            include_str!("../templates/features/reborn/feature.json"),
+        ),
+        (
+            "src/features/reborn/index.ts",
+            include_str!("../templates/features/reborn/index.ts"),
+        ),
+        (
+            "src/features/cpstory/feature.json",
+            include_str!("../templates/features/cpstory/feature.json"),
+        ),
+        (
+            "src/features/cpstory/index.ts",
+            include_str!("../templates/features/cpstory/index.ts"),
+        ),
+        (
+            "src/features/chouxianghua/feature.json",
+            include_str!("../templates/features/chouxianghua/feature.json"),
+        ),
+        (
+            "src/features/chouxianghua/index.ts",
+            include_str!("../templates/features/chouxianghua/index.ts"),
+        ),
+        (
+            "src/features/breakrepeat/feature.json",
+            include_str!("../templates/features/breakrepeat/feature.json"),
+        ),
+        (
+            "src/features/breakrepeat/index.ts",
+            include_str!("../templates/features/breakrepeat/index.ts"),
+        ),
+        (
+            "src/features/thesaurus/feature.json",
+            include_str!("../templates/features/thesaurus/feature.json"),
+        ),
+        (
+            "src/features/thesaurus/index.ts",
+            include_str!("../templates/features/thesaurus/index.ts"),
+        ),
+        (
+            "src/features/kfccrazythursday/feature.json",
+            include_str!("../templates/features/kfccrazythursday/feature.json"),
+        ),
+        (
+            "src/features/kfccrazythursday/index.ts",
+            include_str!("../templates/features/kfccrazythursday/index.ts"),
+        ),
+        (
+            "src/features/kokomi/feature.json",
+            include_str!("../templates/features/kokomi/feature.json"),
+        ),
+        (
+            "src/features/kokomi/index.ts",
+            include_str!("../templates/features/kokomi/index.ts"),
+        ),
+        (
+            "src/features/tiangou/feature.json",
+            include_str!("../templates/features/tiangou/feature.json"),
+        ),
+        (
+            "src/features/tiangou/index.ts",
+            include_str!("../templates/features/tiangou/index.ts"),
+        ),
+        (
+            "src/features/crypter/feature.json",
+            include_str!("../templates/features/crypter/feature.json"),
+        ),
+        (
+            "src/features/crypter/index.ts",
+            include_str!("../templates/features/crypter/index.ts"),
+        ),
+        (
+            "src/features/drawlots/feature.json",
+            include_str!("../templates/features/drawlots/feature.json"),
+        ),
+        (
+            "src/features/drawlots/index.ts",
+            include_str!("../templates/features/drawlots/index.ts"),
+        ),
+        (
+            "src/features/emozi/feature.json",
+            include_str!("../templates/features/emozi/feature.json"),
+        ),
+        (
+            "src/features/emozi/index.ts",
+            include_str!("../templates/features/emozi/index.ts"),
+        ),
+        (
+            "src/features/emojimix/feature.json",
+            include_str!("../templates/features/emojimix/feature.json"),
+        ),
+        (
+            "src/features/emojimix/index.ts",
+            include_str!("../templates/features/emojimix/index.ts"),
+        ),
+        (
+            "src/features/tracemoe/feature.json",
+            include_str!("../templates/features/tracemoe/feature.json"),
+        ),
+        (
+            "src/features/tracemoe/index.ts",
+            include_str!("../templates/features/tracemoe/index.ts"),
+        ),
+        (
+            "src/features/mcfish/feature.json",
+            include_str!("../templates/features/mcfish/feature.json"),
+        ),
+        (
+            "src/features/mcfish/index.ts",
+            include_str!("../templates/features/mcfish/index.ts"),
+        ),
+        (
+            "src/features/minecraftobserver/feature.json",
+            include_str!("../templates/features/minecraftobserver/feature.json"),
+        ),
+        (
+            "src/features/minecraftobserver/index.ts",
+            include_str!("../templates/features/minecraftobserver/index.ts"),
+        ),
+        (
+            "src/features/movies/feature.json",
+            include_str!("../templates/features/movies/feature.json"),
+        ),
+        (
+            "src/features/movies/index.ts",
+            include_str!("../templates/features/movies/index.ts"),
+        ),
+        (
+            "src/features/nihongo/feature.json",
+            include_str!("../templates/features/nihongo/feature.json"),
+        ),
+        (
+            "src/features/nihongo/index.ts",
+            include_str!("../templates/features/nihongo/index.ts"),
+        ),
+        (
+            "src/features/wallet/feature.json",
+            include_str!("../templates/features/wallet/feature.json"),
+        ),
+        (
+            "src/features/wallet/index.ts",
+            include_str!("../templates/features/wallet/index.ts"),
+        ),
+        (
+            "src/features/hyaku/feature.json",
+            include_str!("../templates/features/hyaku/feature.json"),
+        ),
+        (
+            "src/features/hyaku/index.ts",
+            include_str!("../templates/features/hyaku/index.ts"),
+        ),
+        (
+            "src/features/book_review/feature.json",
+            include_str!("../templates/features/book_review/feature.json"),
+        ),
+        (
+            "src/features/book_review/index.ts",
+            include_str!("../templates/features/book_review/index.ts"),
+        ),
+        (
+            "src/features/b14/feature.json",
+            include_str!("../templates/features/b14/feature.json"),
+        ),
+        (
+            "src/features/b14/index.ts",
+            include_str!("../templates/features/b14/index.ts"),
+        ),
+        (
+            "src/features/base64gua/feature.json",
+            include_str!("../templates/features/base64gua/feature.json"),
+        ),
+        (
+            "src/features/base64gua/index.ts",
+            include_str!("../templates/features/base64gua/index.ts"),
+        ),
+        (
+            "src/features/baseamasiro/feature.json",
+            include_str!("../templates/features/baseamasiro/feature.json"),
+        ),
+        (
+            "src/features/baseamasiro/index.ts",
+            include_str!("../templates/features/baseamasiro/index.ts"),
+        ),
+        (
+            "src/features/hitokoto/feature.json",
+            include_str!("../templates/features/hitokoto/feature.json"),
+        ),
+        (
+            "src/features/hitokoto/index.ts",
+            include_str!("../templates/features/hitokoto/index.ts"),
+        ),
+        (
+            "src/features/nbnhhsh/feature.json",
+            include_str!("../templates/features/nbnhhsh/feature.json"),
+        ),
+        (
+            "src/features/nbnhhsh/index.ts",
+            include_str!("../templates/features/nbnhhsh/index.ts"),
+        ),
+        (
+            "src/features/vtb_quotation/feature.json",
+            include_str!("../templates/features/vtb_quotation/feature.json"),
+        ),
+        (
+            "src/features/vtb_quotation/index.ts",
+            include_str!("../templates/features/vtb_quotation/index.ts"),
+        ),
+        (
+            "src/features/github/feature.json",
+            include_str!("../templates/features/github/feature.json"),
+        ),
+        (
+            "src/features/github/index.ts",
+            include_str!("../templates/features/github/index.ts"),
+        ),
+        (
+            "src/features/bilibiliparse/feature.json",
+            include_str!("../templates/features/bilibiliparse/feature.json"),
+        ),
+        (
+            "src/features/bilibiliparse/index.ts",
+            include_str!("../templates/features/bilibiliparse/index.ts"),
+        ),
+        (
+            "src/features/warframeapi/feature.json",
+            include_str!("../templates/features/warframeapi/feature.json"),
+        ),
+        (
+            "src/features/warframeapi/index.ts",
+            include_str!("../templates/features/warframeapi/index.ts"),
+        ),
+        (
+            "src/features/bilibili/feature.json",
+            include_str!("../templates/features/bilibili/feature.json"),
+        ),
+        (
+            "src/features/bilibili/index.ts",
+            include_str!("../templates/features/bilibili/index.ts"),
+        ),
+        (
+            "src/features/bilicover/feature.json",
+            include_str!("../templates/features/bilicover/feature.json"),
+        ),
+        (
+            "src/features/bilicover/index.ts",
+            include_str!("../templates/features/bilicover/index.ts"),
+        ),
+        (
+            "src/features/steam/feature.json",
+            include_str!("../templates/features/steam/feature.json"),
+        ),
+        (
+            "src/features/steam/index.ts",
+            include_str!("../templates/features/steam/index.ts"),
+        ),
+        (
+            "src/features/ygocdb/feature.json",
+            include_str!("../templates/features/ygocdb/feature.json"),
+        ),
+        (
+            "src/features/ygocdb/index.ts",
+            include_str!("../templates/features/ygocdb/index.ts"),
+        ),
+        (
+            "src/features/ygotrade/feature.json",
+            include_str!("../templates/features/ygotrade/feature.json"),
+        ),
+        (
+            "src/features/ygotrade/index.ts",
+            include_str!("../templates/features/ygotrade/index.ts"),
+        ),
+        (
+            "src/features/ymgal/feature.json",
+            include_str!("../templates/features/ymgal/feature.json"),
+        ),
+        (
+            "src/features/ymgal/index.ts",
+            include_str!("../templates/features/ymgal/index.ts"),
+        ),
+        (
+            "src/features/ahsai/feature.json",
+            include_str!("../templates/features/ahsai/feature.json"),
+        ),
+        (
+            "src/features/ahsai/index.ts",
+            include_str!("../templates/features/ahsai/index.ts"),
+        ),
+        (
+            "src/features/aiimage/feature.json",
+            include_str!("../templates/features/aiimage/feature.json"),
+        ),
+        (
+            "src/features/aiimage/index.ts",
+            include_str!("../templates/features/aiimage/index.ts"),
+        ),
+        (
+            "src/features/airecord/feature.json",
+            include_str!("../templates/features/airecord/feature.json"),
+        ),
+        (
+            "src/features/airecord/index.ts",
+            include_str!("../templates/features/airecord/index.ts"),
+        ),
+        (
+            "src/features/alipayvoice/feature.json",
+            include_str!("../templates/features/alipayvoice/feature.json"),
+        ),
+        (
+            "src/features/alipayvoice/index.ts",
+            include_str!("../templates/features/alipayvoice/index.ts"),
+        ),
+        (
+            "src/features/animetrace/feature.json",
+            include_str!("../templates/features/animetrace/feature.json"),
+        ),
+        (
+            "src/features/animetrace/index.ts",
+            include_str!("../templates/features/animetrace/index.ts"),
+        ),
+        (
+            "src/features/baiduaudit/feature.json",
+            include_str!("../templates/features/baiduaudit/feature.json"),
+        ),
+        (
+            "src/features/baiduaudit/index.ts",
+            include_str!("../templates/features/baiduaudit/index.ts"),
+        ),
+        (
+            "src/features/bilibilipush/feature.json",
+            include_str!("../templates/features/bilibilipush/feature.json"),
+        ),
+        (
+            "src/features/bilibilipush/index.ts",
+            include_str!("../templates/features/bilibilipush/index.ts"),
+        ),
+        (
+            "src/features/danbooru/feature.json",
+            include_str!("../templates/features/danbooru/feature.json"),
+        ),
+        (
+            "src/features/danbooru/index.ts",
+            include_str!("../templates/features/danbooru/index.ts"),
+        ),
+        (
+            "src/features/event/feature.json",
+            include_str!("../templates/features/event/feature.json"),
+        ),
+        (
+            "src/features/event/index.ts",
+            include_str!("../templates/features/event/index.ts"),
+        ),
+        (
+            "src/features/font/feature.json",
+            include_str!("../templates/features/font/feature.json"),
+        ),
+        (
+            "src/features/font/index.ts",
+            include_str!("../templates/features/font/index.ts"),
+        ),
+        (
+            "src/features/gif/feature.json",
+            include_str!("../templates/features/gif/feature.json"),
+        ),
+        (
+            "src/features/gif/index.ts",
+            include_str!("../templates/features/gif/index.ts"),
+        ),
+        (
+            "src/features/guessmusic/feature.json",
+            include_str!("../templates/features/guessmusic/feature.json"),
+        ),
+        (
+            "src/features/guessmusic/index.ts",
+            include_str!("../templates/features/guessmusic/index.ts"),
+        ),
+        (
+            "src/features/hs/feature.json",
+            include_str!("../templates/features/hs/feature.json"),
+        ),
+        (
+            "src/features/hs/index.ts",
+            include_str!("../templates/features/hs/index.ts"),
+        ),
+        (
+            "src/features/jandan/feature.json",
+            include_str!("../templates/features/jandan/feature.json"),
+        ),
+        (
+            "src/features/jandan/index.ts",
+            include_str!("../templates/features/jandan/index.ts"),
+        ),
+        (
+            "src/features/jptingroom/feature.json",
+            include_str!("../templates/features/jptingroom/feature.json"),
+        ),
+        (
+            "src/features/jptingroom/index.ts",
+            include_str!("../templates/features/jptingroom/index.ts"),
+        ),
+        (
+            "src/features/midicreate/feature.json",
+            include_str!("../templates/features/midicreate/feature.json"),
+        ),
+        (
+            "src/features/midicreate/index.ts",
+            include_str!("../templates/features/midicreate/index.ts"),
+        ),
+        (
+            "src/features/novel/feature.json",
+            include_str!("../templates/features/novel/feature.json"),
+        ),
+        (
+            "src/features/novel/index.ts",
+            include_str!("../templates/features/novel/index.ts"),
+        ),
+        (
+            "src/features/pig/feature.json",
+            include_str!("../templates/features/pig/feature.json"),
+        ),
+        (
+            "src/features/pig/index.ts",
+            include_str!("../templates/features/pig/index.ts"),
+        ),
+        (
+            "src/features/qzone/feature.json",
+            include_str!("../templates/features/qzone/feature.json"),
+        ),
+        (
+            "src/features/qzone/index.ts",
+            include_str!("../templates/features/qzone/index.ts"),
+        ),
+        (
+            "src/features/realcugan/feature.json",
+            include_str!("../templates/features/realcugan/feature.json"),
+        ),
+        (
+            "src/features/realcugan/index.ts",
+            include_str!("../templates/features/realcugan/index.ts"),
+        ),
+        (
+            "src/features/saucenao/feature.json",
+            include_str!("../templates/features/saucenao/feature.json"),
+        ),
+        (
+            "src/features/saucenao/index.ts",
+            include_str!("../templates/features/saucenao/index.ts"),
+        ),
+        (
+            "src/features/shindan/feature.json",
+            include_str!("../templates/features/shindan/feature.json"),
+        ),
+        (
+            "src/features/shindan/index.ts",
+            include_str!("../templates/features/shindan/index.ts"),
+        ),
+        (
+            "src/features/wantquotes/feature.json",
+            include_str!("../templates/features/wantquotes/feature.json"),
+        ),
+        (
+            "src/features/wantquotes/index.ts",
+            include_str!("../templates/features/wantquotes/index.ts"),
+        ),
+        (
+            "src/features/wtf/feature.json",
+            include_str!("../templates/features/wtf/feature.json"),
+        ),
+        (
+            "src/features/wtf/index.ts",
+            include_str!("../templates/features/wtf/index.ts"),
+        ),
+    ]
+}
+
+/// preset 专属的起步功能包。与 `community` 的 88 个示例包分开维护：
+/// 前者是组合层新增的骨架，后者保持全量兼容；preset 生成时按 bundle 只复制需要的目录。
+fn starter_feature_files() -> &'static [(&'static str, &'static str)] {
+    &[
+        (
+            "src/features/admin/feature.json",
+            include_str!("../templates/features/admin/feature.json"),
+        ),
+        (
+            "src/features/admin/index.ts",
+            include_str!("../templates/features/admin/index.ts"),
+        ),
+        (
+            "src/features/support/feature.json",
+            include_str!("../templates/features/support/feature.json"),
+        ),
+        (
+            "src/features/support/index.ts",
+            include_str!("../templates/features/support/index.ts"),
+        ),
+        (
+            "src/features/tools/feature.json",
+            include_str!("../templates/features/tools/feature.json"),
+        ),
+        (
+            "src/features/tools/index.ts",
+            include_str!("../templates/features/tools/index.ts"),
+        ),
+        (
+            "src/features/shop/feature.json",
+            include_str!("../templates/features/shop/feature.json"),
+        ),
+        (
+            "src/features/shop/index.ts",
+            include_str!("../templates/features/shop/index.ts"),
+        ),
+        (
+            "src/features/feed/feature.json",
+            include_str!("../templates/features/feed/feature.json"),
+        ),
+        (
+            "src/features/feed/index.ts",
+            include_str!("../templates/features/feed/index.ts"),
+        ),
+        (
+            "src/features/companion/feature.json",
+            include_str!("../templates/features/companion/feature.json"),
+        ),
+        (
+            "src/features/companion/index.ts",
+            include_str!("../templates/features/companion/index.ts"),
+        ),
+        (
+            "src/features/moderation/feature.json",
+            include_str!("../templates/features/moderation/feature.json"),
+        ),
+        (
+            "src/features/moderation/index.ts",
+            include_str!("../templates/features/moderation/index.ts"),
+        ),
+        (
+            "src/features/kb/feature.json",
+            include_str!("../templates/features/kb/feature.json"),
+        ),
+        (
+            "src/features/kb/index.ts",
+            include_str!("../templates/features/kb/index.ts"),
+        ),
+        (
+            "src/features/ticket/feature.json",
+            include_str!("../templates/features/ticket/feature.json"),
+        ),
+        (
+            "src/features/ticket/index.ts",
+            include_str!("../templates/features/ticket/index.ts"),
+        ),
+        (
+            "src/features/devtools/feature.json",
+            include_str!("../templates/features/devtools/feature.json"),
+        ),
+        (
+            "src/features/devtools/index.ts",
+            include_str!("../templates/features/devtools/index.ts"),
+        ),
+        (
+            "src/features/quest/feature.json",
+            include_str!("../templates/features/quest/feature.json"),
+        ),
+        (
+            "src/features/quest/index.ts",
+            include_str!("../templates/features/quest/index.ts"),
+        ),
+        (
+            "src/features/memory/feature.json",
+            include_str!("../templates/features/memory/feature.json"),
+        ),
+        (
+            "src/features/memory/index.ts",
+            include_str!("../templates/features/memory/index.ts"),
+        ),
+        (
+            "src/features/workflow/feature.json",
+            include_str!("../templates/features/workflow/feature.json"),
+        ),
+        (
+            "src/features/workflow/index.ts",
+            include_str!("../templates/features/workflow/index.ts"),
+        ),
+        (
+            "src/features/commerce/feature.json",
+            include_str!("../templates/features/commerce/feature.json"),
+        ),
+        (
+            "src/features/commerce/index.ts",
+            include_str!("../templates/features/commerce/index.ts"),
+        ),
+        (
+            "src/features/team/feature.json",
+            include_str!("../templates/features/team/feature.json"),
+        ),
+        (
+            "src/features/team/index.ts",
+            include_str!("../templates/features/team/index.ts"),
+        ),
+        (
+            "src/features/study/feature.json",
+            include_str!("../templates/features/study/feature.json"),
+        ),
+        (
+            "src/features/study/index.ts",
+            include_str!("../templates/features/study/index.ts"),
+        ),
+        (
+            "src/features/booking/feature.json",
+            include_str!("../templates/features/booking/feature.json"),
+        ),
+        (
+            "src/features/booking/index.ts",
+            include_str!("../templates/features/booking/index.ts"),
+        ),
+        (
+            "src/features/content/feature.json",
+            include_str!("../templates/features/content/feature.json"),
+        ),
+        (
+            "src/features/content/index.ts",
+            include_str!("../templates/features/content/index.ts"),
+        ),
+        (
+            "src/features/crm/feature.json",
+            include_str!("../templates/features/crm/feature.json"),
+        ),
+        (
+            "src/features/crm/index.ts",
+            include_str!("../templates/features/crm/index.ts"),
+        ),
+        (
+            "src/features/recruiting/feature.json",
+            include_str!("../templates/features/recruiting/feature.json"),
+        ),
+        (
+            "src/features/recruiting/index.ts",
+            include_str!("../templates/features/recruiting/index.ts"),
+        ),
+        (
+            "src/features/liveops/feature.json",
+            include_str!("../templates/features/liveops/feature.json"),
+        ),
+        (
+            "src/features/liveops/index.ts",
+            include_str!("../templates/features/liveops/index.ts"),
+        ),
+        (
+            "src/features/voice/feature.json",
+            include_str!("../templates/features/voice/feature.json"),
+        ),
+        (
+            "src/features/voice/index.ts",
+            include_str!("../templates/features/voice/index.ts"),
+        ),
+    ]
 }
 
 fn workflow_flow_skeleton() -> &'static str {
@@ -1134,7 +2627,6 @@ fn workflow_flow_skeleton() -> &'static str {
 }
 
 const CHAT_KB_FILE: &str = "src/kb.ts";
-const COMMUNITY_RULES_FILE: &str = "src/rules.ts";
 const WORKFLOW_FLOW_FILE: &str = "src/flow.ts";
 const GITIGNORE: &str = ".hbot/\nnode_modules/\n";
 
@@ -1196,6 +2688,46 @@ mod tests {
       "name": "demo",
       "platform": { "kind": "onebot11", "ws": "ws://127.0.0.1:3001" }
     }"#;
+
+    /// 群管白名单必须逐项解析：写错一个动作名要整份清单加载失败，而不是悄悄跳过
+    /// 那一项、让用户以为“我已经声明了踢人”。
+    #[test]
+    fn group_capabilities_parse_and_reject_unknown_actions() {
+        let scratch = Scratch::new("group-capabilities");
+        scratch.write(
+            MANIFEST_FILE,
+            r#"{
+              "name": "demo",
+              "platform": { "kind": "onebot11", "ws": "ws://127.0.0.1:3001" },
+              "capabilities": { "group": ["mute", "kick", "set_title"] }
+            }"#,
+        );
+        scratch.write(ENTRY_MODULE, "export default {};\n");
+
+        let manifest = load(&scratch.0).expect("应能加载");
+        assert_eq!(
+            manifest.capabilities.group,
+            vec![
+                hbot_core::GroupActionKind::Mute,
+                hbot_core::GroupActionKind::Kick,
+                hbot_core::GroupActionKind::SetTitle,
+            ]
+        );
+
+        scratch.write(
+            MANIFEST_FILE,
+            r#"{
+              "name": "demo",
+              "platform": { "kind": "onebot11", "ws": "ws://127.0.0.1:3001" },
+              "capabilities": { "group": ["ban_everyone"] }
+            }"#,
+        );
+        let error = load(&scratch.0).expect_err("未知动作必须拒绝");
+        assert!(
+            error.to_string().contains("ban_everyone"),
+            "错误信息要点名未知动作: {error}"
+        );
+    }
 
     #[test]
     fn defaults_are_applied_and_pinned_to_the_runtime_constants() {
@@ -1678,6 +3210,48 @@ mod tests {
     }
 
     #[test]
+    fn every_declared_preset_scaffolds_a_loadable_compilable_project() {
+        assert_eq!(PRESET_IDS.len(), 20, "preset 数量和 UI 选项必须同批改");
+        for preset_id in PRESET_IDS {
+            let scratch = Scratch::new(&format!("preset-{preset_id}"));
+            let report = scaffold_preset(&scratch.0, "demo", preset_id)
+                .unwrap_or_else(|error| panic!("preset {preset_id} 应能脚手架：{error}"));
+            assert!(
+                report.files.iter().any(|file| file == ENTRY_MODULE),
+                "{preset_id}"
+            );
+            assert!(
+                report.files.iter().any(|file| file == "preset.json"),
+                "{preset_id} 必须留下组合元数据"
+            );
+
+            let manifest = load(&scratch.0)
+                .unwrap_or_else(|error| panic!("preset {preset_id} 的清单必须合法：{error}"));
+            assert_eq!(manifest.platform.kind, "local", "{preset_id}");
+            assert!(manifest.persona.is_some(), "{preset_id} 应带人设");
+            crate::compile::compile_project_with_entry(&scratch.0, &manifest.entry_name())
+                .unwrap_or_else(|error| panic!("preset {preset_id} 的代码必须能编译：{error}"));
+
+            let registry = crate::feature::FeatureRegistry::load(scratch.0.as_path())
+                .unwrap_or_else(|error| panic!("preset {preset_id} 的功能包清单必须合法：{error}"));
+            assert!(
+                !registry.features().is_empty(),
+                "{preset_id} 至少应带一个功能包"
+            );
+
+            let main = fs::read_to_string(scratch.0.join(ENTRY_MODULE)).expect("读 src/main.ts");
+            assert!(main.contains("ROUTED"), "{preset_id} 应生成显式路由");
+            assert!(main.contains("ALWAYS"), "{preset_id} 应生成 always 列表");
+        }
+
+        let scratch = Scratch::new("preset-unknown");
+        let error =
+            scaffold_preset(&scratch.0, "demo", "no-such").expect_err("未知 preset 必须拒绝");
+        assert_eq!(error.code(), "HBOT_SCAFFOLD");
+        assert!(error.to_string().contains("未知 preset"), "{error}");
+    }
+
+    #[test]
     fn chat_template_ships_faq_and_handoff() {
         let scratch = Scratch::new("chat-template-features");
         scaffold_template(&scratch.0, "demo", "chat").expect("chat 模板应能脚手架");
@@ -1703,31 +3277,203 @@ mod tests {
     }
 
     #[test]
-    fn community_template_ships_rules_silence_and_checkin() {
+    fn community_template_ships_feature_packages_silence_and_checkin() {
         let scratch = Scratch::new("community-template-features");
         scaffold_template(&scratch.0, "demo", "community").expect("community 模板应能脚手架");
 
         let main = fs::read_to_string(scratch.0.join(ENTRY_MODULE)).expect("读 src/main.ts");
         assert!(
-            main.contains("containsRisk"),
-            "community 模板应带风控词检查"
+            main.contains("ALWAYS"),
+            "community 模板应把无命令功能包与路由功能包分开"
         );
         assert!(
-            main.contains("CHECKIN_POINTS"),
-            "community 模板应带签到积分"
+            main.contains("ctx.command"),
+            "community 模板应消费宿主路由出来的 ctx.command"
         );
-        assert!(main.contains("普通闲聊不回复"), "community 模板应默认沉默");
+        assert!(
+            main.contains("ctx.feature.enabled"),
+            "community 模板应检查本会话开关"
+        );
+        assert!(main.contains("默认沉默"), "community 模板应默认沉默");
 
-        let rules =
-            fs::read_to_string(scratch.0.join(COMMUNITY_RULES_FILE)).expect("读 src/rules.ts");
-        assert!(rules.contains("RISK_WORDS"), "群规模板应带风控词表");
-        assert!(rules.contains("GROUP_RULES"), "群规模板应带群规");
+        let manifest = fs::read_to_string(scratch.0.join(MANIFEST_FILE)).expect("读 hbot.json");
+        assert!(
+            manifest.contains("\"history\": true"),
+            "community 模板应声明 state.history，chatcount 才能读最近 50 条"
+        );
+
+        let registry =
+            crate::feature::FeatureRegistry::load(scratch.0.as_path()).expect("功能包清单应合法");
+        let ids: Vec<_> = registry
+            .features()
+            .iter()
+            .map(|feature| feature.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "ahsai",
+                "aiimage",
+                "airecord",
+                "alipayvoice",
+                "animetrace",
+                "b14",
+                "baiduaudit",
+                "base64gua",
+                "baseamasiro",
+                "bilibili",
+                "bilibiliparse",
+                "bilibilipush",
+                "bilicover",
+                "book_review",
+                "breakrepeat",
+                "chatcount",
+                "checkin",
+                "chouxianghua",
+                "chrev",
+                "cpstory",
+                "crypter",
+                "danbooru",
+                "dice",
+                "dish",
+                "draw",
+                "drawlots",
+                "drift_bottle",
+                "emojimix",
+                "emozi",
+                "event",
+                "font",
+                "fortune",
+                "gif",
+                "github",
+                "guard",
+                "guess",
+                "guessmusic",
+                "handou",
+                "hitokoto",
+                "hs",
+                "hyaku",
+                "jandan",
+                "joke",
+                "jptingroom",
+                "keyword",
+                "kfccrazythursday",
+                "kokomi",
+                "mcfish",
+                "midicreate",
+                "minecraftobserver",
+                "movies",
+                "music",
+                "nbnhhsh",
+                "nihongo",
+                "novel",
+                "omikuji",
+                "pick",
+                "pig",
+                "poker",
+                "poll",
+                "quote",
+                "qzone",
+                "rank",
+                "realcugan",
+                "reborn",
+                "rss",
+                "rules",
+                "saucenao",
+                "shindan",
+                "sleep_manage",
+                "steam",
+                "system",
+                "tarot",
+                "thesaurus",
+                "tiangou",
+                "tracemoe",
+                "translate",
+                "vtb_quotation",
+                "wallet",
+                "wantquotes",
+                "warframeapi",
+                "weather",
+                "word_count",
+                "wordle",
+                "wtf",
+                "ygocdb",
+                "ygotrade",
+                "ymgal"
+            ]
+        );
+
+        let checkin = fs::read_to_string(scratch.0.join("src/features/checkin/index.ts"))
+            .expect("读签到功能包");
+        assert!(checkin.contains("pointsPerDay"), "签到应支持会话配置");
+        assert!(checkin.contains("points:"), "签到应保留积分键");
+
+        let guard =
+            fs::read_to_string(scratch.0.join("src/features/guard/index.ts")).expect("读风控包");
+        assert!(guard.contains("RISK_WORDS"), "风控包应带风控词表");
+        assert!(
+            guard.contains("不会") || guard.contains("不自动"),
+            "风控包必须写清不自动踢人/禁言"
+        );
+
+        let keyword = fs::read_to_string(scratch.0.join("src/features/keyword/index.ts"))
+            .expect("读关键词包");
+        assert!(keyword.contains("replies"), "关键词包应读会话配置");
+        let dice =
+            fs::read_to_string(scratch.0.join("src/features/dice/index.ts")).expect("读掷骰包");
+        assert!(dice.contains("MAX_DICE"), "掷骰包应限制骰子数量");
+        let rank =
+            fs::read_to_string(scratch.0.join("src/features/rank/index.ts")).expect("读排行包");
+        assert!(rank.contains("points:"), "排行包应复用签到积分键");
+        let translate = fs::read_to_string(scratch.0.join("src/features/translate/index.ts"))
+            .expect("读翻译包");
+        assert!(
+            translate.contains("ctx.ai.complete"),
+            "翻译包应走宿主 AI 面"
+        );
+        let poll =
+            fs::read_to_string(scratch.0.join("src/features/poll/index.ts")).expect("读投票包");
+        assert!(poll.contains("poll:"), "投票包应写会话级状态");
+        let pick =
+            fs::read_to_string(scratch.0.join("src/features/pick/index.ts")).expect("读选择包");
+        assert!(pick.contains("MAX_OPTIONS"), "选择包应限制选项数量");
+        let quote =
+            fs::read_to_string(scratch.0.join("src/features/quote/index.ts")).expect("读语录包");
+        assert!(quote.contains("DEFAULT_QUOTES"), "语录包应带默认示例");
+        let guess =
+            fs::read_to_string(scratch.0.join("src/features/guess/index.ts")).expect("读猜数字包");
+        assert!(guess.contains("MAX_TRIES"), "猜数字包应限制次数");
+        let fortune =
+            fs::read_to_string(scratch.0.join("src/features/fortune/index.ts")).expect("读运势包");
+        assert!(fortune.contains("FORTUNES"), "运势包应带示例文案");
+        let weather =
+            fs::read_to_string(scratch.0.join("src/features/weather/index.ts")).expect("读天气包");
+        assert!(
+            weather.contains("ctx.http.get") && weather.contains("wttr.in"),
+            "天气包应演示宿主 HTTP 面"
+        );
+        let music =
+            fs::read_to_string(scratch.0.join("src/features/music/index.ts")).expect("读点歌包");
+        assert!(
+            music.contains("music.163.com") && music.contains("ctx.http.get"),
+            "点歌包应演示外部检索 API"
+        );
+        let rss =
+            fs::read_to_string(scratch.0.join("src/features/rss/index.ts")).expect("读订阅包");
+        assert!(
+            rss.contains("itemsOf") && rss.contains("ctx.http.get"),
+            "订阅包应演示 RSS/Atom 读取"
+        );
 
         let agents = fs::read_to_string(scratch.0.join("AGENTS.md")).expect("读 AGENTS.md");
         assert_eq!(
             agents.matches("默认沉默").count(),
             1,
             "community 的 AGENTS 说明必须写清默认沉默"
+        );
+        assert!(
+            agents.contains("ctx.group.perform"),
+            "community 的 AGENTS 应指向显式群管调用"
         );
     }
 

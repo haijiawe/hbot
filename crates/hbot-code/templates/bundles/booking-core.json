@@ -1,0 +1,6 @@
+{
+  "id": "booking-core",
+  "name": "预约与排班",
+  "features": ["system", "booking", "event", "support"],
+  "always": ["support"]
+}

@@ -8,7 +8,7 @@ use crate::app::runtime::config::BotConfig;
 use async_trait::async_trait;
 use hbot_adapters::platforms::feishu::{FeishuClient, FeishuConfig};
 use hbot_bot::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
-use hbot_core::HbotError;
+use hbot_core::{GroupActionError, GroupActionKind, GroupActionRequest, HbotError};
 use hbot_store::Bot;
 
 /// 平台标识。
@@ -118,6 +118,83 @@ impl BotAdapter for FeishuAdapter {
             )
             .await
             .map_err(HbotError::from)
+    }
+
+    async fn group_action(&self, request: &GroupActionRequest) -> Result<(), GroupActionError> {
+        let client = self
+            .client
+            .lock()
+            .expect("feishu client lock")
+            .clone()
+            .ok_or_else(|| GroupActionError::Unavailable {
+                reason: "飞书适配器尚未订阅，群管出口没有绑定".to_owned(),
+            })?;
+        match request.action {
+            GroupActionKind::Kick => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "kick 需要 user（飞书 open_id）".to_owned(),
+                    })?;
+                client
+                    .kick_member(&request.conversation, user)
+                    .await
+                    .map_err(feishu_failed)
+            }
+            GroupActionKind::Recall => {
+                let message_id =
+                    request
+                        .message_id
+                        .as_deref()
+                        .ok_or_else(|| GroupActionError::Invalid {
+                            message: "recall 需要 message_id（飞书消息 ID）".to_owned(),
+                        })?;
+                client
+                    .recall_message(message_id)
+                    .await
+                    .map_err(feishu_failed)
+            }
+            GroupActionKind::SetAdmin => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "set_admin 需要 user（飞书 open_id）".to_owned(),
+                    })?;
+                let enabled = request.enabled.ok_or_else(|| GroupActionError::Invalid {
+                    message: "set_admin 需要 enabled".to_owned(),
+                })?;
+                client
+                    .set_admin(&request.conversation, user, enabled)
+                    .await
+                    .map_err(feishu_failed)
+            }
+            GroupActionKind::SetWholeBan => {
+                let enabled = request.enabled.ok_or_else(|| GroupActionError::Invalid {
+                    message: "set_whole_ban 需要 enabled".to_owned(),
+                })?;
+                client
+                    .set_whole_ban(&request.conversation, enabled)
+                    .await
+                    .map_err(feishu_failed)
+            }
+            GroupActionKind::Mute
+            | GroupActionKind::Unmute
+            | GroupActionKind::SetCard
+            | GroupActionKind::SetTitle => Err(GroupActionError::Unsupported {
+                action: request.action,
+                reason: "飞书没有成员级禁言/名片/头衔的机器人等价接口；全员禁言走 set_whole_ban"
+                    .to_owned(),
+            }),
+        }
+    }
+}
+
+/// 把适配器错误收成群管错误；不把 token 或完整响应带进用户可见消息。
+fn feishu_failed(error: hbot_adapters::AdapterError) -> GroupActionError {
+    GroupActionError::Failed {
+        message: error.to_string(),
     }
 }
 

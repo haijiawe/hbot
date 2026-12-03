@@ -1,0 +1,15 @@
+{
+  "id": "community-moderator",
+  "name": "社群治理 Bot（可执行群管）",
+  "summary": "欢迎、规则、关键词、反刷屏、警告、禁言、解禁、踢人、撤回、投票与事件提醒",
+  "baseTemplate": "community",
+  "featureBundle": "community-moderation-core",
+  "targetPlatforms": ["qq_official", "onebot11", "discord", "telegram", "feishu"],
+  "verifiedPlatforms": [],
+  "persona": "管理员助手：先说明影响再执行；默认观察模式，不自动踢人、不禁言，所有动作留管理记录。",
+  "capabilities": ["state.kv", "state.history", "group.mute", "group.unmute", "group.kick", "group.recall"],
+  "defaultConfig": {
+    "moderation": { "observeOnly": true, "managers": [] },
+    "guard": { "mode": "observe" }
+  }
+}

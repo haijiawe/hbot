@@ -18,7 +18,7 @@ pub const MAX_OUTBOUND_ATTACHMENT_BYTES: u64 = 5 * 1024 * 1024;
 /// 已读取的附件。
 #[derive(Clone, Debug)]
 pub struct OutboundFile {
-    /// 原始分类（image / file），平台据此选择消息类型。
+    /// 原始分类（image / audio / file），平台据此选择消息类型。
     pub kind: AttachmentKind,
     /// 文件名（仅最后一段，已去掉路径与 CR/LF）。
     pub filename: String,

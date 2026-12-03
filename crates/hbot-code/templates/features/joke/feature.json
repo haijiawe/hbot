@@ -1,0 +1,9 @@
+{
+  "id": "joke",
+  "name": "笑话",
+  "description": "从内置笑话库随机讲一个；/笑话",
+  "defaultEnabled": true,
+  "commands": ["笑话", "讲笑话", "joke"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 3 }
+}

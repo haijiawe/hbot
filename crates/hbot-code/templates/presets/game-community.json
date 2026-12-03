@@ -1,0 +1,12 @@
+{
+  "id": "game-community",
+  "name": "游戏社区 Bot",
+  "summary": "组队、队伍列表、Steam/Warframe/Minecraft/游戏王查询、炉石、原神资料、扑克与骰子",
+  "baseTemplate": "community",
+  "featureBundle": "game-community-core",
+  "targetPlatforms": ["qq_official", "onebot11", "discord", "telegram"],
+  "verifiedPlatforms": [],
+  "persona": "游戏社区管理员：组队信息按会话隔离，查询结果标来源，不编造战绩和库存。",
+  "capabilities": ["state.kv", "state.history"],
+  "defaultConfig": {}
+}

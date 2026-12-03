@@ -1,0 +1,9 @@
+{
+  "id": "poll",
+  "name": "投票",
+  "description": "发起、参与和结束本会话投票；一人一票，可改票",
+  "defaultEnabled": true,
+  "commands": ["投票", "发起投票", "投", "结束投票"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

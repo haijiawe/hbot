@@ -123,14 +123,16 @@ impl SandboxHandler {
         &self,
         ctx: &MessageCtx,
         replies: Vec<String>,
+        keyboards: Vec<Option<hbot_core::MessageKeyboard>>,
     ) -> Result<(), HbotError> {
         let reply_to = passive_reply_id(ctx);
-        for text in replies {
+        for (index, text) in replies.into_iter().enumerate() {
             let request = OutboundRequest {
                 conversation: ctx.conversation.clone(),
                 text,
                 reply_to: reply_to.clone(),
                 attachment: None,
+                keyboard: keyboards.get(index).cloned().flatten(),
             };
             self.replies.send(request).await.map_err(|_| {
                 HbotError::internal(format!(

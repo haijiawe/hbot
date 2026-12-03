@@ -1,5 +1,5 @@
 /**
- * 浏览器 dev / 无 Tauri 时的内存后端：只保留命令分发和 97 条 handler。
+ * 浏览器 dev / 无 Tauri 时的内存后端：只保留命令分发和 111 条 handler。
  *
  * 可变状态、演示数据与纯读模型在 `mock-state.ts`；这里不持有第二份状态。
  * 这样改某个域的数据时不用在一份 1900 行文件里翻 handler，也避免状态初始化和
@@ -24,6 +24,14 @@ import {
   BOT_PLATFORM,
   MOCK_SESSION_ID,
   MOCK_CONVERSATION,
+  MOCK_BOT_HISTORY,
+  mockListFeatures,
+  mockListProjectFeatures,
+  mockListFeatureDefaults,
+  mockSetFeature,
+  mockResetFeature,
+  mockSetFeatureDefault,
+  mockResetFeatureDefault,
   MOCK_JOBS,
   MOCK_WAITS,
   MOCK_TICKETS,
@@ -229,7 +237,7 @@ function pushMockExchange(session: BotSessionView, text: string): BotChatReply {
 }
 
 /**
- * 97 条 UI 命令的 mock 处理器。
+ * 111 条 UI 命令的 mock 处理器。
  *
  * `satisfies MockHandlers` 是编译期闸门：`CommandType` 新增一条命令时，这里没有
  * 对应 handler 会直接报错，而不是落到运行时的「未实现的命令」。`ipc-mock.ts`
@@ -343,6 +351,16 @@ export const MOCK_HANDLERS = {
     )
   },
 
+  'bot.roleplay-import': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_roleplay_import: 未知 bot（${command.botId}）`)
+    throw new Error('bot_roleplay_import: 浏览器 mock 没有项目文件，不能导入角色卡/世界书')
+  },
+
+  'bot.roleplay-export': (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_roleplay_export: 未知 bot（${command.botId}）`)
+    throw new Error('bot_roleplay_export: 浏览器 mock 没有项目文件，不能导出角色卡/世界书')
+  },
+
   'bot.manifest-set': (command) => {
     if (command.botId !== BOT_ID) throw new Error(`bot_manifest_set: 未知 bot（${command.botId}）`)
     throw new Error('bot_manifest_set: 浏览器 mock 没有项目 hbot.json，不能保存能力声明')
@@ -391,12 +409,22 @@ export const MOCK_HANDLERS = {
     return findMockSession(command.sessionId)
   },
 
-  'bot.session-chat': (command) => {
+  'bot.session-chat': async (command) => {
     if (command.botId !== BOT_ID) throw new Error(`bot_session_chat: 未知 bot（${command.botId}）`)
     const text = command.text.trim()
     if (text.length === 0) throw new Error('bot_session_chat: 消息正文不能为空')
     const session = findMockSession(command.sessionId)
     const reply = pushMockExchange(session, text)
+    // 浏览器预览没有真实 SSE，用同一事件契约分片回放，确保流式 UI 能验收。
+    for (const chunk of reply.text.match(/.{1,6}/gu) ?? []) {
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 8))
+      emitMockEvent({
+        type: 'bot.chat.delta',
+        botId: command.botId,
+        sessionId: command.sessionId,
+        text: chunk,
+      })
+    }
     return { session, reply } satisfies BotSessionReply
   },
 
@@ -560,6 +588,45 @@ export const MOCK_HANDLERS = {
     return [MOCK_CONVERSATION]
   },
 
+  bot_features: (command) => mockListFeatures(command.botId, command.conversationId),
+
+  project_features: () => mockListProjectFeatures(),
+
+  bot_feature_set: (command) =>
+    mockSetFeature(
+      command.botId,
+      command.conversationId,
+      command.featureId,
+      command.enabled,
+      command.config,
+    ),
+
+  bot_feature_reset: (command) =>
+    mockResetFeature(command.botId, command.conversationId, command.featureId),
+
+  bot_feature_defaults: (command) => mockListFeatureDefaults(command.botId),
+
+  bot_feature_default_set: (command) =>
+    mockSetFeatureDefault(
+      command.botId,
+      command.featureId,
+      command.enabled,
+      command.config,
+    ),
+
+  bot_feature_default_reset: (command) =>
+    mockResetFeatureDefault(command.botId, command.featureId),
+
+  // 真实账本的演示数据：一进一出，时间升序。和真机一样，空数组合法，outbound
+  // 只代表已入队；送达状态仍在 `bot_runtime` 的 outboxSent/outboxFailed。
+  bot_history: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_history: 未知 bot（${command.botId}）`)
+    if (command.conversationId !== MOCK_CONVERSATION.conversationId) {
+      throw new Error(`bot_history: 会话不存在（${command.conversationId}）`)
+    }
+    return MOCK_BOT_HISTORY.slice(-Math.max(0, command.limit))
+  },
+
   // 试跑的核心：把注入的文本逐行回显成 `[reply] ` 日志，并照真机顺序推 `run.log` 事件。
   // 事件用 `queueMicrotask` 送出，保证它在 `dispatch` 的 Promise 结算之后到达
   // （与 `search.start` 同一个理由：run-store 先拿到"命令成功"，再收日志）。
@@ -617,6 +684,94 @@ export const MOCK_HANDLERS = {
   bot_tickets: (command) => {
     if (command.botId !== BOT_ID) throw new Error(`bot_tickets: 未知 bot（${command.botId}）`)
     return command.limit > 0 ? MOCK_TICKETS.slice(0, command.limit) : MOCK_TICKETS
+  },
+
+  // 浏览器预览没有真实 bot_kv；给两条 RPG 演示档，形状与 qq-community-test 的
+  // rpg:profile / rpg:session 一致，方便检查排行榜和详情面板。
+  bot_kv_list: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_kv_list: 未知 bot（${command.botId}）`)
+    if (command.prefix.trim().length === 0) throw new Error('bot_kv_list: prefix 不能为空')
+    const now = Date.now()
+    const entries = [
+      {
+        key: 'rpg:profile:demo-ranger',
+        valueJson: JSON.stringify({
+          version: 1,
+          name: '雾林游侠',
+          classId: 'ranger',
+          level: 4,
+          exp: 36,
+          hp: 18,
+          maxHp: 20,
+          mp: 5,
+          maxMp: 6,
+          atk: 7,
+          def: 3,
+          gold: 88,
+          potions: 2,
+          weapon: '榆木长弓',
+          forestKills: 2,
+          caveKills: 1,
+          bossDefeated: false,
+          defeated: false,
+          createdAt: now - 86_400_000 * 9,
+          updatedAt: now - 3_600_000,
+        }),
+        updatedAt: now - 3_600_000,
+        expiresAt: null,
+      },
+      {
+        key: 'rpg:session:demo-conversation:demo-ranger',
+        valueJson: JSON.stringify({
+          version: 1,
+          scene: 'cave',
+          battle: {
+            enemyId: 'bat',
+            hp: 4,
+            maxHp: 10,
+            round: 2,
+            log: '洞穴毒蝠扑下来，你侧身躲开。',
+          },
+          lastMessageId: 'demo-message-1',
+          lastAction: 'attack',
+          lastActionAt: now - 3_600_000,
+        }),
+        updatedAt: now - 3_600_000,
+        expiresAt: now + 21_600_000,
+      },
+      {
+        key: 'rpg:profile:demo-mage',
+        valueJson: JSON.stringify({
+          version: 1,
+          name: '灰烬法师',
+          classId: 'mage',
+          level: 3,
+          exp: 24,
+          hp: 12,
+          maxHp: 18,
+          mp: 7,
+          maxMp: 10,
+          atk: 5,
+          def: 2,
+          gold: 42,
+          potions: 1,
+          weapon: '焦木法杖',
+          forestKills: 1,
+          caveKills: 0,
+          bossDefeated: false,
+          defeated: false,
+          createdAt: now - 86_400_000 * 5,
+          updatedAt: now - 7_200_000,
+        }),
+        updatedAt: now - 7_200_000,
+        expiresAt: null,
+      },
+    ]
+    const matched = entries.filter((entry) => entry.key.startsWith(command.prefix))
+    return {
+      entries: command.limit > 0 ? matched.slice(0, command.limit) : matched,
+      truncated: false,
+    }
   },
 
   // 巡检快照：与真机同口径的只读聚合，数据来自同一个 mockState.status / mockRunLogs。
@@ -994,6 +1149,9 @@ export const MOCK_HANDLERS = {
     const path = normalizeMockProjectPath(command.path)
     const name = command.name.trim()
     if (name.length === 0) throw new Error('project_create: name 不能为空')
+    if (command.template && command.preset) {
+      throw new Error('project_create: template 与 preset 只能二选一（-32002）')
+    }
     if (mockProjects.has(path)) {
       throw new Error(`project_create: 该路径已登记为项目（${path}，-32003）`)
     }

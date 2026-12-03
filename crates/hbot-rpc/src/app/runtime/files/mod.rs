@@ -17,7 +17,8 @@ use std::sync::Arc;
 
 use hbot_core::{
     BotId, Clock, FileEntry, FileError, FileStore, LineRange, ReadBytes, ReadFile,
-    validate_file_list, validate_file_read, validate_file_write, validate_file_write_range,
+    validate_file_list, validate_file_read, validate_file_write, validate_file_write_bytes,
+    validate_file_write_range,
 };
 use hbot_store::Store;
 
@@ -167,6 +168,25 @@ impl FileStore for ProjectFiles {
         let after = text.len() as u64;
         let adjust = self.adjust_quota(path, before, after)?;
         if let Err(error) = fs::write(&resolved, text.as_bytes()) {
+            let failure = self.failed(&resolved, error);
+            self.undo_quota(&adjust, &failure);
+            return Err(failure);
+        }
+        self.entry_of(&resolved)
+    }
+
+    fn write_bytes(&self, path: &str, bytes: &[u8]) -> Result<FileEntry, FileError> {
+        validate_file_write_bytes(path, bytes)?;
+        let resolved = self.resolve(path)?;
+        if let Some(parent) = resolved.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(|error| self.failed(parent, error))?;
+        }
+        let before = self.existing_bytes(&resolved)?;
+        let after = bytes.len() as u64;
+        let adjust = self.adjust_quota(path, before, after)?;
+        if let Err(error) = fs::write(&resolved, bytes) {
             let failure = self.failed(&resolved, error);
             self.undo_quota(&adjust, &failure);
             return Err(failure);

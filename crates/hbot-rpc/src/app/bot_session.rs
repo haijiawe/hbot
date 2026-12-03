@@ -22,7 +22,7 @@ use crate::app::runtime::bots_doc;
 use crate::app::{AppState, bot_chat, roleplay};
 use crate::dto::{
     BotChatMessage, BotChatReply, BotSessionDeleteResult, BotSessionReply, BotSessionSummary,
-    BotSessionTurn, BotSessionView,
+    BotSessionTurn, BotSessionView, Event,
 };
 
 /// 会话目录（相对项目根）。
@@ -390,6 +390,26 @@ pub async fn command_create(
         .await
 }
 
+/// 把模型文本增量广播给订阅了事件通道的 UI。
+///
+/// 事件只用于展示；最终轮次仍由命令成功后的 `BotSessionReply` 落盘并返回。
+fn chat_delta_sink(
+    events: Arc<crate::app::EventBus>,
+    bot_id: BotId,
+    session_id: BotSessionId,
+) -> bot_chat::ChatDeltaSink {
+    Arc::new(move |text: &str| {
+        if text.is_empty() {
+            return;
+        }
+        let _ = events.send(Event::BotChatDelta {
+            bot_id,
+            session_id,
+            text: text.to_owned(),
+        });
+    })
+}
+
 /// 命令层：发送。模型失败不写 user，避免留下半轮。
 pub async fn command_chat(
     state: &Arc<AppState>,
@@ -420,7 +440,17 @@ pub async fn command_chat(
         content: text.clone(),
     });
     let user_at = state.clock().now();
-    let reply = bot_chat::chat(state, bot_id, messages).await?;
+    let reply = bot_chat::chat_with_delta(
+        state,
+        bot_id,
+        messages,
+        Some(chat_delta_sink(
+            Arc::clone(state.events()),
+            bot_id,
+            session_id,
+        )),
+    )
+    .await?;
     let reply_at = state.clock().now();
     let workspace_for_write = Arc::clone(&workspace);
     let reply_for_write = reply.clone();
@@ -466,7 +496,17 @@ pub async fn command_regenerate(
         ));
     }
     let messages = recent_messages(&base);
-    let reply = bot_chat::chat(state, bot_id, messages).await?;
+    let reply = bot_chat::chat_with_delta(
+        state,
+        bot_id,
+        messages,
+        Some(chat_delta_sink(
+            Arc::clone(state.events()),
+            bot_id,
+            session_id,
+        )),
+    )
+    .await?;
     let reply_at = state.clock().now();
     let workspace_for_write = Arc::clone(&workspace);
     let reply_for_write = reply.clone();
@@ -654,6 +694,39 @@ mod tests {
 
     fn now(millis: i64) -> Timestamp {
         Timestamp::from_unix_millis(millis)
+    }
+
+    #[tokio::test]
+    async fn chat_delta_sink_emits_scoped_event_and_skips_empty_text() {
+        let bus = Arc::new(crate::app::EventBus::new());
+        let mut receiver = bus.subscribe();
+        let bot_id = BotId::from_uuid(uuid::Uuid::from_u128(0x1234));
+        let session_id = BotSessionId::from_uuid(uuid::Uuid::from_u128(0x5678));
+        let sink = chat_delta_sink(Arc::clone(&bus), bot_id, session_id);
+
+        sink("");
+        sink("你");
+        sink("好");
+
+        let first = receiver.recv().await.expect("first delta");
+        let second = receiver.recv().await.expect("second delta");
+        match first {
+            Event::BotChatDelta {
+                bot_id: event_bot,
+                session_id: event_session,
+                text,
+            } => {
+                assert_eq!(event_bot, bot_id);
+                assert_eq!(event_session, session_id);
+                assert_eq!(text, "你");
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        match second {
+            Event::BotChatDelta { text, .. } => assert_eq!(text, "好"),
+            other => panic!("unexpected event: {other:?}"),
+        }
+        assert!(receiver.try_recv().is_err(), "空增量不应发事件");
     }
 
     #[test]

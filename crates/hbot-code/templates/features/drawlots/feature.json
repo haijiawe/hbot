@@ -1,0 +1,9 @@
+{
+  "id": "drawlots",
+  "name": "多功能抽签",
+  "description": "抽一支或多支本地签；/抽签、/抽签 3",
+  "defaultEnabled": true,
+  "commands": ["抽签", "drawlots"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

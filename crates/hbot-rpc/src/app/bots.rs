@@ -20,7 +20,9 @@
 //! 就会乱序。所以"启动中"也要占位：[`BotRegistry::reserve`] 失败即 -32003，启动结束
 //! （成功或失败）都必须 [`BotRegistry::release`]。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -28,6 +30,7 @@ use std::time::Duration;
 use hbot_bot::Supervisor;
 use hbot_contract::dto::BotRuntimeEventView;
 use hbot_core::{BotId, Timestamp};
+use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
@@ -36,18 +39,43 @@ use std::sync::Arc;
 /// 每个 Bot 最近运行事件的环形上限。
 ///
 /// 这是宿主进程里的「现场」而不是审计日志：20 条足以覆盖一次启动失败、一次
-/// 适配器断开和随后的人工停止；更久远的记录去 `logs_tail` 查。
+/// 适配器断开和随后的人工停止；更久远的记录去 `logs_tail` 查。落盘仍沿用这个
+/// 上限，避免诊断文件无限增长。
 pub const BOT_DIAGNOSTIC_EVENT_LIMIT: usize = 20;
 
+/// 项目内诊断文件（相对 `.hbot/`）。
+///
+/// 只保存最近事件与最后错误，不放日志正文、密钥或会话；跨重启恢复的是
+/// `bot_runtime` 本来就会展示的那一份现场。
+pub const DIAGNOSTICS_FILE: &str = "bot_diagnostics.json";
+
 /// 一个 Bot 的运行诊断快照。
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BotDiagnostics {
     /// 最近一条真实错误；正常停止不会清掉它。
+    #[serde(default)]
     pub last_error: Option<String>,
     /// 该错误的发生时间。
+    #[serde(default)]
     pub last_error_at: Option<Timestamp>,
     /// 最近事件，新的在前。
+    #[serde(default)]
     pub events: Vec<BotRuntimeEventView>,
+}
+
+/// 诊断文件的磁盘形状；带版本号，后续扩展不误读旧文件。
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedDiagnostics {
+    #[serde(default = "diagnostics_version")]
+    version: u32,
+    #[serde(default)]
+    bots: BTreeMap<String, BotDiagnostics>,
+}
+
+const fn diagnostics_version() -> u32 {
+    1
 }
 
 /// 停止一个 bot 时等它自己收尾的宽限期。
@@ -87,12 +115,78 @@ pub struct BotRegistry {
     starts: AtomicU64,
     /// 已停止 Bot 的错误与最近事件；故意不随 `stop` 删除。
     diagnostics: Mutex<HashMap<BotId, BotDiagnostics>>,
+    /// 当前项目的诊断文件；`None` = 还没打开项目 / 测试不落盘。
+    persistence: Mutex<Option<PathBuf>>,
+    /// 串行化“快照 + 写盘”，避免两个并发事件各自拿到旧快照后互相覆盖。
+    persist_lock: Mutex<()>,
 }
 
 impl BotRegistry {
     /// 空表。
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 切换诊断落盘目标，并读取该文件里已有的诊断。
+    ///
+    /// 一个进程只服务一个当前项目，所以切换项目时内存里的旧诊断必须一起换掉：
+    /// 否则 B 项目的 `bot_runtime` 会读到 A 项目同一 `BotId` 的事件。文件不存在、
+    /// 读不动或 JSON 坏掉都从空诊断开始，只记 warn；坏文件不会被这里覆盖，直到
+    /// 新事件真的发生才重写。
+    pub fn attach_persistence(&self, path: Option<PathBuf>) {
+        // 与 persist 共用同一把锁：切换项目期间不许旧项目的事件把快照写进新文件。
+        let _guard = self
+            .persist_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let loaded = path.as_deref().map(load_diagnostics).unwrap_or_default();
+        {
+            let mut diagnostics = self
+                .diagnostics
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            diagnostics.clear();
+            diagnostics.extend(loaded);
+        }
+        *self
+            .persistence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = path;
+    }
+
+    /// 把当前诊断原子写入目标文件；没有目标时什么也不做。
+    ///
+    /// 诊断是旁路观测量：写失败只记 warn，不能让一次启动/聊天因为诊断文件失败
+    /// 而改变结果。
+    fn persist_diagnostics(&self) {
+        // 快照与落盘必须在同一把锁里完成；否则 A 事件先快照、B 事件后快照，
+        // 两次写盘的顺序反过来就会把 B 丢掉。`persist_lock` 不参与读路径。
+        let _guard = self
+            .persist_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let path = self
+            .persistence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(path) = path else {
+            return;
+        };
+        let snapshot: BTreeMap<String, BotDiagnostics> = self
+            .diagnostics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .map(|(id, diagnostics)| (id.to_string(), diagnostics.clone()))
+            .collect();
+        let document = PersistedDiagnostics {
+            version: diagnostics_version(),
+            bots: snapshot,
+        };
+        if let Err(error) = write_diagnostics(&path, &document) {
+            tracing::warn!(path = %path.display(), %error, "写 Bot 诊断文件失败");
+        }
     }
 
     /// 占位：从"开始启动"到"登记完成"之间挡住第二次启动。
@@ -203,6 +297,8 @@ impl BotRegistry {
         let record = diagnostics.entry(bot_id).or_default();
         record.events.insert(0, entry);
         record.events.truncate(BOT_DIAGNOSTIC_EVENT_LIMIT);
+        drop(diagnostics);
+        self.persist_diagnostics();
     }
 
     /// 记一条真实错误：同时追加事件并更新 `last_error`。
@@ -249,6 +345,8 @@ impl BotRegistry {
             record.last_error = None;
             record.last_error_at = None;
         }
+        drop(diagnostics);
+        self.persist_diagnostics();
     }
 
     /// 停一个 bot：先发停止信号，宽限期内等它退出，超时才 abort。
@@ -311,6 +409,87 @@ impl BotRegistry {
     }
 }
 
+/// 读取诊断文件；任何读/解析问题都退回空表，不阻断项目打开。
+fn load_diagnostics(path: &Path) -> HashMap<BotId, BotDiagnostics> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return HashMap::new(),
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "读 Bot 诊断文件失败，从空诊断开始");
+            return HashMap::new();
+        }
+    };
+    let document: PersistedDiagnostics = match serde_json::from_slice(&bytes) {
+        Ok(document) => document,
+        Err(error) => {
+            tracing::warn!(
+                path = %path.display(),
+                %error,
+                "Bot 诊断文件不是合法 JSON，从空诊断开始（文件保持原样）"
+            );
+            return HashMap::new();
+        }
+    };
+    if document.version > diagnostics_version() {
+        tracing::warn!(
+            path = %path.display(),
+            version = document.version,
+            supported = diagnostics_version(),
+            "Bot 诊断文件版本比当前版本新，按已认识字段读取"
+        );
+    }
+    let mut loaded = HashMap::new();
+    for (raw_id, diagnostics) in document.bots {
+        match raw_id.parse::<BotId>() {
+            Ok(bot_id) => {
+                loaded.insert(bot_id, diagnostics);
+            }
+            Err(error) => {
+                tracing::warn!(id = %raw_id, %error, "跳过诊断文件里非法 Bot ID");
+            }
+        }
+    }
+    loaded
+}
+
+/// 同目录临时文件 + rename；Windows 上目标被短暂占用时有界重试。
+fn write_diagnostics(path: &Path, document: &PersistedDiagnostics) -> std::io::Result<()> {
+    let parent = path.parent().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("diagnostics path `{}` has no parent", path.display()),
+        )
+    })?;
+    std::fs::create_dir_all(parent)?;
+    let temp = path.with_extension("json.tmp");
+    let mut text = serde_json::to_string_pretty(document).map_err(std::io::Error::other)?;
+    text.push('\n');
+    {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+    }
+    for attempt in 0..5 {
+        match std::fs::rename(&temp, path) {
+            Ok(()) => return Ok(()),
+            Err(error)
+                if attempt < 4
+                    && matches!(
+                        error.kind(),
+                        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::WouldBlock
+                    ) =>
+            {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(&temp);
+                return Err(error);
+            }
+        }
+    }
+    unreachable!("rename retry loop always returns")
+}
+
 impl std::fmt::Debug for BotRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("BotRegistry")
@@ -358,6 +537,20 @@ mod tests {
 
     fn bot() -> BotId {
         BotId::from_uuid(uuid::Uuid::nil())
+    }
+
+    fn temp_diagnostics_path(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "hbot-bot-diagnostics-{label}-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("创建测试目录");
+        dir.join(DIAGNOSTICS_FILE)
     }
 
     #[test]
@@ -413,5 +606,103 @@ mod tests {
             registry.diagnostics(&bot()).last_error.as_deref(),
             Some("连接被关闭")
         );
+    }
+
+    #[test]
+    fn diagnostics_survive_a_new_registry_and_project_switch() {
+        let path = temp_diagnostics_path("round-trip");
+        let registry = BotRegistry::new();
+        registry.attach_persistence(Some(path.clone()));
+        registry.record_diagnostic_error(
+            bot(),
+            "model_error",
+            "模型未配置",
+            Timestamp::from_unix_millis(42),
+        );
+
+        // 模拟同一项目重启：新 registry 从磁盘读回最后错误与事件。
+        let restarted = BotRegistry::new();
+        restarted.attach_persistence(Some(path.clone()));
+        let diagnostics = restarted.diagnostics(&bot());
+        assert_eq!(diagnostics.last_error.as_deref(), Some("模型未配置"));
+        assert_eq!(diagnostics.events.len(), 1);
+        assert_eq!(diagnostics.events[0].kind, "model_error");
+
+        // 切到别的项目时不能把 A 的诊断带过去；切回来再读回 A。
+        let other = temp_diagnostics_path("other-project");
+        restarted.attach_persistence(Some(other));
+        assert!(restarted.diagnostics(&bot()).events.is_empty());
+        restarted.attach_persistence(Some(path.clone()));
+        assert_eq!(
+            restarted.diagnostics(&bot()).last_error.as_deref(),
+            Some("模型未配置")
+        );
+
+        // 清除错误也要落盘，重启后不能“复活”。
+        restarted.clear_last_error(&bot());
+        let after_clear = BotRegistry::new();
+        after_clear.attach_persistence(Some(path.clone()));
+        assert!(after_clear.diagnostics(&bot()).last_error.is_none());
+        assert_eq!(after_clear.diagnostics(&bot()).events.len(), 1);
+
+        let _ = std::fs::remove_dir_all(path.parent().expect("测试路径有父目录"));
+    }
+
+    #[test]
+    fn a_broken_diagnostics_file_starts_empty_and_is_not_overwritten_by_reading() {
+        let path = temp_diagnostics_path("broken");
+        std::fs::write(&path, b"{ not json").expect("写坏文件");
+        let registry = BotRegistry::new();
+        registry.attach_persistence(Some(path.clone()));
+        assert!(registry.diagnostics(&bot()).events.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("坏文件保持原样"),
+            "{ not json"
+        );
+
+        registry.record_diagnostic(
+            bot(),
+            "started",
+            "Bot 已启动",
+            Timestamp::from_unix_millis(1),
+        );
+        let after = BotRegistry::new();
+        after.attach_persistence(Some(path.clone()));
+        assert_eq!(after.diagnostics(&bot()).events.len(), 1);
+        let _ = std::fs::remove_dir_all(path.parent().expect("测试路径有父目录"));
+    }
+
+    #[test]
+    fn concurrent_diagnostics_writes_do_not_drop_events() {
+        use std::sync::Arc;
+
+        let path = temp_diagnostics_path("concurrent");
+        let registry = Arc::new(BotRegistry::new());
+        registry.attach_persistence(Some(path.clone()));
+        let mut threads = Vec::new();
+        for index in 0..8 {
+            let registry = Arc::clone(&registry);
+            threads.push(std::thread::spawn(move || {
+                registry.record_diagnostic(
+                    bot(),
+                    "started",
+                    format!("事件-{index}"),
+                    Timestamp::from_unix_millis(index),
+                );
+            }));
+        }
+        for thread in threads {
+            thread.join().expect("并发写线程");
+        }
+
+        let reloaded = BotRegistry::new();
+        reloaded.attach_persistence(Some(path.clone()));
+        let events = reloaded.diagnostics(&bot()).events;
+        assert_eq!(events.len(), 8, "并发写不能丢事件：{events:?}");
+        let mut messages: Vec<_> = events.into_iter().map(|event| event.message).collect();
+        messages.sort();
+        let expected: Vec<_> = (0..8).map(|index| format!("事件-{index}")).collect();
+        assert_eq!(messages, expected);
+        let _ = std::fs::remove_dir_all(path.parent().expect("测试路径有父目录"));
     }
 }

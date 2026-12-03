@@ -1,0 +1,9 @@
+{
+  "id": "omikuji",
+  "name": "求签",
+  "description": "抽一支本地签文；/求签",
+  "defaultEnabled": true,
+  "commands": ["求签", "omikuji", "御神签"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 3 }
+}

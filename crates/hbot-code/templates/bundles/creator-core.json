@@ -1,0 +1,6 @@
+{
+  "id": "creator-core",
+  "name": "内容创作与排期",
+  "features": ["system", "content", "feed"],
+  "always": []
+}

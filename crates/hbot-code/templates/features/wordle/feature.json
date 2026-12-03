@@ -1,0 +1,9 @@
+{
+  "id": "wordle",
+  "name": "猜单词",
+  "description": "猜一个 5 个字母的英文单词，最多 6 次；/猜单词、/猜词 crane、/结束猜词",
+  "defaultEnabled": true,
+  "commands": ["猜单词", "wordle", "猜词", "结束猜词"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 12 }
+}

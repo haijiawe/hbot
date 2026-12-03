@@ -1,0 +1,9 @@
+{
+  "id": "bilibili",
+  "name": "B 站公开信息",
+  "description": "读取公开 B 站用户卡的昵称、等级、粉丝和签名，以及公开视频的标题、UP 主、播放/互动数据和链接；默认关闭，需要 permissions.http 允许 api.bilibili.com",
+  "defaultEnabled": false,
+  "commands": ["biliuser", "upinfo", "up主", "bili视频", "bvid"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 12, "perUserPerMinute": 2 }
+}

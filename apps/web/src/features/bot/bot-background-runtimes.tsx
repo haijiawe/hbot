@@ -52,13 +52,17 @@ export default function BackgroundRuntimes({ projectRoot }: { projectRoot: strin
 
   const others = runtimes.filter((runtime) => !sameRoot(runtime.root, projectRoot))
   if (others.length === 0) return null
+  const running = others.filter((runtime) => runtime.alive).length
+  const saved = others.filter((runtime) => runtime.saved && !runtime.alive).length
 
   return (
     <details className="bd-bot-background">
       <summary>
         <span className="bd-bot-background__dot" aria-hidden="true" />
-        后台运行 {others.length} 个项目
-        <span className="bd-bot-background__hint">只是运行入口，不是 Bot 目录</span>
+        项目连接 {others.length} 个
+        <span className="bd-bot-background__hint">
+          {running} 个运行中{saved > 0 ? ` · ${saved} 个已保存` : ''}
+        </span>
       </summary>
       <div className="bd-bot-background__body">
         {error !== null ? <p className="inline-error" role="alert">{error}</p> : null}
@@ -68,9 +72,18 @@ export default function BackgroundRuntimes({ projectRoot }: { projectRoot: strin
               <div className="bd-bot-background__row">
                 <span className={runtime.alive ? 'status-dot status-dot--running' : 'status-dot status-dot--stopped'} />
                 <div>
-                  <b>{runtime.remote_url ? '远程 runtime' : projectName('', runtime.root)}</b>
+                  <b>
+                    {runtime.saved && !runtime.alive
+                      ? '已保存远程连接'
+                      : runtime.remote_url
+                        ? '远程 runtime'
+                        : projectName('', runtime.root)}
+                  </b>
                   <p>{runtime.remote_url ?? projectPath(runtime.root)}</p>
-                  {runtime.last_error ? <p className="inline-error">{runtime.last_error}</p> : null}
+                  {runtime.last_error && !runtime.saved ? <p className="inline-error">{runtime.last_error}</p> : null}
+                  {runtime.saved && !runtime.alive ? (
+                    <p className="bd-bot-background__muted">凭据已加密保存；点「连接」自动重连</p>
+                  ) : null}
                 </div>
                 <div className="bd-bot-background__actions">
                   <button
@@ -78,32 +91,37 @@ export default function BackgroundRuntimes({ projectRoot }: { projectRoot: strin
                     className="bd-btn bd-btn--sm"
                     onClick={() => void openProject(runtime.root).catch(() => undefined)}
                   >
-                    切到
+                    {runtime.saved && !runtime.alive ? '连接' : '切到'}
                   </button>
                   <button
                     type="button"
                     className="bd-btn bd-btn--sm bd-btn--danger"
                     title={
                       runtime.remote_url
-                        ? '只断开本机连接；不会停止服务器上的进程'
+                        ? runtime.saved && !runtime.alive
+                          ? '删除本机保存的地址与 token；不影响服务器'
+                          : '只断开本机连接并忘记凭据；不会停止服务器上的进程'
                         : undefined
                     }
-                    disabled={busyRoot === runtime.root || !runtime.alive}
+                    disabled={busyRoot === runtime.root || (!runtime.alive && !runtime.remote_url)}
                     onClick={() => {
                       setBusyRoot(runtime.root)
                       void stopProjectRuntime(runtime.root)
-                        .then(() => {
+                        .then((stopped) => {
+                          if (!stopped) return
                           setRuntimes((current) =>
-                            current.map((row) =>
-                              row.root === runtime.root ? { ...row, alive: false } : row,
-                            ),
+                            runtime.remote_url
+                              ? current.filter((row) => row.root !== runtime.root)
+                              : current.map((row) =>
+                                  row.root === runtime.root ? { ...row, alive: false } : row,
+                                ),
                           )
                         })
                         .catch((cause) => setError(errorMessage(cause)))
                         .finally(() => setBusyRoot(null))
                     }}
                   >
-                    {runtime.remote_url ? '断开' : '停止'}
+                    {runtime.saved && !runtime.alive ? '忘记' : runtime.remote_url ? '断开' : '停止'}
                   </button>
                 </div>
               </div>

@@ -8,7 +8,9 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EmptyProject, HubLogs, HubPlatforms } from './hub-pages'
+import { EmptyProject } from './empty-project'
+import { HubLogs } from './hub-logs-page'
+import { HubPlatforms } from './hub-platforms-page'
 import { HubInspection } from './hub-inspection'
 import { RECENT_PROJECTS_STORAGE_KEY } from '../../lib/recent-projects'
 import { useRunStore } from '../../stores/run-store'
@@ -130,6 +132,7 @@ describe('HubLogs', () => {
         { botId: 'b2', name: '助手', platform: 'napcat', status: 'stopped', updatedAt: 0 },
       ],
       botId: 'b1',
+      logBotId: 'b1',
       logs: [],
     })
     render(<HubLogs />)
@@ -141,7 +144,8 @@ describe('HubLogs', () => {
     expect((screen.getByRole('button', { name: '下载当前日志' }) as HTMLButtonElement).disabled).toBe(true)
 
     fireEvent.change(select, { target: { value: '' } })
-    expect(useRunStore.getState().botId).toBe('')
+    expect(useRunStore.getState().botId).toBe('b1')
+    expect(useRunStore.getState().logBotId).toBe('')
   })
 })
 

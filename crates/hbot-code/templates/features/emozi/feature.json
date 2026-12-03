@@ -1,0 +1,9 @@
+{
+  "id": "emozi",
+  "name": "颜文字",
+  "description": "按情绪取一个颜文字；/颜文字 开心",
+  "defaultEnabled": true,
+  "commands": ["颜文字", "emozi", "kaomoji"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

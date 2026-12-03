@@ -28,7 +28,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::Result;
 use crate::ids::BotId;
-use crate::models::NewKvEntry;
+use crate::models::{KvRow, NewKvEntry};
 
 /// 读一个键的值；不存在或**已过期**都返回 `None`。
 ///
@@ -127,6 +127,45 @@ pub(crate) fn list(
         keys.push(row?);
     }
     Ok(keys)
+}
+
+/// 按 `key` 升序列出未过期的完整 KV 行，最多 `limit` 条；`prefix` 是可选前缀。
+///
+/// 与 [`list`] 的区别只是多取 `value_json` / `updated_at` / `expires_at` 三列。
+/// 前缀转义规则完全复用 [`like_prefix_pattern`]，避免两条读路径对 `%` / `_`
+/// 的处理分叉。
+pub(crate) fn list_rows(
+    conn: &Connection,
+    bot_id: &BotId,
+    prefix: Option<&str>,
+    limit: u32,
+    now: i64,
+) -> Result<Vec<KvRow>> {
+    let pattern = prefix.map(like_prefix_pattern);
+    let mut statement = conn.prepare(
+        "SELECT key, value_json, updated_at, expires_at FROM bot_kv
+         WHERE bot_id = ?1
+           AND (expires_at IS NULL OR expires_at > ?3)
+           AND (?2 IS NULL OR key LIKE ?2 ESCAPE '\\')
+         ORDER BY key
+         LIMIT ?4",
+    )?;
+    let rows = statement.query_map(
+        params![bot_id.to_string(), pattern, now, i64::from(limit)],
+        |row| {
+            Ok(KvRow {
+                key: row.get(0)?,
+                value_json: row.get(1)?,
+                updated_at: row.get(2)?,
+                expires_at: row.get(3)?,
+            })
+        },
+    )?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
 }
 
 /// 一次事务里逐条 upsert，返回 `()` 表示**全部**落库（任何一条失败整批回滚）。

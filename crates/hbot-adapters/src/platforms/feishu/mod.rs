@@ -39,12 +39,13 @@ use hbot_core::{AttachmentKind, ConversationKind};
 use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
     SharedHealth, lock, mark_connected, mark_disconnected, normalized, now_millis, parse_json,
-    post_json, post_multipart, shared_health, touch,
+    post_json, post_multipart, shared_health, touch, truncate,
 };
 use super::signing::{
     aes256_cbc_decrypt_with_iv, constant_time_eq, constant_time_hex_eq, sha256_hex, sha256_key,
 };
 use crate::error::AdapterError;
+use crate::http::{FetchOptions, http_request_full_with};
 use crate::normalize::NormalizedInbound;
 use crate::server::{HttpResponse, read_request_with_timeout, write_response};
 
@@ -239,7 +240,9 @@ impl FeishuClient {
         Ok(())
     }
 
-    /// 发图片或文件：先上传换 key，再按 `msg_type=image/file` 发送。
+    /// 发图片、音频或文件：先上传换 key，再按 `msg_type=image/file` 发送。
+    /// 飞书的 `audio` 消息只接受 `opus` 且需要先转码，宿主没有转码器时按文件发，
+    /// 不把 mp3/wav 伪装成 `opus`。
     pub async fn send_attachment(
         &self,
         conversation_external_id: &str,
@@ -255,7 +258,7 @@ impl FeishuClient {
                 let key = self.upload_image(&token, &file).await?;
                 ("image", json!({ "image_key": key }).to_string())
             }
-            AttachmentKind::File => {
+            AttachmentKind::Audio | AttachmentKind::File => {
                 let key = self.upload_file(&token, &file).await?;
                 ("file", json!({ "file_key": key }).to_string())
             }
@@ -264,6 +267,113 @@ impl FeishuClient {
             .await?;
         touch(&self.health);
         Ok(())
+    }
+
+    /// 将成员移出群聊。飞书的 `chat_id` 是群 ID，`user_id` 是 open_id。
+    pub async fn kick_member(&self, chat_id: &str, user_id: &str) -> Result<(), AdapterError> {
+        self.request_json(
+            "DELETE",
+            &format!(
+                "/open-apis/im/v1/chats/{}/members?member_id_type=open_id",
+                encode_path(chat_id)
+            ),
+            Some(&json!({ "id_list": [user_id] })),
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    /// 撤回消息。机器人只能撤回自己发的消息；撤回他人消息需要群主/管理员身份。
+    pub async fn recall_message(&self, message_id: &str) -> Result<(), AdapterError> {
+        self.request_json(
+            "DELETE",
+            &format!("/open-apis/im/v1/messages/{}", encode_path(message_id)),
+            None,
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    /// 设置/取消群管理员。飞书只有群主能操作，且单次最多 50 个用户。
+    pub async fn set_admin(
+        &self,
+        chat_id: &str,
+        user_id: &str,
+        enabled: bool,
+    ) -> Result<(), AdapterError> {
+        let action = if enabled {
+            "add_managers"
+        } else {
+            "delete_managers"
+        };
+        self.request_json(
+            "POST",
+            &format!(
+                "/open-apis/im/v1/chats/{}/managers/{action}?member_id_type=open_id",
+                encode_path(chat_id)
+            ),
+            Some(&json!({ "manager_ids": [user_id] })),
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    /// 全员禁言开关：`only_owner` 只允许群主/管理员发言，`all_members` 恢复所有人发言。
+    pub async fn set_whole_ban(&self, chat_id: &str, enabled: bool) -> Result<(), AdapterError> {
+        let setting = if enabled { "only_owner" } else { "all_members" };
+        self.request_json(
+            "PUT",
+            &format!(
+                "/open-apis/im/v1/chats/{}/moderation?user_id_type=open_id",
+                encode_path(chat_id)
+            ),
+            Some(&json!({ "moderation_setting": setting })),
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    async fn request_json(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, AdapterError> {
+        let token = self.tenant_token().await?;
+        let url = format!("{}{}", self.api_base, path);
+        let body = body
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|error| AdapterError::protocol(format!("序列化飞书请求失败：{error}")))?;
+        let options = FetchOptions {
+            allow_private: true,
+            headers: vec![("Authorization".to_owned(), format!("Bearer {token}"))],
+            ..FetchOptions::default()
+        };
+        let response = http_request_full_with(
+            &url,
+            method,
+            body.as_deref(),
+            body.as_ref().map(|_| "application/json; charset=utf-8"),
+            self.timeout,
+            MAX_BODY_BYTES,
+            &options,
+        )
+        .await?;
+        if !(200..300).contains(&response.status) {
+            return Err(AdapterError::protocol(format!(
+                "飞书 HTTP {}：{}",
+                response.status,
+                truncate(&String::from_utf8_lossy(&response.body), 200)
+            )));
+        }
+        let value = parse_json(&response)?;
+        check_feishu_code(&value)?;
+        Ok(value)
     }
 
     async fn upload_image(&self, token: &str, file: &OutboundFile) -> Result<String, AdapterError> {
@@ -551,11 +661,11 @@ pub fn normalize(value: &Value) -> Option<NormalizedInbound> {
         .get("create_time")
         .and_then(Value::as_str)
         .and_then(|time| time.parse::<i64>().ok());
-    let external_id = value
-        .pointer("/header/event_id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-        .unwrap_or(message_id);
+    // 幂等键用 `message_id`，不是 `event_id`：两者在重投递时都不变，但
+    // `message_id` 同时是飞书被动回复要挂在 `/messages/{message_id}/reply` 上的
+    // 平台消息 ID。用 `event_id` 会让 `external_id` 与可回复目标分叉，运行时
+    // 只能把 event_id 当消息 ID 发出去，平台会以“消息不存在”拒绝。
+    let external_id = message_id;
     Some(normalized(
         external_id,
         chat_id,
@@ -618,7 +728,10 @@ mod tests {
             }
         });
         let event = normalize(&value).unwrap();
-        assert_eq!(event.external_id, "evt-1");
+        assert_eq!(
+            event.external_id, "om-1",
+            "飞书的幂等键必须同时是可被动回复的消息 ID，不能是 event_id"
+        );
         assert_eq!(event.conversation_external_id, "oc-1");
         assert_eq!(event.kind, ConversationKind::Group);
         assert_eq!(event.sender_id, "ou-1");

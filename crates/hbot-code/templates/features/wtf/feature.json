@@ -1,0 +1,10 @@
+{
+  "id": "wtf",
+  "name": "今日运势",
+  "description": "按发送者与日期做确定性抽取，给出今日运势、宜忌与一句建议；纯本地，不联网",
+  "defaultEnabled": false,
+  "commands": ["今日签", "wtf"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 20, "perUserPerMinute": 5 }
+}
+

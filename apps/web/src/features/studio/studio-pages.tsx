@@ -13,25 +13,17 @@ import type { ManifestView } from '../../lib/bot-manifest'
 import { limitsSummary } from '../../lib/bot-manifest'
 import { errorMessage } from '../../lib/format'
 import {
-  getHostSettings,
   getPlatformCatalog,
   getStudioProject,
   getAgentRunLedger,
-  deployRelease,
-  listReleases,
-  publishRelease,
-  rollbackRelease,
   runEvaluation,
   setStudioSurface,
 } from '../../lib/hub-api'
 import type { StudioProjectBotView } from '../../generated'
 import type {
   AgentRunLedger,
-  DeployResult,
   EvaluationReport,
-  HostSettingsView,
   PlatformCatalogEntry,
-  ReleaseView,
   StudioProjectView,
 } from '../../lib/ipc'
 import {
@@ -41,16 +33,22 @@ import {
   projectName,
   projectPath,
 } from '../../lib/project-facts'
+import { capabilityLabel, groupActionLabel, splitPlatformCapabilities } from '../../lib/platform-capabilities'
 import { useBotHealth } from '../../lib/use-bot-health'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { CapabilitiesView } from '../workbench/capabilities-view'
 import { ChannelsView } from '../workbench/channels-view'
+import { ConversationsView } from '../workbench/conversations-view'
 import { JobsBoardView } from '../workbench/jobs-board-view'
 import { TicketsBoard } from '../workbench/tickets-board'
 import { RunLog } from '../run/run-log'
 import { ReplayPanel } from '../replay/replay-panel'
 import { RoleplayCockpit } from '../roleplay/roleplay-cockpit'
+import { RpgPlayersSurface } from '../rpg/rpg-players-surface'
+import { ReleaseSurface } from './studio-release'
+
+export { ReleaseSurface } from './studio-release'
 import { STUDIO_ROLES, STUDIO_TEMPLATES } from './studio-catalog'
 import { StudioCatalogHead } from './studio-catalog-head'
 import { StudioRoleLibrary } from './role-library'
@@ -76,6 +74,8 @@ export type StudioSurface =
   | 'workbench'
   | 'capability'
   | 'channels'
+  | 'conversations'
+  | 'players'
   | 'settings'
   | 'orchestration'
   | 'evaluation'
@@ -84,12 +84,14 @@ export type StudioSurface =
   | 'engineering'
 
 const SURFACES: { key: StudioSurface; label: string; icon: Parameters<typeof BotDeckIcon>[0]['name'] }[] = [
+  { key: 'settings', label: 'Bot 本体', icon: 'bot' },
   { key: 'blueprint', label: '蓝图', icon: 'docs' },
   { key: 'roleplay', label: '角色扮演', icon: 'spark' },
   { key: 'workbench', label: '工作窗口', icon: 'grid' },
   { key: 'capability', label: '能力', icon: 'layers' },
   { key: 'channels', label: '渠道', icon: 'plug' },
-  { key: 'settings', label: '设置', icon: 'settings' },
+  { key: 'conversations', label: '会话覆盖', icon: 'users' },
+  { key: 'players', label: '玩家数据', icon: 'users' },
   { key: 'orchestration', label: '编排', icon: 'board' },
   { key: 'evaluation', label: '评测', icon: 'check' },
   { key: 'release', label: '发布', icon: 'arrow' },
@@ -470,7 +472,7 @@ function WorkbenchSurface({
         <header className="bd-card__head">
           <div>
             <h2>Bot 登记</h2>
-            <p>来自 `studio_project` 快照与 `bot.list`；状态实时合并，声明了但没启动也会列出。</p>
+            <p>来自 <code>studio_project</code> 快照与 <code>bot.list</code>；状态实时合并，声明了但没启动也会列出。</p>
           </div>
         </header>
         {roster.length === 0 ? (
@@ -507,7 +509,7 @@ function WorkbenchSurface({
         <header className="bd-card__head">
           <div>
             <h2>Agent 运行账本</h2>
-            <p>从 `source = agent` 的日志按会话短前缀聚合；短前缀不是可恢复的完整会话 ID。</p>
+            <p>从 <code>source = agent</code> 的日志按会话短前缀聚合；短前缀不是可恢复的完整会话 ID。</p>
           </div>
           <button
             type="button"
@@ -656,7 +658,7 @@ export function BlueprintSurface({
         <header className="bd-card__head">
           <div>
             <h2>蓝图摘要</h2>
-            <p>全部从当前项目的 `hbot.json`、文件树与 `bot.list` 推导；不是流程图，也不是演示稿。</p>
+            <p>全部从当前项目的 <code>hbot.json</code>、文件树与 <code>bot.list</code> 推导；不是流程图，也不是演示稿。</p>
           </div>
           <span className="bd-chip bd-chip--ok">{declared.length} 项能力</span>
         </header>
@@ -704,7 +706,7 @@ export function BlueprintSurface({
 
       <section className="bd-card">
         <header className="bd-card__head">
-          <div><h2>权限与预算</h2><p>来自 `permissions` 与 `limits`；未知键在读取清单时已被拒绝。</p></div>
+          <div><h2>权限与预算</h2><p>来自 <code>permissions</code> 与 <code>limits</code>；未知键在读取清单时已被拒绝。</p></div>
         </header>
         <dl className="bd-facts">
           <div>
@@ -738,7 +740,7 @@ export function BlueprintSurface({
 
       <section className="bd-card">
         <header className="bd-card__head">
-          <div><h2>Bot 映射</h2><p>来自 `bots.json` 与 `bot.list`；声明了但没启动也会列出。</p></div>
+          <div><h2>Bot 映射</h2><p>来自 <code>bots.json</code> 与 <code>bot.list</code>；声明了但没启动也会列出。</p></div>
         </header>
         {bots.length === 0 ? (
           <p className="bd-inline-empty">还没有登记 Bot。</p>
@@ -765,7 +767,7 @@ export function OrchestrationSurface() {
         <div>
           <h2>作业与等待</h2>
           <p>
-            这是 hbot 真实的作业队列与会话等待（`bot_jobs` / `bot_waits`）；它不是节点画布，
+            这是 hbot 真实的作业队列与会话等待（<code>bot_jobs</code> / <code>bot_waits</code>）；它不是节点画布，
             也没有流程解释器 —— 编排在这套产品里就是「谁在排队、谁在等会话」。
           </p>
         </div>
@@ -797,7 +799,7 @@ function PlatformCatalogSection() {
       <header className="bd-card__head">
         <div>
           <h2>平台目录</h2>
-          <p>`native` 是本项目真有适配器的平台；`catalog` 只登记目标协议，当前运行时不可用。</p>
+          <p><code>native</code> 是本项目真有适配器的平台；<code>catalog</code> 只登记目标协议，当前运行时不可用。</p>
         </div>
         <span className="bd-chip">{entries.filter((entry) => entry.status === 'native').length} 个可用</span>
       </header>
@@ -806,24 +808,31 @@ function PlatformCatalogSection() {
         <p className="bd-inline-empty">还没有读到平台目录。</p>
       ) : (
         <ul className="bd-platform-list">
-          {entries.map((entry) => (
-            <li key={entry.id} data-status={entry.status}>
-              <div>
-                <b>{entry.name}</b>
-                <code>{entry.id}</code>
-                <span className={'bd-chip bd-chip--' + (entry.status === 'native' ? 'ok' : 'warn')}>
-                  {entry.status === 'native' ? '可用' : '不可用'}
-                </span>
-              </div>
-              <p>{entry.note}</p>
-              {entry.connectionFields.length === 0 ? null : (
-                <small>连接字段：{entry.connectionFields.join(' / ')}</small>
-              )}
-              {entry.capabilities.length === 0 ? null : (
-                <small>能力：{entry.capabilities.join(' · ')}</small>
-              )}
-            </li>
-          ))}
+          {entries.map((entry) => {
+            const { exclusive, groupActions } = splitPlatformCapabilities(entry)
+            return (
+              <li key={entry.id} data-status={entry.status}>
+                <div>
+                  <b>{entry.name}</b>
+                  <code>{entry.id}</code>
+                  <span className={'bd-chip bd-chip--' + (entry.status === 'native' ? 'ok' : 'warn')}>
+                    {entry.status === 'native' ? '可用' : '不可用'}
+                  </span>
+                </div>
+                <p>{entry.note}</p>
+                {entry.connectionFields.length === 0 ? null : (
+                  <small>连接字段：{entry.connectionFields.join(' / ')}</small>
+                )}
+                {entry.status !== 'native' ? null : (
+                  <small>
+                    平台专属：{exclusive.length === 0 ? '无' : exclusive.map(capabilityLabel).join(' · ')}
+                    {'；群管：'}
+                    {groupActions.length === 0 ? '不支持' : groupActions.map(groupActionLabel).join('、')}
+                  </small>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
     </section>
@@ -857,7 +866,7 @@ export function EvaluationSurface() {
           <div>
             <h2>知识评测</h2>
             <p>
-              读 `.hbot/eval/cases.json`，逐条查询当前 Bot 的知识源，命中段落包含 `expect`
+              读 <code>.hbot/eval/cases.json</code>，逐条查询当前 Bot 的知识源，命中段落包含 <code>expect</code>
               片段才算通过；没有判据的用例记失败，不按序号造结果。
             </p>
           </div>
@@ -867,7 +876,7 @@ export function EvaluationSurface() {
         </header>
         {error !== null ? <p className="bd-form-error">{error}</p> : null}
         {report === null ? (
-          <p className="bd-inline-empty">还没有结果。用例文件默认 `.hbot/eval/cases.json`。</p>
+          <p className="bd-inline-empty">还没有结果。用例文件默认 <code>.hbot/eval/cases.json</code>。</p>
         ) : (
           <>
             <div className="bd-summary-row">
@@ -916,312 +925,6 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
-export function ReleaseSurface({ onOpenCode }: { onOpenCode: (path?: string) => void }) {
-  const health = useBotHealth()
-  const bots = useRunStore((state) => state.bots)
-  const files = useWorkspaceStore((state) => state.files)
-  const loadTree = useWorkspaceStore((state) => state.loadTree)
-  const refreshManifest = useWorkspaceStore((state) => state.refreshManifest)
-  const paths = useMemo(() => new Set(flattenFiles(files).map((file) => file.path)), [files])
-  const [settings, setSettings] = useState<HostSettingsView | null>(null)
-  const [settingsError, setSettingsError] = useState<string | null>(null)
-  const [releases, setReleases] = useState<ReleaseView[]>([])
-  const [releaseError, setReleaseError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [releaseBusy, setReleaseBusy] = useState<'publish' | 'rollback' | 'deploy' | null>(null)
-  const [deployTarget, setDeployTarget] = useState('')
-  const [deployVersion, setDeployVersion] = useState<string | null>(null)
-  const [deployResult, setDeployResult] = useState<DeployResult | null>(null)
-
-  useEffect(() => {
-    let active = true
-    void getHostSettings()
-      .then((next) => {
-        if (active) setSettings(next)
-      })
-      .catch((reason: unknown) => {
-        if (active) setSettingsError(reason instanceof Error ? reason.message : String(reason))
-      })
-    void listReleases()
-      .then((next) => {
-        if (active) setReleases(next)
-      })
-      .catch((reason: unknown) => {
-        if (active) setReleaseError(errorMessage(reason))
-      })
-    return () => {
-      active = false
-    }
-  }, [])
-
-  const manifest = health.manifest
-  const modelReady =
-    settings !== null &&
-    (settings.apiKeyPresent || settings.envOverrides.some((name) => name.includes('API_KEY')))
-  const ran = bots.some((bot) => bot.updatedAt > 0)
-  const running = bots.some((bot) => bot.status === 'running')
-  const latest = releases[0] ?? null
-  const latestBotConfig =
-    latest === null
-      ? ''
-      : latest.botsHash === ''
-        ? 'Bot 配置：旧记录无指纹'
-        : `Bot 配置 ${latest.botsCount} 个 · 指纹 ${latest.botsHash.slice(0, 12)}`
-  const canPublish =
-    manifest !== null &&
-    health.entrySource !== null &&
-    bots.length > 0 &&
-    !running &&
-    releaseBusy === null
-  const checks = [
-    {
-      label: '清单可解析',
-      state: manifest === null ? 'todo' : 'ok',
-      detail: manifest === null ? (health.manifestError ?? '还没有 hbot.json') : `${manifest.name} · ${manifest.entry}`,
-    },
-    {
-      label: '入口文件存在',
-      state: health.entrySource === null ? 'warn' : 'ok',
-      detail: health.entrySource === null ? '入口还没读到（可以先写清单、后建文件）' : health.entryPath,
-    },
-    {
-      label: 'Bot 已登记',
-      state: bots.length > 0 ? 'ok' : 'warn',
-      detail: bots.length > 0 ? `${bots.length} 个（发布时只记指纹，不复制凭据）` : 'bots.json 里还没有 Bot',
-    },
-    {
-      label: '至少启动过一次',
-      state: ran ? 'ok' : 'warn',
-      detail: ran ? '有历史状态时间戳' : '还没启动过，建议先试跑',
-    },
-    {
-      label: '模型可用',
-      state: modelReady ? 'ok' : 'warn',
-      detail:
-        settingsError !== null
-          ? `读设置失败：${settingsError}`
-          : settings === null
-            ? '正在读宿主设置…'
-            : modelReady
-              ? `provider ${settings.provider} · ${settings.model}`
-              : '未发现 apiKey / HBOT_LLM_API_KEY',
-    },
-    {
-      label: '本地版本库',
-      state: latest === null ? 'warn' : 'ok',
-      detail:
-        latest === null
-          ? '还没有本地版本（发布只把源码冻结到应用数据区，不推送远端）'
-          : `最新 ${latest.version} · ${latest.fileCount} 个文件 · ${formatBytes(latest.sizeBytes)} · ${latestBotConfig}`,
-    },
-  ] as const
-
-  async function onPublish(): Promise<void> {
-    setReleaseBusy('publish')
-    setReleaseError(null)
-    setNotice(null)
-    try {
-      const next = await publishRelease()
-      setReleases((current) => [next, ...current.filter((item) => item.version !== next.version)])
-      setNotice(
-        `已发布 ${next.version}（${next.fileCount} 个文件，${formatBytes(next.sizeBytes)}；Bot 配置 ${next.botsCount} 个，指纹 ${next.botsHash.slice(0, 12)}）`,
-      )
-    } catch (reason) {
-      setReleaseError(errorMessage(reason))
-    } finally {
-      setReleaseBusy(null)
-    }
-  }
-
-  async function onRollback(version: string): Promise<void> {
-    if (
-      !window.confirm(
-        `回滚到 ${version} 会用该版本覆盖项目源码。当前未提交的改动可能丢失，确定继续？`,
-      )
-    ) {
-      return
-    }
-    setReleaseBusy('rollback')
-    setReleaseError(null)
-    setNotice(null)
-    try {
-      const rolled = await rollbackRelease(version)
-      setNotice(`已回滚到 ${rolled.version}；项目文件已从制品写回`)
-      await loadTree()
-      await refreshManifest()
-    } catch (reason) {
-      setReleaseError(errorMessage(reason))
-    } finally {
-      setReleaseBusy(null)
-    }
-  }
-
-  async function onDeploy(version: string): Promise<void> {
-    const target = deployTarget.trim()
-    if (target === '') {
-      setReleaseError('先填部署目标（HTTPS；本机自测可用 http://127.0.0.1:端口）')
-      return
-    }
-    if (
-      !window.confirm(
-        `把 ${version} 上传到 ${target}？目标是用户自己配置的服务；本产品只负责送达与哈希核对，不保证远端已启动。`,
-      )
-    ) {
-      return
-    }
-    setReleaseBusy('deploy')
-    setDeployVersion(version)
-    setReleaseError(null)
-    setNotice(null)
-    setDeployResult(null)
-    try {
-      const result = await deployRelease(version, target)
-      setDeployResult(result)
-      setNotice(
-        `已送达 ${result.version} → ${result.target}（HTTP ${result.status}，${result.fileCount} 个文件，${formatBytes(result.sizeBytes)}）`,
-      )
-    } catch (reason) {
-      setReleaseError('部署失败：' + errorMessage(reason))
-    } finally {
-      setReleaseBusy(null)
-      setDeployVersion(null)
-    }
-  }
-
-  return (
-    <div className="bd-workbench">
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div>
-            <h2>发布与本地版本</h2>
-            <p>
-              发布只把当前项目源码冻结到应用数据区的版本目录，不上传、不托管；清单随包，
-              <code>bots.json</code> 不复制，只在版本记录里留登记指纹（id / 名称 / 平台，不含
-              token / Secret），回滚前会重算源码哈希。
-            </p>
-          </div>
-          <span className={`bd-chip bd-chip--${health.worst === 'ok' ? 'ok' : health.worst === 'warn' ? 'warn' : 'danger'}`}>
-            健康 {health.counts.ok}/{health.counts.total}
-          </span>
-        </header>
-        <ul className="bd-release-list">
-          {checks.map((check) => (
-            <li key={check.label} data-state={check.state}>
-              <span className="bd-release-list__dot" aria-hidden="true" />
-              <b>{check.label}</b>
-              <small>{check.detail}</small>
-            </li>
-          ))}
-        </ul>
-        <div className="bd-hero__actions">
-          <button
-            type="button"
-            className="bd-btn bd-btn--primary bd-btn--sm"
-            disabled={!canPublish}
-            title={
-              running
-                ? '先停止 Bot：运行中的文件可能在复制途中变化'
-                : manifest === null
-                  ? '清单不可解析，不能发布'
-                  : bots.length === 0
-                    ? 'bots.json 里还没有 Bot'
-                    : undefined
-            }
-            onClick={() => void onPublish()}
-          >
-            {releaseBusy === 'publish' ? '正在发布…' : '发布到本地版本库'}
-          </button>
-          <button
-            type="button"
-            className="bd-btn bd-btn--sm"
-            disabled={!paths.has('hbot.json')}
-            onClick={() => onOpenCode('hbot.json')}
-          >
-            检查 hbot.json
-          </button>
-          <button type="button" className="bd-btn bd-btn--sm" onClick={() => onOpenCode()}>
-            打开代码
-          </button>
-        </div>
-        <label className="bd-deploy-field">
-          <span>部署目标（HTTPS；本机自测可用 http://127.0.0.1:端口）</span>
-          <input
-            type="url"
-            value={deployTarget}
-            placeholder="https://deploy.example.com/hbot"
-            onChange={(event) => setDeployTarget(event.target.value)}
-          />
-          <small>
-            协议 <code>hbot.deploy/v1</code>；token 只从环境变量 <code>HBOT_DEPLOY_TOKEN</code> 读，
-            不落项目文件。目标端回 2xx 只代表收下，不代表已启动。
-          </small>
-        </label>
-        {releaseError !== null ? <p className="bd-inline-error">{releaseError}</p> : null}
-        {notice !== null ? <p className="bd-inline-note">{notice}</p> : null}
-        {deployResult !== null ? (
-          <p className="bd-inline-note">
-            部署结果：HTTP {deployResult.status} · {deployResult.fileCount} 个文件 ·{' '}
-            {formatBytes(deployResult.sizeBytes)} · {deployResult.durationMs} ms · hash{' '}
-            {deployResult.artifactHash.slice(0, 12)}
-          </p>
-        ) : null}
-      </section>
-
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div>
-            <h2>本地版本</h2>
-            <p>从新到旧；回滚只写回制品里的文件，不会删除项目中的其它文件。</p>
-          </div>
-          <span className="bd-chip">{releases.length} 个</span>
-        </header>
-        {releases.length === 0 ? (
-          <p className="bd-release-empty">还没有本地版本。先停 Bot，再点上面的“发布到本地版本库”。</p>
-        ) : (
-          <ul className="bd-release-list bd-release-list--versions">
-            {releases.map((release) => (
-              <li key={release.version} data-state="ok">
-                <span className="bd-release-list__dot" aria-hidden="true" />
-                <b>{release.version}</b>
-                <small>
-                  {new Date(release.createdAt).toLocaleString()} · {release.fileCount} 个文件 ·{' '}
-                  {formatBytes(release.sizeBytes)} ·{' '}
-                  {release.botsHash === '' ? 'Bot 配置 —' : `Bot 配置 ${release.botsCount} 个`} · hash{' '}
-                  {release.artifactHash.slice(0, 12)}
-                </small>
-                <button
-                  type="button"
-                  className="bd-btn bd-btn--sm"
-                  disabled={releaseBusy !== null || running}
-                  title={running ? '先停止 Bot 再回滚' : undefined}
-                  onClick={() => void onRollback(release.version)}
-                >
-                  {releaseBusy === 'rollback' ? '回滚中…' : '回滚'}
-                </button>
-                <button
-                  type="button"
-                  className="bd-btn bd-btn--sm"
-                  disabled={releaseBusy !== null || running || deployTarget.trim() === ''}
-                  title={
-                    running
-                      ? '先停止 Bot 再部署'
-                      : deployTarget.trim() === ''
-                        ? '先在上方填部署目标'
-                        : undefined
-                  }
-                  onClick={() => void onDeploy(release.version)}
-                >
-                  {releaseBusy === 'deploy' && deployVersion === release.version ? '部署中…' : '部署'}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
-  )
-}
-
 export function StudioProjectPage({
   surface,
   onSurface,
@@ -1238,6 +941,7 @@ export function StudioProjectPage({
   const files = useWorkspaceStore((state) => state.files)
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
   const bots = useRunStore((state) => state.bots)
+  const selectedBotId = useRunStore((state) => state.botId)
   const status = useRunStore((state) => state.status)
   const busy = useRunStore((state) => state.busy)
   const start = useRunStore((state) => state.start)
@@ -1284,6 +988,7 @@ export function StudioProjectPage({
   const action = primaryAction(status)
   const running = isRunning(status)
   const noBot = bots.length === 0
+  const activeBot = bots.find((bot) => bot.botId === selectedBotId) ?? bots[0] ?? null
   const activeStep = health.manifest === null ? 0 : bots.length > 0 ? 4 : 2
 
   function choose(next: StudioSurface): void {
@@ -1385,15 +1090,26 @@ export function StudioProjectPage({
             <ChannelsView />
           </section>
         ) : null}
+        {activeSurface === 'conversations' ? (
+          <section className="bd-card bd-card--embed">
+            <ConversationsView />
+          </section>
+        ) : null}
+        {activeSurface === 'players' ? (
+          <RpgPlayersSurface
+            botId={activeBot?.botId ?? ''}
+            botName={activeBot?.name ?? ''}
+          />
+        ) : null}
         {activeSurface === 'settings' ? (
           <Suspense
             fallback={
               <section className="bd-card bd-card--center">
-                <p className="bd-note">正在加载 Bot 设置…</p>
+                <p className="bd-note">正在加载 Bot 本体…</p>
               </section>
             }
           >
-            <BotSettingsView />
+            <BotSettingsView onOpenCode={onOpenCode} />
           </Suspense>
         ) : null}
         {activeSurface === 'observe' ? (

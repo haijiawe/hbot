@@ -47,6 +47,11 @@ pub enum Command {
         /// 未知 id 回 `-32002`，不会静默退回默认模板。
         #[serde(default, skip_serializing_if = "Option::is_none")]
         template: Option<String>,
+        /// Bot 类型 preset id（`community-admin` / `support-kb` 等）；与 `template` 互斥。
+        ///
+        /// preset 是基础模板 + 功能包 bundle + 能力声明 + 人设的组合层；未知 id 回 `-32002`。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preset: Option<String>,
     },
 
     /// 连接一个已经在另一台机器（或本机另一个进程）上运行的 `hbot serve` runtime。
@@ -351,6 +356,39 @@ pub enum Command {
         base_hash: Option<String>,
     },
 
+    /// 从项目内文件导入角色卡或世界书（`bot_roleplay_import`）。
+    ///
+    /// 角色卡支持 JSON 与 PNG：原样复制到 `cards/`，再合并配置里的 `character`；
+    /// 世界书支持 JSON：原样复制到 `worldbooks/`，再合并 `world`。目标文件自动取
+    /// 唯一文件名，不覆盖已有素材；配置文件写入失败会清掉刚复制的素材。
+    BotRoleplayImport {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 导入对象。
+        kind: super::BotRoleplayTransferKind,
+        /// 项目内相对路径。
+        path: String,
+        /// 期望的配置文件内容哈希；配置文件尚不存在时为 `None`。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
+    /// 把当前角色卡或世界书导出到项目内文件（`bot_roleplay_export`）。
+    ///
+    /// 角色卡原样复制（JSON/PNG）；世界书导出当前外挂文件，或 JSON 卡内嵌
+    /// `character_book`。目标已存在时默认拒绝，只有 `overwrite: true` 才替换。
+    BotRoleplayExport {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 导出对象。
+        kind: super::BotRoleplayTransferKind,
+        /// 项目内相对路径。
+        path: String,
+        /// 是否允许覆盖已存在的目标文件。
+        #[serde(default)]
+        overwrite: bool,
+    },
+
     /// 在项目根 `bots.json` 新建一个 Bot（`bot_create`）。
     ///
     /// `profile` 是每 Bot 配置档；`connection` 是平台连接参数。密钥只进输入，
@@ -480,8 +518,9 @@ pub enum Command {
 
     /// 在 Bot 详情「对话」页签试聊一次（`bot_chat`）。
     ///
-    /// 按该 Bot 的 profile 人设 / systemPrompt / 模型覆盖调用宿主 provider；不带工具、
-    /// 不写项目文件、不落会话库。历史由 UI 随请求带来（最多 50 条、合计 32k 字符）。
+    /// 按该 Bot 的 profile 人设 / systemPrompt / 模型覆盖调用宿主 provider；
+    /// 角色扮演配置启用时可调用固定白名单里的记忆/变量工具，不写项目业务文件、
+    /// 不落会话库。历史由 UI 随请求带来（最多 50 条、合计 32k 字符）。
     /// `data` 是 [`BotChatReply`](super::BotChatReply)。
     BotChat {
         /// Bot ID。
@@ -839,6 +878,109 @@ pub enum Command {
         bot_id: BotId,
     },
 
+    /// 列当前项目的全部功能包（只读，不依赖会话）。
+    ///
+    /// `data` 是 [`ProjectFeatureView`](super::ProjectFeatureView) 的数组，顺序按功能包 id。
+    /// 这是项目共享目录：`defaultEnabled` 只是新会话默认值，不代表某个会话的实际开关；
+    /// 某个会话的状态仍看 `bot_features`。项目没有 `src/features/` 时返回空数组，不报错。
+    ProjectFeatures,
+
+    /// 列一个会话的功能包开关与配置。
+    ///
+    /// `data` 是 [`FeatureView`](super::FeatureView) 的数组，顺序按功能包 id。
+    /// 功能包清单来自项目（`src/features/*/feature.json`）；没有清单时返回空数组，
+    /// 不报错。某功能包在本会话没有覆盖行时用清单默认值。
+    BotFeatures {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 会话 ID（`bot_conversations` 返回的那个）。
+        conversation_id: ConversationId,
+    },
+
+    /// 改一个会话的功能包开关与配置（upsert）。
+    ///
+    /// `enabled` 必填；`config` 为 `null` 表示保留原配置，只切开关。`data` 是写入后的
+    /// [`FeatureView`](super::FeatureView)。功能包 id 必须存在于项目清单，否则 `-32004`。
+    BotFeatureSet {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 会话 ID。
+        conversation_id: ConversationId,
+        /// 功能包 id。
+        feature_id: String,
+        /// 新的开关。
+        enabled: bool,
+        /// 新配置；`null` = 保留原配置。
+        #[serde(default)]
+        #[ts(type = "Record<string, unknown> | null")]
+        config: Option<serde_json::Value>,
+    },
+
+    /// 删除一个会话的功能包覆盖，恢复到清单默认值。
+    ///
+    /// `data` 是删除后的完整 [`FeatureView`](super::FeatureView) 列表。覆盖不存在时
+    /// 幂等成功；功能包 id 必须仍存在于项目清单，否则 `-32004`。
+    BotFeatureReset {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 会话 ID。
+        conversation_id: ConversationId,
+        /// 功能包 id。
+        feature_id: String,
+    },
+
+    /// 列当前 Bot 的功能包默认开关与配置（跨会话共享）。
+    ///
+    /// `data` 是 [`FeatureDefaultView`](super::FeatureDefaultView) 的数组，顺序按功能包 id。
+    /// 这是「会话覆盖 > Bot 默认 > 清单默认」里的中间层：没有 Bot 默认行时用清单
+    /// `defaultEnabled`，`updatedAt` 为 `null`。项目没有功能包时返回空数组。
+    BotFeatureDefaults {
+        /// Bot ID。
+        bot_id: BotId,
+    },
+
+    /// 改当前 Bot 的功能包默认开关与配置（upsert）。
+    ///
+    /// `config = null` 表示保留原配置；`Some` 必须是 JSON 对象。`data` 是写入后的
+    /// [`FeatureDefaultView`](super::FeatureDefaultView) 列表。功能包 id 必须存在于项目清单，
+    /// 否则 `-32004`。
+    BotFeatureDefaultSet {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 功能包 id。
+        feature_id: String,
+        /// 新的默认开关。
+        enabled: bool,
+        /// 新配置；`null` = 保留原配置。
+        #[serde(default)]
+        #[ts(type = "Record<string, unknown> | null")]
+        config: Option<serde_json::Value>,
+    },
+
+    /// 删除当前 Bot 的一条功能包默认，恢复清单 `defaultEnabled`（幂等）。
+    ///
+    /// `data` 是删除后的完整 [`FeatureDefaultView`](super::FeatureDefaultView) 列表。
+    BotFeatureDefaultReset {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 功能包 id。
+        feature_id: String,
+    },
+
+    /// 读一个会话的真实收发历史（`inbound` + `outbound` 合并，时间升序）。
+    ///
+    /// `data` 是 [`BotHistoryMessage`](super::BotHistoryMessage) 的数组；没有历史时返回
+    /// 空数组。它只读账本，不注入、不重发、不改状态，给启动页的运行时联调面板显示
+    /// **平台实际收到的消息和实际发出的回复**，而不是只从 `[reply]` 日志里猜。
+    BotHistory {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 会话 ID（`bot_conversations` 返回的那个）。
+        conversation_id: ConversationId,
+        /// 最多返回多少条；超上限按上限算，不报错。
+        limit: usize,
+    },
+
     /// 列最近的后台作业（`bot_jobs` 表），**新的在前**。
     ///
     /// `data` 是 [`JobView`](super::JobView) 的数组。终态行也回：面板要能看到
@@ -872,6 +1014,23 @@ pub enum Command {
     BotTickets {
         /// Bot ID。
         bot_id: BotId,
+        /// 最多返回多少条。
+        limit: usize,
+    },
+
+    /// 读当前 Bot 的一段 KV 快照（按前缀，**只读**）。
+    ///
+    /// 给项目自己的读模型用：RPG 玩家档案、运营面板等。核心不认识值的业务语义，
+    /// 只按前缀把 `key` / `valueJson` / `updatedAt` / `expiresAt` 原样交出去；
+    /// 坏 JSON 不在核心层解析，UI 自己决定怎么显示。
+    ///
+    /// `prefix` 必须非空，避免一条命令把整个 Bot 的键值（可能含敏感状态）全拖出来；
+    /// `limit` 夹到 [`MAX_BOT_KV_LIMIT`](crate::app::handlers::bots::MAX_BOT_KV_LIMIT)。
+    BotKvList {
+        /// Bot ID。
+        bot_id: BotId,
+        /// key 的字面前缀（例如 `rpg:profile:`）。
+        prefix: String,
         /// 最多返回多少条。
         limit: usize,
     },
@@ -1114,6 +1273,8 @@ impl Command {
             Self::BotRoleplayBackups { .. } => "bot_roleplay_backups",
             Self::BotRoleplayRestore { .. } => "bot_roleplay_restore",
             Self::BotRoleplayCardCreate { .. } => "bot_roleplay_card_create",
+            Self::BotRoleplayImport { .. } => "bot_roleplay_import",
+            Self::BotRoleplayExport { .. } => "bot_roleplay_export",
             Self::BotManifestSet { .. } => "bot_manifest_set",
             Self::BotCreate { .. } => "bot_create",
             Self::BotUpdate { .. } => "bot_update",
@@ -1159,9 +1320,18 @@ impl Command {
             Self::InspectionSettingsGet => "inspection_settings_get",
             Self::InspectionSettingsSet { .. } => "inspection_settings_set",
             Self::BotConversations { .. } => "bot_conversations",
+            Self::ProjectFeatures => "project_features",
+            Self::BotFeatures { .. } => "bot_features",
+            Self::BotFeatureSet { .. } => "bot_feature_set",
+            Self::BotFeatureReset { .. } => "bot_feature_reset",
+            Self::BotFeatureDefaults { .. } => "bot_feature_defaults",
+            Self::BotFeatureDefaultSet { .. } => "bot_feature_default_set",
+            Self::BotFeatureDefaultReset { .. } => "bot_feature_default_reset",
+            Self::BotHistory { .. } => "bot_history",
             Self::BotJobs { .. } => "bot_jobs",
             Self::BotWaits { .. } => "bot_waits",
             Self::BotTickets { .. } => "bot_tickets",
+            Self::BotKvList { .. } => "bot_kv_list",
             Self::SettingsGet => "settings_get",
             Self::MetricsSummary => "metrics_summary",
             Self::MetricsTimeline { .. } => "metrics_timeline",

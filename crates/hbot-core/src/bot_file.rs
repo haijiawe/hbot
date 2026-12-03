@@ -458,6 +458,25 @@ pub fn validate_write(path: &str, text: &str) -> Result<(), FileError> {
     Ok(())
 }
 
+/// 二进制写之前的参数闸。
+///
+/// 与 [`validate_write`] 的差别只有一处：不检查 NUL —— 二进制里 NUL 是正常字节；
+/// 体积和路径规则完全一致，避免出现“文本 1 MiB、二进制无限”的第二套口径。
+pub fn validate_write_bytes(path: &str, bytes: &[u8]) -> Result<(), FileError> {
+    if path.is_empty() {
+        return Err(FileError::Invalid {
+            message: "writeBytes 需要具体文件路径，不能是项目根".to_owned(),
+        });
+    }
+    if bytes.len() > MAX_FILE_WRITE_BYTES {
+        return Err(FileError::TooLarge {
+            path: path.to_owned(),
+            limit: MAX_FILE_WRITE_BYTES,
+        });
+    }
+    Ok(())
+}
+
 /// 按行写之前的参数闸。
 ///
 /// `range` 是要被**替换掉**的那几行（1 起、两端都含）；`text` 是替换进去的内容。
@@ -554,6 +573,16 @@ pub trait FileStore: Send + Sync {
     fn read_bytes(&self, path: &str, max_bytes: usize) -> Result<ReadBytes, FileError>;
     /// 覆盖写一个文本文件。
     fn write(&self, path: &str, text: &str) -> Result<FileEntry, FileError>;
+    /// 覆盖写一个二进制文件（MIDI、图片、protobuf…）：不做 UTF-8 校验。
+    ///
+    /// 默认实现直接拒绝：不是所有后端都愿意接二进制写入，静默退化成文本写会把
+    /// 文件写坏（NUL 被截断），所以没实现的宿主必须报错而不是猜。
+    fn write_bytes(&self, path: &str, bytes: &[u8]) -> Result<FileEntry, FileError> {
+        let _ = (path, bytes);
+        Err(FileError::Unavailable {
+            reason: "这个文件后端不支持 writeBytes".to_owned(),
+        })
+    }
     /// 把 `range` 那几行替换成 `text`，其余行原样保留。
     ///
     /// 行尾（`\n` 还是 `\r\n`）按**未触碰的那一行**来，不统一重写：把 CRLF 项目

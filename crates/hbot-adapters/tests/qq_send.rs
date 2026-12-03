@@ -105,6 +105,66 @@ async fn group_passive_reply_carries_msg_id_and_increments_msg_seq() {
 }
 
 #[tokio::test]
+async fn passive_reply_with_keyboard_sends_inline_content() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let keyboard = hbot_core::MessageKeyboard {
+        rows: vec![vec![
+            hbot_core::KeyboardButton {
+                label: "帮助".to_owned(),
+                command: "/帮助".to_owned(),
+                enter: true,
+                reply: false,
+            },
+            hbot_core::KeyboardButton {
+                label: "画图".to_owned(),
+                command: "/画图 ".to_owned(),
+                enter: false,
+                reply: false,
+            },
+        ]],
+    };
+    sender
+        .send_group_passive_with_keyboard(
+            support::GROUP_OPENID,
+            support::GROUP_MESSAGE_ID,
+            "带按钮",
+            Some(&keyboard),
+        )
+        .await
+        .expect("keyboard reply must succeed");
+
+    let requests = platform.send_requests().await;
+    let body = requests[0].json();
+    assert_eq!(body["msg_type"], 2, "QQ 只在 markdown 消息上渲染消息按钮");
+    assert_eq!(
+        body["markdown"]["content"], "带按钮",
+        "markdown 正文承载原文本"
+    );
+    assert!(
+        body.get("content").is_none(),
+        "传 markdown 后 content 必须为空/缺省"
+    );
+    let buttons = &body["keyboard"]["content"]["rows"][0]["buttons"];
+    assert_eq!(buttons[0]["render_data"]["label"], "帮助");
+    assert_eq!(buttons[0]["action"]["type"], 2);
+    assert_eq!(buttons[0]["action"]["data"], "/帮助");
+    assert_eq!(buttons[0]["action"]["enter"], true);
+    assert_eq!(buttons[0]["action"]["permission"]["type"], 2);
+    assert!(
+        buttons[1]["action"].get("enter").is_none(),
+        "enter=false 时不要输出该字段"
+    );
+    assert!(
+        body["keyboard"].get("id").is_none(),
+        "内联键盘不能退化成模板 id"
+    );
+
+    client.stop().await;
+}
+
+#[tokio::test]
 async fn c2c_passive_reply_uses_the_users_endpoint() {
     let platform = FakePlatform::start(Options::default()).await;
     let (client, sender) = sender_for(&platform).await;
@@ -337,4 +397,71 @@ async fn config_debug_output_redacts_the_secret() {
         "Debug must mark the secret as redacted: {rendered}"
     );
     let _ = Duration::from_secs(1);
+}
+
+#[tokio::test]
+async fn group_admin_actions_use_documented_qq_wire_shapes() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    sender
+        .mute_group_member(support::GROUP_OPENID, support::USER_OPENID, 600)
+        .await
+        .expect("mute must succeed");
+    sender
+        .unmute_group_member(support::GROUP_OPENID, support::USER_OPENID)
+        .await
+        .expect("unmute must succeed");
+    sender
+        .remove_group_member(support::GROUP_OPENID, support::USER_OPENID)
+        .await
+        .expect("kick must succeed");
+    sender
+        .recall_group_message(support::GROUP_OPENID, support::GROUP_MESSAGE_ID)
+        .await
+        .expect("recall must succeed");
+
+    let requests = platform.send_requests().await;
+    assert_eq!(requests.len(), 4);
+
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(
+        requests[0].path,
+        format!("/v2/groups/{}/restrict_chat_setting", support::GROUP_OPENID)
+    );
+    let mute = requests[0].json();
+    assert_eq!(mute["members"][0]["op"], "add");
+    assert_eq!(mute["members"][0]["member_openid"], support::USER_OPENID);
+    let expire_at = mute["members"][0]["mute_expire_at"]
+        .as_str()
+        .expect("mute_expire_at must be a string");
+    assert!(expire_at.ends_with('Z'), "{expire_at}");
+    assert_eq!(expire_at.len(), 20, "{expire_at}");
+
+    assert_eq!(requests[1].method, "POST");
+    let unmute = requests[1].json();
+    assert_eq!(unmute["members"][0]["op"], "del");
+    assert_eq!(unmute["members"][0]["mute_expire_at"], "");
+
+    assert_eq!(requests[2].method, "POST");
+    assert_eq!(
+        requests[2].path,
+        format!("/v2/groups/{}/batch_remove_members", support::GROUP_OPENID)
+    );
+    assert_eq!(
+        requests[2].json()["member_openids"],
+        json!([support::USER_OPENID])
+    );
+
+    assert_eq!(requests[3].method, "DELETE");
+    assert_eq!(
+        requests[3].path,
+        format!(
+            "/v2/groups/{}/messages/{}",
+            support::GROUP_OPENID,
+            support::GROUP_MESSAGE_ID
+        )
+    );
+
+    client.stop().await;
 }

@@ -1,0 +1,9 @@
+{
+  "id": "rules",
+  "name": "群规",
+  "description": "查看群规与禁止事项",
+  "defaultEnabled": true,
+  "commands": ["规则", "rules"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 3 }
+}

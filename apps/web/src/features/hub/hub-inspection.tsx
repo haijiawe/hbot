@@ -417,7 +417,7 @@ function InspectionSettingsCard({
       <div className="bd-section__head">
         <div>
           <h2>阈值与自动恢复</h2>
-          <p>写 `.hbot/inspection.json`；自动恢复默认关闭</p>
+          <p>写 <code>.hbot/inspection.json</code>；自动恢复默认关闭</p>
         </div>
       </div>
       <div className="bd-form-grid">

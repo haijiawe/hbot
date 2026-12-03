@@ -630,6 +630,10 @@ impl AppState {
         // "刚切到新项目、还没调过任何 device_* 命令"的窗口里，闸还在按上一个项目的清单放行
         // （旧项目声明过、新项目没声明的能力会被多放一次）。
         self.device.note_project_root(Some(root.clone()));
+        // 诊断是项目级现场：换项目必须换文件，否则 B 项目同一 BotId 会读到 A 的事件。
+        // 放在旧 runtime 已经 stop 之后，停止事件会写进旧项目的文件。
+        self.bots
+            .attach_persistence(Some(root.join(".hbot").join(bots::DIAGNOSTICS_FILE)));
         Ok(root)
     }
 

@@ -1,0 +1,9 @@
+{
+  "id": "base64gua",
+  "name": "六十四卦编码",
+  "description": "用六十四卦符号做可逆文本编码；/六十四卦加密 文本、/六十四卦解密 密文",
+  "defaultEnabled": true,
+  "commands": ["六十四卦加密", "六十四卦解密", "base64gua"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

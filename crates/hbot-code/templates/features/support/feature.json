@@ -1,0 +1,9 @@
+{
+  "id": "support",
+  "name": "客服与知识库",
+  "description": "内置 FAQ、工单、转人工、工作时间与联系方式；未命中时用项目模型兜底",
+  "defaultEnabled": true,
+  "commands": ["反馈", "转人工", "结束人工", "工作时间", "联系"],
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 6 }
+}

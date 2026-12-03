@@ -740,6 +740,7 @@ mod tests {
             sender_id: String::new(),
             text: String::new(),
             at: START_MS,
+            state: String::new(),
         });
         assert_eq!(outbound.direction, HistoryDirection::Outbound);
         let unknown = entry_of(HistoryRow {
@@ -749,6 +750,7 @@ mod tests {
             sender_id: String::new(),
             text: String::new(),
             at: START_MS,
+            state: String::new(),
         });
         assert_eq!(unknown.direction, HistoryDirection::Outbound);
         drop(dir);

@@ -1,0 +1,6 @@
+{
+  "id": "helpdesk-core",
+  "name": "企业服务台",
+  "features": ["system", "support", "kb", "ticket", "workflow", "event"],
+  "always": ["support"]
+}

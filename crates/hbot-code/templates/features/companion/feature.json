@@ -1,0 +1,9 @@
+{
+  "id": "companion",
+  "name": "AI 陪伴",
+  "description": "人设、心情、好感度与可选的全消息回复；默认只响应命令",
+  "defaultEnabled": true,
+  "commands": ["心情", "好感", "日常", "设定"],
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 6 }
+}

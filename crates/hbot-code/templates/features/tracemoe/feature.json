@@ -1,0 +1,9 @@
+{
+  "id": "tracemoe",
+  "name": "动漫截图搜番",
+  "description": "收到图片或 /搜番 <图片直链> 时，用 trace.moe 公开接口识别动漫出处、集数与时间点；默认关闭，需要 permissions.http 允许 api.trace.moe，发预览图还需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["搜番", "tracemoe"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 4, "perUserPerMinute": 1 }
+}

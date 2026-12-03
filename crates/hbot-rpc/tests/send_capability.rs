@@ -417,6 +417,31 @@ async fn an_attachment_reaches_the_adapter() {
     assert_ok(&harness.stop().await, "bot_stop");
 }
 
+#[tokio::test]
+async fn an_audio_attachment_reaches_the_adapter_with_kind_audio() {
+    let handler = send_handler("await ctx.sendAudio('local:default', 'assets/voice.mp3');");
+    let harness = Harness::new("attach-audio", &handler, &manifest("{\"send\":true}")).await;
+    std::fs::create_dir_all(harness.project().join("assets")).expect("创建 assets");
+    // 内容无关紧要：这里钉的是「音频分类没有被降级成 file/image」。
+    std::fs::write(
+        harness.project().join("assets").join("voice.mp3"),
+        b"ID3fake",
+    )
+    .expect("写音频附件");
+    assert_ok(&harness.start().await, "bot_start");
+
+    assert_ok(&harness.inject("hello").await, "bot_inject");
+    wait_for("音频附件到了适配器", || {
+        harness
+            .attachments()
+            .iter()
+            .any(|line| line == "audio voice.mp3")
+    })
+    .await;
+    assert!(harness.errors().is_empty(), "合法音频附件不该报错");
+    assert_ok(&harness.stop().await, "bot_stop");
+}
+
 // ---------------------------------------------------------------------------
 // ⑨ 参数闸：绝对路径 / 越界路径在入队前就被拒（HBOT_SEND_INVALID）
 // ---------------------------------------------------------------------------
@@ -495,5 +520,30 @@ async fn an_oversized_attachment_is_refused_by_the_host() {
         "超限的附件必须报出上限，实际：{error}"
     );
     assert!(harness.attachments().is_empty(), "超限的附件不该走到适配器");
+    assert_ok(&harness.stop().await, "bot_stop");
+}
+
+/// 真实网络冒烟：公开 B 站封面 URL 走 `permissions.http` → 下载 → 临时文件 → local 适配器。
+///
+/// 依赖公网与 `i1.hdslb.com`，所以默认 `#[ignore]`；跑法：
+/// `cargo test -p hbot-rpc --test send_capability -- --ignored a_remote_image_reaches_the_adapter`。
+#[tokio::test]
+#[ignore = "network smoke: needs i1.hdslb.com"]
+async fn a_remote_image_reaches_the_adapter() {
+    let handler = send_handler(
+        "await ctx.sendImage('local:default', 'http://i1.hdslb.com/bfs/archive/5242750857121e05146d5d5b13a47a2a6dd36e98.jpg');",
+    );
+    let manifest = "{\"name\":\"remote-bot\",\"platform\":{\"kind\":\"local\"},\"capabilities\":{\"send\":true},\"permissions\":{\"http\":[\"i1.hdslb.com\"]}}\n";
+    let harness = Harness::new("attach-remote", &handler, manifest).await;
+    assert_ok(&harness.start().await, "bot_start");
+
+    assert_ok(&harness.inject("hello").await, "bot_inject");
+    wait_for("远程图片到了适配器", || {
+        harness
+            .attachments()
+            .iter()
+            .any(|line| line.starts_with("image hbot-outbound-") && line.ends_with(".jpg"))
+    })
+    .await;
     assert_ok(&harness.stop().await, "bot_stop");
 }

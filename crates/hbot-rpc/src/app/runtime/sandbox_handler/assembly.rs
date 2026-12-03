@@ -76,6 +76,8 @@ pub struct SandboxCapabilities {
     pub sql: Option<Arc<crate::app::runtime::sql::StoreSqlBackend>>,
     /// 文件后端（路径钉在项目根里，符号链接也必须落在根内）。
     pub files: Option<Arc<crate::app::runtime::files::ProjectFiles>>,
+    /// 群管动作端口（晚绑定到运行中的 supervisor；`None` = 未装配）。
+    pub group: Option<Arc<dyn hbot_core::GroupActionSink>>,
     /// 设备能力的闸与后端。
     pub device: Option<DeviceAssembly>,
 }
@@ -94,6 +96,7 @@ impl SandboxCapabilities {
             send: None,
             sql: None,
             files: None,
+            group: None,
             device: None,
         }
     }

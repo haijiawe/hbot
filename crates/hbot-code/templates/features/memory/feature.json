@@ -1,0 +1,9 @@
+{
+  "id": "memory",
+  "name": "长期记忆",
+  "description": "用户显式 /记住 的长期事实，支持 /回忆、/记忆 和 /忘记；不自动抽取聊天隐私",
+  "defaultEnabled": true,
+  "commands": ["记住", "忘记", "记忆", "回忆"],
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 10 }
+}

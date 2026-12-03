@@ -106,6 +106,7 @@
 //! | `ReleaseRollback` | [`ReleaseView`]（校验哈希后写回项目，不删除制品外文件） |
 //! | `ReleaseDeploy` | [`DeployResult`]（`hbot.deploy/v1` JSON → HTTPS；token 只从环境变量读） |
 //! | `BotConversations` | `Vec<`[`ConversationSummary`]`>`（`bot_inject` 需要的 `conversationId` 由这里给；空数组表示还没有会话） |
+//! | `BotHistory` | `Vec<`[`BotHistoryMessage`]`>`（真实入站 + 出站账本；时间升序，不代表出站已送达） |
 //! | `DebugSetBreakpoints` | `null`（断点是整份替换：`breakpoints: []` 取消该文件的全部断点） |
 //! | `DebugResume` | `null`（结果经 `debug.resumed` / `debug.paused`） |
 //! | `DebugStep` | `null`（同上） |
@@ -117,6 +118,7 @@
 //! | `BotJobs` | `Vec<`[`JobView`]`>`（**新的在前**，最多 `limit` 条；终态行也回，UI 自己决定显不显示） |
 //! | `BotWaits` | `Vec<`[`WaitView`]`>`（同上；`pending` 与终态的行都在，`state` 是开放字符串） |
 //! | `BotTickets` | `Vec<`[`TicketView`]`>`（`bot_kv` 里 `ticket:` 前缀的只读快照；空数组合法） |
+//! | `BotKvList` | [`BotKvSnapshotView`]（按前缀的原始 KV 只读快照；`truncated` 表示被上限截断） |
 //! | `SettingsGet` / `SettingsSet` | [`HostSettingsView`]（`agent.json` 的安全投影；`apiKey` 只给存在性） |
 //! | `LogsTail` | `Vec<`[`RunLog`]`>` |
 //!
@@ -133,27 +135,29 @@ pub use common::{
     AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionUsage,
     AgentSessionView, AgentToolList, AgentToolView, ApiError, ApiKeyStorage, AppInfo,
     BotChatContextMessageView, BotChatContextVariableView, BotChatContextView, BotChatMessage,
-    BotChatReply, BotConnectionInput, BotConnectionView, BotKnowledgeRef, BotManifestSaveResult,
-    BotMemoryRecordView, BotModelConfig, BotModelTestView, BotPersona, BotProcessView,
-    BotProfileConfig, BotProfileView, BotRoleplayBackupList, BotRoleplayBackupView,
-    BotRoleplayCardDraft, BotRoleplayCardEditView, BotRoleplayCardView, BotRoleplayPreviewView,
-    BotRoleplaySaveResult, BotRoleplaySection, BotRoleplaySettingsView, BotRoleplayVariablesView,
-    BotRoleplayView, BotRoleplayWorldBookView, BotRoleplayWorldEntryEditView,
-    BotRoleplayWorldEntryView, BotRoleplayWorldSourceView, BotRuntimeEventView, BotRuntimeView,
-    BotSecretStatusView, BotSessionDeleteResult, BotSessionReply, BotSessionSummary,
-    BotSessionTurn, BotSessionView, BotSummary, BotToolPolicy, ConversationSummary,
-    DebugBreakpoint, DebugScope, DeployResult, DeviceSettings, DeviceStatus, Diagnostic,
-    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
-    EvaluationReport, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
-    HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
-    InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView, InspectionSettingsPatch,
-    InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult,
-    KnowledgeSourceView, LogLevel, MetricPoint, MetricsSummary, MetricsTimeline,
-    PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView,
-    ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport,
-    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
-    StudioAgentStepView, StudioArtifactItem, StudioCheckItem, StudioDerivedArtifactView,
-    StudioDerivedCheckView, StudioLimitItem, StudioManifestView, StudioPlanItem,
-    StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView, WaitView,
+    BotChatReply, BotConnectionInput, BotConnectionView, BotHistoryMessage, BotKnowledgeRef,
+    BotKvEntryView, BotKvSnapshotView, BotManifestSaveResult, BotMemoryRecordView, BotModelConfig,
+    BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView,
+    BotRoleplayBackupList, BotRoleplayBackupView, BotRoleplayCardDraft, BotRoleplayCardEditView,
+    BotRoleplayCardView, BotRoleplayPreviewView, BotRoleplaySaveResult, BotRoleplaySection,
+    BotRoleplaySettingsView, BotRoleplayTransferKind, BotRoleplayTransferResult,
+    BotRoleplayVariablesView, BotRoleplayView, BotRoleplayWorldBookView,
+    BotRoleplayWorldEntryEditView, BotRoleplayWorldEntryView, BotRoleplayWorldSourceView,
+    BotRuntimeEventView, BotRuntimeView, BotSecretStatusView, BotSessionDeleteResult,
+    BotSessionReply, BotSessionSummary, BotSessionTurn, BotSessionView, BotSummary, BotToolPolicy,
+    ConversationSummary, DebugBreakpoint, DebugScope, DeployResult, DeviceSettings, DeviceStatus,
+    Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
+    EvaluationReport, FeatureDefaultView, FeatureView, FileChangeKind, FileContent, FixtureEntry,
+    FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
+    InspectionAlertPhase, InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView,
+    InspectionSettingsPatch, InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit,
+    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, MetricPoint, MetricsSummary,
+    MetricsTimeline, PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult,
+    PluginToolView, PluginView, ProjectFeatureView, ProjectOpenResult, ProjectSummary, ReleaseView,
+    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
+    SearchMatch, StackFrame, StepKind, StudioAgentStepView, StudioArtifactItem, StudioCheckItem,
+    StudioDerivedArtifactView, StudioDerivedCheckView, StudioLimitItem, StudioManifestView,
+    StudioPlanItem, StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView,
+    WaitView,
 };
 pub use event::{AgentTurnState, Event};

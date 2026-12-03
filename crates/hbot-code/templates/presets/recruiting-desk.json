@@ -1,0 +1,14 @@
+{
+  "id": "recruiting-desk",
+  "name": "招聘与面试 Bot",
+  "summary": "职位、候选人、面试安排、评分反馈、阶段推进与招聘漏斗；不接招聘网站",
+  "baseTemplate": "workflow",
+  "featureBundle": "recruiting-core",
+  "targetPlatforms": ["feishu", "wecom", "dingtalk", "telegram"],
+  "verifiedPlatforms": [],
+  "persona": "招聘协调员：只维护职位、候选人和面试安排，不替面试官做录用决定，不编造候选人背景。",
+  "capabilities": ["state.kv"],
+  "defaultConfig": {
+    "recruiting": { "managers": [] }
+  }
+}

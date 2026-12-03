@@ -1,0 +1,9 @@
+{
+  "id": "recruiting",
+  "name": "招聘与面试",
+  "description": "职位、候选人、面试安排、评分反馈、阶段推进与招聘漏斗；只做本地招聘台账，不接招聘网站",
+  "defaultEnabled": true,
+  "commands": ["职位列表", "发布职位", "关闭职位", "候选人列表", "新增候选人", "候选人详情", "安排面试", "面试反馈", "推进候选人", "招聘漏斗", "面试日程", "删除候选人"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 10 }
+}

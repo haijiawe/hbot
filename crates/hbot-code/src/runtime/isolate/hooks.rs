@@ -55,6 +55,8 @@ pub(super) async fn bootstrap<'js>(
     send: &Arc<SendSlot>,
     sql: &Arc<crate::sql::SqlSlot>,
     files: &Arc<FileSlot>,
+    group: &Arc<crate::group::GroupSlot>,
+    feature: &Arc<crate::feature::FeatureSlot>,
     limits: Limits,
 ) -> Result<Hooks, CodeError> {
     deadline.reset();
@@ -74,6 +76,8 @@ pub(super) async fn bootstrap<'js>(
             Arc::clone(send),
             Arc::clone(sql),
             Arc::clone(files),
+            Arc::clone(group),
+            Arc::clone(feature),
         )?;
         // The probe functions exist in both builds so the loader never has to
         // care, but `__hbot_dbg` starts `false`: a release build never emits a
@@ -215,6 +219,7 @@ pub(super) async fn run_event<'js>(
     jobs: &Arc<JobSlot>,
     session: &Arc<crate::session::SessionSlot>,
     sql: &Arc<crate::sql::SqlSlot>,
+    feature: &Arc<crate::feature::FeatureSlot>,
     instrumented: bool,
     limits: Limits,
 ) -> RawEvent {
@@ -233,7 +238,7 @@ pub(super) async fn run_event<'js>(
 
     let started = Instant::now();
     let result = invoke(
-        ctx, payload, handler, project, device, state, ai, jobs, session, sql,
+        ctx, payload, handler, project, device, state, ai, jobs, session, sql, feature,
     )
     .await;
     let duration = started.elapsed();
@@ -242,11 +247,12 @@ pub(super) async fn run_event<'js>(
     let _ = ctx.globals().set(instrument::DEBUG_FLAG, false);
     deadline.disarm();
     let interrupted = deadline.take_interrupted();
-    let (logs, replies) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let (logs, replies, keyboards) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
 
     RawEvent {
         logs,
         replies,
+        keyboards,
         duration,
         interrupted,
         result,
@@ -266,8 +272,13 @@ async fn invoke<'js>(
     jobs: &JobSlot,
     session: &crate::session::SessionSlot,
     sql: &crate::sql::SqlSlot,
+    feature: &crate::feature::FeatureSlot,
 ) -> Result<(), CodeError> {
-    match invoke_inner(ctx, payload, handler, device, state, ai, jobs, session, sql).await {
+    match invoke_inner(
+        ctx, payload, handler, device, state, ai, jobs, session, sql, feature,
+    )
+    .await
+    {
         Ok(()) => Ok(()),
         Err(error) => Err(describe(ctx, error, project)),
     }
@@ -309,6 +320,7 @@ pub(super) async fn run_timer<'js>(
         return RawEvent {
             logs: Vec::new(),
             replies: Vec::new(),
+            keyboards: Vec::new(),
             duration: started.elapsed(),
             interrupted: false,
             result: Err(error),
@@ -343,11 +355,12 @@ pub(super) async fn run_timer<'js>(
     let _ = ctx.globals().set(instrument::DEBUG_FLAG, false);
     deadline.disarm();
     let interrupted = deadline.take_interrupted();
-    let (logs, replies) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let (logs, replies, keyboards) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
 
     RawEvent {
         logs,
         replies,
+        keyboards,
         duration,
         interrupted,
         result,
@@ -368,6 +381,7 @@ pub(super) async fn run_timer<'js>(
 pub(super) async fn run_job<'js>(
     ctx: &Ctx<'js>,
     job_id: hbot_core::JobId,
+    bot_id: hbot_core::BotId,
     name: &str,
     payload: &serde_json::Value,
     idempotency_key: &str,
@@ -396,6 +410,7 @@ pub(super) async fn run_job<'js>(
         return RawEvent {
             logs: Vec::new(),
             replies: Vec::new(),
+            keyboards: Vec::new(),
             duration: started.elapsed(),
             interrupted: false,
             result: Err(error),
@@ -414,6 +429,7 @@ pub(super) async fn run_job<'js>(
 
     let result = invoke_job(
         ctx,
+        bot_id,
         name,
         payload,
         idempotency_key,
@@ -433,11 +449,12 @@ pub(super) async fn run_job<'js>(
     let _ = ctx.globals().set(instrument::DEBUG_FLAG, false);
     deadline.disarm();
     let interrupted = deadline.take_interrupted();
-    let (logs, replies) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let (logs, replies, keyboards) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
 
     RawEvent {
         logs,
         replies,
+        keyboards,
         duration,
         interrupted,
         result,
@@ -472,6 +489,7 @@ pub(super) async fn run_lifecycle<'js>(
         return RawEvent {
             logs: Vec::new(),
             replies: Vec::new(),
+            keyboards: Vec::new(),
             duration: started.elapsed(),
             interrupted: false,
             result: Ok(()),
@@ -495,11 +513,12 @@ pub(super) async fn run_lifecycle<'js>(
     let _ = ctx.globals().set(instrument::DEBUG_FLAG, false);
     deadline.disarm();
     let interrupted = deadline.take_interrupted();
-    let (logs, replies) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let (logs, replies, keyboards) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
 
     RawEvent {
         logs,
         replies,
+        keyboards,
         duration,
         interrupted,
         result,

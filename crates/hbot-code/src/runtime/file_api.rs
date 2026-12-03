@@ -21,13 +21,14 @@ use hbot_core::{
     MAX_FILE_READ_LINES, ReadBytes, ReadFile,
 };
 
-use crate::base64::base64_encode;
+use crate::base64::{base64_decode, base64_encode};
 
 /// ctx.files 上的方法名，一处声明。
 ///
 /// 这是数据不是散文：crate::dts 的漂移测试把它与 install 的 entries 表、
 /// HOST_MODULE_SOURCE 的 files 命名空间、hbot.d.ts 的 FilesApi 四方对齐。
-pub(crate) const FILES_BINDING_KEYS: &[&str] = &["read", "readBytes", "write", "list", "remove"];
+pub(crate) const FILES_BINDING_KEYS: &[&str] =
+    &["read", "readBytes", "write", "writeBytes", "list", "remove"];
 
 /// 装 ctx.files 对象，返回它。
 pub(crate) fn install<'js>(ctx: &Ctx<'js>, slot: &Arc<FileSlot>) -> Result<Object<'js>, CodeError> {
@@ -126,6 +127,35 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, slot: &Arc<FileSlot>) -> Result<Objec
         .map_err(super::js_error)?
     };
 
+    let write_bytes = {
+        let slot = Arc::clone(slot);
+        Function::new(
+            ctx.clone(),
+            Async(
+                move |handle: Ctx<'js>, path: Value<'js>, base64: Value<'js>| {
+                    let prepared = parse_write_bytes(&path, &base64);
+                    let slot = Arc::clone(&slot);
+                    async move {
+                        let (path, bytes) = match prepared {
+                            Ok(prepared) => prepared,
+                            Err(message) => return EntryReply(Err(message)).into_js(&handle),
+                        };
+                        let outcome =
+                            tokio::task::spawn_blocking(move || slot.write_bytes(&path, &bytes))
+                                .await;
+                        let result = match outcome {
+                            Ok(result) => result.map_err(|error| error.to_string()),
+                            Err(error) => Err(format!("二进制写入的任务没能跑完：{error}")),
+                        };
+                        EntryReply(result).into_js(&handle)
+                    }
+                },
+            ),
+        )
+        .and_then(|function| function.with_name("writeBytes"))
+        .map_err(super::js_error)?
+    };
+
     let list = {
         let slot = Arc::clone(slot);
         Function::new(
@@ -187,6 +217,7 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, slot: &Arc<FileSlot>) -> Result<Objec
         ("read", read),
         ("readBytes", read_bytes),
         ("write", write),
+        ("writeBytes", write_bytes),
         ("list", list),
         ("remove", remove),
     ];
@@ -347,6 +378,16 @@ fn parse_write<'js>(
         }
     };
     Ok((path, text, range))
+}
+
+fn parse_write_bytes<'js>(
+    path: &Value<'js>,
+    base64: &Value<'js>,
+) -> Result<(String, Vec<u8>), String> {
+    let path = text_of(path, "files.writeBytes(path, base64)")?;
+    let text = text_of(base64, "files.writeBytes(path, base64)")?;
+    let bytes = base64_decode(&text)?;
+    Ok((path, bytes))
 }
 
 fn parse_remove<'js>(
@@ -519,10 +560,11 @@ mod tests {
 
     #[test]
     fn the_method_list_is_exactly_what_the_bridge_installs() {
-        assert_eq!(FILES_BINDING_KEYS.len(), 5);
+        assert_eq!(FILES_BINDING_KEYS.len(), 6);
         assert!(FILES_BINDING_KEYS.contains(&"read"));
         assert!(FILES_BINDING_KEYS.contains(&"readBytes"));
         assert!(FILES_BINDING_KEYS.contains(&"write"));
+        assert!(FILES_BINDING_KEYS.contains(&"writeBytes"));
         assert!(FILES_BINDING_KEYS.contains(&"list"));
         assert!(FILES_BINDING_KEYS.contains(&"remove"));
     }

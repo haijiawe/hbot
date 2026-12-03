@@ -1,0 +1,9 @@
+{
+  "id": "commerce",
+  "name": "电商与销售",
+  "description": "商品目录、库存、下单、订单、发货、售前线索；不接支付和真实物流",
+  "defaultEnabled": true,
+  "commands": ["商品", "上架", "下架", "下单", "订单", "我的订单", "发货", "完成订单", "售前咨询", "线索列表", "跟进线索"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 40, "perUserPerMinute": 10 }
+}

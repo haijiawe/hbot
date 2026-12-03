@@ -1,0 +1,9 @@
+{
+  "id": "ahsai",
+  "name": "阿黑语音",
+  "description": "把 /阿黑说 <文本> 用 Google Translate 的公开 TTS 念成中文语音；需要 permissions.http 允许 translate.google.com，发语音需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["阿黑说", "ahsai"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 6, "perUserPerMinute": 2 }
+}

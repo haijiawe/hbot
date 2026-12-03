@@ -33,10 +33,11 @@ use hbot_core::{AttachmentKind, ConversationKind};
 use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
     SharedHealth, get, mark_connected, mark_disconnected, normalized, now_millis, parse_json,
-    post_json, post_multipart, shared_health, touch,
+    post_json, post_multipart, shared_health, touch, truncate,
 };
 use super::signing::percent_encode;
 use crate::error::AdapterError;
+use crate::http::{FetchOptions, FullResponse, http_request_full_with};
 use crate::normalize::NormalizedInbound;
 
 /// 平台标识。
@@ -48,6 +49,12 @@ pub const DEFAULT_API_BASE: &str = "https://discord.com/api/v10";
 /// 需要的 Gateway Intents：GUILDS(1) + GUILD_MESSAGES(512) + DIRECT_MESSAGES(4096)
 /// + MESSAGE_CONTENT(32768)。
 pub const INTENTS: u64 = 1 | 512 | 4096 | 32768;
+
+/// Discord 单次 timeout 的上限（28 天）。
+///
+/// 宿主契约允许 30 天，但 Discord 的 `communication_disabled_until` 只允许
+/// 最多 28 天；适配器按平台上限拒绝，而不是把 29 天悄悄截成 28 天。
+pub const MAX_DISCORD_MUTE_SECONDS: u32 = 28 * 24 * 60 * 60;
 
 type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -251,6 +258,198 @@ impl DiscordClient {
         touch(&self.health);
         Ok(())
     }
+
+    /// 给成员上 timeout（Discord 的“禁言”）。
+    ///
+    /// Discord 的成员 timeout 要同时有 guild ID 和 user ID；入站会话只带
+    /// channel ID，所以这里先 `GET /channels/{channel}` 取 `guild_id`。
+    /// `duration_seconds` 由宿主校验过着上限，适配器再按 Discord 的 28 天限制拒一次。
+    pub async fn timeout_member(
+        &self,
+        channel_id: &str,
+        user_id: &str,
+        duration_seconds: u32,
+    ) -> Result<(), AdapterError> {
+        if duration_seconds == 0 {
+            return Err(AdapterError::protocol(
+                "Discord timeout 的 duration_seconds 必须大于 0",
+            ));
+        }
+        if duration_seconds > MAX_DISCORD_MUTE_SECONDS {
+            return Err(AdapterError::protocol(format!(
+                "Discord 单次 timeout 最多 {} 秒",
+                MAX_DISCORD_MUTE_SECONDS
+            )));
+        }
+        let guild_id = self.guild_id_for_channel(channel_id).await?;
+        let until = rfc3339_after(duration_seconds);
+        self.request(
+            "PATCH",
+            &format!(
+                "/guilds/{}/members/{}",
+                percent_encode(&guild_id),
+                percent_encode(user_id)
+            ),
+            Some(&json!({ "communication_disabled_until": until })),
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    /// 解除成员 timeout。
+    pub async fn clear_timeout(&self, channel_id: &str, user_id: &str) -> Result<(), AdapterError> {
+        let guild_id = self.guild_id_for_channel(channel_id).await?;
+        self.request(
+            "PATCH",
+            &format!(
+                "/guilds/{}/members/{}",
+                percent_encode(&guild_id),
+                percent_encode(user_id)
+            ),
+            Some(&json!({ "communication_disabled_until": null })),
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    /// 踢出成员（不是封禁；Discord 的 kick 仍允许重新加入）。
+    pub async fn kick_member(&self, channel_id: &str, user_id: &str) -> Result<(), AdapterError> {
+        let guild_id = self.guild_id_for_channel(channel_id).await?;
+        self.request(
+            "DELETE",
+            &format!(
+                "/guilds/{}/members/{}",
+                percent_encode(&guild_id),
+                percent_encode(user_id)
+            ),
+            None,
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    /// 删除指定消息（Discord 的“撤回”）。
+    pub async fn delete_message(
+        &self,
+        channel_id: &str,
+        message_id: &str,
+    ) -> Result<(), AdapterError> {
+        self.request(
+            "DELETE",
+            &format!(
+                "/channels/{}/messages/{}",
+                percent_encode(channel_id),
+                percent_encode(message_id)
+            ),
+            None,
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
+    async fn guild_id_for_channel(&self, channel_id: &str) -> Result<String, AdapterError> {
+        let response = self
+            .request(
+                "GET",
+                &format!("/channels/{}", percent_encode(channel_id)),
+                None,
+            )
+            .await?;
+        let value = parse_json(&response)?;
+        value
+            .get("guild_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .filter(|guild_id| !guild_id.is_empty())
+            .ok_or_else(|| {
+                AdapterError::protocol("Discord 频道响应没有 guild_id，不能执行群管动作")
+            })
+    }
+
+    /// Discord REST 的窄封装：只做鉴权、状态码和错误体截断，不猜平台语义。
+    async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<FullResponse, AdapterError> {
+        let url = format!("{}{}", self.api_base, path);
+        let body = body
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|error| AdapterError::protocol(format!("序列化 Discord 请求失败：{error}")))?;
+        let options = FetchOptions {
+            allow_private: true,
+            headers: vec![(
+                "Authorization".to_owned(),
+                format!("Bot {}", self.bot_token),
+            )],
+            ..FetchOptions::default()
+        };
+        let response = http_request_full_with(
+            &url,
+            method,
+            body.as_deref(),
+            body.as_ref().map(|_| "application/json; charset=utf-8"),
+            self.timeout,
+            1024 * 1024,
+            &options,
+        )
+        .await?;
+        if !(200..300).contains(&response.status) {
+            return Err(AdapterError::protocol(format!(
+                "Discord HTTP {}：{}",
+                response.status,
+                truncate(&String::from_utf8_lossy(&response.body), 200)
+            )));
+        }
+        Ok(response)
+    }
+}
+
+/// 把“当前时间 + seconds”格式化成 Discord 接受的 RFC3339 UTC 时间。
+///
+/// 不引日期库：这里只需要从 Unix 秒生成一个固定格式，民用历换算用
+/// Howard Hinnant 的 `civil_from_days` 算法，避免为一个字段拉一整套时区依赖。
+fn rfc3339_after(seconds: u32) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default();
+    let target = now.saturating_add(u64::from(seconds));
+    let days = target / 86_400;
+    let day_seconds = target % 86_400;
+    let (year, month, day) = civil_from_days(days as i64);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.000000+00:00",
+        day_seconds / 3_600,
+        (day_seconds % 3_600) / 60,
+        day_seconds % 60
+    )
+}
+
+/// Unix epoch 天数 → 公历（UTC），只处理非负天数。
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = (z - era * 146_097) as u64;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era as i64 + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_part = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_part + 2) / 5 + 1;
+    let month = if month_part < 10 {
+        month_part + 3
+    } else {
+        month_part - 9
+    };
+    let year = if month <= 2 { year + 1 } else { year };
+    (year, month as u32, day as u32)
 }
 
 async fn fetch_gateway(

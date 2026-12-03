@@ -1,0 +1,9 @@
+{
+  "id": "hyaku",
+  "name": "百人一首",
+  "description": "10 首《百人一首》和歌与中文意译；/百人一首 1",
+  "defaultEnabled": true,
+  "commands": ["百人一首", "和歌", "hyaku"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

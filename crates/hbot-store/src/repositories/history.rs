@@ -19,11 +19,15 @@
 //! ## 为什么在 Rust 里解析 `payload_json`
 //!
 //! `inbound.payload_json` 是适配器写进去的不透明 JSON（`hbot-adapters::normalize`），
-//! `text` 在**顶层**。用 SQLite 的 `json_extract` 会引入一个新的运行时变量
-//! （构建产物的 SQLite 有没有开 JSON1），而不值得：解析失败的行只影响它自己的 `text`。
+//! `text` 与 `senderId` 在**顶层**。用 SQLite 的 `json_extract` 会引入一个新的运行时变量
+//! （构建产物的 SQLite 有没有开 JSON1），而不值得：解析失败的行只影响它自己的字段。
 //! 本 crate 没有 `serde_json` 直接依赖（`xtask/src/deps.rs` 只允许内部依赖 hbot-core），
-//! 所以这里用一个**只认 JSON、只取顶层 `text` 字符串**的小扫描器：非法 JSON / 缺 `text` /
-//! `text` 不是字符串一律返回空串（与端口文档一致：宁可少一段文本，不能让整条历史读失败）。
+//! 所以这里用一个**只认 JSON、只取顶层 `text` / `senderId` 字符串**的小扫描器：非法 JSON /
+//! 缺键 / 值不是字符串一律返回空串（与端口文档一致：宁可少一段信息，不能让整条历史读失败）。
+//!
+//! `senderId` 的回填只用于**旧行**：`inbound.sender_id` 列是后来才补的，早期写入的行该列为
+//! 空，但同一行的 `payload_json` 从第一天就带 `senderId`。读取时列优先、空列才看 payload，
+//! 既不改库也不把新行的显式值覆盖掉。这样 QQ 的历史私聊不必等新消息就能显示平台 openid。
 //!
 //! 注意它**不是**通用 JSON 库：不建 `Value`、不保留其它字段、不做数字归一。新增用途请走
 //! `hbot-core` 的 `serde_json`，不要把这个扫描器扩成第二个 JSON 实现。
@@ -65,28 +69,30 @@ pub(crate) fn history(
 
     // 两个子查询各取"最近 limit 条"，UNION ALL 后再取一次 limit（取两表合并后的最近窗口）。
     // 子查询里的 ORDER BY 依赖 LIMIT 才有确定语义，SQLite 允许在带 LIMIT 的子查询里排序。
-    // 列顺序固定：direction, message_id, external_id, sender_id, text, at。
+    // 列顺序固定：direction, message_id, external_id, sender_id, text, at, state。
     let sql = format!(
-        "SELECT direction, message_id, external_id, sender_id, text, at FROM (
+        "SELECT direction, message_id, external_id, sender_id, text, at, state FROM (
              SELECT '{DIRECTION_INBOUND}' AS direction,
                     id                      AS message_id,
                     external_id             AS external_id,
                     sender_id               AS sender_id,
                     payload_json            AS text,
-                    received_at             AS at
+                    received_at             AS at,
+                    ''                      AS state
              FROM inbound
              WHERE bot_id = ?1 AND conversation_id = ?2
              ORDER BY received_at DESC, id DESC
              LIMIT ?3
          )
          UNION ALL
-         SELECT direction, message_id, external_id, sender_id, text, at FROM (
+         SELECT direction, message_id, external_id, sender_id, text, at, state FROM (
              SELECT '{DIRECTION_OUTBOUND}' AS direction,
                     id                       AS message_id,
                     COALESCE(reply_to, '')   AS external_id,
                     ''                       AS sender_id,
                     text                     AS text,
-                    created_at               AS at
+                    created_at               AS at,
+                    state                    AS state
              FROM outbound
              WHERE bot_id = ?1 AND conversation_id = ?2
              ORDER BY created_at DESC, id DESC
@@ -107,12 +113,18 @@ pub(crate) fn history(
             let direction: String = row.get(0)?;
             let message_id: String = row.get(1)?;
             let external_id: String = row.get(2)?;
-            let sender_id: String = row.get(3)?;
+            let mut sender_id: String = row.get(3)?;
             let text: String = row.get(4)?;
             let at: i64 = row.get(5)?;
+            let state: String = row.get(6)?;
             // 只有 inbound 行需要从 payload_json 里取文本；outbound 行的 `text` 就是列值。
+            // `sender_id` 列空时同样从 payload 回填旧行的 `senderId`；列里有值时列优先。
             let text = if direction == DIRECTION_INBOUND {
-                text_from_payload(&text)
+                let fields = fields_from_payload(&text);
+                if sender_id.is_empty() {
+                    sender_id = fields.sender_id;
+                }
+                fields.text
             } else {
                 text
             };
@@ -123,6 +135,7 @@ pub(crate) fn history(
                 sender_id,
                 text,
                 at,
+                state,
             })
         },
     )?;
@@ -136,28 +149,36 @@ pub(crate) fn history(
     Ok(collected)
 }
 
-/// 从 `inbound.payload_json` 里取顶层 `"text"` 的字符串值；取不到一律空串。
+/// 从 `inbound.payload_json` 里取顶层 `"text"` 与 `"senderId"`；取不到的一律空串。
 ///
-/// 三种失败都返回 `""`（不是错误）：整段不是合法 JSON、没有 `text` 键、`text` 不是字符串。
+/// 三种失败都返回空串（不是错误）：整段不是合法 JSON、没有对应键、值不是字符串。
 /// 理由：payload 是**适配器写的不透明 JSON**，一行坏数据不该让整个历史读失败——那样
 /// 生成代码的 `ctx.history()` 会因为一条脏消息而整体不可用。
-fn text_from_payload(payload_json: &str) -> String {
-    JsonTextScanner::new(payload_json)
-        .top_level_text()
+fn fields_from_payload(payload_json: &str) -> PayloadFields {
+    JsonPayloadScanner::new(payload_json)
+        .top_level_fields()
         .unwrap_or_default()
 }
 
-/// 一个只够用的 JSON 扫描器：校验整段文档合法性，并取出顶层对象的 `"text"` 字符串。
+/// 历史读取只关心的两个顶层字段。
+#[derive(Default)]
+struct PayloadFields {
+    text: String,
+    sender_id: String,
+}
+
+/// 一个只够用的 JSON 扫描器：校验整段文档合法性，并取出顶层对象的
+/// `"text"` / `"senderId"` 字符串。
 ///
 /// 为什么不是 `serde_json`：本 crate 没有它的直接依赖（`xtask/src/deps.rs` 的依赖白名单
-/// 只允许内部 crate），而为了一个字段加一条依赖不值得。为什么不写正则：`text` 的值里可以
+/// 只允许内部 crate），而为了两个字段加一条依赖不值得。为什么不写正则：文本的值里可以
 /// 出现 `"text"` 转义形态与嵌套对象，正则必然出错。
-struct JsonTextScanner<'a> {
+struct JsonPayloadScanner<'a> {
     bytes: &'a [u8],
     position: usize,
 }
 
-impl<'a> JsonTextScanner<'a> {
+impl<'a> JsonPayloadScanner<'a> {
     fn new(text: &'a str) -> Self {
         Self {
             bytes: text.as_bytes(),
@@ -165,11 +186,12 @@ impl<'a> JsonTextScanner<'a> {
         }
     }
 
-    /// 解析整段文档；返回顶层 `text` 的字符串值（没有就是 `None`），非法的 JSON 也返回 `None`。
+    /// 解析整段文档；返回顶层 `text` / `senderId` 的字符串值（没有就是空串），
+    /// 非法的 JSON 也返回 `None`。
     ///
     /// 顶层必须是对象：历史里 payload 的形状由 `hbot-adapters::normalize::payload_json`
-    /// 决定，是 `{"text": …}`。顶层是数组/标量时按"没有 text"处理。
-    fn top_level_text(mut self) -> Option<String> {
+    /// 决定。顶层是数组/标量时按"没有字段"处理。
+    fn top_level_fields(mut self) -> Option<PayloadFields> {
         self.skip_whitespace();
         if self.peek()? != b'{' {
             return None;
@@ -180,7 +202,7 @@ impl<'a> JsonTextScanner<'a> {
             // 尾随垃圾（`{"text":"a"} x`）不是合法 JSON。
             return None;
         }
-        Some(found.unwrap_or_default())
+        Some(found)
     }
 
     fn peek(&self) -> Option<u8> {
@@ -207,10 +229,11 @@ impl<'a> JsonTextScanner<'a> {
         }
     }
 
-    /// 解析一个对象。`top` 为真时收集 `"text"`：后出现的同名键覆盖前面的（与 `serde_json` 一致）。
-    fn parse_object(&mut self, top: bool) -> Option<Option<String>> {
+    /// 解析一个对象。`top` 为真时收集 `"text"` / `"senderId"`：后出现的同名键覆盖前面的
+    /// （与 `serde_json` 一致）。
+    fn parse_object(&mut self, top: bool) -> Option<PayloadFields> {
         self.expect_byte(b'{')?;
-        let mut found: Option<String> = None;
+        let mut found = PayloadFields::default();
         self.skip_whitespace();
         if self.peek()? == b'}' {
             self.position += 1;
@@ -222,10 +245,14 @@ impl<'a> JsonTextScanner<'a> {
             self.skip_whitespace();
             self.expect_byte(b':')?;
             self.skip_whitespace();
-            if top && key == "text" && self.peek()? == b'"' {
-                found = Some(self.parse_string()?);
+            if top && self.peek()? == b'"' {
+                match key.as_str() {
+                    "text" => found.text = self.parse_string()?,
+                    "senderId" => found.sender_id = self.parse_string()?,
+                    _ => self.parse_value()?,
+                }
             } else {
-                // 非 text 键、或 text 但不是字符串：照常校验并跳过（非字符串 = 没有文本）。
+                // 非目标键、或目标键但不是字符串：照常校验并跳过（非字符串 = 没有值）。
                 self.parse_value()?;
             }
             self.skip_whitespace();
@@ -722,6 +749,70 @@ mod tests {
         assert_eq!(by_id(79), "你好", "\\uXXXX 必须解码（含代理对路径）");
     }
 
+    /// 旧行的 `sender_id` 列为空时，从同一行 `payload_json` 的顶层 `senderId` 回填；
+    /// 新行的显式列值优先，不被 payload 覆盖。
+    #[test]
+    fn inbound_sender_id_falls_back_to_payload_only_when_the_column_is_empty() {
+        let dir = TempDir::new("history-payload-sender");
+        let store = open_store_with_seed(&dir);
+
+        // 旧行：`insert_inbound_if_new` 固定写空 sender_id，但 payload 里已有 senderId。
+        store
+            .insert_inbound_if_new(inbound_with_payload(
+                101,
+                "ext-101",
+                "{\"text\":\"old\",\"senderId\":\"user-old\"}",
+                1_000,
+            ))
+            .expect("insert old inbound");
+        // 新行：显式列值与 payload 不同，列值必须赢。
+        store
+            .insert_inbound_with_sender(
+                inbound_with_payload(
+                    102,
+                    "ext-102",
+                    "{\"text\":\"new\",\"senderId\":\"payload-user\"}",
+                    1_100,
+                ),
+                "column-user".to_owned(),
+            )
+            .expect("insert new inbound");
+        // payload 里的 senderId 不是字符串：按"没有"处理，不猜。
+        store
+            .insert_inbound_if_new(inbound_with_payload(
+                103,
+                "ext-103",
+                "{\"text\":\"bad\",\"senderId\":42}",
+                1_200,
+            ))
+            .expect("insert malformed sender inbound");
+
+        let rows = store
+            .list_history(&bot_id(), &conversation_id(), 10)
+            .expect("list history");
+        let by_id = |id: u128| {
+            rows.iter()
+                .find(|row| row.message_id == inbound_id(id).to_string())
+                .unwrap_or_else(|| panic!("缺少 inbound {id}"))
+        };
+
+        assert_eq!(
+            by_id(101).sender_id,
+            "user-old",
+            "旧行必须从 payload 回填平台发送者 ID"
+        );
+        assert_eq!(
+            by_id(102).sender_id,
+            "column-user",
+            "新行列值优先，payload 不能覆盖"
+        );
+        assert_eq!(
+            by_id(103).sender_id,
+            "",
+            "senderId 不是字符串时保持空，不从别处猜"
+        );
+    }
+
     /// payload 扫描器的单元边界：不合法 / 顶层非对象 / 尾随垃圾都按"没有 text"。
     #[test]
     fn payload_scanner_rejects_malformed_documents() {
@@ -742,11 +833,27 @@ mod tests {
             ("{\"arr\":[1,{\"text\":\"x\"}],\"text\":\"top\"}", "top"),
         ] {
             assert_eq!(
-                text_from_payload(payload),
+                fields_from_payload(payload).text,
                 expected,
                 "payload = {payload:?} 的解析结果不对"
             );
         }
+
+        assert_eq!(
+            fields_from_payload("{\"senderId\":\"u-1\",\"text\":\"hi\"}").sender_id,
+            "u-1",
+            "顶层 senderId 必须能取到"
+        );
+        assert_eq!(
+            fields_from_payload("{\"senderId\":42}").sender_id,
+            "",
+            "senderId 不是字符串时按没有处理"
+        );
+        assert_eq!(
+            fields_from_payload("{\"senderId\":\"a\",\"senderId\":\"b\"}").sender_id,
+            "b",
+            "重复键后者覆盖"
+        );
     }
 
     /// 裸连接上验证 history 的 SQL 形状（`limit` 精确截断与 UNION 后的二次截断都生效）。

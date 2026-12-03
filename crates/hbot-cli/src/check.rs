@@ -26,8 +26,22 @@ use serde::Serialize;
 /// 这份名单**只属于 CLI**：`hbot-code` 里 `platform.kind` 是开放字符串，核心库
 /// 不知道产品上有哪些平台（每加一个平台就改一次核心库，依赖方向就反了）。识别
 /// 哪些平台是面向用户的入口——也就是 `hbot check`——的职责。
-pub const KNOWN_PLATFORMS: [&str; 3] =
-    [manifest::ONE_BOT_KIND, "qq_official", manifest::LOCAL_KIND];
+///
+/// 必须与 `hbot-rpc` 的 `runtime::PLATFORMS` 保持一致；两处顺序也尽量一致，
+/// 这样报错里的“可写取值”与 `bot_start` 的真实路由不会互相打脸。CLI 不能依赖
+/// `hbot-rpc`（会反向拉起整个应用层），所以这里只能人工同步。
+pub const KNOWN_PLATFORMS: [&str; 10] = [
+    manifest::ONE_BOT_KIND,
+    "qq_official",
+    manifest::LOCAL_KIND,
+    "webhook",
+    "telegram",
+    "feishu",
+    "wecom",
+    "dingtalk",
+    "discord",
+    "custom",
+];
 
 /// 体检结果。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

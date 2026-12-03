@@ -20,6 +20,7 @@ import { useFocusTrap } from '../../lib/focus-trap'
 import { errorMessage } from '../../lib/format'
 import { createProject, connectRemoteRuntime, openProject } from '../../lib/project-actions'
 import { PROJECT_TEMPLATES } from '../../lib/project-templates'
+import { PROJECT_PRESETS } from '../../lib/project-presets'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { DirectoryBrowser } from './directory-browser'
 
@@ -37,6 +38,7 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
   const [remoteToken, setRemoteToken] = useState('')
   const [name, setName] = useState('')
   const [template, setTemplate] = useState('')
+  const [preset, setPreset] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [browsing, setBrowsing] = useState(false)
@@ -49,6 +51,7 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
     setRemoteToken('')
     setName('')
     setTemplate(initialTemplate ?? '')
+    setPreset('')
     setError(null)
     setBusy(false)
     setBrowsing(false)
@@ -108,7 +111,12 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
     setError(null)
     try {
       const root = creating
-        ? await createProject(path, name, template.length > 0 ? template : null)
+        ? await createProject(
+            path,
+            name,
+            template.length > 0 ? template : null,
+            preset.length > 0 ? preset : null,
+          )
         : await openProject(path)
       close()
       onNotice?.(creating ? `已新建项目：${root}` : `已打开项目：${root}`)
@@ -234,7 +242,10 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
               className="project-dialog__input"
               value={template}
               aria-label="起始模板"
-              onChange={(event) => setTemplate(event.target.value)}
+              onChange={(event) => {
+                setTemplate(event.target.value)
+                if (event.target.value.length > 0) setPreset('')
+              }}
             >
               <option value="">标准脚手架（空白对话 Bot）</option>
               {PROJECT_TEMPLATES.map((option) => (
@@ -245,6 +256,31 @@ export function ProjectDialog({ onNotice }: ProjectDialogProps) {
             </select>
             <span className="project-dialog__hint">
               模板决定 src/main.ts 的起始代码与 hbot.json 的能力声明；创建后仍可编辑。
+            </span>
+          </label>
+        ) : null}
+
+        {creating ? (
+          <label className="project-dialog__field">
+            <span className="project-dialog__label">Bot 类型 preset（可选）</span>
+            <select
+              className="project-dialog__input"
+              value={preset}
+              aria-label="Bot 类型 preset"
+              onChange={(event) => {
+                setPreset(event.target.value)
+                if (event.target.value.length > 0) setTemplate('')
+              }}
+            >
+              <option value="">不用 preset（按上面的模板创建）</option>
+              {PROJECT_PRESETS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name} — {option.summary}
+                </option>
+              ))}
+            </select>
+            <span className="project-dialog__hint">
+              preset 会带上起步功能包、能力声明、人设和 preset.json；与起始模板互斥。
             </span>
           </label>
         ) : null}

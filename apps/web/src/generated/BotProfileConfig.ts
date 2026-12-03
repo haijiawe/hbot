@@ -30,7 +30,8 @@ model: BotModelConfig,
  */
 knowledge: Array<BotKnowledgeRef>, 
 /**
- * 工具名清单（展示 + 策略）。
+ * 工具名清单（展示 + 策略）。角色扮演试聊只识别固定白名单里的
+ * `roleplay_*` 工具；空清单 = 不启用角色扮演工具。
  */
 tools: Array<string>, 
 /**

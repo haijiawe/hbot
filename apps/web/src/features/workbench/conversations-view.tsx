@@ -15,6 +15,8 @@ import type { ConversationSummary } from '../../lib/ipc'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
+import { ConversationFeatures } from './conversation-features'
+import '../../styles/features.css'
 
 /** pill 文案：未就绪不显示 0，失败不假装是空。 */
 function pillOf(
@@ -43,6 +45,8 @@ export function ConversationsView() {
   const [loading, setLoading] = useState(false)
   // 已经读到过哪个 bot 的会话：与 `botId` 相等才算「就绪」。
   const [loadedBotId, setLoadedBotId] = useState<string | null>(null)
+  // 哪个会话展开了功能包面板；同一时间只展开一个，避免多个面板各拉一次库。
+  const [featuresOf, setFeaturesOf] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     if (botId.length === 0) {
@@ -128,6 +132,10 @@ export function ConversationsView() {
         )
       ) : (
         <>
+          <p className="wb-note">
+            功能包定义属于项目，所有会话共用；每个会话只保存自己的开关覆盖。项目目录在
+            「能力 → 项目功能包」。
+          </p>
           {error !== null ? (
             <p className="wb-error" role="alert">
               {error}
@@ -155,7 +163,22 @@ export function ConversationsView() {
                   <div className="wb-item__main">
                     <span className="wb-item__name">{item.externalId}</span>
                     <span className="wb-item__meta">{item.kind}</span>
+                    <button
+                      type="button"
+                      className="wb-btn wb-btn--sm"
+                      aria-expanded={featuresOf === item.conversationId}
+                      onClick={() =>
+                        setFeaturesOf((current) =>
+                          current === item.conversationId ? null : item.conversationId,
+                        )
+                      }
+                    >
+                      本会话覆盖
+                    </button>
                   </div>
+                  {featuresOf === item.conversationId ? (
+                    <ConversationFeatures botId={botId} conversationId={item.conversationId} />
+                  ) : null}
                 </li>
               ))}
             </ul>

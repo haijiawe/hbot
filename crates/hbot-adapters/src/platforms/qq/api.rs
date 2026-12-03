@@ -80,6 +80,25 @@ impl ApiClient {
         self.send_json("POST", &url, Some(body)).await
     }
 
+    /// `PUT` 一个路径（相对 [`Self::api_base`]）或绝对 URL。
+    pub(crate) async fn put_json(
+        &self,
+        path_or_url: &str,
+        body: &Value,
+    ) -> Result<Value, AdapterError> {
+        let url = self.resolve(path_or_url);
+        self.send_json("PUT", &url, Some(body)).await
+    }
+
+    /// `DELETE` 一个路径（相对 [`Self::api_base`]）或绝对 URL。
+    ///
+    /// 撤回类端点成功时通常返回 200 + 空正文，[`HttpResponse::json`] 会把空正文
+    /// 解析成 `Value::Null`，调用方不需要额外分支。
+    pub(crate) async fn delete_json(&self, path_or_url: &str) -> Result<Value, AdapterError> {
+        let url = self.resolve(path_or_url);
+        self.send_json("DELETE", &url, None).await
+    }
+
     /// 拼出绝对 URL（已经是 `http(s)://` 的原样返回）。
     fn resolve(&self, path_or_url: &str) -> String {
         if path_or_url.starts_with("http://") || path_or_url.starts_with("https://") {

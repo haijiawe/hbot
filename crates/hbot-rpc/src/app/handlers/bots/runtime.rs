@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use hbot_bot::BotSnapshot;
 use hbot_code::manifest;
-use hbot_core::{BotId, BotStatus, HbotError, Timestamp};
+use hbot_core::{BotId, BotStatus, ConversationId, HbotError, Timestamp};
 use hbot_store::BOT_STATUS_DEGRADED;
 
 use crate::app::AppState;
@@ -14,11 +14,12 @@ use crate::app::handlers::failed;
 use crate::app::runtime::onebot::PLATFORM;
 use crate::app::store_failed;
 use crate::dto::{
-    BotRuntimeView, BotSummary, ConversationSummary, JobView, LogLevel, Response, TicketView,
-    WaitView,
+    BotHistoryMessage, BotKvEntryView, BotKvSnapshotView, BotRuntimeView, BotSummary,
+    ConversationSummary, FeatureDefaultView, FeatureView, JobView, LogLevel, ProjectFeatureView,
+    Response, TicketView, WaitView,
 };
 
-use super::{MAX_VIEW_LIMIT, project_name};
+use super::{MAX_BOT_KV_LIMIT, MAX_VIEW_LIMIT, project_name};
 
 pub(super) fn capabilities_of(manifest: &manifest::Manifest) -> Vec<String> {
     let capabilities = &manifest.capabilities;
@@ -315,6 +316,535 @@ pub async fn bot_conversations(state: &AppState, bot_id: BotId) -> Response {
     }
 }
 
+/// 列当前项目的全部功能包（`project_features`）。
+///
+/// 这是项目共享目录，不依赖 bot / conversation：只读 `src/features/*/feature.json`，
+/// 不查 `bot_features`，也不把某个会话的覆盖值混进来。项目没有 `src/features/`
+/// 时返回空数组；清单非法时按 `-32002` 拒绝，不静默跳过。
+pub async fn project_features(state: &AppState) -> Response {
+    let root = match state.project_root() {
+        Some(root) => root,
+        None => return failed(HbotError::invalid("没有打开项目：无法读取功能包清单")),
+    };
+    let result = state
+        .blocking(move || {
+            let registry = hbot_code::FeatureRegistry::load(&root)
+                .map_err(|error| HbotError::invalid(format!("功能包清单非法：{error}")))?;
+            Ok::<Vec<ProjectFeatureView>, HbotError>(
+                registry
+                    .features()
+                    .iter()
+                    .map(|manifest| ProjectFeatureView {
+                        id: manifest.id.clone(),
+                        name: manifest.name.clone(),
+                        description: manifest.description.clone(),
+                        default_enabled: manifest.default_enabled,
+                        commands: manifest.commands.clone(),
+                        capabilities: manifest.capabilities.clone(),
+                        manifest_path: format!(
+                            "{}/{}/{}",
+                            hbot_code::FEATURES_DIR,
+                            manifest.id,
+                            hbot_code::FEATURE_FILE
+                        ),
+                        source_path: format!(
+                            "{}/{}/index.ts",
+                            hbot_code::FEATURES_DIR,
+                            manifest.id
+                        ),
+                    })
+                    .collect(),
+            )
+        })
+        .await;
+    match result {
+        Ok(rows) => match serde_json::to_value(rows) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "project_features 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
+/// 列一个会话的功能包开关与配置（`bot_features`）。
+///
+/// 清单来自项目 `src/features/*/feature.json`；状态按「本会话覆盖 > 当前 Bot 默认 >
+/// 清单默认」合成。`botEnabled` / `botUpdatedAt` 描述中间层，`updatedAt` 只表示本会话
+/// 覆盖。功能包被删掉后遗留的覆盖行不会出现在结果里。
+pub async fn bot_features(
+    state: &AppState,
+    bot_id: BotId,
+    conversation_id: ConversationId,
+) -> Response {
+    match feature_views(state, bot_id, conversation_id).await {
+        Ok(views) => match serde_json::to_value(views) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "bot_features 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
+/// 列当前 Bot 的功能包默认开关与配置（`bot_feature_defaults`）。
+///
+/// 跨会话共享；`updatedAt === null` 表示没有 Bot 默认行、仍跟随清单 `defaultEnabled`。
+pub async fn bot_feature_defaults(state: &AppState, bot_id: BotId) -> Response {
+    match feature_default_views(state, bot_id).await {
+        Ok(views) => match serde_json::to_value(views) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "bot_feature_defaults 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
+/// 改一个会话的功能包开关与配置（`bot_feature_set`）。
+///
+/// `config = None` 表示保留原配置；没有本会话行时，从当前 Bot 默认配置播种（仍没有
+/// 则为 `{}`）。`Some` 必须是 JSON 对象。写完返回该会话的完整视图。
+pub async fn bot_feature_set(
+    state: &AppState,
+    bot_id: BotId,
+    conversation_id: ConversationId,
+    feature_id: String,
+    enabled: bool,
+    config: Option<serde_json::Value>,
+) -> Response {
+    let root = match state.project_root() {
+        Some(root) => root,
+        None => return failed(HbotError::invalid("没有打开项目：无法读取功能包清单")),
+    };
+    let store = Arc::clone(state.store());
+    let now = state.clock().now().unix_millis();
+    let write = {
+        let feature_id = feature_id.clone();
+        state
+            .blocking(move || {
+                let manifest = hbot_code::FeatureRegistry::load(&root)
+                    .map_err(|error| HbotError::invalid(format!("功能包清单非法：{error}")))?;
+                if manifest.get(&feature_id).is_none() {
+                    return Err(HbotError::invalid(format!(
+                        "项目里没有功能包 `{feature_id}`；先在 src/features/{feature_id}/feature.json 写清单"
+                    )));
+                }
+                ensure_feature_target(&store, &bot_id, &conversation_id)?;
+                let existing = store
+                    .list_bot_features(&bot_id, &conversation_id)
+                    .map_err(store_failed)?
+                    .into_iter()
+                    .find(|row| row.feature_id == feature_id);
+                let config_json = match config {
+                    Some(value) => serialize_config("功能包 config", value)?,
+                    None => match existing {
+                        Some(row) => row.config_json,
+                        None => {
+                            let defaults = store
+                                .list_bot_feature_defaults(&bot_id)
+                                .map_err(store_failed)?;
+                            defaults
+                                .into_iter()
+                                .find(|row| row.feature_id == feature_id)
+                                .and_then(|row| config_object(&row.config_json))
+                                .and_then(|value| serde_json::to_string(&value).ok())
+                                .unwrap_or_else(|| "{}".to_owned())
+                        }
+                    },
+                };
+                store
+                    .set_bot_feature(
+                        &bot_id,
+                        &conversation_id,
+                        &feature_id,
+                        enabled,
+                        &config_json,
+                        now,
+                    )
+                    .map_err(store_failed)
+            })
+            .await
+    };
+    if let Err(error) = write {
+        return failed(error);
+    }
+    match feature_views(state, bot_id, conversation_id).await {
+        Ok(views) => match serde_json::to_value(&views) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "bot_feature_set 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
+/// 删除一个会话的功能包覆盖，恢复到当前 Bot 默认（`bot_feature_reset`）。
+///
+/// 覆盖不存在时幂等成功；功能包 id 必须仍存在于项目清单，否则 `-32004`。
+/// 写完返回该会话的完整视图。
+pub async fn bot_feature_reset(
+    state: &AppState,
+    bot_id: BotId,
+    conversation_id: ConversationId,
+    feature_id: String,
+) -> Response {
+    let root = match state.project_root() {
+        Some(root) => root,
+        None => return failed(HbotError::invalid("没有打开项目：无法读取功能包清单")),
+    };
+    let store = Arc::clone(state.store());
+    let write = {
+        let feature_id = feature_id.clone();
+        state
+            .blocking(move || {
+                let registry = hbot_code::FeatureRegistry::load(&root)
+                    .map_err(|error| HbotError::invalid(format!("功能包清单非法：{error}")))?;
+                if registry.get(&feature_id).is_none() {
+                    return Err(HbotError::invalid(format!(
+                        "项目里没有功能包 `{feature_id}`；先在 src/features/{feature_id}/feature.json 写清单"
+                    )));
+                }
+                ensure_feature_target(&store, &bot_id, &conversation_id)?;
+                store
+                    .delete_bot_feature(&bot_id, &conversation_id, &feature_id)
+                    .map_err(store_failed)
+            })
+            .await
+    };
+    if let Err(error) = write {
+        return failed(error);
+    }
+    match feature_views(state, bot_id, conversation_id).await {
+        Ok(rows) => match serde_json::to_value(&rows) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "bot_feature_reset 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
+/// 改当前 Bot 的功能包默认开关与配置（`bot_feature_default_set`）。
+///
+/// `config = None` 保留原 Bot 默认配置；`Some` 必须是 JSON 对象。写完返回默认层完整视图。
+pub async fn bot_feature_default_set(
+    state: &AppState,
+    bot_id: BotId,
+    feature_id: String,
+    enabled: bool,
+    config: Option<serde_json::Value>,
+) -> Response {
+    let root = match state.project_root() {
+        Some(root) => root,
+        None => return failed(HbotError::invalid("没有打开项目：无法读取功能包清单")),
+    };
+    let store = Arc::clone(state.store());
+    let now = state.clock().now().unix_millis();
+    let write = {
+        let feature_id = feature_id.clone();
+        state
+            .blocking(move || {
+                let registry = hbot_code::FeatureRegistry::load(&root)
+                    .map_err(|error| HbotError::invalid(format!("功能包清单非法：{error}")))?;
+                if registry.get(&feature_id).is_none() {
+                    return Err(HbotError::invalid(format!(
+                        "项目里没有功能包 `{feature_id}`；先在 src/features/{feature_id}/feature.json 写清单"
+                    )));
+                }
+                ensure_bot(&store, &bot_id)?;
+                let existing = store
+                    .list_bot_feature_defaults(&bot_id)
+                    .map_err(store_failed)?
+                    .into_iter()
+                    .find(|row| row.feature_id == feature_id);
+                let config_json = match config {
+                    Some(value) => serialize_config("功能包默认 config", value)?,
+                    None => existing
+                        .map(|row| row.config_json)
+                        .unwrap_or_else(|| "{}".to_owned()),
+                };
+                store
+                    .set_bot_feature_default(
+                        &bot_id,
+                        &feature_id,
+                        enabled,
+                        &config_json,
+                        now,
+                    )
+                    .map_err(store_failed)
+            })
+            .await
+    };
+    if let Err(error) = write {
+        return failed(error);
+    }
+    match feature_default_views(state, bot_id).await {
+        Ok(views) => match serde_json::to_value(&views) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "bot_feature_default_set 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
+/// 删除当前 Bot 的一条功能包默认，恢复清单 `defaultEnabled`（`bot_feature_default_reset`）。
+///
+/// 默认不存在时幂等成功；功能包 id 必须仍存在于项目清单，否则 `-32004`。
+pub async fn bot_feature_default_reset(
+    state: &AppState,
+    bot_id: BotId,
+    feature_id: String,
+) -> Response {
+    let root = match state.project_root() {
+        Some(root) => root,
+        None => return failed(HbotError::invalid("没有打开项目：无法读取功能包清单")),
+    };
+    let store = Arc::clone(state.store());
+    let write = {
+        let feature_id = feature_id.clone();
+        state
+            .blocking(move || {
+                let registry = hbot_code::FeatureRegistry::load(&root)
+                    .map_err(|error| HbotError::invalid(format!("功能包清单非法：{error}")))?;
+                if registry.get(&feature_id).is_none() {
+                    return Err(HbotError::invalid(format!(
+                        "项目里没有功能包 `{feature_id}`；先在 src/features/{feature_id}/feature.json 写清单"
+                    )));
+                }
+                ensure_bot(&store, &bot_id)?;
+                store
+                    .delete_bot_feature_default(&bot_id, &feature_id)
+                    .map_err(store_failed)
+            })
+            .await
+    };
+    if let Err(error) = write {
+        return failed(error);
+    }
+    match feature_default_views(state, bot_id).await {
+        Ok(views) => match serde_json::to_value(&views) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "bot_feature_default_reset 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
+async fn feature_views(
+    state: &AppState,
+    bot_id: BotId,
+    conversation_id: ConversationId,
+) -> Result<Vec<FeatureView>, HbotError> {
+    let root = state
+        .project_root()
+        .ok_or_else(|| HbotError::invalid("没有打开项目：无法读取功能包清单"))?;
+    let store = Arc::clone(state.store());
+    state
+        .blocking(move || {
+            ensure_feature_target(&store, &bot_id, &conversation_id)?;
+            let registry = hbot_code::FeatureRegistry::load(&root)
+                .map_err(|error| HbotError::invalid(format!("功能包清单非法：{error}")))?;
+            let session_rows = store
+                .list_bot_features(&bot_id, &conversation_id)
+                .map_err(store_failed)?;
+            let default_rows = store
+                .list_bot_feature_defaults(&bot_id)
+                .map_err(store_failed)?;
+            let overrides: std::collections::HashMap<_, _> = session_rows
+                .into_iter()
+                .map(|row| (row.feature_id.clone(), row))
+                .collect();
+            let defaults: std::collections::HashMap<_, _> = default_rows
+                .into_iter()
+                .map(|row| (row.feature_id.clone(), row))
+                .collect();
+            Ok(registry
+                .features()
+                .iter()
+                .map(|manifest| {
+                    let session = overrides.get(&manifest.id);
+                    let bot = defaults.get(&manifest.id);
+                    let bot_config = bot.and_then(|row| config_object(&row.config_json));
+                    let bot_enabled = bot.map_or(manifest.default_enabled, |row| row.enabled);
+                    let config = session
+                        .and_then(|row| config_object(&row.config_json))
+                        .or(bot_config)
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    FeatureView {
+                        id: manifest.id.clone(),
+                        name: manifest.name.clone(),
+                        description: manifest.description.clone(),
+                        default_enabled: manifest.default_enabled,
+                        commands: manifest.commands.clone(),
+                        capabilities: manifest.capabilities.clone(),
+                        bot_enabled,
+                        bot_updated_at: bot.map(|row| Timestamp::from_unix_millis(row.updated_at)),
+                        enabled: session.map_or(bot_enabled, |row| row.enabled),
+                        config,
+                        updated_at: session.map(|row| Timestamp::from_unix_millis(row.updated_at)),
+                    }
+                })
+                .collect())
+        })
+        .await
+}
+
+async fn feature_default_views(
+    state: &AppState,
+    bot_id: BotId,
+) -> Result<Vec<FeatureDefaultView>, HbotError> {
+    let root = state
+        .project_root()
+        .ok_or_else(|| HbotError::invalid("没有打开项目：无法读取功能包清单"))?;
+    let store = Arc::clone(state.store());
+    state
+        .blocking(move || {
+            ensure_bot(&store, &bot_id)?;
+            let registry = hbot_code::FeatureRegistry::load(&root)
+                .map_err(|error| HbotError::invalid(format!("功能包清单非法：{error}")))?;
+            let rows = store
+                .list_bot_feature_defaults(&bot_id)
+                .map_err(store_failed)?;
+            let defaults: std::collections::HashMap<_, _> = rows
+                .into_iter()
+                .map(|row| (row.feature_id.clone(), row))
+                .collect();
+            Ok(registry
+                .features()
+                .iter()
+                .map(|manifest| {
+                    let row = defaults.get(&manifest.id);
+                    let config = row
+                        .and_then(|row| config_object(&row.config_json))
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    FeatureDefaultView {
+                        id: manifest.id.clone(),
+                        name: manifest.name.clone(),
+                        description: manifest.description.clone(),
+                        default_enabled: manifest.default_enabled,
+                        commands: manifest.commands.clone(),
+                        capabilities: manifest.capabilities.clone(),
+                        enabled: row.map_or(manifest.default_enabled, |row| row.enabled),
+                        config,
+                        updated_at: row.map(|row| Timestamp::from_unix_millis(row.updated_at)),
+                    }
+                })
+                .collect())
+        })
+        .await
+}
+
+fn config_object(raw: &str) -> Option<serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(raw)
+        .ok()
+        .filter(serde_json::Value::is_object)
+}
+
+fn serialize_config(label: &str, value: serde_json::Value) -> Result<String, HbotError> {
+    if !value.is_object() {
+        return Err(HbotError::invalid(format!(
+            "{label} 必须是 JSON 对象（不是数组、字符串或 null）"
+        )));
+    }
+    serde_json::to_string(&value)
+        .map_err(|error| HbotError::internal(format!("{label} 序列化失败：{error}")))
+}
+
+fn ensure_bot(store: &hbot_store::Store, bot_id: &BotId) -> Result<(), HbotError> {
+    if store.get_bot(bot_id).map_err(store_failed)?.is_none() {
+        return Err(HbotError::not_found("bot", bot_id.to_string()));
+    }
+    Ok(())
+}
+
+fn ensure_feature_target(
+    store: &hbot_store::Store,
+    bot_id: &BotId,
+    conversation_id: &ConversationId,
+) -> Result<(), HbotError> {
+    ensure_bot(store, bot_id)?;
+    let conversation = store
+        .get_conversation(conversation_id)
+        .map_err(store_failed)?
+        .ok_or_else(|| HbotError::not_found("conversation", conversation_id.to_string()))?;
+    if conversation.bot_id != *bot_id {
+        return Err(HbotError::invalid(format!(
+            "会话 {conversation_id} 不属于 bot {bot_id}"
+        )));
+    }
+    Ok(())
+}
+
+/// 读一个会话的真实收发历史（`inbound` + `outbound` 合并，时间升序）。
+///
+/// 只读账本：不注入、不重发、不改状态。`outbound` 行只证明**已入队**；是否送达看
+/// `bot_runtime` 的 `outboxSent` / `outboxFailed` 与运行日志。
+pub async fn bot_history(
+    state: &AppState,
+    bot_id: BotId,
+    conversation_id: ConversationId,
+    limit: usize,
+) -> Response {
+    let capped = u32::try_from(limit.min(MAX_VIEW_LIMIT)).unwrap_or(u32::MAX);
+    let store = Arc::clone(state.store());
+    let rows = state
+        .blocking(move || {
+            if store.get_bot(&bot_id).map_err(store_failed)?.is_none() {
+                return Err(HbotError::not_found("bot", bot_id.to_string()));
+            }
+            let conversation = store
+                .get_conversation(&conversation_id)
+                .map_err(store_failed)?
+                .ok_or_else(|| HbotError::not_found("conversation", conversation_id.to_string()))?;
+            if conversation.bot_id != bot_id {
+                // 不把别的 bot 的会话历史借给当前 bot：ID 写错时返回 not_found，
+                // 而不是返回一份看起来正常、实际串号的聊天记录。
+                return Err(HbotError::not_found(
+                    "conversation",
+                    conversation_id.to_string(),
+                ));
+            }
+            store
+                .list_history(&bot_id, &conversation_id, capped)
+                .map_err(store_failed)
+        })
+        .await;
+
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(error) => return failed(error),
+    };
+
+    let messages: Vec<BotHistoryMessage> = rows
+        .into_iter()
+        .map(|row| BotHistoryMessage {
+            direction: row.direction,
+            message_id: row.message_id,
+            text: row.text,
+            sender_id: row.sender_id,
+            at: Timestamp::from_unix_millis(row.at),
+            state: row.state,
+        })
+        .collect();
+
+    match serde_json::to_value(messages) {
+        Ok(value) => Response::with_data(value),
+        Err(error) => failed(HbotError::internal(format!(
+            "bot_history 序列化失败：{error}"
+        ))),
+    }
+}
+
 /// 列一个 bot 最近的作业行（**新的在前**），给作业面板用。
 ///
 /// 只读：不派发、不改状态、不跑 handler。`bot` 必须存在 —— 对一个不存在的 bot
@@ -472,6 +1002,63 @@ pub async fn bot_tickets(state: &AppState, bot_id: BotId, limit: usize) -> Respo
         Ok(value) => Response::with_data(value),
         Err(error) => failed(HbotError::internal(format!(
             "bot_tickets 序列化失败：{error}"
+        ))),
+    }
+}
+
+/// 读当前 Bot 的一段 KV 快照（按前缀，只读）。
+///
+/// 与 [`bot_tickets`] 同一条读路径，但不解析值的业务语义：RPG 玩家档案、运营面板
+/// 都从 `bot_kv` 的约定前缀取数。前缀必须非空，避免一条命令把整个 Bot 的键值拖出来；
+/// 超过 [`MAX_BOT_KV_LIMIT`] 按上限截断并返回 `truncated = true`，不报错。
+pub async fn bot_kv_list(
+    state: &AppState,
+    bot_id: BotId,
+    prefix: String,
+    limit: usize,
+) -> Response {
+    let prefix = prefix.trim().to_owned();
+    if prefix.is_empty() {
+        return failed(HbotError::invalid("bot_kv_list: prefix 不能为空"));
+    }
+    if limit == 0 {
+        return failed(HbotError::invalid("bot_kv_list: limit 必须大于 0"));
+    }
+    let limit = limit.min(MAX_BOT_KV_LIMIT);
+    let store = Arc::clone(state.store());
+    let now = state.clock().now().unix_millis();
+    let snapshot = match state
+        .blocking(move || {
+            if store.get_bot(&bot_id).map_err(store_failed)?.is_none() {
+                return Err(HbotError::not_found("bot", bot_id.to_string()));
+            }
+            // 多取一条只用于判断“后面还有没有”，不把多出来的行交给 UI。
+            let rows = store
+                .list_kv_rows(&bot_id, Some(&prefix), (limit + 1) as u32, now)
+                .map_err(store_failed)?;
+            let truncated = rows.len() > limit;
+            let entries = rows
+                .into_iter()
+                .take(limit)
+                .map(|row| BotKvEntryView {
+                    key: row.key,
+                    value_json: row.value_json,
+                    updated_at: row.updated_at,
+                    expires_at: row.expires_at,
+                })
+                .collect();
+            Ok(BotKvSnapshotView { entries, truncated })
+        })
+        .await
+    {
+        Ok(snapshot) => snapshot,
+        Err(error) => return failed(error),
+    };
+
+    match serde_json::to_value(snapshot) {
+        Ok(value) => Response::with_data(value),
+        Err(error) => failed(HbotError::internal(format!(
+            "bot_kv_list 序列化失败：{error}"
         ))),
     }
 }

@@ -109,6 +109,16 @@ impl Harness {
             .await
     }
 
+    async fn kv_list(&self, bot: BotId, prefix: &str, limit: usize) -> Response {
+        self.dispatcher
+            .dispatch(Command::BotKvList {
+                bot_id: bot,
+                prefix: prefix.to_owned(),
+                limit,
+            })
+            .await
+    }
+
     /// 写一条 chat 模板约定的 `ticket:<conversationId>`，不经过运行时。
     fn put_ticket(
         &self,
@@ -350,6 +360,75 @@ async fn bot_tickets_reads_the_kv_prefix_newest_first_and_caps_the_limit() {
 }
 
 #[tokio::test]
+async fn bot_kv_list_returns_raw_rows_by_prefix_and_reports_truncation() {
+    let harness = Harness::new("kv-list");
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "rpg:profile:a",
+            r#"{"name":"A","level":2}"#,
+            None,
+            1_000,
+        )
+        .expect("写 A");
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "rpg:profile:b",
+            r#"{"name":"B","level":3}"#,
+            None,
+            2_000,
+        )
+        .expect("写 B");
+    harness
+        .store()
+        .set_kv(&harness.bot, "other:key", "{}", None, 3_000)
+        .expect("写无关 KV");
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "rpg:session:local:a",
+            r#"{"scene":"forest"}"#,
+            Some(10_000),
+            4_000,
+        )
+        .expect("写过期对局");
+
+    let data = data_of(harness.kv_list(harness.bot, "rpg:", 10).await);
+    let entries = data["entries"].as_array().expect("entries 是数组");
+    assert_eq!(entries.len(), 2, "过期行与非前缀行都不出现");
+    assert_eq!(data["truncated"], json!(false), "没有超过上限");
+    assert_eq!(entries[0]["key"], json!("rpg:profile:a"), "按 key 升序");
+    assert_eq!(
+        entries[0]["valueJson"],
+        json!(r#"{"name":"A","level":2}"#),
+        "值必须原样返回，核心不解析"
+    );
+    assert_eq!(entries[0]["updatedAt"], json!(1_000), "字段是 camelCase");
+    assert_eq!(entries[0]["expiresAt"], Value::Null);
+
+    let capped = data_of(harness.kv_list(harness.bot, "rpg:", 1).await);
+    assert_eq!(
+        capped["entries"].as_array().expect("entries").len(),
+        1,
+        "limit 截断"
+    );
+    assert_eq!(capped["truncated"], json!(true), "后面还有行时必须标记截断");
+}
+
+#[tokio::test]
+async fn bot_kv_list_rejects_an_empty_prefix() {
+    let harness = Harness::new("kv-empty-prefix");
+    match harness.kv_list(harness.bot, "   ", 10).await {
+        Response::Ok { data } => panic!("空前缀必须失败，实际：{data:?}"),
+        Response::Error { error } => assert_eq!(error.code, -32002, "空前缀是参数错误"),
+    }
+}
+
+#[tokio::test]
 async fn expired_tickets_are_not_in_the_panel() {
     let harness = Harness::new("tickets-expired");
     harness.put_ticket("local:a", "TOLD", "已过期", 1_000, Some(10_000));
@@ -368,6 +447,7 @@ async fn an_unknown_bot_is_not_found_rather_than_an_empty_list() {
         ("bot_jobs", harness.jobs(unknown, 10).await),
         ("bot_waits", harness.waits(unknown, 10).await),
         ("bot_tickets", harness.tickets(unknown, 10).await),
+        ("bot_kv_list", harness.kv_list(unknown, "rpg:", 10).await),
     ] {
         match response {
             Response::Ok { data } => panic!("{label} 对不存在的 bot 必须失败，实际：{data:?}"),
@@ -393,4 +473,7 @@ async fn an_empty_history_is_a_strict_empty_array() {
     assert_eq!(waits, json!([]));
     let tickets = data_of(harness.tickets(harness.bot, 10).await);
     assert_eq!(tickets, json!([]), "没有工单时必须是 []，不是 null");
+    let kv = data_of(harness.kv_list(harness.bot, "rpg:", 10).await);
+    assert_eq!(kv["entries"], json!([]), "没有 KV 时 entries 必须是 []");
+    assert_eq!(kv["truncated"], json!(false));
 }

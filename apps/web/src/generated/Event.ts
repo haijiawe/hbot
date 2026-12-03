@@ -8,6 +8,7 @@ import type { AgentTurnState } from "./AgentTurnState";
 import type { ApprovalId } from "./ApprovalId";
 import type { BotId } from "./BotId";
 import type { BotRuntimeView } from "./BotRuntimeView";
+import type { BotSessionId } from "./BotSessionId";
 import type { BotStatus } from "./BotStatus";
 import type { DebugScope } from "./DebugScope";
 import type { DeviceSettings } from "./DeviceSettings";
@@ -42,6 +43,18 @@ error: string | null, } | { "type": "agent.delta",
  * Agent 会话 ID。
  */
 sessionId: SessionId, 
+/**
+ * 本段增量文本。
+ */
+text: string, } | { "type": "bot.chat.delta", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 正式会话 ID。
+ */
+sessionId: BotSessionId, 
 /**
  * 本段增量文本。
  */

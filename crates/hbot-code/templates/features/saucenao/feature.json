@@ -1,0 +1,9 @@
+{
+  "id": "saucenao",
+  "name": "SauceNAO 以图搜图",
+  "description": "用 SauceNAO 公开 API 按图片直链查出处；需要在功能配置 saucenao 里填 apiKey，并让 permissions.http 允许 saucenao.com",
+  "defaultEnabled": false,
+  "commands": ["saucenao", "以图搜图"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 4, "perUserPerMinute": 1 }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "shop",
+  "name": "积分商店",
+  "description": "用签到积分购买虚拟物品，查看背包；不接支付与现实权益",
+  "defaultEnabled": true,
+  "commands": ["商店", "购买", "背包"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 6 }
+}

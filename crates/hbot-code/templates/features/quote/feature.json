@@ -1,0 +1,9 @@
+{
+  "id": "quote",
+  "name": "语录",
+  "description": "随机抽一句本会话配置的语录；没有配置时用示例",
+  "defaultEnabled": true,
+  "commands": ["语录", "quote"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

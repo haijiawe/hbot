@@ -1,0 +1,9 @@
+{
+  "id": "rss",
+  "name": "订阅",
+  "description": "读取一个 RSS/Atom 地址的最新条目；默认关闭，需要 permissions.http 允许目标站点",
+  "defaultEnabled": false,
+  "commands": ["订阅", "rss"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 12, "perUserPerMinute": 2 }
+}

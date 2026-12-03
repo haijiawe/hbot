@@ -6,10 +6,17 @@
  * - 开发页是同一个项目文件夹的编辑室，入口能到真实工作面。
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getBotProfile, getBotRoleplay, listAdapters, setBotAutostart } from '../../lib/hub-api'
-import { revealProjectFolder, type BotProfileView, type BotRoleplayView, type BotSummary } from '../../lib/ipc'
+import { getBotProfile, getBotRoleplay, getHostSettings, listAdapters, setBotAutostart } from '../../lib/hub-api'
+import {
+  revealProjectFolder,
+  type BotProfileConfig,
+  type BotProfileView,
+  type BotRoleplayView,
+  type BotSummary,
+  type HostSettingsView,
+} from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { BotDevHome } from './bot-dev-home'
@@ -51,12 +58,14 @@ vi.mock('../../lib/hub-api', () => ({
     connection: null,
     autostart: false,
   })),
+  getHostSettings: vi.fn(),
   listAdapters: vi.fn(async () => []),
   setBotAutostart: vi.fn(),
 }))
 
 vi.mock('../../lib/ipc', () => ({
   listProjectRuntimes: vi.fn(async () => []),
+  onEvent: vi.fn(() => () => {}),
   revealProjectFolder: vi.fn(async () => true),
   stopProjectRuntime: vi.fn(async () => undefined),
 }))
@@ -102,10 +111,27 @@ const PROFILE: BotProfileView = {
   autostart: false,
 }
 
+const HOST_SETTINGS: HostSettingsView = {
+  agentConfigPath: 'C:/work/.hbot/agent.json',
+  baseUrl: 'http://127.0.0.1:3425/v1',
+  model: 'auto/deepseek-v4.1-flash',
+  provider: 'openai',
+  maxSteps: 6,
+  promptPricePerMillion: null,
+  completionPricePerMillion: null,
+  sandbox: 'workspace_write',
+  allowedPrograms: [],
+  apiKeyPresent: true,
+  apiKeyStorage: 'dpapi',
+  envOverrides: [],
+  warnings: [],
+}
+
 const initialRun = useRunStore.getState()
 
 beforeEach(() => {
   localStorage.clear()
+  vi.mocked(getHostSettings).mockResolvedValue(HOST_SETTINGS)
   useRunStore.setState(initialRun, true)
   useRunStore.setState({
     bots: [],
@@ -156,6 +182,39 @@ describe('BotRunHome', () => {
     expect(screen.getByTitle('在文件管理器中打开 C:/work/demo')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '启动' }))
     expect(start).toHaveBeenCalledTimes(1)
+  })
+
+  it('Bot 没有独立模型时，摘要显示生效的宿主模型与 key 状态', async () => {
+    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo', rootName: 'demo' })
+    useRunStore.setState({ bots: [bot], botId: bot.botId, status: 'stopped', hydrated: true })
+    vi.mocked(getBotProfile).mockResolvedValueOnce(PROFILE)
+
+    render(<BotRunHome onOpenDev={() => undefined} onNavigate={() => undefined} />)
+
+    const summary = screen.getByRole('list', { name: '当前 Bot 摘要' })
+    expect(await within(summary).findByText('auto/deepseek-v4.1-flash')).toBeTruthy()
+    expect(within(summary).getByText('openai · 跟随宿主 · key 已配置')).toBeTruthy()
+    expect(within(summary).queryByText('未配置，可能跟随宿主')).toBeNull()
+  })
+
+  it('Bot 自己配了模型时，摘要显示 Bot 模型而不是宿主模型', async () => {
+    useWorkspaceStore.setState({ projectRoot: 'C:/work/demo', rootName: 'demo' })
+    useRunStore.setState({ bots: [bot], botId: bot.botId, status: 'stopped', hydrated: true })
+    const botProfile: BotProfileConfig = {
+      persona: null,
+      systemPrompt: '',
+      model: { provider: 'openai', model: 'bot-model', temperature: null, baseUrl: null },
+      knowledge: [],
+      tools: [],
+      permissions: { allow: [], deny: [] },
+    }
+    vi.mocked(getBotProfile).mockResolvedValueOnce({ ...PROFILE, profile: botProfile })
+
+    render(<BotRunHome onOpenDev={() => undefined} onNavigate={() => undefined} />)
+
+    const summary = screen.getByRole('list', { name: '当前 Bot 摘要' })
+    expect(await within(summary).findByText('bot-model')).toBeTruthy()
+    expect(within(summary).queryByText('auto/deepseek-v4.1-flash')).toBeNull()
   })
 
   it('运行位置区分本机子进程与远程 runtime，远程显示真实 ws 地址', () => {
@@ -342,11 +401,11 @@ describe('BotDevHome', () => {
 
     expect(screen.getByRole('heading', { name: '这个 Bot 的编辑室' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: '打开项目…' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '人格与提示词' }))
-    expect(onSurface).toHaveBeenCalledWith('blueprint')
-    fireEvent.click(screen.getByRole('button', { name: '角色扮演' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Bot 本体/ }))
+    expect(onSurface).toHaveBeenCalledWith('settings')
+    fireEvent.click(screen.getByRole('button', { name: /^角色扮演/ }))
     expect(onSurface).toHaveBeenCalledWith('roleplay')
-    fireEvent.click(screen.getByRole('button', { name: '渠道与适配器' }))
+    fireEvent.click(screen.getByRole('button', { name: /^渠道与适配器/ }))
     expect(onSurface).toHaveBeenCalledWith('channels')
   })
 
@@ -374,6 +433,6 @@ describe('BotDevHome', () => {
     expect((await screen.findAllByText('进入编辑驾驶舱')).length).toBe(3)
     const configPath = screen.getByText('.hbot/roleplay/bot-1.json')
     expect((configPath.closest('button') as HTMLButtonElement).disabled).toBe(false)
-    expect(screen.getByRole('button', { name: '角色扮演' }).textContent).toContain('进入编辑驾驶舱')
+    expect(screen.getByRole('button', { name: /^角色扮演/ }).textContent).toContain('进入编辑驾驶舱')
   })
 })

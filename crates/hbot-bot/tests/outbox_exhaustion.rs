@@ -88,6 +88,7 @@ impl PendingOutboxSource for StorePendingOutbox {
                 attempts: row.attempts,
                 reply_to: row.reply_to,
                 attachment: None,
+                keyboard: None,
             });
         }
         Ok(pending)
@@ -133,6 +134,7 @@ fn request(text: &str) -> OutboundRequest {
         text: text.to_owned(),
         reply_to: None,
         attachment: None,
+        keyboard: None,
     }
 }
 

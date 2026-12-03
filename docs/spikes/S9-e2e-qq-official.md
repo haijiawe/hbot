@@ -92,3 +92,35 @@ QQ 官方网关 WS
   `WARN qq event has no parsable d.timestamp … event="READY"` —— 不影响功能，但应单独分支
 - macOS 的 `write-confine`（声明不实现）与真实 Linux 运行（Landlock 只编译过）
 - 真 OneBot（NapCat）网关：`parity_14` 用的是自建网关注入，不是真 NapCat
+
+## 6. 2026-12-01 回归复核（当前实现）
+
+用新的 QQ 开放平台凭据，在本机 Windows 上重跑了一次产品自身的 `hbot serve`，没有走假网关、没有手工插库：
+
+- `hbot check` 通过；`qq_official` 适配器 `subscribe` 成功，网关返回 `READY`。
+- 真实入站 4 条：单聊「你好」「好的」「/打怪」3 条，群聊 @ 消息「哈喽」1 条；四条都落了 `inbound`，同一会话严格串行。
+- 群聊入站保留 `GROUP_MESSAGE_CREATE`，`mentions[].is_you=true`，`@` 标记被归一化剥掉，只留正文「哈喽」。
+- 真实被动回复 4 条，`state=sent`、`attempts=1`，`reply_to` 与入站 `external_id` 逐条对应；从处理到发送约 1 秒（群聊约 1.4 秒）。
+- `bot_runtime.outboxSent=4`，`outboxFailed=0`，`lastError=null`。
+
+仍未覆盖：群内附件/主动推送。`READY` / `RESUMED` 等控制事件已先按事件名分流，不再进入消息时间戳兜底；真实网关复验日志中该警告已消失。消息事件本身缺 `d.timestamp` 时仍会回落本地时钟并 `warn!`。
+
+## 7. 2026-12-01 P26 渠道账本与 senderId 回填
+
+在同一个 `projects/qq-chat` 真实库上，用带 `senderId` 读取回填的 `hbot serve` 复验：
+
+- `bot_history` 读回该私聊会话 30 条（15 inbound / 15 outbound），时间升序，出站逐条 `state=sent`。
+- 15 条历史入站的 `inbound.sender_id` **列仍为空**，但 `bot_history` 15 条都返回了平台 openid；证明读取时的 `payload_json.senderId` 回填生效，且没有改写旧库。
+- 私聊的 `conversation.externalId` 与入站 `senderId` 是同一个 openid；QQ 官方不下发 QQ 号。
+- 重启后 `adapter_list.connected=true`、`queueDepth=0`、`outboxFailed=0`；`outboxSent` 是本次进程计数，历史送达状态以每条 `state=sent` 为准。
+- 新入站的 `sender_id` **列落库**仍未由这次复验产生新消息，保留为待复核项。
+
+## 8. 2026-12-01 P27 非 QQ 适配器 runtime 链路
+
+QQ 的验收不能代表飞书、Telegram、webhook。P27 用“本机假平台服务 + 真 `hbot serve` + 真 Store + 真 handler”各跑了一条完整链路，验证 runtime 装配、协议解析、账本与回复目标；仍不是公网真实账号验收。
+
+- **webhook**：HMAC 签名入站返回 202；回调收到 `replyTo="evt-p27-1"`；`bot_history` 入站 `senderId="webhook-user-1"`，出站 `state=sent`。
+- **telegram**：长轮询拿到 `from.id=7`、`chat.id=-1001`；`sendMessage` 请求体 `chat_id=-1001`、`reply_to_message_id=42`；入站 `senderId="7"`，出站 `state=sent`。
+- **feishu**：事件回调 `message_id=om-p27`；第一次跑发现回复打到了 `/messages/evt-p27-feishu/reply`——`normalize` 把 `header.event_id` 当成了消息 ID，真实飞书会拒绝，假服务却返回 200。改为 `message_id` 后回复路径是 `/messages/om-p27/reply`，入站 `senderId="ou-p27"`，出站 `state=sent`。
+
+另外修了 `hbot check` 只识别 3 个平台的问题：CLI 名单已与 runtime 的 10 个 native 平台对齐。这三个 runtime 验收后均已停止，现场在 `%TEMP%\hbot-p27-*`，不随仓库交付。

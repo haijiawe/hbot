@@ -1,5 +1,5 @@
-//! `ctx.send(conversationId, text, options?)`、`ctx.sendFile(conversationId, path, options?)`、
-//! `ctx.sendImage(conversationId, path, options?)` 与 `ctx.notify(text)` —— 出站能力在 JS 侧的那层桥。
+//! `ctx.send(conversationId, text, options?)`、`ctx.sendFile(conversationId, pathOrUrl, options?)`、
+//! `ctx.sendImage(conversationId, pathOrUrl, options?)` 与 `ctx.notify(text)` —— 出站能力在 JS 侧的那层桥。
 //!
 //! 契约类型、错误码与参数闸都在 `hbot_core::bot_egress`（已冻结），声明闸、目标解析与
 //! 端口在 `crate::send`。本模块只做两件事：把 JS 参数解析成槽位要的形状，
@@ -15,9 +15,10 @@
 //!
 //! # 附件为什么不在这里读文件
 //!
-//! `sendFile` / `sendImage` 只把**相对项目的路径**交给端口，读文件与大小校验由宿主在
-//! 入队前做一次：沙箱里拿不到项目根（它连 `fs` 都没有），而且同一份校验必须也挡住
-//! 直接写库的路径。槽位这边只判形状（非空、长度上限、无 NUL、不是绝对路径、不含 `..`）。
+//! `sendFile` / `sendImage` 只把**相对项目的路径或 `http(s)://` URL**交给端口，读文件、
+//! 远程下载与大小校验由宿主在入队前做一次：沙箱里拿不到项目根（它连 `fs` 都没有），
+//! 而且同一份校验必须也挡住直接写库的路径。槽位这边只判形状（非空、长度上限、无 NUL、
+//! 本地路径不是绝对路径且不含 `..`、远程 URL 只认 http(s) 且不含空白/控制字符）。
 //!
 //! # 为什么端口调用要 `spawn_blocking`
 //!
@@ -49,7 +50,8 @@ use hbot_core::{
 /// 这是数据不是散文：`crate::dts` 的漂移测试把它与 `host_api` 的 `host.set` 表、
 /// `HOST_MODULE_SOURCE` 的导出、`hbot.d.ts` 的 `MessageCtx` 四方对齐。
 #[cfg(test)]
-pub(crate) const SEND_BINDING_KEYS: &[&str] = &["send", "sendFile", "sendImage", "notify"];
+pub(crate) const SEND_BINDING_KEYS: &[&str] =
+    &["send", "sendAudio", "sendFile", "sendImage", "notify"];
 
 /// 装 `__hbot` 上的 `send` 与 `notify`，返回两个函数。
 ///
@@ -125,10 +127,13 @@ pub(crate) fn install<'js>(
         send_attachment_function(ctx, slot, hbot_core::AttachmentKind::File, "sendFile")?;
     let send_image =
         send_attachment_function(ctx, slot, hbot_core::AttachmentKind::Image, "sendImage")?;
+    let send_audio =
+        send_attachment_function(ctx, slot, hbot_core::AttachmentKind::Audio, "sendAudio")?;
 
     Ok(SendBindings {
         send,
         notify,
+        send_audio,
         send_file,
         send_image,
     })
@@ -141,6 +146,7 @@ pub(crate) fn install<'js>(
 pub(crate) struct SendBindings<'js> {
     pub(crate) send: Function<'js>,
     pub(crate) notify: Function<'js>,
+    pub(crate) send_audio: Function<'js>,
     pub(crate) send_file: Function<'js>,
     pub(crate) send_image: Function<'js>,
 }
@@ -326,7 +332,7 @@ mod tests {
     fn send_keys_are_exactly_the_documented_methods() {
         assert_eq!(
             SEND_BINDING_KEYS,
-            &["send", "sendFile", "sendImage", "notify"]
+            &["send", "sendAudio", "sendFile", "sendImage", "notify"]
         );
     }
 
@@ -351,7 +357,7 @@ mod tests {
         // 由 `dts` 的测试负责，这里只钉住本模块自己的形状。
         assert_eq!(
             SEND_BINDING_KEYS,
-            &["send", "sendFile", "sendImage", "notify"]
+            &["send", "sendAudio", "sendFile", "sendImage", "notify"]
         );
     }
 }

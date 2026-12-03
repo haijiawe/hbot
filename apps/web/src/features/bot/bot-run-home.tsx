@@ -13,12 +13,13 @@ import '../../styles/bot-home.css'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isBusy, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { getBotProfile, listAdapters, setBotAutostart } from '../../lib/hub-api'
+import { getBotProfile, getHostSettings, listAdapters, setBotAutostart } from '../../lib/hub-api'
 import {
   revealProjectFolder,
   type AdapterView,
   type BotProfileView,
   type BotSummary,
+  type HostSettingsView,
 } from '../../lib/ipc'
 import {
   formatDuration,
@@ -54,16 +55,43 @@ function adapterLine(
   return { label: '本机适配器', detail: adapter.detail ?? '该平台没有连接概念' }
 }
 
-function modelLine(profile: BotProfileView | null): { model: string; endpoint: string; key: string } {
+function keyStorageLabel(storage: string | null | undefined): string {
+  switch (storage) {
+    case 'dpapi':
+      return 'Windows DPAPI'
+    case 'env':
+      return '环境变量'
+    case 'file':
+      return '本机文件'
+    case 'corrupt':
+      return '密钥损坏'
+    default:
+      return '本机'
+  }
+}
+
+function modelLine(
+  profile: BotProfileView | null,
+  host: HostSettingsView | null,
+): { model: string; endpoint: string; key: string } {
   if (profile === null) {
     return { model: '读取中…', endpoint: '—', key: '—' }
   }
   const model = profile.profile?.model
-  const name = [model?.provider, model?.model].filter((part) => part !== null && part !== undefined && part !== '').join(' / ')
+  const provider = model?.provider || host?.provider || ''
+  const prefix = provider === '' ? '' : `${provider} · `
+  const modelName = model?.model || host?.model || '跟随宿主模型'
+  const key = profile.apiKeyPresent
+    ? `${prefix}已配置 · ${keyStorageLabel(profile.apiKeyStorage)}`
+    : host?.apiKeyPresent
+      ? `${prefix}跟随宿主 · key 已配置`
+      : host !== null
+        ? `${prefix}跟随宿主 · 宿主未配置 key`
+        : `${prefix}Bot 未单独配置 key`
   return {
-    model: name || '跟随宿主模型',
-    endpoint: model?.baseUrl || '跟随宿主端点',
-    key: profile.apiKeyPresent ? `已配置 · ${profile.apiKeyStorage ?? '本机'}` : '未配置，可能跟随宿主',
+    model: modelName,
+    endpoint: model?.baseUrl || host?.baseUrl || '跟随宿主端点',
+    key,
   }
 }
 
@@ -108,6 +136,7 @@ export function BotRunHome({
   const isTransitioning = busy || isBusy(currentStatus)
   const [profile, setProfile] = useState<BotProfileView | null>(null)
   const [profileError, setProfileError] = useState<string | null>(null)
+  const [host, setHost] = useState<HostSettingsView | null>(null)
   const [adapter, setAdapter] = useState<AdapterView | null>(null)
   const [adapterError, setAdapterError] = useState<string | null>(null)
   const [settingBusy, setSettingBusy] = useState(false)
@@ -133,6 +162,27 @@ export function BotRunHome({
       active = false
     }
   }, [currentBotId])
+
+  useEffect(() => {
+    let active = true
+    if (projectRoot === null) {
+      setHost(null)
+      return () => {
+        active = false
+      }
+    }
+    void getHostSettings()
+      .then((view) => {
+        if (active) setHost(view)
+      })
+      .catch(() => {
+        // 宿主设置读失败时保留通用文案，不把启动页打断。
+        if (active) setHost(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [projectRoot])
 
   useEffect(() => {
     let active = true
@@ -215,7 +265,7 @@ export function BotRunHome({
   async function copyDiagnostics(): Promise<void> {
     if (!currentBot) return
     const adapterInfo = adapterLine(adapter, adapterError)
-    const model = modelLine(profile)
+    const model = modelLine(profile, host)
     try {
       const { copyBotDiagnostics } = await import('./bot-diagnostics')
       const note = await copyBotDiagnostics({
@@ -243,7 +293,7 @@ export function BotRunHome({
   const projectFolder = remoteUrl ?? projectName('', projectRoot)
   const running = currentStatus === 'running' || currentStatus === 'degraded'
   const adapterInfo = adapterLine(adapter, adapterError)
-  const model = modelLine(profile)
+  const model = modelLine(profile, host)
 
   return (
     <div className="bd-page bd-bot-home">

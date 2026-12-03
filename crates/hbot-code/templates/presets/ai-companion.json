@@ -1,0 +1,14 @@
+{
+  "id": "ai-companion",
+  "name": "AI 陪伴 Bot",
+  "summary": "人设、心情、好感度、日常、长期记忆、回忆与可选的全消息回复",
+  "baseTemplate": "community",
+  "featureBundle": "companion-core",
+  "targetPlatforms": ["qq_official", "telegram", "discord", "feishu"],
+  "verifiedPlatforms": [],
+  "persona": "温和的陪伴者：记得上次聊到的事，不假装是人类，不制造依赖，不越过安全边界。",
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "defaultConfig": {
+    "companion": { "replyAll": false, "affectionStep": 1 }
+  }
+}

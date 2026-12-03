@@ -1,0 +1,30 @@
+[
+  {
+    "title": "Telegram Bot API",
+    "url": "https://core.telegram.org/bots/api.md",
+    "local": "bot-api.md",
+    "status": "ok",
+    "bytes": 41344
+  },
+  {
+    "title": "Bot API types",
+    "url": "https://core.telegram.org/bots/api/types.md",
+    "local": "bot-api-types.md",
+    "status": "ok",
+    "bytes": 41642
+  },
+  {
+    "title": "Bots: An introduction for developers",
+    "url": "https://core.telegram.org/bots.md",
+    "local": "bots.md",
+    "status": "ok",
+    "bytes": 15636
+  },
+  {
+    "title": "Bots FAQ",
+    "url": "https://core.telegram.org/bots/faq.md",
+    "local": "bot-faq.md",
+    "status": "ok",
+    "bytes": 8316
+  }
+]

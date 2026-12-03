@@ -252,6 +252,21 @@ describe('工坊工作面', () => {
     expect(draft).toContain('不要引入 Node 运行时')
   })
 
+  it('选中另一张角色卡后，操作栏只作用于当前角色', () => {
+    render(<StudioRoleLibrary onBack={() => undefined} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '选择角色 阿巡' }))
+    const actions = screen.getByRole('region', { name: '当前角色操作' })
+    expect(within(actions).getByText('阿巡')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '选择角色 阿巡' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: '选择角色 小退' }).getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.click(within(actions).getByRole('button', { name: '填入 Agent 草稿' }))
+    const draft = useAgentStore.getState().draft
+    expect(draft).toContain('你是「阿巡」')
+    expect(draft).toContain('不公开羞辱成员')
+  })
+
   it('项目页把 studio_project 的 Bot 运行态快照渲染进 Bot 登记', async () => {
     useRunStore.setState((state) => ({
       bots: state.bots.map((bot) => (bot.botId === 'bot-1' ? { ...bot, status: 'running' } : bot)),
@@ -275,31 +290,34 @@ describe('工坊工作面', () => {
     expect(screen.getAllByText(/运行中/).length).toBeGreaterThan(0)
   })
 
-  it('设置面承接每 Bot 配置，渠道连接明确留在渠道面', async () => {
+  it('Bot 本体面承接每 Bot 配置，渠道连接明确留在渠道面', async () => {
     const onSurface = vi.fn()
+    const onOpenCode = vi.fn()
     const view = (surface: 'workbench' | 'settings') => (
       <StudioProjectPage
         surface={surface}
         onSurface={onSurface}
-        onOpenCode={() => undefined}
+        onOpenCode={onOpenCode}
         onStudioHome={() => undefined}
       />
     )
     const { rerender } = render(view('workbench'))
 
     await waitFor(() => expect(screen.getByText('宿主 PID')).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Bot 本体/ }))
     expect(onSurface).toHaveBeenCalledWith('settings')
 
     // 真实外壳由 onSurface 更新顶层 surface；这里重渲染模拟父级接管。
     rerender(view('settings'))
 
-    expect(await screen.findByRole('heading', { name: 'Bot 设置' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Bot 本体' })).toBeTruthy()
     expect(screen.getByText(/渠道连接在「渠道」面单独编辑/)).toBeTruthy()
     expect(screen.getByRole('button', { name: '随项目自动启动' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '打开入口代码' }))
+    expect(onOpenCode).toHaveBeenCalledWith('src/main.ts')
   })
 
-  it('设置面只有换 Bot 才重读配置，刷新同一条 Bot 不会重置保存反馈', async () => {
+  it('Bot 本体面只有换 Bot 才重读配置，刷新同一条 Bot 不会重置保存反馈', async () => {
     vi.mocked(getBotProfile).mockClear()
     render(
       <StudioProjectPage
@@ -310,7 +328,7 @@ describe('工坊工作面', () => {
       />,
     )
 
-    expect(await screen.findByRole('heading', { name: 'Bot 设置' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Bot 本体' })).toBeTruthy()
     await waitFor(() => expect(vi.mocked(getBotProfile)).toHaveBeenCalledTimes(1))
 
     // 保存成功后 refresh 会换掉 bots 数组里的对象；id 没变时不能把整份表单
@@ -423,3 +441,4 @@ describe('工坊工作面', () => {
     expect(screen.getByRole('status').textContent).toContain('已写回')
   })
 })
+

@@ -1,0 +1,9 @@
+{
+  "id": "admin",
+  "name": "社群管理",
+  "description": "欢迎语、验证说明、管理日志与最近活跃概览；不自动踢人",
+  "defaultEnabled": true,
+  "commands": ["欢迎", "设置欢迎", "验证", "管理日志", "活跃"],
+  "capabilities": ["state.kv", "state.history"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

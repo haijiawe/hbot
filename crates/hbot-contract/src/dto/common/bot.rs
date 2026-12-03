@@ -1,6 +1,94 @@
 use hbot_core::*;
 use serde::{Deserialize, Serialize};
 
+/// 一个功能包在某个会话里的状态（`bot_features` 命令的 `data` 元素）。
+///
+/// `enabled` 已经是**生效值**：本会话覆盖 > Bot 默认 > 清单默认。`defaultEnabled`
+/// 单独保留清单兜底值；`botEnabled` / `botUpdatedAt` 描述当前 Bot 的默认层，
+/// UI 才能区分“跟随 Bot 默认”和“跟随清单默认”。`config` 是原样 JSON 对象，宿主不解释。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureView {
+    /// 功能包 id（`src/features/<id>/feature.json` 的 `id`）。
+    pub id: String,
+    /// 展示名。
+    pub name: String,
+    /// 说明。
+    pub description: String,
+    /// 清单里的兜底开关（新 Bot 没有默认行时使用）。
+    pub default_enabled: bool,
+    /// 清单声明的命令名。
+    pub commands: Vec<String>,
+    /// 清单声明的宿主能力。
+    pub capabilities: Vec<String>,
+    /// 当前 Bot 的生效默认开关（Bot 默认 > 清单默认）。
+    pub bot_enabled: bool,
+    /// 当前 Bot 默认最后一次改动的时刻；`null` = 跟随清单默认。
+    pub bot_updated_at: Option<Timestamp>,
+    /// 本会话的实际开关（本会话覆盖 > Bot 默认 > 清单默认）。
+    pub enabled: bool,
+    /// 本会话的配置对象。
+    #[ts(type = "Record<string, unknown>")]
+    pub config: serde_json::Value,
+    /// 本会话最后一次改动的时刻（Unix 毫秒）；从未改过为 `null`。
+    pub updated_at: Option<Timestamp>,
+}
+
+/// 一个功能包在当前 Bot 默认层里的状态（`bot_feature_defaults` 命令的 `data` 元素）。
+///
+/// 这层跨会话共享：`enabled` / `config` 是当前 Bot 的生效默认值，
+/// `updatedAt === null` 表示没有 Bot 默认行、仍跟随清单 `defaultEnabled`。
+/// 它不改项目清单，也不影响其他 Bot。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureDefaultView {
+    /// 功能包 id（`src/features/<id>/feature.json` 的 `id`）。
+    pub id: String,
+    /// 展示名。
+    pub name: String,
+    /// 说明。
+    pub description: String,
+    /// 清单里的兜底开关。
+    pub default_enabled: bool,
+    /// 清单声明的命令名。
+    pub commands: Vec<String>,
+    /// 清单声明的宿主能力。
+    pub capabilities: Vec<String>,
+    /// 当前 Bot 的生效默认开关。
+    pub enabled: bool,
+    /// 当前 Bot 的默认配置对象。
+    #[ts(type = "Record<string, unknown>")]
+    pub config: serde_json::Value,
+    /// 当前 Bot 默认最后一次改动的时刻；`null` = 跟随清单默认。
+    pub updated_at: Option<Timestamp>,
+}
+
+/// 一个项目功能包的只读目录项（`project_features` 命令的 `data` 元素）。
+///
+/// 这层**不依赖会话**：只描述项目 `src/features/<id>/` 里声明了什么、默认开没开、
+/// 接了哪些命令、用到哪些宿主能力，以及源文件在哪里。某个会话到底开没开，
+/// 仍由 [`FeatureView`] 表达；不要把这里的 `defaultEnabled` 当成“当前生效值”。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFeatureView {
+    /// 功能包 id（必须等于目录名）。
+    pub id: String,
+    /// 展示名。
+    pub name: String,
+    /// 说明。
+    pub description: String,
+    /// 清单里的新会话默认开关。
+    pub default_enabled: bool,
+    /// 清单声明的命令名。
+    pub commands: Vec<String>,
+    /// 清单声明用到的宿主能力；不是授权，授权仍看 `hbot.json`。
+    pub capabilities: Vec<String>,
+    /// 清单文件路径（项目内相对路径）。
+    pub manifest_path: String,
+    /// 玩法入口路径（项目内相对路径）。
+    pub source_path: String,
+}
+
 /// 一条 bot 摘要（`bot_list` 的 `data` 元素）。
 ///
 /// 字段只取库里真的有的列：`bots` 表提供 `id` / `name` / `platform`，
@@ -130,7 +218,8 @@ pub struct BotProfileConfig {
     /// 知识源引用。
     #[serde(default)]
     pub knowledge: Vec<BotKnowledgeRef>,
-    /// 工具名清单（展示 + 策略）。
+    /// 工具名清单（展示 + 策略）。角色扮演试聊只识别固定白名单里的
+    /// `roleplay_*` 工具；空清单 = 不启用角色扮演工具。
     #[serde(default)]
     pub tools: Vec<String>,
     /// 工具允许/拒绝策略。

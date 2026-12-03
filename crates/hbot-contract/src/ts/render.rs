@@ -18,29 +18,30 @@ use crate::dto::{
     AgentSessionMessageRole, AgentSessionPruneResult, AgentSessionSummary, AgentSessionUsage,
     AgentSessionView, AgentToolList, AgentToolView, AgentTurnState, ApiError, ApiKeyStorage,
     AppInfo, BotChatContextMessageView, BotChatContextVariableView, BotChatContextView,
-    BotChatMessage, BotChatReply, BotConnectionInput, BotConnectionView, BotKnowledgeRef,
-    BotManifestSaveResult, BotMemoryRecordView, BotModelConfig, BotModelTestView, BotPersona,
-    BotProcessView, BotProfileConfig, BotProfileView, BotRoleplayBackupList, BotRoleplayBackupView,
-    BotRoleplayCardDraft, BotRoleplayCardEditView, BotRoleplayCardView, BotRoleplayPreviewView,
-    BotRoleplaySaveResult, BotRoleplaySection, BotRoleplaySettingsView, BotRoleplayVariablesView,
-    BotRoleplayView, BotRoleplayWorldBookView, BotRoleplayWorldEntryEditView,
-    BotRoleplayWorldEntryView, BotRoleplayWorldSourceView, BotRuntimeEventView, BotRuntimeView,
-    BotSecretStatusView, BotSessionDeleteResult, BotSessionReply, BotSessionSummary,
-    BotSessionTurn, BotSessionView, BotSummary, BotToolPolicy, Command, ConversationSummary,
-    DebugBreakpoint, DebugScope, DeployResult, DeviceSettings, DeviceStatus, Diagnostic,
-    DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
-    EvaluationReport, Event, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport,
-    HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
-    InspectionAlertPhase, InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView,
-    InspectionSettingsPatch, InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit,
-    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, MetricPoint, MetricsSummary,
-    MetricsTimeline, PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult,
-    PluginToolView, PluginView, ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry,
-    ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch,
-    StackFrame, StepKind, StudioAgentStepView, StudioArtifactItem, StudioCheckItem,
-    StudioDerivedArtifactView, StudioDerivedCheckView, StudioLimitItem, StudioManifestView,
-    StudioPlanItem, StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView,
-    WaitView,
+    BotChatMessage, BotChatReply, BotConnectionInput, BotConnectionView, BotHistoryMessage,
+    BotKnowledgeRef, BotKvEntryView, BotKvSnapshotView, BotManifestSaveResult, BotMemoryRecordView,
+    BotModelConfig, BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView,
+    BotRoleplayBackupList, BotRoleplayBackupView, BotRoleplayCardDraft, BotRoleplayCardEditView,
+    BotRoleplayCardView, BotRoleplayPreviewView, BotRoleplaySaveResult, BotRoleplaySection,
+    BotRoleplaySettingsView, BotRoleplayTransferKind, BotRoleplayTransferResult,
+    BotRoleplayVariablesView, BotRoleplayView, BotRoleplayWorldBookView,
+    BotRoleplayWorldEntryEditView, BotRoleplayWorldEntryView, BotRoleplayWorldSourceView,
+    BotRuntimeEventView, BotRuntimeView, BotSecretStatusView, BotSessionDeleteResult,
+    BotSessionReply, BotSessionSummary, BotSessionTurn, BotSessionView, BotSummary, BotToolPolicy,
+    Command, ConversationSummary, DebugBreakpoint, DebugScope, DeployResult, DeviceSettings,
+    DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile,
+    EvaluationCaseResult, EvaluationReport, Event, FeatureDefaultView, FeatureView, FileChangeKind,
+    FileContent, FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch,
+    HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionAutoRecoveryView,
+    InspectionBotView, InspectionRecoveryView, InspectionSettingsPatch, InspectionSettingsView,
+    InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult, KnowledgeSourceView,
+    LogLevel, MetricPoint, MetricsSummary, MetricsTimeline, PlatformCatalogEntry,
+    PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectFeatureView,
+    ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport,
+    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
+    StudioAgentStepView, StudioArtifactItem, StudioCheckItem, StudioDerivedArtifactView,
+    StudioDerivedCheckView, StudioLimitItem, StudioManifestView, StudioPlanItem,
+    StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView, WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -104,6 +105,12 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         FileChangeKind,
         // `bot_list` 的行：UI 拿它播种运行态，必须与 `bot.status` 事件同一套枚举。
         BotSummary,
+        // 功能包在某个会话里的状态（`bot_features` / `bot_feature_set`）。
+        FeatureView,
+        // 功能包在当前 Bot 默认层里的状态（`bot_feature_defaults`）。
+        FeatureDefaultView,
+        // 项目功能包只读目录（`project_features`）：不依赖会话。
+        ProjectFeatureView,
         // `bot_runtime` / `bot.runtime` 的载荷：单个 bot 的运行指标。
         BotRuntimeView,
         // 运行诊断事件：`BotRuntimeView.recentEvents` 的元素。
@@ -126,6 +133,8 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         BotRoleplayPreviewView,
         BotRoleplaySection,
         BotRoleplaySaveResult,
+        BotRoleplayTransferKind,
+        BotRoleplayTransferResult,
         BotRoleplayBackupList,
         BotRoleplayBackupView,
         BotProfileConfig,
@@ -205,6 +214,8 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         ProjectOpenResult,
         // `bot_conversations` 的行：`bot_inject` 要的 conversationId 由这里给。
         ConversationSummary,
+        // `bot_history` 的行：真实入站 + 出站账本，时间升序；出站只代表已入队。
+        BotHistoryMessage,
         // `device_status` / `device_grant` 的快照，也是 `device.status` 的载荷。
         //
         // 字段全是开放字符串（`state` / `sub` / `allowedApps` 不是枚举）：设备能力是
@@ -219,6 +230,9 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         WaitView,
         // `bot_tickets` 的行：客服工单面板的只读快照；工单来自 KV，不是核心表。
         TicketView,
+        // `bot_kv_list` 的原始 KV 快照：项目自己的读模型（RPG 玩家数据等）用。
+        BotKvEntryView,
+        BotKvSnapshotView,
     );
     // 宿主级设备设置（`device_settings_get` / `device_settings_set` 的载荷）。
     export!(DeviceSettings);

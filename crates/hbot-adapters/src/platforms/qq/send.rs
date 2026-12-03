@@ -8,7 +8,12 @@
 //! authorization: QQBot <access_token>
 //!
 //! {"content":"…","msg_type":0,"msg_id":"<事件 d.id>","msg_seq":1}
+//! {"markdown":{"content":"…"},"msg_type":2,"keyboard":{…},"msg_id":"…","msg_seq":1}
 //! ```
+//!
+//! **消息按钮只在 markdown 消息上渲染**：纯文本 + `keyboard` 会被平台接受
+//! （HTTP 200）但客户端不显示按钮。所以 [`QqSender::send_passive`] 只要带了键盘，
+//! 就整条切到 `msg_type=2`，并且不再发送 `content`。
 //!
 //! 两条硬规则：
 //!
@@ -35,7 +40,9 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use hbot_core::MessageKeyboard;
 use hbot_core::domain::ConversationKind;
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -43,6 +50,7 @@ use tokio::sync::Mutex;
 use crate::error::AdapterError;
 use crate::normalize::NormalizedInbound;
 use crate::platforms::qq::api::ApiClient;
+use crate::platforms::qq::keyboard::{QqMenuItem, keyboard_value, menu_name_units, menu_value};
 
 /// 被动回复成功后的回执。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +97,19 @@ impl QqSender {
         msg_id: &str,
         content: &str,
     ) -> Result<SendReceipt, AdapterError> {
-        self.send_passive("groups", group_openid, msg_id, content)
+        self.send_group_passive_with_keyboard(group_openid, msg_id, content, None)
+            .await
+    }
+
+    /// 群被动回复 + 内嵌键盘（消息按钮）。
+    pub async fn send_group_passive_with_keyboard(
+        &self,
+        group_openid: &str,
+        msg_id: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_passive("groups", group_openid, msg_id, content, keyboard)
             .await
     }
 
@@ -100,7 +120,19 @@ impl QqSender {
         msg_id: &str,
         content: &str,
     ) -> Result<SendReceipt, AdapterError> {
-        self.send_passive("users", user_openid, msg_id, content)
+        self.send_c2c_passive_with_keyboard(user_openid, msg_id, content, None)
+            .await
+    }
+
+    /// 单聊被动回复 + 内嵌键盘（消息按钮）。
+    pub async fn send_c2c_passive_with_keyboard(
+        &self,
+        user_openid: &str,
+        msg_id: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_passive("users", user_openid, msg_id, content, keyboard)
             .await
     }
 
@@ -145,6 +177,147 @@ impl QqSender {
         }
     }
 
+    /// 群管：禁言一个群成员。
+    ///
+    /// 官方端点 `POST /v2/groups/{group_openid}/restrict_chat_setting`，请求体是
+    /// `members` 数组；单次最多 20 个成员，这里只发一个。`mute_expire_at` 必须是
+    /// RFC3339 时间，平台上限 30 天，所以 `seconds` 超过 30 天直接拒绝，不交给平台
+    /// 猜。
+    pub async fn mute_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+        seconds: u32,
+    ) -> Result<(), AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group mute requires a group_openid",
+            ));
+        }
+        if member_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group mute requires a member_openid",
+            ));
+        }
+        if seconds == 0 {
+            return Err(AdapterError::protocol(
+                "qq group mute duration must be greater than zero",
+            ));
+        }
+        if seconds > MAX_GROUP_MUTE_SECONDS {
+            return Err(AdapterError::limit(format!(
+                "qq group mute duration {seconds}s exceeds the platform maximum of \
+                 {MAX_GROUP_MUTE_SECONDS}s (30 days)"
+            )));
+        }
+        let body = serde_json::json!({
+            "members": [{
+                "op": "add",
+                "member_openid": member_openid,
+                "mute_expire_at": rfc3339_after_seconds(u64::from(seconds)),
+            }],
+        });
+        self.api
+            .post_json(
+                &format!("/v2/groups/{group_openid}/restrict_chat_setting"),
+                &body,
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// 群管：解除一个群成员的禁言。
+    ///
+    /// `op = "del"` 且 `mute_expire_at` 传空串，表示立即解除；不依赖平台对
+    /// “到期时间已经过去”的推断。
+    pub async fn unmute_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group unmute requires a group_openid",
+            ));
+        }
+        if member_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group unmute requires a member_openid",
+            ));
+        }
+        let body = serde_json::json!({
+            "members": [{
+                "op": "del",
+                "member_openid": member_openid,
+                "mute_expire_at": "",
+            }],
+        });
+        self.api
+            .post_json(
+                &format!("/v2/groups/{group_openid}/restrict_chat_setting"),
+                &body,
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// 群管：把一个群成员移出群聊。
+    ///
+    /// 官方端点 `POST /v2/groups/{group_openid}/batch_remove_members`，即使只移一个
+    /// 也要走批量端点。平台要求机器人在 Web 管理端打开“移除群成员”开关；权限错误
+    /// 会由 [`crate::platforms::qq::api`] 映射成平台错误码，不在这里吞掉。
+    pub async fn remove_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group member removal requires a group_openid",
+            ));
+        }
+        if member_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group member removal requires a member_openid",
+            ));
+        }
+        let body = serde_json::json!({ "member_openids": [member_openid] });
+        self.api
+            .post_json(
+                &format!("/v2/groups/{group_openid}/batch_remove_members"),
+                &body,
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// 群管：撤回一条群消息。
+    ///
+    /// 官方端点 `DELETE /v2/groups/{group_openid}/messages/{message_id}`。机器人是
+    /// 管理员时可以撤回普通成员的消息；普通成员只能撤回自己发的。平台限制消息发出
+    /// 超过 2 分钟不可撤回，这个限制由平台返回的错误体现，适配器不提前判断
+    /// （本地时钟与平台时钟可能不一致）。
+    pub async fn recall_group_message(
+        &self,
+        group_openid: &str,
+        message_id: &str,
+    ) -> Result<(), AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq message recall requires a group_openid",
+            ));
+        }
+        if message_id.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq message recall requires a message_id",
+            ));
+        }
+        self.api
+            .delete_json(&format!("/v2/groups/{group_openid}/messages/{message_id}"))
+            .await?;
+        Ok(())
+    }
+
     /// 群主动推送：**不实现**。
     ///
     /// 主动推送（不带 `msg_id`）有严格的限额且失败形态不同，本适配器刻意不提供。
@@ -177,6 +350,7 @@ impl QqSender {
         openid: &str,
         msg_id: &str,
         content: &str,
+        keyboard: Option<&MessageKeyboard>,
     ) -> Result<SendReceipt, AdapterError> {
         if openid.trim().is_empty() {
             return Err(AdapterError::protocol(
@@ -194,12 +368,26 @@ impl QqSender {
             ));
         }
         let msg_seq = self.seq.lock().await.next_seq(msg_id);
-        let body = serde_json::json!({
-            "content": content,
-            "msg_type": 0,
-            "msg_id": msg_id,
-            "msg_seq": msg_seq,
-        });
+        // QQ 只在 markdown 消息上渲染消息按钮（`msg_type=2`）。纯文本 + keyboard
+        // 会被平台接受但**不显示按钮**（实测：HTTP 200，客户端只看到文字），
+        // 所以有键盘时整条消息必须是 markdown，且 `content` 必须为空。
+        let mut body = match keyboard {
+            Some(_) => serde_json::json!({
+                "markdown": { "content": content },
+                "msg_type": 2,
+                "msg_id": msg_id,
+                "msg_seq": msg_seq,
+            }),
+            None => serde_json::json!({
+                "content": content,
+                "msg_type": 0,
+                "msg_id": msg_id,
+                "msg_seq": msg_seq,
+            }),
+        };
+        if let Some(keyboard) = keyboard {
+            body["keyboard"] = keyboard_value(keyboard);
+        }
         let path = format!("/v2/{scope}/{openid}/messages");
         let response = self.api.post_json(&path, &body).await?;
         Ok(SendReceipt {
@@ -211,6 +399,67 @@ impl QqSender {
             reply_to: msg_id.to_owned(),
         })
     }
+
+    /// 覆盖机器的全局指令菜单（`PUT /v2/menu`，仅单聊可见）。
+    ///
+    /// 空列表是合法的：它会把菜单清空。失败不在这里吞掉 —— 调用方（订阅流程）
+    /// 决定是让 `bot_start` 失败还是只记一条 warn；这里只如实返回。
+    pub async fn set_menu(&self, items: &[QqMenuItem]) -> Result<(), AdapterError> {
+        for item in items.iter().take(10) {
+            let units = menu_name_units(&item.name);
+            if units > 10 {
+                return Err(AdapterError::protocol(format!(
+                    "qq menu item name must be at most 10 units (one CJK char counts as 2; got {units})"
+                )));
+            }
+            if item.command.trim().is_empty() {
+                return Err(AdapterError::protocol(
+                    "qq menu item command must not be empty",
+                ));
+            }
+        }
+        self.api.put_json("/v2/menu", &menu_value(items)).await?;
+        Ok(())
+    }
+}
+
+/// QQ 官方群禁言的平台上限：30 天（官方文档写明“最大禁言时长为 30 天”）。
+const MAX_GROUP_MUTE_SECONDS: u32 = 30 * 24 * 60 * 60;
+
+/// `now + seconds` 的 RFC3339 UTC 文本（形如 `2026-12-31T12:00:00Z`）。
+///
+/// QQ 的 `restrict_chat_setting` 只收 RFC3339 到期时间，不收“禁言多少秒”。项目没有
+/// 引入日期库，这里用 Howard Hinnant 的 `civil_from_days` 做一次 UTC 日历换算；
+/// 只处理从现在起算的未来时间，不做时区、闰秒和负数年份。
+fn rfc3339_after_seconds(seconds: u64) -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let timestamp = now.saturating_add(seconds);
+    let days = (timestamp / 86_400) as i64;
+    let second_of_day = timestamp % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    let hour = second_of_day / 3_600;
+    let minute = (second_of_day % 3_600) / 60;
+    let second = second_of_day % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+/// Unix epoch 起的天数 → `(year, month, day)`（UTC）。
+fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    let year = year + if month <= 2 { 1 } else { 0 };
+    (year, month as u32, day as u32)
 }
 
 /// `msg_id → 已用到的 msg_seq` 的有界 LRU。
@@ -311,5 +560,24 @@ mod tests {
         let mut table = MsgSeqTable::new(0);
         assert_eq!(table.next_seq("MSG-A"), 1);
         assert_eq!(table.next_seq("MSG-A"), 2);
+    }
+
+    #[test]
+    fn civil_dates_match_known_epoch_anchors() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        // 2024-01-01 是 epoch 后第 19723 天。
+        assert_eq!(civil_from_days(19_723), (2024, 1, 1));
+        // 2000-03-01 是闰年后的日期，用来钉住 2 月分支。
+        assert_eq!(civil_from_days(11_017), (2000, 3, 1));
+    }
+
+    #[test]
+    fn rfc3339_mute_deadline_is_utc_and_well_formed() {
+        let text = rfc3339_after_seconds(600);
+        assert!(text.ends_with('Z'), "{text}");
+        assert_eq!(text.len(), 20, "{text}");
+        assert_eq!(&text[4..5], "-");
+        assert_eq!(&text[10..11], "T");
+        assert_eq!(&text[19..20], "Z");
     }
 }

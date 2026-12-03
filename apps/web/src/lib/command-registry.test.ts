@@ -3,7 +3,7 @@
  * 命令注册表与通用 Tauri 转发的协议钉子。
  *
  * 这里不重测业务 handler，只钉两件事：
- * 1. registry 覆盖全部 100 条 UI 命令，`custom` / `void` 名单没有悄悄漂移；
+ * 1. registry 覆盖全部 111 条 UI 命令，`custom` / `void` 名单没有悄悄漂移；
  * 2. 通用转发真的把字段送到对应 wire 命令，且 `void` 命令的 `data: null`
  *    不再被当成"没有返回数据"的错误（`plugin_uninstall`、`inspection_alert_set`
  *    过去就是这条假失败）。
@@ -38,11 +38,11 @@ afterEach(() => {
 })
 
 describe('COMMAND_SPECS', () => {
-  it('覆盖 100 条命令，生成物里的 wire 命令全部有 UI 落点', () => {
+  it('覆盖 111 条命令，生成物里的 wire 命令全部有 UI 落点', () => {
     expect(ALL_WIRE_COMMANDS_COVERED).toBe(true)
     expect(COMMAND_INPUTS_MATCH_WIRE).toBe(true)
     expect(COMMAND_OUTPUTS_MATCH_WIRE).toBe(true)
-    expect(Object.keys(COMMAND_SPECS)).toHaveLength(100)
+    expect(Object.keys(COMMAND_SPECS)).toHaveLength(111)
     expect(UNUSED_WIRE_COMMANDS).toEqual([])
   })
 

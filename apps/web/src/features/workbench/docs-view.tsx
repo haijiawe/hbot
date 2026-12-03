@@ -150,16 +150,20 @@ export function DocsView() {
     if (loadedPath !== null) setDocPath(loadedPath)
   }, [loadedPath, setDocPath])
 
-  const savedName =
-    saved === null ? null : (docs.find((doc) => doc.path === saved)?.name ?? saved)
   const targetName = current === undefined ? '' : current.name
+  const pathLabel = current === undefined ? '' : current.dir.length === 0 ? '项目根' : current.dir
+  const saveState = dirty ? '未保存' : saved !== null ? '已保存' : pathLabel
 
   return (
     <div className="wb-page wb-page--editor">
       <header className="wb-head">
         <div className="wb-eyebrow">DOCS</div>
         <h2 className="wb-title">{current ? current.name : '设计文档'}</h2>
-        {current ? <span className="wb-pill">{current.path}</span> : null}
+        {current ? (
+          <span className="wb-pill" title={current.path}>
+            {saveState}
+          </span>
+        ) : null}
         <div className="wb-actions">
           <button
             className="wb-btn wb-btn--primary"
@@ -198,7 +202,6 @@ export function DocsView() {
               }}
             />
           )}
-          {savedName !== null && !loading ? <p className="wb-note">已保存 {savedName}。</p> : null}
         </>
       )}
 

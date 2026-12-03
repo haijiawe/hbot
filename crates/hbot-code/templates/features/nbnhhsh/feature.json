@@ -1,0 +1,9 @@
+{
+  "id": "nbnhhsh",
+  "name": "缩写释义",
+  "description": "本地网络缩写词表；/缩写 yyds",
+  "defaultEnabled": true,
+  "commands": ["缩写", "nbnhhsh", "什么意思"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

@@ -1,0 +1,92 @@
+[
+  {
+    "title": "抖音 IM 客服私信能力",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/instant-message/private-message/service-message",
+    "local": "pages/service-message.md",
+    "status": "ok"
+  },
+  {
+    "title": "接收私信消息事件",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/instant-message/private-message/private-msg-webhook",
+    "local": "pages/receive-private-message.md",
+    "status": "ok"
+  },
+  {
+    "title": "IM主动授权webhook",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/instant-message/private-message/im-authorize-wenhook",
+    "local": "pages/im-authorize-webhook.md",
+    "status": "ok"
+  },
+  {
+    "title": "接收用户进入私信会话页事件",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/instant-message/private-message/enter-direct-msg-webhook",
+    "local": "pages/enter-direct-message.md",
+    "status": "ok"
+  },
+  {
+    "title": "接收私信消息撤回事件",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/instant-message/private-message/private-msg-withdraw",
+    "local": "pages/private-message-withdraw.md",
+    "status": "ok"
+  },
+  {
+    "title": "消息已读事件",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/instant-message/private-message/message-read-webhook",
+    "local": "pages/message-read.md",
+    "status": "ok"
+  },
+  {
+    "title": "主动私信",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/open-capacity/operation/private-account/private-message",
+    "local": "pages/private-message-ability.md",
+    "status": "ok"
+  },
+  {
+    "title": "客服消息能力介绍",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/open-capacity/operation/private-account/customer-service/customer-service-introduce",
+    "local": "pages/customer-service-intro.md",
+    "status": "ok"
+  },
+  {
+    "title": "抖音 IM 客服",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/open-capacity/operation/private-account/customer-service/douyin-im-customer-service",
+    "local": "pages/douyin-im-customer-service.md",
+    "status": "ok"
+  },
+  {
+    "title": "小程序商家客服能力介绍",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/open-capacity/operation/private-account/customer-service/tools-for-merchants",
+    "local": "pages/merchant-customer-service.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取应用授权调用凭证",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/basic-abilities/interface-request-credential/non-user-authorization/get-client_token",
+    "local": "pages/client-token.md",
+    "status": "ok"
+  },
+  {
+    "title": "签名算法",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/signature-algorithm",
+    "local": "pages/signature.md",
+    "status": "ok"
+  },
+  {
+    "title": "线索能力开放",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/enterprise-account-open-ability/leads-b2c-im-ability/clue-component-open",
+    "local": "pages/enterprise-leads-im.md",
+    "status": "ok"
+  },
+  {
+    "title": "事件列表",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/webhooks/event-list",
+    "local": "pages/enterprise-event-list.md",
+    "status": "ok"
+  },
+  {
+    "title": "生成 client_token",
+    "url": "https://developer.open-douyin.com/docs/resource/zh-CN/dop/develop/openapi/account-permission/client-token",
+    "local": "pages/enterprise-client-token.md",
+    "status": "ok"
+  }
+]

@@ -309,6 +309,29 @@ pub struct ConversationSummary {
     pub kind: String,
 }
 
+/// 一个会话的一条真实收发记录（`bot_history` 的 `data` 元素）。
+///
+/// `direction` 是开放字符串：`inbound` = 平台收到、`outbound` = 已写入出站账本。
+/// `outbound` 行带 `state`（`pending` / `sent` / `failed`）：`pending` 只代表**已入队**，
+/// `sent` 才是平台接受了这次发送；聚合计数仍由 `bot_runtime` 的
+/// `outboxSent` / `outboxFailed` 给出。入站行的 `state` 恒为空串。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotHistoryMessage {
+    /// `inbound` / `outbound`。
+    pub direction: String,
+    /// 入站/出站行主键。
+    pub message_id: String,
+    /// 正文；入站取 `payload.text`，出站取出站文本。
+    pub text: String,
+    /// 平台侧发送者；出站为空串。
+    pub sender_id: String,
+    /// 入站收到时间 / 出站创建时间（毫秒）。
+    pub at: Timestamp,
+    /// 出站状态：`pending` / `sent` / `failed`；入站为空串。
+    pub state: String,
+}
+
 /// 某个 bot 的设备会话快照（`device_status` / `device_grant` 的 `data`，也是
 /// `device.status` 事件的载荷）。
 ///

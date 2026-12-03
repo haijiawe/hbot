@@ -1,0 +1,6 @@
+{
+  "id": "companion-core",
+  "name": "AI 角色与陪伴",
+  "features": ["companion", "memory", "sleep_manage"],
+  "always": ["companion"]
+}

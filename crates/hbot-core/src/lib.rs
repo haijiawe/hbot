@@ -26,6 +26,7 @@
 #![warn(missing_docs)]
 
 pub mod base64;
+pub mod bot_action;
 pub mod bot_ai;
 pub mod bot_egress;
 pub mod bot_file;
@@ -47,16 +48,23 @@ pub mod ports;
 pub mod redact;
 
 pub use base64::encode as base64_encode;
+pub use bot_action::{
+    GroupActionError, GroupActionFuture, GroupActionKind, GroupActionRequest, GroupActionSink,
+    MAX_GROUP_MESSAGE_ID_BYTES, MAX_GROUP_MUTE_SECONDS, MAX_GROUP_TEXT_BYTES, MAX_GROUP_USER_BYTES,
+    validate_group_action,
+};
 pub use bot_ai::{
     AiClient, AiError, AiRequest, AiText, AiUsage, DEFAULT_OUTPUT_TOKENS, MAX_CALLS_PER_EVENT,
     MAX_OUTPUT_TOKENS, MAX_PROMPT_BYTES, MAX_SYSTEM_BYTES, MAX_TEMPERATURE, MAX_TIME_PER_EVENT,
     validate_max_tokens, validate_prompt, validate_system, validate_temperature,
 };
 pub use bot_egress::{
-    AttachmentKind, AttachmentRef, AttachmentRequest, MAX_ATTACHMENT_PATH_BYTES,
-    MAX_CONVERSATION_ID_BYTES, MAX_NOTIFY_TEXT_BYTES, MAX_SEND_TEXT_BYTES, NotifyError,
-    NotifyRequest, NotifyTarget, SendError, SendRequest, validate_attachment,
-    validate_conversation, validate_notify, validate_notify_target, validate_send,
+    AttachmentKind, AttachmentRef, AttachmentRequest, KeyboardButton, MAX_ATTACHMENT_PATH_BYTES,
+    MAX_ATTACHMENT_URL_BYTES, MAX_CONVERSATION_ID_BYTES, MAX_KEYBOARD_BUTTONS_PER_ROW,
+    MAX_KEYBOARD_COMMAND_BYTES, MAX_KEYBOARD_LABEL_CHARS, MAX_KEYBOARD_ROWS, MAX_NOTIFY_TEXT_BYTES,
+    MAX_SEND_TEXT_BYTES, MessageKeyboard, NotifyError, NotifyRequest, NotifyTarget, SendError,
+    SendRequest, validate_attachment, validate_conversation, validate_notify,
+    validate_notify_target, validate_send,
 };
 pub use bot_file::{
     DEFAULT_FILE_QUOTA_MB, FileEntry, FileError, FileKind, FileStore, FilesCapability, LineRange,
@@ -65,7 +73,8 @@ pub use bot_file::{
     ReadBytes, ReadFile, check_quota as check_file_quota, normalize_path as normalize_file_path,
     quota_bytes_from_mb, quota_delta, validate_list as validate_file_list,
     validate_read as validate_file_read, validate_remove as validate_file_remove,
-    validate_write as validate_file_write, validate_write_range as validate_file_write_range,
+    validate_write as validate_file_write, validate_write_bytes as validate_file_write_bytes,
+    validate_write_range as validate_file_write_range,
 };
 pub use bot_jobs::{
     DEFAULT_JOB_BUDGET_MS, DEFAULT_JOB_RETRIES, JobError, JobRequest, JobSpec, JobState,

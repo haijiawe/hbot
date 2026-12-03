@@ -40,6 +40,19 @@ const MAX_TOOL_LOG_LIMIT: usize = 200;
 pub(crate) trait BotDevControl: Send + Sync {
     async fn diagnostics(&self, path: Option<String>) -> Result<Value, HbotError>;
     async fn conversations(&self, bot_id: BotId) -> Result<Value, HbotError>;
+    async fn features(
+        &self,
+        bot_id: BotId,
+        conversation_id: ConversationId,
+    ) -> Result<Value, HbotError>;
+    async fn feature_set(
+        &self,
+        bot_id: BotId,
+        conversation_id: ConversationId,
+        feature_id: String,
+        enabled: bool,
+        config: Option<Value>,
+    ) -> Result<Value, HbotError>;
     async fn inject(
         &self,
         bot_id: BotId,
@@ -88,6 +101,40 @@ impl BotDevControl for StateBotDevControl {
     async fn conversations(&self, bot_id: BotId) -> Result<Value, HbotError> {
         let state = self.state()?;
         response_value(crate::app::handlers::bots::runtime::bot_conversations(&state, bot_id).await)
+    }
+
+    async fn features(
+        &self,
+        bot_id: BotId,
+        conversation_id: ConversationId,
+    ) -> Result<Value, HbotError> {
+        let state = self.state()?;
+        response_value(
+            crate::app::handlers::bots::runtime::bot_features(&state, bot_id, conversation_id)
+                .await,
+        )
+    }
+
+    async fn feature_set(
+        &self,
+        bot_id: BotId,
+        conversation_id: ConversationId,
+        feature_id: String,
+        enabled: bool,
+        config: Option<Value>,
+    ) -> Result<Value, HbotError> {
+        let state = self.state()?;
+        response_value(
+            crate::app::handlers::bots::runtime::bot_feature_set(
+                &state,
+                bot_id,
+                conversation_id,
+                feature_id,
+                enabled,
+                config,
+            )
+            .await,
+        )
     }
 
     async fn inject(
@@ -387,6 +434,14 @@ struct BotConversationsTool {
     control: Arc<dyn BotDevControl>,
 }
 
+struct BotFeaturesTool {
+    control: Arc<dyn BotDevControl>,
+}
+
+struct BotFeatureSetTool {
+    control: Arc<dyn BotDevControl>,
+}
+
 struct BotInjectTool {
     control: Arc<dyn BotDevControl>,
 }
@@ -496,6 +551,117 @@ impl Tool for BotConversationsTool {
         ctx.cancel.check()?;
         let bot_id = parse_bot_id(&args)?;
         match self.control.conversations(bot_id).await {
+            Ok(value) => Ok(ToolOutput::text(value.to_string())),
+            Err(error) => Ok(ToolOutput::error(error.to_string())),
+        }
+    }
+}
+
+#[async_trait]
+impl Tool for BotFeaturesTool {
+    fn name(&self) -> &str {
+        "bot_features"
+    }
+
+    fn description(&self) -> &str {
+        "列一个会话的功能包开关与配置（src/features/<id>/feature.json 的清单 + 本会话覆盖）。\
+         enabled 是**本会话**的真实值；updatedAt=null 表示从没改过、用的是清单默认值。"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "botId": { "type": "string", "description": "Bot 的 UUID" },
+                "conversationId": {
+                    "type": "string",
+                    "description": "bot_conversations 返回的本地会话 UUID"
+                }
+            },
+            "required": ["botId", "conversationId"],
+            "additionalProperties": false
+        })
+    }
+
+    fn risk(&self) -> Risk {
+        Risk::Read
+    }
+
+    fn timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(READ_TIMEOUT_MS)
+    }
+
+    async fn run(&self, args: Value, ctx: &ToolCtx<'_>) -> Result<ToolOutput, HbotError> {
+        ctx.cancel.check()?;
+        let bot_id = parse_bot_id(&args)?;
+        let conversation_id = parse_conversation_id(&args)?;
+        match self.control.features(bot_id, conversation_id).await {
+            Ok(value) => Ok(ToolOutput::text(value.to_string())),
+            Err(error) => Ok(ToolOutput::error(error.to_string())),
+        }
+    }
+}
+
+#[async_trait]
+impl Tool for BotFeatureSetTool {
+    fn name(&self) -> &str {
+        "bot_feature_set"
+    }
+
+    fn description(&self) -> &str {
+        "改一个会话的功能包开关或配置。只写本会话覆盖，不改 feature.json；\
+         config 省略/null 保留原配置，给对象则整体覆盖（必须是 JSON 对象）。\
+         功能包必须已存在于项目的 src/features/<id>/feature.json。"
+    }
+
+    fn schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "botId": { "type": "string", "description": "Bot 的 UUID" },
+                "conversationId": {
+                    "type": "string",
+                    "description": "bot_conversations 返回的本地会话 UUID"
+                },
+                "featureId": { "type": "string", "description": "feature.json 里的 id（等于目录名）" },
+                "enabled": { "type": "boolean", "description": "本会话是否启用" },
+                "config": {
+                    "type": ["object", "null"],
+                    "description": "可选配置对象；省略或 null 保留原配置，给对象则整体覆盖"
+                }
+            },
+            "required": ["botId", "conversationId", "featureId", "enabled"],
+            "additionalProperties": false
+        })
+    }
+
+    fn risk(&self) -> Risk {
+        Risk::Write
+    }
+
+    fn timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(READ_TIMEOUT_MS)
+    }
+
+    async fn run(&self, args: Value, ctx: &ToolCtx<'_>) -> Result<ToolOutput, HbotError> {
+        ctx.cancel.check()?;
+        let bot_id = parse_bot_id(&args)?;
+        let conversation_id = parse_conversation_id(&args)?;
+        let feature_id = required_string(&args, "featureId")?;
+        let enabled = args
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| HbotError::invalid("`enabled` 必须是布尔值"))?;
+        let config = match args.get("config") {
+            None | Some(Value::Null) => None,
+            Some(value) if value.is_object() => Some(value.clone()),
+            Some(_) => return Err(HbotError::invalid("`config` 必须是 JSON 对象或 null")),
+        };
+        match self
+            .control
+            .feature_set(bot_id, conversation_id, feature_id, enabled, config)
+            .await
+        {
             Ok(value) => Ok(ToolOutput::text(value.to_string())),
             Err(error) => Ok(ToolOutput::error(error.to_string())),
         }
@@ -1079,11 +1245,13 @@ fn optional_memory_limit(args: &Value) -> Result<usize, HbotError> {
     Ok(limit.min(50))
 }
 
-/// 两个记忆工具加上前面七个，共十一个。
+/// 两个记忆工具、两个功能包工具，加上前面七个，共十三个。
 #[cfg(test)]
-pub(crate) const TOOL_NAMES: [&str; 11] = [
+pub(crate) const TOOL_NAMES: [&str; 13] = [
     "bot_diagnostics",
     "bot_conversations",
+    "bot_features",
+    "bot_feature_set",
     "bot_inject",
     "bot_runtime",
     "bot_logs",
@@ -1095,12 +1263,18 @@ pub(crate) const TOOL_NAMES: [&str; 11] = [
     "bot_memory_write",
 ];
 
-/// 把十一个工具注册进注册表；未接线时调用方不该调用本函数。
+/// 把十三个工具注册进注册表；未接线时调用方不该调用本函数。
 pub(crate) fn register_tools(registry: &mut ToolRegistry, control: Arc<dyn BotDevControl>) {
     registry.register(Arc::new(BotDiagnosticsTool {
         control: Arc::clone(&control),
     }));
     registry.register(Arc::new(BotConversationsTool {
+        control: Arc::clone(&control),
+    }));
+    registry.register(Arc::new(BotFeaturesTool {
+        control: Arc::clone(&control),
+    }));
+    registry.register(Arc::new(BotFeatureSetTool {
         control: Arc::clone(&control),
     }));
     registry.register(Arc::new(BotInjectTool {
@@ -1147,6 +1321,8 @@ mod tests {
         }
         for name in [
             "bot_conversations",
+            "bot_features",
+            "bot_feature_set",
             "bot_runtime",
             "bot_logs",
             "bot_model_test",
@@ -1199,6 +1375,14 @@ mod tests {
         );
         assert_eq!(
             registry.get("bot_memory_write").expect("已注册").risk(),
+            Risk::Write
+        );
+        assert_eq!(
+            registry.get("bot_features").expect("已注册").risk(),
+            Risk::Read
+        );
+        assert_eq!(
+            registry.get("bot_feature_set").expect("已注册").risk(),
             Risk::Write
         );
     }

@@ -15,7 +15,9 @@ import { openSearch } from '../features/search/open-search'
 import type { StudioPage, StudioSurface } from '../features/studio/studio-pages'
 import type { HubPage } from '../features/hub/hub-pages'
 import { requestInlineEdit } from '../lib/inline-edit'
-import { applyTheme } from '../lib/theme'
+import { closeActiveTab } from '../lib/close-tab'
+import { confirmLeaveGuard } from '../lib/navigation-guard'
+import { applyTheme, onSystemThemeChange, readThemePreference } from '../lib/theme'
 import { botDeckStyleVars, resolveBotDeckLayout } from '../lib/layout'
 import { openProject } from '../lib/project-actions'
 import { readRecentProjects } from '../lib/recent-projects'
@@ -32,6 +34,7 @@ import { BotDeckSidebar, type ShellMode, type ShellView } from './botdeck-sideba
 import { BotDeckStatusBar } from './botdeck-status-bar'
 import { useCoreEvents } from './use-core-events'
 import { useGlobalKeybindings } from './use-global-keybindings'
+import { readShellUrl, shellUrl } from './shell-url'
 
 const NOTICE_DURATION_MS = 4000
 
@@ -64,21 +67,6 @@ const ProjectDialog = lazy(() =>
   })),
 )
 
-function initialView(): ShellView {
-  // 静态预览用 `?view=` 核对四种形态；生产默认仍是启动台。
-  if (typeof window === 'undefined') return 'hub'
-  const value = new URLSearchParams(window.location.search).get('view')
-  return value === 'studio' || value === 'project' || value === 'code' || value === 'hub'
-    ? value
-    : 'hub'
-}
-
-function initialStudioPage(): StudioPage {
-  if (typeof window === 'undefined') return 'overview'
-  const value = new URLSearchParams(window.location.search).get('studio')
-  return value === 'templates' || value === 'roles' ? value : 'overview'
-}
-
 /**
  * 单壳的可注入依赖。
  *
@@ -106,6 +94,8 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   const openFile = useWorkspaceStore((state) => state.openFile)
   const saveActive = useWorkspaceStore((state) => state.saveActive)
   const saveAll = useWorkspaceStore((state) => state.saveAll)
+  const reopenClosedTab = useWorkspaceStore((state) => state.reopenClosedTab)
+  const cycleTab = useWorkspaceStore((state) => state.cycleTab)
   const start = useRunStore((state) => state.start)
   const stop = useRunStore((state) => state.stop)
   const refreshBots = useRunStore((state) => state.refresh)
@@ -118,16 +108,20 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   const debugResume = useDebugStore((state) => state.resume)
   const debugStep = useDebugStore((state) => state.step)
 
-  const [view, setView] = useState<ShellView>(initialView)
-  const [hubPage, setHubPage] = useState<HubPage>('overview')
-  const [studioPage, setStudioPage] = useState<StudioPage>(initialStudioPage)
-  const [studioSurface, setStudioSurface] = useState<StudioSurface>('workbench')
+  const [initialUrl] = useState(() =>
+    readShellUrl(typeof window === 'undefined' ? '' : window.location.search),
+  )
+  const [view, setView] = useState<ShellView>(initialUrl.view)
+  const [hubPage, setHubPage] = useState<HubPage>(initialUrl.hubPage)
+  const [studioPage, setStudioPage] = useState<StudioPage>(initialUrl.studioPage)
+  const [studioSurface, setStudioSurface] = useState<StudioSurface>(initialUrl.studioSurface)
   const [paletteMode, setPaletteMode] = useState<PaletteMode | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false)
   const noticeTimer = useRef<number | null>(null)
   const reopenAttempted = useRef(false)
+  const urlSynced = useRef(false)
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === 'undefined' ? 1440 : window.innerWidth,
   )
@@ -177,6 +171,46 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   useEffect(() => {
     applyTheme(theme)
   }, [theme])
+
+  // 跟随系统时，系统换色只改 data-theme 不够：Monaco 读的是 store 的 theme。
+  // 常驻监听而不是按当前偏好挂载：偏好可能在运行中从“固定浅/深”切到“跟随系统”，
+  // 而解析后的 theme 不一定变化；回调里再读一次偏好，避免固定主题被系统事件改掉。
+  useEffect(() => {
+    return onSystemThemeChange((next) => {
+      if (readThemePreference() !== 'system') return
+      useWorkspaceStore.getState().setTheme(next)
+    })
+  }, [])
+
+  // 页面状态写回查询串：首次挂载用 replaceState（别多一条历史），之后用 pushState。
+  useEffect(() => {
+    const next = shellUrl({ view, hubPage, studioPage, studioSurface })
+    const current = `${window.location.pathname}${window.location.search}`
+    if (next !== current) {
+      if (urlSynced.current) window.history.pushState(null, '', next)
+      else window.history.replaceState(null, '', next)
+    }
+    urlSynced.current = true
+  }, [view, hubPage, studioPage, studioSurface])
+
+  // 浏览器前进/后退：查询串是唯一真源，读回后同步四个状态。
+  useEffect(() => {
+    function handlePopState(): void {
+      if (!confirmLeaveGuard()) {
+        // 后退已经改了地址栏；用户取消时把地址推回当前页面，状态保持不变。
+        window.history.pushState(null, '', shellUrl({ view, hubPage, studioPage, studioSurface }))
+        return
+      }
+      const next = readShellUrl(window.location.search)
+      setView(next.view)
+      setHubPage(next.hubPage)
+      setStudioPage(next.studioPage)
+      setStudioSurface(next.studioSurface)
+      urlSynced.current = true
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [view, hubPage, studioPage, studioSurface])
 
   useEffect(() => {
     return () => {
@@ -235,6 +269,10 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
     openQuickOpen: () => setPaletteMode('files'),
     save: () => void saveActive(),
     saveAll: () => void saveAll(),
+    closeTab: () => closeActiveTab(),
+    reopenTab: () => void reopenClosedTab(),
+    nextTab: () => cycleTab(1),
+    previousTab: () => cycleTab(-1),
     inlineEdit: () => {
       if (!requestInlineEdit()) notify('没有可编辑的选区：先打开一个文件，把光标放到要改的那一行。')
     },
@@ -254,6 +292,9 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   })
 
   function handleMode(next: ShellMode): void {
+    if (next === 'run' && view === 'hub') return
+    if (next === 'dev' && view === 'studio' && studioPage === 'overview') return
+    if (!confirmLeaveGuard()) return
     setDrawerOpen(false)
     if (next === 'run') setView('hub')
     else {
@@ -263,12 +304,16 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   }
 
   function handleHubPage(next: HubPage): void {
+    if (view === 'hub' && hubPage === next) return
+    if (!confirmLeaveGuard()) return
     setDrawerOpen(false)
     setHubPage(next)
     setView('hub')
   }
 
   function handleStudioHome(): void {
+    if (view === 'studio' && studioPage === 'overview' && studioSurface === 'workbench') return
+    if (!confirmLeaveGuard()) return
     setDrawerOpen(false)
     setView('studio')
     setStudioPage('overview')
@@ -276,18 +321,24 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   }
 
   function handleStudioPage(next: StudioPage): void {
+    if (view === 'studio' && studioPage === next) return
+    if (!confirmLeaveGuard()) return
     setDrawerOpen(false)
     setView('studio')
     setStudioPage(next)
   }
 
   function handleProject(): void {
+    if (view === 'project' && studioSurface === 'workbench') return
+    if (!confirmLeaveGuard()) return
     setDrawerOpen(false)
     setView('project')
     setStudioSurface('workbench')
   }
 
   function handleCode(path?: string): void {
+    if (view === 'code' && path === undefined) return
+    if (view !== 'code' && !confirmLeaveGuard()) return
     setDrawerOpen(false)
     setView('code')
     setSidebarView('explorer')
@@ -302,6 +353,8 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   }
 
   function handleSurface(next: StudioSurface): void {
+    if (view === 'project' && studioSurface === next) return
+    if (!confirmLeaveGuard()) return
     setDrawerOpen(false)
     setStudioSurface(next)
     setView('project')
@@ -372,6 +425,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
           onHubPage={handleHubPage}
           onStudioHome={handleStudioHome}
           onStudioPage={handleStudioPage}
+          onSurface={handleSurface}
           onProject={handleProject}
           onCode={() => handleCode()}
           onCodeTool={handleCodeTool}
@@ -379,7 +433,10 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
       ) : null}
 
       <main className="bd-main" aria-label={view === 'hub' ? '启动台' : view === 'studio' ? 'Bot 工坊' : view === 'project' ? '工坊项目' : '代码编辑器'}>
-        <ErrorBoundary name="主工作区">
+        <ErrorBoundary
+          name="主工作区"
+          resetKey={`${projectRoot ?? ''}:${view}:${hubPage}:${studioPage}:${studioSurface}`}
+        >
           <Suspense
             fallback={
               <div className="bd-page" role="status" aria-live="polite">
@@ -426,7 +483,13 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
                 onStudioHome={handleStudioHome}
               />
             ) : null}
-            {view === 'code' ? <CodeWorkspace bottomPanelVisible={resolved.bottomPanelVisible} /> : null}
+            {view === 'code' ? (
+              <CodeWorkspace
+                bottomPanelVisible={resolved.bottomPanelVisible}
+                onQuickOpen={() => setPaletteMode('files')}
+                onOpenProject={() => showProjectDialog('open')}
+              />
+            ) : null}
           </Suspense>
         </ErrorBoundary>
       </main>

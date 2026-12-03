@@ -1,0 +1,9 @@
+{
+  "id": "feed",
+  "name": "订阅清单",
+  "description": "按会话维护 RSS / 关键词订阅清单；抓取交给 rss、bilibilipush、github",
+  "defaultEnabled": true,
+  "commands": ["订阅源", "取消订阅源", "订阅列表", "今日摘要"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 6 }
+}

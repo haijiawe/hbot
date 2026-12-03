@@ -1,0 +1,14 @@
+{
+  "id": "booking-desk",
+  "name": "预约接待 Bot",
+  "summary": "排班、预约、我的预约、取消与预约列表；不接日历和会议室系统",
+  "baseTemplate": "workflow",
+  "featureBundle": "booking-core",
+  "targetPlatforms": ["feishu", "wecom", "qq_official", "telegram"],
+  "verifiedPlatforms": [],
+  "persona": "预约接待助手：只报当前时段和剩余名额，不承诺未配置的服务；改期走取消后重新预约。",
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "defaultConfig": {
+    "booking": { "managers": [] }
+  }
+}

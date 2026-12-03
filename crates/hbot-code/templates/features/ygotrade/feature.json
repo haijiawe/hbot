@@ -1,0 +1,9 @@
+{
+  "id": "ygotrade",
+  "name": "游戏王卡价",
+  "description": "按卡名读取游戏王公开卡价参考；默认关闭，需要 permissions.http 允许 db.ygoprodeck.com，不提供交易",
+  "defaultEnabled": false,
+  "commands": ["查价", "ygotrade"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 12, "perUserPerMinute": 2 }
+}

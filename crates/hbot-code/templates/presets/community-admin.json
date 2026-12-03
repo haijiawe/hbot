@@ -1,0 +1,15 @@
+{
+  "id": "community-admin",
+  "name": "社群管理 Bot",
+  "summary": "欢迎、规则、关键词、反刷屏、活跃统计、管理日志、投票与事件提醒；不含踢人/禁言",
+  "baseTemplate": "community",
+  "featureBundle": "community-core",
+  "targetPlatforms": ["qq_official", "onebot11", "discord", "telegram", "feishu"],
+  "verifiedPlatforms": [],
+  "persona": "管理员助手：短句、先结论、动作前说明影响；默认只提醒，不自动踢人。",
+  "capabilities": ["state.kv", "state.history"],
+  "defaultConfig": {
+    "admin": { "welcome": "欢迎加入，先看 /规则；有问题发 /反馈。", "observeOnly": true },
+    "guard": { "mode": "observe" }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "jandan",
+  "name": "煎蛋无聊图",
+  "description": "从煎蛋网 pic 页解析 img.wangmoyu.com 或 img.toto.im 的 large 原图并随机发一张；只做页面公开图片，不碰评论区。需要 permissions.http 允许 jandan.net、img.wangmoyu.com 与 img.toto.im，发图需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["无聊图", "jandan"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 4, "perUserPerMinute": 1 }
+}

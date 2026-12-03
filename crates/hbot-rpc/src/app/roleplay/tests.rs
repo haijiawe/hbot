@@ -7,6 +7,8 @@ use hbot_workspace::Workspace;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::dto::BotRoleplayTransferKind;
+
 use super::*;
 
 fn project() -> (PathBuf, PathBuf) {
@@ -49,6 +51,44 @@ fn write_card(root: &Path) -> PathBuf {
 fn write_sidecar(root: &Path, value: serde_json::Value) {
     let path = root.join(CONFIG_DIR).join(format!("{}.json", bot()));
     std::fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
+}
+
+fn write_png_card(root: &Path) -> PathBuf {
+    use base64::Engine;
+
+    let card = json!({
+        "spec": "chara_card_v3",
+        "data": {
+            "name": "PNG 阿尔",
+            "description": "内嵌世界书的 PNG 卡",
+            "first_mes": "灯还亮着。",
+            "character_book": {
+                "entries": [
+                    {"keys": ["港口"], "content": "港口叫灰湾", "customEntryField": true}
+                ],
+                "extensions": {"custom": {"keep": true}}
+            }
+        }
+    });
+    let encoded =
+        base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&card).unwrap());
+    let mut payload = b"chara\0".to_vec();
+    payload.extend(encoded.as_bytes());
+
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], payload: &[u8]) {
+        out.extend((payload.len() as u32).to_be_bytes());
+        out.extend(kind);
+        out.extend(payload);
+        out.extend([0_u8; 4]);
+    }
+
+    let mut png = hbot_roleplay::card::PNG_SIGNATURE.to_vec();
+    chunk(&mut png, b"tEXt", &payload);
+    chunk(&mut png, b"IEND", &[]);
+    let path = root.join("cards").join("png-hero.png");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, png).unwrap();
+    path
 }
 
 #[test]
@@ -229,6 +269,39 @@ fn memory_is_recalled_persisted_and_described() {
     assert_eq!(deleted["count"], 2);
     let reloaded = load(&root, bot(), now).unwrap().unwrap();
     assert_eq!(reloaded.memory().records.len(), 2);
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[test]
+fn runtime_tool_mutations_are_marked_and_persisted() {
+    let (base, root) = project();
+    write_card(&root);
+    write_sidecar(&root, json!({"character": "cards/grey-harbor.json"}));
+    let now = Timestamp::from_unix_millis(1_800_000_000_000);
+    let mut runtime = load(&root, bot(), now).unwrap().unwrap();
+    assert!(!runtime.memory_dirty());
+    assert!(!runtime.variables_dirty());
+
+    let record = runtime
+        .add_memory("钟楼的钥匙在第三块砖下面。", 80, vec!["线索".into()])
+        .expect("非空记忆应写入");
+    assert_eq!(record.effective_importance(), 80);
+    assert!(runtime.memory_dirty());
+    assert_eq!(runtime.recall_memory("钥匙", 5).len(), 1);
+
+    assert!(runtime.variable("chat", "hp").is_none());
+    runtime.set_variable("chat", "hp", json!(9)).unwrap();
+    assert_eq!(runtime.variable("chat", "hp"), Some(&json!(9)));
+    assert!(runtime.variables_dirty());
+    assert!(runtime.set_variable("other", "hp", json!(1)).is_err());
+    assert!(runtime.set_variable("chat", "  ", json!(1)).is_err());
+
+    let workspace = Workspace::open(root.clone()).unwrap();
+    save_memory(&workspace, &root, bot(), runtime.memory()).unwrap();
+    save_variables(&workspace, &root, bot(), runtime.variables()).unwrap();
+    let reloaded = load(&root, bot(), now).unwrap().unwrap();
+    assert_eq!(reloaded.memory().records.len(), 1);
+    assert_eq!(reloaded.variable("chat", "hp"), Some(&json!(9)));
     std::fs::remove_dir_all(base).ok();
 }
 
@@ -946,6 +1019,290 @@ fn save_config_can_clear_the_character() {
     std::fs::remove_dir_all(base).ok();
 }
 
+#[test]
+fn import_card_writes_a_unique_copy_and_updates_the_sidecar() {
+    let (base, root) = project();
+    write_sidecar(&root, json!({ "enabled": true }));
+    std::fs::create_dir_all(root.join("imports")).unwrap();
+    std::fs::write(
+        root.join("imports").join("hero.json"),
+        serde_json::to_vec(&json!({
+            "spec": "chara_card_v2",
+            "data": {
+                "name": "Imported Hero",
+                "description": "从别的项目搬来的卡",
+                "first_mes": "我来了。"
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let workspace = Workspace::open(root.clone()).unwrap();
+
+    let result = edit::import_transfer(
+        &workspace,
+        &root,
+        bot(),
+        BotRoleplayTransferKind::Card,
+        "imports/hero.json",
+        None,
+        Timestamp::from_unix_millis(1),
+    )
+    .expect("import card");
+
+    assert!(result.path.starts_with("cards/"));
+    assert_eq!(
+        result.view.card.as_ref().expect("imported card").name,
+        "Imported Hero"
+    );
+    let config = read_config(&root, bot()).unwrap().expect("sidecar");
+    assert_eq!(config["character"], result.path);
+    let copied = std::fs::read(root.join(&result.path)).unwrap();
+    assert_eq!(
+        copied,
+        std::fs::read(root.join("imports/hero.json")).unwrap()
+    );
+    assert!(result.backup_path.is_some());
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn import_world_writes_entries_and_points_the_sidecar_at_them() {
+    let (base, root) = project();
+    write_card(&root);
+    write_sidecar(
+        &root,
+        json!({ "enabled": true, "character": "cards/grey-harbor.json" }),
+    );
+    std::fs::create_dir_all(root.join("imports")).unwrap();
+    std::fs::write(
+        root.join("imports").join("lore.json"),
+        serde_json::to_vec(&json!({
+            "entries": [
+                {"keys": ["港口"], "content": "港口叫灰湾"},
+                {"keys": ["灯塔"], "content": "灯塔每晚亮着"}
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let workspace = Workspace::open(root.clone()).unwrap();
+
+    let result = edit::import_transfer(
+        &workspace,
+        &root,
+        bot(),
+        BotRoleplayTransferKind::World,
+        "imports/lore.json",
+        None,
+        Timestamp::from_unix_millis(1),
+    )
+    .expect("import world");
+
+    assert!(result.path.starts_with("worldbooks/"));
+    let config = read_config(&root, bot()).unwrap().expect("sidecar");
+    assert_eq!(config["world"], result.path);
+    assert!(root.join(&result.path).is_file());
+    let external = result
+        .view
+        .world_book
+        .as_ref()
+        .expect("world view")
+        .sources
+        .iter()
+        .find(|source| source.kind == "external")
+        .expect("external source");
+    assert_eq!(external.entries.len(), 2);
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn export_then_import_reuses_a_card_across_bots() {
+    let (base, root) = project();
+    write_card(&root);
+    write_sidecar(
+        &root,
+        json!({ "enabled": true, "character": "cards/grey-harbor.json" }),
+    );
+    let workspace = Workspace::open(root.clone()).unwrap();
+    let now = Timestamp::from_unix_millis(1);
+
+    let exported = edit::export_transfer(
+        &workspace,
+        &root,
+        bot(),
+        BotRoleplayTransferKind::Card,
+        "exports/grey-harbor.json",
+        false,
+        now,
+    )
+    .expect("export card");
+    assert_eq!(exported.path, "exports/grey-harbor.json");
+    assert!(exported.backup_path.is_none());
+
+    let second = BotId::from_uuid(Uuid::from_u128(8));
+    write_sidecar(&root, json!({ "enabled": true }));
+    let imported = edit::import_transfer(
+        &workspace,
+        &root,
+        second,
+        BotRoleplayTransferKind::Card,
+        "exports/grey-harbor.json",
+        None,
+        now,
+    )
+    .expect("reuse card");
+    assert_eq!(
+        imported.view.card.as_ref().expect("reused card").name,
+        "阿尔"
+    );
+    assert_ne!(imported.path, "cards/grey-harbor.json");
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn exports_a_png_embedded_worldbook_to_json_without_losing_unknown_fields() {
+    let (base, root) = project();
+    write_png_card(&root);
+    write_sidecar(
+        &root,
+        json!({ "enabled": true, "character": "cards/png-hero.png" }),
+    );
+    let workspace = Workspace::open(root.clone()).unwrap();
+
+    let result = edit::export_transfer(
+        &workspace,
+        &root,
+        bot(),
+        BotRoleplayTransferKind::World,
+        "exports/png-lore.json",
+        false,
+        Timestamp::from_unix_millis(1),
+    )
+    .expect("export png embedded worldbook");
+
+    assert_eq!(result.path, "exports/png-lore.json");
+    let exported: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join(&result.path)).unwrap()).unwrap();
+    assert_eq!(exported["entries"][0]["content"], "港口叫灰湾");
+    assert_eq!(exported["entries"][0]["customEntryField"], json!(true));
+    assert_eq!(exported["extensions"]["custom"]["keep"], json!(true));
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn export_refuses_to_overwrite_without_the_flag_and_reports_the_written_hash() {
+    let (base, root) = project();
+    write_card(&root);
+    write_sidecar(
+        &root,
+        json!({ "enabled": true, "character": "cards/grey-harbor.json" }),
+    );
+    let workspace = Workspace::open(root.clone()).unwrap();
+    let now = Timestamp::from_unix_millis(1);
+
+    edit::export_transfer(
+        &workspace,
+        &root,
+        bot(),
+        BotRoleplayTransferKind::Card,
+        "exports/card.json",
+        false,
+        now,
+    )
+    .expect("first export");
+    let conflict = edit::export_transfer(
+        &workspace,
+        &root,
+        bot(),
+        BotRoleplayTransferKind::Card,
+        "exports/card.json",
+        false,
+        now,
+    )
+    .expect_err("second export must conflict");
+    assert!(matches!(conflict, HbotError::Conflict { .. }));
+    let replaced = edit::export_transfer(
+        &workspace,
+        &root,
+        bot(),
+        BotRoleplayTransferKind::Card,
+        "exports/card.json",
+        true,
+        now,
+    )
+    .expect("forced export");
+    assert_eq!(
+        replaced.hash,
+        hbot_workspace::hash_bytes(&std::fs::read(root.join("exports/card.json")).unwrap())
+    );
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn failed_import_config_write_removes_the_copied_asset() {
+    let (base, root) = project();
+    write_sidecar(
+        &root,
+        json!({ "enabled": true, "character": "cards/kEEP.json" }),
+    );
+    std::fs::create_dir_all(root.join("imports")).unwrap();
+    std::fs::write(
+        root.join("imports").join("hero.json"),
+        serde_json::to_vec(&json!({
+            "spec": "chara_card_v2",
+            "data": { "name": "不会留下", "first_mes": "hi" }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let workspace = Workspace::open(root.clone()).unwrap();
+
+    let error = edit::import_transfer(
+        &workspace,
+        &root,
+        bot(),
+        BotRoleplayTransferKind::Card,
+        "imports/hero.json",
+        Some("wrong-hash"),
+        Timestamp::from_unix_millis(1),
+    )
+    .expect_err("hash conflict must fail");
+    assert!(matches!(error, HbotError::Conflict { .. }));
+    let cards = root.join("cards");
+    assert!(
+        !cards.exists() || std::fs::read_dir(&cards).unwrap().next().is_none(),
+        "配置失败后导入素材必须清掉"
+    );
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn import_rejects_an_empty_worldbook() {
+    let (base, root) = project();
+    write_sidecar(&root, json!({ "enabled": true }));
+    std::fs::create_dir_all(root.join("imports")).unwrap();
+    std::fs::write(
+        root.join("imports").join("empty.json"),
+        br#"{"entries":[]}"#,
+    )
+    .unwrap();
+    let workspace = Workspace::open(root.clone()).unwrap();
+    let error = edit::import_transfer(
+        &workspace,
+        &root,
+        bot(),
+        BotRoleplayTransferKind::World,
+        "imports/empty.json",
+        None,
+        Timestamp::from_unix_millis(1),
+    )
+    .expect_err("empty world must fail");
+    assert!(matches!(error, HbotError::Invalid { .. }));
+    assert!(!root.join("worldbooks").exists());
+    let _ = std::fs::remove_dir_all(base);
+}
+
 #[tokio::test]
 async fn empty_chat_without_a_card_is_a_none_probe_not_an_error() {
     let (base, root) = project();
@@ -1009,4 +1366,34 @@ async fn empty_chat_returns_the_card_greeting_without_a_model() {
     assert_eq!(reply.completion_tokens, 0);
     assert!(reply.context.is_none());
     std::fs::remove_dir_all(base).ok();
+}
+
+#[test]
+fn turn_snapshot_keeps_pre_turn_memory_and_variables() {
+    let (base, root) = project();
+    let memory = memory_path(&root, bot());
+    let variables = variables_path(&root, bot());
+    std::fs::create_dir_all(memory.parent().expect("memory parent")).unwrap();
+    std::fs::create_dir_all(variables.parent().expect("variables parent")).unwrap();
+    std::fs::write(&memory, r#"{"records":[{"text":"旧记忆"}]}"#).unwrap();
+    std::fs::write(&variables, r#"{"chat":{"hp":7},"global":{}}"#).unwrap();
+
+    let workspace = Workspace::open(root.clone()).unwrap();
+    let path = edit::snapshot_turn(&workspace, &root, bot(), Timestamp::from_unix_millis(1234))
+        .unwrap()
+        .expect("有记忆/变量时必须产生快照");
+    assert!(!path.is_empty(), "快照路径不能是空串");
+
+    let backups = edit::list_backups(&root, bot()).unwrap();
+    assert_eq!(backups.backups[0].section, "turn");
+    let mut files = backups.backups[0].files.clone();
+    files.sort();
+    assert_eq!(
+        files,
+        vec![
+            format!(".hbot/roleplay/{bot}.vars.json", bot = bot()),
+            format!(".hbot/roleplay/{bot}/memory.json", bot = bot()),
+        ]
+    );
+    let _ = std::fs::remove_dir_all(base);
 }

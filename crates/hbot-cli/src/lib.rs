@@ -1,4 +1,4 @@
-//! `hbot` 二进制：`version` / `serve` / `check` / `replay`。
+//! `hbot` 二进制：`version` / `new` / `presets` / `serve` / `check` / `replay`。
 //!
 //! 边界（`docs/03-directory.md` §2）：这里只做参数解析、进程生命周期与输出，
 //! 协议与传输在 [`hbot_rpc`]。
@@ -25,14 +25,15 @@ pub mod cli;
 pub mod fixture;
 mod project_lock;
 pub mod replay;
+pub mod scaffold;
 pub mod serve;
 pub mod token;
 pub mod version;
 
 pub use check::{CheckReport, check_project};
 pub use cli::{
-    CheckArgs, Cli, Command, FixtureArgs, FixtureCommand, FixtureRunArgs, FixtureSaveArgs,
-    ReplayArgs, ServeArgs, TokenArgs,
+    CheckArgs, Cli, Command, FixtureArgs, FixtureCommand, FixtureRunArgs, FixtureSaveArgs, NewArgs,
+    PresetsArgs, ReplayArgs, ServeArgs, TokenArgs,
 };
 // 夹具的实现在 `hbot-replay::fixture`（与 IDE 的两条命令共用一份）；重导出理由同下一行。
 pub use hbot_replay::{FixtureEntry, FixtureError, FixtureRunReport, SavedFixture};
@@ -93,6 +94,8 @@ pub async fn run(cli: Cli) -> anyhow::Result<Outcome> {
             write_line(&version_text())?;
             Ok(Outcome::Success)
         }
+        Command::New(args) => scaffold::run_new(args),
+        Command::Presets(args) => scaffold::run_presets(args),
         Command::Check(args) => {
             let report = check_project(&args.project_dir);
             write_line(&report.to_json()?)?;

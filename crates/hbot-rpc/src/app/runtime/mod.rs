@@ -38,6 +38,7 @@ pub mod discord;
 pub mod feishu;
 pub mod files;
 pub mod fingerprint_cache;
+pub mod group;
 pub mod jobs;
 pub mod local;
 pub mod net;
@@ -219,6 +220,9 @@ impl AdapterFactory for PlatformRouter {
                     Arc::clone(&ports.events),
                     Arc::clone(&ports.clock),
                 )))
+            }
+            qq::PLATFORM => {
+                qq::QqAdapterFactory.create_with_project(bot, config, &ports.project_root)
             }
             custom::PLATFORM => {
                 let custom_id = config.custom_bot.as_deref().ok_or_else(|| {

@@ -380,6 +380,23 @@ impl Supervisor {
         self.deps.adapter.health()
     }
 
+    /// 执行一条群管动作。
+    ///
+    /// 只在 bot 处于 `Running` / `Degraded` 时放行：停机中的适配器已经断开，
+    /// 把请求交给它只会得到一条平台连接错误，不如在这里明确说“当前没运行”。
+    pub async fn group_action(
+        &self,
+        request: &hbot_core::GroupActionRequest,
+    ) -> Result<(), hbot_core::GroupActionError> {
+        let status = self.status();
+        if !matches!(status, BotStatus::Running | BotStatus::Degraded) {
+            return Err(hbot_core::GroupActionError::Unavailable {
+                reason: format!("bot 当前状态是 {status:?}，平台动作只在运行中可用"),
+            });
+        }
+        self.deps.adapter.group_action(request).await
+    }
+
     /// 所有会话的未完成消息数（UI 显示用）。
     pub fn queue_depth(&self) -> usize {
         self.lock_inner()

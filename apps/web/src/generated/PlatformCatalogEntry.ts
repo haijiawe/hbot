@@ -31,6 +31,7 @@ adapter: string | null,
 connectionFields: Array<string>, 
 /**
  * 适配器支持的能力标签（发送、接收、健康探测等）。
+ * `group:<action>` 是群管动作标签；没有该标签表示适配器没实现这个动作。
  */
 capabilities: Array<string>, 
 /**

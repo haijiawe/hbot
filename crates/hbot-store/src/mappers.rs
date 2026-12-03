@@ -36,7 +36,7 @@ pub(crate) const INBOUND_COLUMNS: &str =
 /// `outbound` 表的显式列清单（顺序见 [`row_to_outbound`]）。
 pub(crate) const OUTBOUND_COLUMNS: &str = concat!(
     "id, bot_id, conversation_id, target_json, text, reply_to, kind, attachment_json, ",
-    "attempts, created_at"
+    "keyboard_json, attempts, created_at"
 );
 
 /// `logs` 表的显式列清单（顺序见 [`row_to_log`]）。
@@ -119,9 +119,10 @@ pub(crate) fn row_to_outbound(row: &Row<'_>) -> rusqlite::Result<OutboundRow> {
         reply_to: row.get(5)?,
         kind: row.get(6)?,
         attachment_json: row.get(7)?,
+        keyboard_json: row.get(8)?,
         // attempts 是 INTEGER；越界（外部工具写坏）按 u32::MAX 上报而不是截断成 0。
-        attempts: u32::try_from(row.get::<_, i64>(8)?).unwrap_or(u32::MAX),
-        created_at: row.get(9)?,
+        attempts: u32::try_from(row.get::<_, i64>(9)?).unwrap_or(u32::MAX),
+        created_at: row.get(10)?,
     })
 }
 

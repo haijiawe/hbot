@@ -1,0 +1,9 @@
+{
+  "id": "system",
+  "name": "系统菜单",
+  "description": "帮助、命令列表与当前会话已启用的功能",
+  "defaultEnabled": true,
+  "commands": ["帮助", "help", "功能", "features"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 6 }
+}

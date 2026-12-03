@@ -6,7 +6,7 @@
 use hbot_core::{
     FileEntry, FileError, FileStore, FilesCapability, LineRange, ReadBytes, ReadFile,
     normalize_file_path, validate_file_list, validate_file_read, validate_file_remove,
-    validate_file_write, validate_file_write_range,
+    validate_file_write, validate_file_write_bytes, validate_file_write_range,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -79,6 +79,14 @@ impl FileSlot {
         validate_file_write(&path, text)?;
         let backend = self.gate(true)?;
         backend.write(&path, text)
+    }
+
+    /// 覆盖写一个二进制文件。
+    pub(crate) fn write_bytes(&self, raw_path: &str, bytes: &[u8]) -> Result<FileEntry, FileError> {
+        let path = normalize_file_path(raw_path)?;
+        validate_file_write_bytes(&path, bytes)?;
+        let backend = self.gate(true)?;
+        backend.write_bytes(&path, bytes)
     }
 
     /// 把 `range` 那几行替换成 `text`。

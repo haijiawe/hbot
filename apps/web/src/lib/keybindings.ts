@@ -10,6 +10,10 @@ export type KeybindingId =
   | 'global-search'
   | 'save'
   | 'save-all'
+  | 'close-tab'
+  | 'reopen-tab'
+  | 'next-tab'
+  | 'previous-tab'
   | 'inline-edit'
   | 'run-bot'
   | 'stop-bot'
@@ -60,6 +64,12 @@ export const KEYBINDINGS: readonly Keybinding[] = [
   { id: 'global-search', title: '全局搜索', category: '导航', chord: { key: 'f', primary: true, shift: true } },
   { id: 'save', title: '保存', category: '文件', chord: { key: 's', primary: true } },
   { id: 'save-all', title: '全部保存', category: '文件', chord: { key: 's', primary: true, alt: true } },
+  // 标签操作（docs/06-ide.md 的 MVP 清单：切换、关闭、重新打开；分栏仍未做）。
+  { id: 'close-tab', title: '关闭当前标签', category: '文件', chord: { key: 'w', primary: true } },
+  { id: 'reopen-tab', title: '重新打开关闭的标签', category: '文件', chord: { key: 't', primary: true, shift: true } },
+  // Ctrl+Tab 在 VS Code 里跨平台都是 Control（mac 不是 Cmd），所以这里写 ctrl 而不是 primary。
+  { id: 'next-tab', title: '下一个标签', category: '导航', chord: { key: 'Tab', ctrl: true } },
+  { id: 'previous-tab', title: '上一个标签', category: '导航', chord: { key: 'Tab', ctrl: true, shift: true } },
   // 行内编辑（docs/06-ide.md §3.2 / §5.3）：选中一段代码（或光标所在行）让 Agent 改写。
   { id: 'inline-edit', title: '行内编辑（让 Agent 改选中的代码）', category: '文件', chord: { key: 'k', primary: true } },
   { id: 'run-bot', title: '运行 bot', category: '运行', chord: { key: 'Enter', primary: true } },

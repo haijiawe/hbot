@@ -37,11 +37,12 @@ use hbot_core::redact::{RedactedJson, redact_arg};
 /// 入站附件元数据（只描述平台给了什么，不下载字节）。
 ///
 /// 平台文件 ID 是平台侧令牌，不是宿主路径：生成代码要拿它继续取文件，必须走对应
-/// 平台 API。这里不猜 MIME、不猜扩展名，只保留平台明确下发的字段。
+/// 平台 API。`url` 只有平台愿意直接下发时才存在（例如 OneBot 的图片 `url`），
+/// 不保证长期有效；这里不猜 MIME、不猜扩展名，只保留平台明确下发的字段。
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InboundAttachment {
-    /// image / file。
+    /// image / audio / file。
     pub kind: AttachmentKind,
     /// 平台文件 ID（Telegram `file_id` / 其它平台等价物）。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -49,6 +50,9 @@ pub struct InboundAttachment {
     /// 平台给的文件名。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_name: Option<String>,
+    /// 平台给的可公开下载 URL（如 OneBot 的 `url`）；不保证长期有效。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     /// 平台给的文件大小（字节）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_size: Option<u64>,

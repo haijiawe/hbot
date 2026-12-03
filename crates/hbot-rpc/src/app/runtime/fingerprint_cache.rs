@@ -272,6 +272,20 @@ fn source_files(root: &Path) -> Result<Vec<(String, PathBuf)>, HbotError> {
     if manifest.is_file() {
         files.push((hbot_code::manifest::MANIFEST_FILE.to_owned(), manifest));
     }
+    // 功能包清单也参与指纹：只改 `feature.json` 必须触发一次重新编译，否则
+    // `CompiledProject.features()` 还是旧的，UI 里新加的功能要等到下一次源码改动。
+    let feature_manifests = hbot_code::FeatureRegistry::manifest_paths(root)
+        .map_err(|error| HbotError::internal(format!("读取功能包清单失败：{error}")))?;
+    for path in feature_manifests {
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .components()
+            .map(|component| component.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        files.push((relative, path));
+    }
     files.sort_by(|left, right| left.0.cmp(&right.0));
     Ok(files)
 }

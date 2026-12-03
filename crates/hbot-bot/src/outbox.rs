@@ -32,7 +32,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hbot_core::{AttachmentRef, BotId, Clock, HbotError, IdGenerator, OutboundId, Timestamp};
+use hbot_core::{
+    AttachmentRef, BotId, Clock, HbotError, IdGenerator, MessageKeyboard, OutboundId, Timestamp,
+};
 use hbot_store::{NewOutbound, Store};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -118,6 +120,11 @@ pub struct OutboundRequest {
     /// `ctx.sendFile` 要经 `replies` 通道（`mpsc<OutboundRequest>`）到 supervisor，
     /// 旁路参数在通道里没有位置 —— 于是「发什么」必须能整个装进这一个值里。
     pub attachment: Option<AttachmentRef>,
+    /// 内嵌键盘（消息按钮）；`None` = 不带键盘。
+    ///
+    /// 和附件一样必须整个装进 `OutboundRequest`：它要经 `replies` 通道到 supervisor，
+    /// 再落 `outbound.keyboard_json`，重试/续发才不会退化成纯文本。
+    pub keyboard: Option<MessageKeyboard>,
 }
 
 /// 已完成落库、等待发送的条目（跨重启恢复时由 [`PendingOutboxSource`] 提供）。
@@ -143,6 +150,11 @@ pub struct PendingOutbound {
     /// 续发时必须把它读回来：丢了附件字段，重启前的「发这个文件」会退化成发一段空正文，
     /// 用户看到的是「文件没发出去但也没报错」。
     pub attachment: Option<AttachmentRef>,
+    /// 内嵌键盘（来自 `outbound.keyboard_json`）；`None` = 不带键盘。
+    ///
+    /// 续发时必须把它读回来：丢了键盘，重启前的「带按钮的帮助」会退化成纯文本，
+    /// 用户点不到按钮，而正文看起来是正常的 —— 最容易被当成“平台不支持下线了”。
+    pub keyboard: Option<MessageKeyboard>,
 }
 
 /// 跨重启恢复未发 `outbound` 的注入点。
@@ -273,9 +285,16 @@ impl Outbox {
         // 必须用 `enqueue_outbound_with_target`：`enqueue_outbound` 走的是
         // `OutboundTarget::unknown()`，`reply_to` 会永远落成 NULL（被动回复退化成主动消息）。
         let attachment = request.attachment.clone();
+        let keyboard = request.keyboard.clone();
         let mut target = hbot_store::OutboundTarget::new("{}", request.reply_to.clone());
         if let Some(attachment) = &request.attachment {
             target = target.with_attachment(attachment.to_json());
+        }
+        if let Some(keyboard) = &request.keyboard {
+            target = target.with_keyboard(
+                serde_json::to_string(keyboard)
+                    .map_err(|error| HbotError::invalid(format!("键盘序列化失败：{error}")))?,
+            );
         }
         run_store("enqueue_outbound", move || {
             store.enqueue_outbound_with_target(row, target)
@@ -289,6 +308,7 @@ impl Outbox {
             text: request.text,
             reply_to: request.reply_to,
             attachment,
+            keyboard,
             attempts: 0,
         };
         self.send_envelope(envelope).await?;
@@ -310,6 +330,7 @@ impl Outbox {
                 text: item.text,
                 reply_to: item.reply_to,
                 attachment: item.attachment,
+                keyboard: item.keyboard,
                 attempts: item.attempts,
             };
             self.send_envelope(envelope).await?;

@@ -1,0 +1,9 @@
+{
+  "id": "crm",
+  "name": "CRM 与销售线索",
+  "description": "客户/线索、来源、需求、阶段推进、跟进记录、负责人分配、预计/成交金额与销售漏斗；只做本地台账，不接外部 CRM",
+  "defaultEnabled": true,
+  "commands": ["客户列表", "新增客户", "客户详情", "跟进客户", "推进客户", "预计金额", "成交客户", "输单客户", "销售漏斗", "我的客户", "分配客户", "删除客户"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 40, "perUserPerMinute": 10 }
+}

@@ -9,6 +9,57 @@
 // 运行时没有 fs / net / process / require / eval / 动态 import()。
 
 declare module 'hbot' {
+  /** 宿主路由出来的功能包命令。 */
+  export interface CommandCtx {
+    /** 声明这条命令的功能包 id。 */
+    readonly featureId: string;
+    /** 清单里声明的命令名（不是用户输入的首词）。 */
+    readonly name: string;
+    /** 首词之后的参数，已修剪两端空白。 */
+    readonly args: string;
+    /** 用户原始文本，已修剪两端空白。 */
+    readonly raw: string;
+  }
+
+  /** 项目内功能包的最小形状；宿主不加载它，`src/main.ts` 显式 import 并调用。 */
+  export interface FeatureModule {
+    /** 必须与 `feature.json` 的 `id`、目录名一致。 */
+    readonly id: string;
+    /** 收到消息时执行；是否该执行由调用方按 `ctx.feature` 与 `ctx.command` 判断。 */
+    onMessage(ctx: MessageCtx): void | Promise<void>;
+  }
+
+  /** 一条入站附件的平台元数据；宿主不下载字节，只转发平台明确给出的字段。
+   *  `url` 不保证长期有效，缺失时只能用平台 `fileId` 走对应平台 API。 */
+  export interface InboundAttachment {
+    /** 平台分类：`image` / `audio` / `file`。 */
+    kind: 'image' | 'audio' | 'file';
+    /** 平台文件 ID；平台没给时为 `undefined`。 */
+    fileId?: string;
+    /** 平台给的文件名。 */
+    fileName?: string;
+    /** 平台给的可公开下载 URL（如 OneBot 图片），可能过期。 */
+    url?: string;
+    /** 平台给的文件大小（字节）。 */
+    fileSize?: number;
+    /** 图片宽度（平台给定时）。 */
+    width?: number;
+    /** 图片高度（平台给定时）。 */
+    height?: number;
+  }
+
+  /** 一个内嵌键盘按钮（QQ 官方适配器渲染；其它平台退化为纯文本）。 */
+  export interface KeyboardButton {
+    /** 按钮文字，最多 10 个字符（一个中文汉字算 2 个字符）。 */
+    label: string;
+    /** 点击后填入/发送的指令，例如 `/今日签`。 */
+    command: string;
+    /** 点击后是否立即发送；默认只填入输入框（QQ 单聊支持，桌面端可能只插入）。 */
+    enter?: boolean;
+    /** 指令是否带引用回复本条消息。 */
+    reply?: boolean;
+  }
+
   /** `onMessage` 收到的上下文：入站消息字段平铺 + 本次事件可用的宿主函数。 */
   export interface MessageCtx {
     /** 机器人 id。 */
@@ -33,6 +84,16 @@ declare module 'hbot' {
     /** 已归一化的纯文本，@、图片、表情都换成了占位符。
      *  没有文本的入站（例如纯图片）是空串 `''`，不会是 `null` 或 `undefined`。 */
     text: string;
+    /** 本条消息携带的附件元数据；没有附件时是空数组 `[]`，不是 `undefined`。
+     *  `url` 可能过期；需要字节时先用 `permissions.http` 允许对应域名，再走 `ctx.http.get`。
+     *  平台没给 `url` 时只能拿 `fileId` 走平台 API（例如 Telegram 的 `getFile`），宿主不代取。 */
+    attachments: InboundAttachment[];
+    /** 宿主按 `src/features/<id>/feature.json` 的 `commands` 路由出来的命令；
+     *  没有命中任何**已启用**功能包时为 `undefined`。
+     *
+     *  首词允许一个 `/` 前缀，`args` 是后面的参数。宿主已经校验过开关与限流，
+     *  进入 handler 就说明这次调用可以执行。 */
+    readonly command?: CommandCtx;
     /** 会话类型。 */
     kind: 'private' | 'group' | 'channel';
     /** 平台侧会话 id。 */
@@ -41,6 +102,17 @@ declare module 'hbot' {
     receivedAt: number;
     /** 原始平台事件；形状随平台变化，别当契约用。 */
     payload: unknown;
+
+    /* HTTP 能力面。
+     *
+     * **存在不等于被授权。** 每次调用都按本项目 `hbot.json` 的
+     * `permissions.http` 判域名；不在名单里就是 `HBOT_HTTP_DENIED`，一个请求
+     * 都不会发出去。支持 GET / POST，不跟随重定向、不解 gzip；`post` 的正文是
+     * UTF-8 文本，上限 1 MiB。
+     *
+     * 它与模块级 `http.get` 是同一份实现：`ctx.http.get(url)` 与
+     * `http.get(url, options)` 等价，`options` 可省略。 */
+    readonly http: HttpApi;
 
     /* 状态能力面。
      *
@@ -145,6 +217,28 @@ declare module 'hbot' {
      * `FileReadOptions` / `FileWriteOptions`。 */
     readonly files: FilesApi;
 
+    /* 群管能力面（C6）。
+     *
+     * **存在不等于被授权。** `ctx.group` 出现在这里只说明本项目 `hbot.json` 的
+     * `capabilities.group` 列出了某个动作；每个动作在调用时还要再判一次白名单
+     * （没列出就是 `HBOT_GROUP_DENIED`）。宿主没装配平台动作出口时抛
+     * `HBOT_GROUP_UNAVAILABLE`，平台适配器不支持时抛 `HBOT_GROUP_UNSUPPORTED`。
+     *
+     * **目标必须显式给**：`options.conversationId` 是平台侧群号，不是库里的 UUID。
+     * 群管动作不会继承上一条消息的会话 —— 一段 handler 代码不能“顺手”把动作打到
+     * 当前群以外的群，除非它明确写出那个群号。 */
+    readonly group: GroupApi;
+
+    /* 功能包面。
+     *
+     * 功能包是项目里的 TypeScript（`src/features/<id>/`），不是宿主插件运行时。
+     * 宿主在每条消息事件里把「清单默认值 + 本会话开关 + 配置」合成快照；用户在 UI
+     * 里关掉一个功能，下一条消息就看不到它，不需要重启 bot。
+     *
+     * 未知 id 抛 `HBOT_FEATURE_UNKNOWN`，不会静默返回 false —— 拼错 id 的 handler
+     * 应该当场失败，而不是永远不执行。 */
+    readonly feature: FeatureApi;
+
     /* 出口能力面（C3）。
      *
      * **存在不等于被授权。** `ctx.send` / `ctx.notify` 出现在这里只说明本项目
@@ -159,24 +253,35 @@ declare module 'hbot' {
      * 目标缺失是独立的一种失败：`send` 没给 `options.kind` 时宿主会去 `conversations`
      * 查这个会话，查不到报 `HBOT_SEND_NO_TARGET`，**不猜**类型 —— 猜错就是发给另一个人。
      *
-     * 附件（`sendImage` / `sendFile`）与文本走同一条出站路径、同一个 `capabilities.send`
-     * 开关，只是载荷不同。附件路径是**相对项目根目录**的：沙箱拿不到项目根，也读不了
-     * 文件，所以读文件与大小校验由宿主在入队前做一次；这里只拒绝明显越界的形状。
+     * 附件（`sendImage` / `sendAudio` / `sendFile`）与文本走同一条出站路径、同一个 `capabilities.send`
+     * 开关，只是载荷不同。附件位置可以是**相对项目根目录**的路径，也可以是 `http(s)://`
+     * 公开 URL：沙箱拿不到项目根，也读不了文件，所以本地文件读取、远程下载与大小校验
+     * 都由宿主在入队前做一次；远程 URL 还先过 `permissions.http` 域名白名单。
      */
 
     /** 主动发一条消息到指定会话（平台侧会话 id，不是库里的 UUID）。 */
     send(conversationId: string, text: string, options?: SendOptions): Promise<void>;
-    /** 主动发一个图片文件：`path` 是**相对项目根目录**的路径，不是绝对路径。
-     *  绝对路径 / `..` 一律 `HBOT_SEND_INVALID`；宿主还会确认它落在项目根内、文件存在、
-     *  大小在上限内。需要 `capabilities.send`。 */
-    sendImage(conversationId: string, path: string, options?: SendOptions): Promise<void>;
+    /** 主动发一个图片：`pathOrUrl` 是**相对项目根目录**的本地路径，或 `http(s)://` 公开图片 URL。
+     *  本地路径的绝对路径 / `..` 一律 `HBOT_SEND_INVALID`；远程 URL 必须命中
+     *  `permissions.http`，且响应 `Content-Type` 必须是 `image/*`。需要 `capabilities.send`。 */
+    sendImage(conversationId: string, pathOrUrl: string, options?: SendOptions): Promise<void>;
+    /** 主动发一段音频：`pathOrUrl` 是相对项目根目录的本地路径，或 `http(s)://` 公开音频 URL。
+     *  远程响应 `Content-Type` 必须是 `audio/*`；需要 `capabilities.send`。平台不支持原生音频时按文件发。 */
+    sendAudio(conversationId: string, pathOrUrl: string, options?: SendOptions): Promise<void>;
     /** 主动发一个普通文件，规则与 `sendImage` 一致，只是平台侧按文件段发出。 */
-    sendFile(conversationId: string, path: string, options?: SendOptions): Promise<void>;
+    sendFile(conversationId: string, pathOrUrl: string, options?: SendOptions): Promise<void>;
     /** 发到清单 `capabilities.notify` 钉死的那个会话；目标不来自参数。 */
     notify(text: string): Promise<void>;
 
     /** 回复这条消息，绑定 reply_to。 */
     reply(text: string): void;
+    /** 回复这条消息并附内嵌键盘（消息按钮）。
+     *
+     *  `rows` 是按钮行：`[[{ label, command, enter?, reply? }], ...]`。
+     *  目前只有 QQ 官方适配器渲染按钮；其它平台会退化为纯文本（正文照常发送）。
+     *  键盘在宿主侧校验：最多 5 行、每行最多 5 个按钮、按钮文字最多 10 个字符。
+     */
+    replyKeyboard(text: string, rows: KeyboardButton[][]): void;
     /** 写一条运行日志，进 RunLog，不进聊天。 */
     log(message: string): void;
     /** 等待若干毫秒；会被本次事件的预算截断。 */
@@ -293,10 +398,32 @@ declare module 'hbot' {
     headers?: Record<string, string>;
     /** 本次请求的超时（毫秒）。超过 60000 按 60000 算，并且会被本次事件的剩余预算截断。 */
     timeoutMs?: number;
+    /** 本次响应正文上限（字节）。缺省 256 KiB；最大 8 MiB，超过按 8 MiB 算。 */
+    maxBytes?: number;
   }
 
-  /** `http.get` 的响应。只有这三样：重定向链与 gzip 解压运行时都不处理。 */
-  export interface HttpResponse {
+  /** `http.post` 的可选参数。 */
+  export interface HttpPostOptions {
+    /** 额外请求头；值不是字符串时整个调用被拒绝（不做隐式转换）。 */
+    headers?: Record<string, string>;
+    /** 请求体类型；缺省 `application/x-www-form-urlencoded`。 */
+    contentType?: string;
+    /** 本次请求的超时（毫秒）。超过 60000 按 60000 算，并且会被本次事件的剩余预算截断。 */
+    timeoutMs?: number;
+    /** 本次响应正文上限（字节）。缺省 256 KiB；最大 8 MiB，超过按 8 MiB 算。 */
+    maxBytes?: number;
+  }
+
+  /** HTTP 能力面。`options` 可省略；域名仍由项目 `permissions.http` 决定。 */
+  export interface HttpApi {
+    /** 发一个 GET；失败时 reject，message 以 `HBOT_HTTP_DENIED` / `HBOT_HTTP_FAILED` 开头。 */
+    get(url: string, options?: HttpGetOptions): Promise<HttpResponse>;
+    /** 发一个 POST；`body` 是 UTF-8 文本（JSON / 表单自行序列化），上限 1 MiB。
+     *  失败语义与 `get` 相同；`contentType` 缺省 `application/x-www-form-urlencoded`。 */
+    post(url: string, body: string, options?: HttpPostOptions): Promise<HttpResponse>;
+  }
+
+  /** `http.get` 的响应。只有这三样：重定向链与 gzip 解压运行时都不处理。 */  export interface HttpResponse {
     /** HTTP 状态码。3xx 原样返回，运行时不跟随重定向。 */
     status: number;
     /** 响应体（UTF-8）；超过上限（默认 256 KiB）时整次请求失败，不会给半截。 */
@@ -500,7 +627,7 @@ declare module 'hbot' {
     enqueue(name: string, payload?: unknown, options?: JobEnqueueOptions): void;
   }
 
-  /** 作业事件的上下文：只有宿主能力，没有入站字段，也没有状态/设备面。 */
+  /** 作业事件的上下文：只有宿主能力，没有入站字段，也没有会话/设备面。 */
   export interface JobCtx {
     /** 本次作业类型的 `name`，与第二个参数相同。 */
     readonly name: string;
@@ -517,6 +644,10 @@ declare module 'hbot' {
     sleep(ms: number): Promise<void>;
     /** 智能能力面，与消息事件同一份实现。 */
     readonly ai: AiApi;
+    /** HTTP 客户端，与消息事件同一份实现；域名仍要过 `permissions.http`。 */
+    readonly http: HttpApi;
+    /** 状态能力面，按**本次作业所属 bot** 隔离；作业没有会话，所以不挂 `history`。 */
+    readonly kv: KvApi;
   }
 
   /** `ctx.session.prompt` 的可选参数。 */
@@ -598,6 +729,69 @@ declare module 'hbot' {
     /** 目标会话的类型。省略时宿主去 `conversations` 表里查；查不到报
      *  `HBOT_SEND_NO_TARGET`。写上它就省掉那次查询，也省掉"猜"的机会。 */
     kind?: 'private' | 'group' | 'channel';
+  }
+
+  /** 群管动作的参数；不同动作只认各自需要的字段，多给会 `HBOT_GROUP_INVALID`。 */
+  export interface GroupActionOptions {
+    /** 目标群号（平台侧 `group_id`），**必填**。 */
+    conversationId: string;
+    /** 目标成员 ID；mute / unmute / kick / set_card / set_admin / set_title 需要。 */
+    user?: string;
+    /** 平台消息 ID；recall 需要。 */
+    messageId?: string;
+    /** 名片（set_card）或头衔（set_title）。 */
+    text?: string;
+    /** 禁言秒数；mute 需要，1..2592000（30 天）。 */
+    durationSeconds?: number;
+    /** set_admin / set_whole_ban 的开关。 */
+    enabled?: boolean;
+  }
+
+  /** 群管能力面（C6）。目标必须显式给，不继承当前消息的会话。 */
+  export interface GroupApi {
+    /** 执行一个群管动作；成功 resolve `undefined`，失败 reject（`HBOT_GROUP_*`）。 */
+    perform(
+      action:
+        | 'mute'
+        | 'unmute'
+        | 'kick'
+        | 'recall'
+        | 'set_card'
+        | 'set_admin'
+        | 'set_whole_ban'
+        | 'set_title',
+      options: GroupActionOptions,
+    ): Promise<void>;
+  }
+
+  /** 一个功能包的元数据（`src/features/<id>/feature.json`）。 */
+  export interface FeatureInfo {
+    /** 功能包 id，与目录名一致。 */
+    readonly id: string;
+    /** 展示名；清单没写时等于 id。 */
+    readonly name: string;
+    /** 说明；清单没写时为空串。 */
+    readonly description: string;
+    /** 清单里的默认开关。 */
+    readonly defaultEnabled: boolean;
+    /** 清单声明的命令名；宿主按它路由 `ctx.command`。 */
+    readonly commands: string[];
+    /** 清单声明的宿主能力（如 `state.kv`、`group.mute`）。 */
+    readonly capabilities: string[];
+    /** 本会话的实际开关。 */
+    readonly enabled: boolean;
+    /** 本会话的配置；没有配置时是 `{}`。 */
+    readonly config: unknown;
+  }
+
+  /** 功能包能力面：本会话的开关与配置，快照随每条消息事件更新。 */
+  export interface FeatureApi {
+    /** 这个会话是否启用 `id`。未知 id 抛 `HBOT_FEATURE_UNKNOWN`（**不**静默返回 false）。 */
+    enabled(id: string): boolean;
+    /** 这个会话的配置对象；没有配置时返回 `{}`。未知 id 抛 `HBOT_FEATURE_UNKNOWN`。 */
+    config(id: string): unknown;
+    /** 本项目全部功能包及本会话状态。 */
+    list(): FeatureInfo[];
   }
 
   /** 生命周期钩子的上下文（`onStart` / `onStop`）：只有阶段与宿主能力。 */
@@ -759,6 +953,9 @@ declare module 'hbot' {
     /** 覆盖写一个文本文件（父目录不存在会建）。超过 1 MiB `HBOT_FILE_TOO_LARGE`。
      *  给了 `startLine` / `endLine` 就只替换那几行，其余行原样保留（行尾也保留）。 */
     write(path: string, text: string, options?: FileWriteOptions): Promise<FileEntry>;
+    /** 覆盖写一个二进制文件（MIDI、图片、protobuf…）；`base64` 是标准 base64。
+     *  不做 UTF-8 校验，NUL 是正常字节；体积上限与 `write` 相同（1 MiB）。 */
+    writeBytes(path: string, base64: string): Promise<FileEntry>;
     /** 列一个目录（不递归）；不传路径就是项目根。 */
     list(path?: string, options?: FileListOptions): Promise<FileEntry[]>;
     /** 删一个文件或目录（递归要显式 `recursive: true`），返回删掉的条目数。
@@ -772,6 +969,8 @@ declare module 'hbot' {
   export function log(message: string): void;
   /** 回复当前消息，等同 ctx.reply。 */
   export function reply(text: string): void;
+  /** 回复当前消息并附内嵌键盘，等同 `ctx.replyKeyboard`。 */
+  export function replyKeyboard(text: string, rows: KeyboardButton[][]): void;
   /** 等待若干毫秒，等同 ctx.sleep。 */
   export function sleep(ms: number): Promise<void>;
   /** 主动发消息，等同 `ctx.send`。 */
@@ -780,24 +979,32 @@ declare module 'hbot' {
     text: string,
     options?: SendOptions,
   ): Promise<void>;
-  /** 发送图片文件，等同 `ctx.sendImage`；`path` 相对项目根。 */
+  /** 发送图片，等同 `ctx.sendImage`；`pathOrUrl` 是项目根内相对路径或 `http(s)://` 图片 URL。 */
   export function sendImage(
     conversationId: string,
-    path: string,
+    pathOrUrl: string,
     options?: SendOptions,
   ): Promise<void>;
-  /** 发送普通文件，等同 `ctx.sendFile`；`path` 相对项目根。 */
+  /** 发送音频，等同 `ctx.sendAudio`；远程 URL 的响应必须是 `audio/*`。 */
+  export function sendAudio(
+    conversationId: string,
+    pathOrUrl: string,
+    options?: SendOptions,
+  ): Promise<void>;
+  /** 发送普通文件，等同 `ctx.sendFile`；`pathOrUrl` 是项目根内相对路径或 `http(s)://` URL。 */
   export function sendFile(
     conversationId: string,
-    path: string,
+    pathOrUrl: string,
     options?: SendOptions,
   ): Promise<void>;
   /** 发到清单钉死的会话，等同 `ctx.notify`。 */
   export function notify(text: string): Promise<void>;
-  /** HTTP 客户端。当前只有 GET，且 host 必须在 hbot.json 的 permissions.http 里。 */
+  /** HTTP 客户端。GET / POST；host 必须在 hbot.json 的 permissions.http 里。 */
   export const http: {
     /** 发一个 GET；失败时 reject，message 以 `HBOT_HTTP_DENIED` / `HBOT_HTTP_FAILED` 开头。 */
     get(url: string, options?: HttpGetOptions): Promise<HttpResponse>;
+    /** 发一个 POST；`body` 是 UTF-8 文本，上限 1 MiB。 */
+    post(url: string, body: string, options?: HttpPostOptions): Promise<HttpResponse>;
   };
   /** 设备能力，与 `ctx.device` 是同一份实现，等价于在事件外调用。
    *  声明了不等于被授权：能不能用由运行时逐次判定，见 `MessageCtx.device`。 */
@@ -819,4 +1026,10 @@ declare module 'hbot' {
   export const sql: SqlApi;
   /** 文件能力，与 `ctx.files` 是同一份实现。声明了不等于被授权：后端没装配时 `HBOT_FILE_UNAVAILABLE`。 */
   export const files: FilesApi;
+  /** 群管能力，与 `ctx.group` 是同一份实现。声明了不等于被授权：白名单没列出的动作
+   *  抛 `HBOT_GROUP_DENIED`，宿主没装配端口时 `HBOT_GROUP_UNAVAILABLE`。 */
+  export const group: GroupApi;
+  /** 功能包开关与配置，与 `ctx.feature` 是同一份实现；未知 id 抛
+   *  `HBOT_FEATURE_UNKNOWN`。 */
+  export const feature: FeatureApi;
 }

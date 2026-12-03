@@ -1,0 +1,9 @@
+{
+  "id": "dice",
+  "name": "掷骰",
+  "description": "掷骰子：/roll 2d6、/骰子 d20、/掷骰 3",
+  "defaultEnabled": true,
+  "commands": ["roll", "骰子", "掷骰"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 120, "perUserPerMinute": 30 }
+}

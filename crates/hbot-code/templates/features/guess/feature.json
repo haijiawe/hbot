@@ -1,0 +1,9 @@
+{
+  "id": "guess",
+  "name": "猜数字",
+  "description": "在 1–100 之间猜一个数字，最多 8 次",
+  "defaultEnabled": true,
+  "commands": ["猜数字", "猜"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

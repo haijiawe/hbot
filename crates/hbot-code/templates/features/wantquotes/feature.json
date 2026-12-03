@@ -1,0 +1,9 @@
+{
+  "id": "wantquotes",
+  "name": "名言搜索",
+  "description": "调用 wantquotes 语义搜索接口找名言；需要在功能配置 wantquotes 里填 token（unionid|secret），并让 permissions.http 允许 wantquotes.net",
+  "defaultEnabled": false,
+  "commands": ["名言", "wantquotes"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 10, "perUserPerMinute": 3 }
+}

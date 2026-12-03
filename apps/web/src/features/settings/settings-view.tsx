@@ -22,6 +22,7 @@ import { downloadText } from '../../lib/download'
 import { getAppInfo, getHostSettings, getMetricsSummary, setHostSettings } from '../../lib/hub-api'
 import { runtimeMode } from '../../lib/ipc'
 import { errorMessage } from '../../lib/format'
+import { registerNavigationGuard } from '../../lib/navigation-guard'
 import {
   ACTIVITY_BAR_WIDTH,
   AGENT_DEFAULT_WIDTH,
@@ -90,13 +91,13 @@ function apiKeyStorageLabel(
 function apiKeyProtectionHint(storage: HostSettingsView['apiKeyStorage']): string {
   switch (storage) {
     case 'dpapi':
-      return '保存在当前项目 `.hbot/agent.key`（Windows DPAPI，只有当前 Windows 用户能解密）；`agent.json` 不留明文。'
+      return '保存在当前项目 .hbot/agent.key（Windows DPAPI，只有当前 Windows 用户能解密）；agent.json 不留明文。'
     case 'file':
-      return '当前平台没有系统级密钥保护，key 会明文写入当前项目 `.hbot/agent.json`；不要提交或分享 `.hbot`。'
+      return '当前平台没有系统级密钥保护，key 会明文写入当前项目 .hbot/agent.json；不要提交或分享 .hbot 目录。'
     case 'env':
-      return '当前由环境变量 `HBOT_LLM_API_KEY` 提供并优先于项目文件；在这里保存会写项目文件，但运行仍以环境变量为准。'
+      return '当前由环境变量 HBOT_LLM_API_KEY 提供并优先于项目文件；在这里保存会写项目文件，但运行仍以环境变量为准。'
     default:
-      return '写入当前项目 `.hbot` 的密钥存储；环境变量 `HBOT_LLM_API_KEY` 仍会覆盖它。保存后读回来只有“已配置”。'
+      return '写入当前项目 .hbot 目录的密钥存储；环境变量 HBOT_LLM_API_KEY 仍会覆盖它。保存后读回来只有“已配置”。'
   }
 }
 
@@ -324,6 +325,28 @@ export function SettingsView() {
   // 系统在面板开着的时候换色，这里也要跟着变。
   const resolved: Theme = preference === 'system' ? system : preference
 
+  // 宿主表单是否还有未保存的输入。比较表单快照而不是逐个字段，
+  // 以后加字段不会漏掉脏标记；API key 输入框本来就以空串表示“不改”。
+  const hostDirty =
+    host !== null && hostForm !== null && JSON.stringify(hostForm) !== JSON.stringify(hostFormOf(host))
+
+  useEffect(() => {
+    if (!hostDirty) return
+    return registerNavigationGuard(() =>
+      window.confirm('宿主设置还有未保存的修改，确定离开这一页？'),
+    )
+  }, [hostDirty])
+
+  useEffect(() => {
+    if (!hostDirty) return
+    function handleBeforeUnload(event: BeforeUnloadEvent): void {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [hostDirty])
+
   function choose(next: ThemePreference): void {
     const choice = setThemePreference(next)
     setPreference(choice.preference)
@@ -380,13 +403,15 @@ export function SettingsView() {
 
   return (
     <section className="settings" aria-label="设置">
-      <header className="panel-header">
-        <h2 className="panel-header__title">设置</h2>
-      </header>
       <div className="panel-scroll">
         <p className="panel-hint">
           主题与布局偏好存在这台机器上（本地存储，不上传）。宽度请拖分隔线调整，这里只列允许范围。
         </p>
+        {hostDirty ? (
+          <p className="settings__dirty" role="status">
+            宿主设置还有未保存的修改；切换页面或关闭窗口前会先确认。
+          </p>
+        ) : null}
         <div className="settings__theme" role="group" aria-label="主题">
           {THEME_OPTIONS.map((option) => {
             const active = preference === option.value
@@ -409,344 +434,354 @@ export function SettingsView() {
           </p>
         )}
 
-        <div className="settings__group" aria-label="启动行为">
-          <header className="settings__group-head">
-            <h3>启动行为</h3>
-            <p>
-              自动重开只读最近项目列表的第一条；路径失效、清单坏掉或门闩拦住时，
-              停在启动台并在状态栏给出原因，不重试、不伪造打开成功。
-            </p>
-          </header>
-          <label className="settings__toggle">
-            <input
-              type="checkbox"
-              checked={autoReopenLastProject}
-              onChange={(event) => setAutoReopenLastProject(event.target.checked)}
-            />
-            <span>启动时自动打开最近项目（默认开启）</span>
-          </label>
-        </div>
-
-        <div className="settings__group" aria-label="模型与沙箱">
-          <header className="settings__group-head">
-            <h3>模型与沙箱</h3>
-            <p>
-              写入当前项目的 `<code>.hbot/agent.json</code>`（A 路线每个项目独立，不是宿主级共用）。
-              这里可改模型/命令策略，也可写入或清除 API key；key 只写不回显，页面永远只显示“有没有”。
-            </p>
-          </header>
-
-          {hostError ? (
-            <p className="settings__error" role="alert">
-              {hostError}
-            </p>
-          ) : null}
-
-          {!host && !hostError ? <p className="panel-hint">正在读取宿主设置…</p> : null}
-
-          {host && hostForm ? (
-            <div className="settings__form">
-              <label className="settings__field">
-                <span>Base URL</span>
+        <div className="settings__grid">
+          <div className="settings__column">
+            <div className="settings__group settings__group--startup" aria-label="启动行为">
+              <header className="settings__group-head">
+                <h3>启动行为</h3>
+                <p>
+                  自动重开只读最近项目列表的第一条；路径失效、清单坏掉或门闩拦住时，
+                  停在启动台并在状态栏给出原因，不重试、不伪造打开成功。
+                </p>
+              </header>
+              <label className="settings__toggle">
                 <input
-                  type="url"
-                  value={hostForm.baseUrl}
-                  placeholder="https://api.example.com"
-                  onChange={(event) => updateHost({ baseUrl: event.target.value })}
+                  type="checkbox"
+                  checked={autoReopenLastProject}
+                  onChange={(event) => setAutoReopenLastProject(event.target.checked)}
                 />
+                <span>启动时自动打开最近项目（默认开启）</span>
               </label>
+            </div>
 
-              <label className="settings__field">
-                <span>模型</span>
-                <input
-                  type="text"
-                  value={hostForm.model}
-                  placeholder="gpt-4.1-mini"
-                  onChange={(event) => updateHost({ model: event.target.value })}
-                />
-              </label>
+            <div className="settings__group settings__group--metrics" aria-label="本地指标">
+              <header className="settings__group-head">
+                <h3>本地指标（30 天）</h3>
+                <p>
+                  只在本机 <code>metrics</code> 表累计四类上线口径：首条消息耗时、会话崩溃、Agent 自动修复尝试/成功、
+                  <code>ctx.ai</code> token。不采集 prompt/回复正文，也不上传；导出 CSV 只含汇总值。
+                </p>
+              </header>
 
-              <label className="settings__field">
-                <span>上游协议</span>
-                <select
-                  value={hostForm.provider}
-                  onChange={(event) => updateHost({ provider: event.target.value })}
-                >
-                  <option value="openai">openai</option>
-                  <option value="anthropic">anthropic</option>
-                </select>
-              </label>
-
-              <label className="settings__field settings__field--wide">
-                <span>API key</span>
-                <input
-                  type="password"
-                  aria-label="API key"
-                  autoComplete="new-password"
-                  spellCheck={false}
-                  value={hostForm.apiKey}
-                  disabled={hostForm.clearApiKey}
-                  placeholder={
-                    host.apiKeyPresent
-                      ? '已配置；留空不修改，粘贴新值则轮换'
-                      : '粘贴 API key（只写入当前项目，不回显）'
-                  }
-                  onChange={(event) => updateHost({ apiKey: event.target.value })}
-                />
-                <small>{apiKeyProtectionHint(host.apiKeyStorage)}</small>
-              </label>
-
-              {host.apiKeyPresent ? (
-                <label className="settings__toggle settings__field--wide">
-                  <input
-                    type="checkbox"
-                    checked={hostForm.clearApiKey}
-                    onChange={(event) =>
-                      updateHost({
-                        clearApiKey: event.target.checked,
-                        ...(event.target.checked ? { apiKey: '' } : {}),
-                      })
-                    }
-                  />
-                  <span>清除当前项目文件里的 API key（环境变量不受影响）</span>
-                </label>
+              {metricsError ? (
+                <p className="settings__error" role="alert">
+                  读取本地指标失败：{metricsError}
+                </p>
               ) : null}
 
-              <label className="settings__field">
-                <span>单轮最大步数</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={hostForm.maxSteps}
-                  onChange={(event) => updateHost({ maxSteps: event.target.value })}
-                />
-              </label>
+              {!metrics && !metricsError ? <p className="panel-hint">正在读取本地指标…</p> : null}
 
-              <label className="settings__field">
-                <span>输入单价（每百万 token）</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={hostForm.promptPrice}
-                  placeholder="留空 / 0 = 未配置"
-                  onChange={(event) => updateHost({ promptPrice: event.target.value })}
-                />
-              </label>
-
-              <label className="settings__field">
-                <span>输出单价（每百万 token）</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={hostForm.completionPrice}
-                  placeholder="留空 / 0 = 未配置"
-                  onChange={(event) => updateHost({ completionPrice: event.target.value })}
-                />
-              </label>
-
-              <label className="settings__field">
-                <span>沙箱档</span>
-                <select
-                  value={hostForm.sandbox}
-                  onChange={(event) => updateHost({ sandbox: event.target.value })}
-                >
-                  <option value="read_only">read_only（只读）</option>
-                  <option value="workspace_write">workspace_write（默认）</option>
-                  <option value="danger">danger（允许命令，需白名单）</option>
-                </select>
-              </label>
-
-              <label className="settings__field settings__field--wide">
-                <span>命令白名单</span>
-                <textarea
-                  rows={3}
-                  value={hostForm.allowedPrograms}
-                  placeholder="git, rg, cargo（逗号或换行分隔；空 = 一个都不许）"
-                  onChange={(event) => updateHost({ allowedPrograms: event.target.value })}
-                />
-                <small>命中解释器/外壳（cmd、powershell、node、python 等）会被核心拒绝。</small>
-              </label>
-
-              <div className="settings__actions">
-                <button
-                  type="button"
-                  className="button button--primary"
-                  disabled={hostSaving}
-                  onClick={() => void saveHostSettings()}
-                >
-                  {hostSaving ? '保存中…' : '保存模型与沙箱设置'}
-                </button>
-                {hostNotice ? (
-                  <span className="settings__notice" role="status">
-                    {hostNotice}
-                  </span>
-                ) : null}
-              </div>
-
-              <dl className="settings__list settings__list--host">
-                <dt>配置文件</dt>
-                <dd>
-                  <code>{host.agentConfigPath}</code>
-                  <span className="settings__readonly">只读路径</span>
-                </dd>
-                <dt>API key</dt>
-                <dd>{apiKeyStorageLabel(host.apiKeyStorage, host.apiKeyPresent)}</dd>
-                <dt>环境变量覆盖</dt>
-                <dd>
-                  {host.envOverrides.length > 0
-                    ? `${host.envOverrides.join('、')}（这些变量优先于文件同名字段）`
-                    : '无'}
-                </dd>
-                {host.warnings.length > 0 ? (
-                  <>
-                    <dt>文件提示</dt>
+              {metrics ? (
+                <>
+                  <dl className="settings__list settings__list--host">
+                    <dt>首条消息耗时</dt>
                     <dd>
-                      {host.warnings.map((warning) => (
-                        <span key={warning} className="settings__warning">
-                          {warning}
-                        </span>
-                      ))}
+                      {metrics.firstMessageSamples === 0
+                        ? '还没有样本（Bot 启动后未发出第一条回复）'
+                        : `p50 ${metrics.firstMessageP50Ms ?? '-'} ms / p95 ${metrics.firstMessageP95Ms ?? '-'} ms（${metrics.firstMessageSamples} 个样本）`}
                     </dd>
-                  </>
-                ) : null}
-              </dl>
+                    <dt>会话崩溃</dt>
+                    <dd>{metrics.sessionCrashes} 次（handler 连续失败进入降级）</dd>
+                    <dt>Agent 自动修复</dt>
+                    <dd>
+                      尝试 {metrics.agentRepairAttempts} 次，成功 {metrics.agentRepairSuccesses} 次
+                      {metrics.agentRepairAttempts === 0
+                        ? '（没有回灌记录）'
+                        : `（成功率 ${Math.round((metrics.agentRepairSuccesses / metrics.agentRepairAttempts) * 100)}%）`}
+                    </dd>
+                    <dt>ctx.ai token</dt>
+                    <dd>
+                      {metrics.aiCalls} 次调用 · prompt {metrics.aiPromptTokens} / completion{' '}
+                      {metrics.aiCompletionTokens}
+                    </dd>
+                  </dl>
+                  <div className="settings__actions">
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() =>
+                        downloadText(
+                          `hbot-metrics-${new Date(metrics.generatedAt).toISOString().slice(0, 10)}.csv`,
+                          metricsCsv(metrics),
+                          'text/csv;charset=utf-8',
+                        )
+                      }
+                    >
+                      导出指标 CSV
+                    </button>
+                    <span className="settings__notice" aria-live="polite">
+                      本地保存，不上传
+                    </span>
+                  </div>
+                </>
+              ) : null}
             </div>
-          ) : null}
-        </div>
 
-        <div className="settings__group" aria-label="本地指标">
-          <header className="settings__group-head">
-            <h3>本地指标（30 天）</h3>
-            <p>
-              只在本机 `metrics` 表累计四类上线口径：首条消息耗时、会话崩溃、Agent 自动修复尝试/成功、
-              `ctx.ai` token。不采集 prompt/回复正文，也不上传；导出 CSV 只含汇总值。
-            </p>
-          </header>
+          </div>
 
-          {metricsError ? (
-            <p className="settings__error" role="alert">
-              读取本地指标失败：{metricsError}
-            </p>
-          ) : null}
+          <div className="settings__column settings__column--model">
+            <div className="settings__group settings__group--model" aria-label="模型与沙箱">
+              <header className="settings__group-head">
+                <h3>模型与沙箱</h3>
+                <p>
+                  写入当前项目的 <code>.hbot/agent.json</code>（A 路线每个项目独立，不是宿主级共用）。
+                  这里可改模型/命令策略，也可写入或清除 API key；key 只写不回显，页面永远只显示“有没有”。
+                </p>
+              </header>
 
-          {!metrics && !metricsError ? <p className="panel-hint">正在读取本地指标…</p> : null}
+              {hostError ? (
+                <p className="settings__error" role="alert">
+                  {hostError}
+                </p>
+              ) : null}
 
-          {metrics ? (
-            <>
-              <dl className="settings__list settings__list--host">
-                <dt>首条消息耗时</dt>
-                <dd>
-                  {metrics.firstMessageSamples === 0
-                    ? '还没有样本（Bot 启动后未发出第一条回复）'
-                    : `p50 ${metrics.firstMessageP50Ms ?? '-'} ms / p95 ${metrics.firstMessageP95Ms ?? '-'} ms（${metrics.firstMessageSamples} 个样本）`}
-                </dd>
-                <dt>会话崩溃</dt>
-                <dd>{metrics.sessionCrashes} 次（handler 连续失败进入降级）</dd>
-                <dt>Agent 自动修复</dt>
-                <dd>
-                  尝试 {metrics.agentRepairAttempts} 次，成功 {metrics.agentRepairSuccesses} 次
-                  {metrics.agentRepairAttempts === 0
-                    ? '（没有回灌记录）'
-                    : `（成功率 ${Math.round((metrics.agentRepairSuccesses / metrics.agentRepairAttempts) * 100)}%）`}
-                </dd>
-                <dt>ctx.ai token</dt>
-                <dd>
-                  {metrics.aiCalls} 次调用 · prompt {metrics.aiPromptTokens} / completion{' '}
-                  {metrics.aiCompletionTokens}
-                </dd>
-              </dl>
-              <div className="settings__actions">
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() =>
-                    downloadText(
-                      `hbot-metrics-${new Date(metrics.generatedAt).toISOString().slice(0, 10)}.csv`,
-                      metricsCsv(metrics),
-                      'text/csv;charset=utf-8',
-                    )
-                  }
-                >
-                  导出指标 CSV
-                </button>
-                <span className="settings__notice" aria-live="polite">
-                  本地保存，不上传
-                </span>
-              </div>
-            </>
-          ) : null}
-        </div>
+              {!host && !hostError ? <p className="panel-hint">正在读取宿主设置…</p> : null}
 
-        <div className="settings__group" aria-label="关于">
-          <header className="settings__group-head">
-            <h3>关于</h3>
-            <p>版本 / 构建号 / 许可证 / 数据目录来自 <code>app_info</code>；只读，不在这里改任何东西。</p>
-          </header>
-          {appInfoError !== null ? (
-            <p className="settings__error">读取应用信息失败：{appInfoError}</p>
-          ) : appInfo === null ? (
-            <p className="settings__notice">正在读取应用信息…</p>
-          ) : (
-            <dl className="settings__list">
-              <dt>产品</dt>
-              <dd>{appInfo.name}</dd>
-              <dt>版本</dt>
-              <dd>{appInfo.version}</dd>
-              <dt>构建号</dt>
-              <dd>{appInfo.build}</dd>
-              <dt>许可证</dt>
-              <dd>{appInfo.license}</dd>
-              <dt>平台</dt>
-              <dd>{appInfo.platform}</dd>
-              <dt>数据目录</dt>
+              {host && hostForm ? (
+                <div className="settings__form">
+                  <label className="settings__field">
+                    <span>Base URL</span>
+                    <input
+                      type="url"
+                      value={hostForm.baseUrl}
+                      placeholder="https://api.example.com"
+                      onChange={(event) => updateHost({ baseUrl: event.target.value })}
+                    />
+                  </label>
+
+                  <label className="settings__field">
+                    <span>模型</span>
+                    <input
+                      type="text"
+                      value={hostForm.model}
+                      placeholder="gpt-4.1-mini"
+                      onChange={(event) => updateHost({ model: event.target.value })}
+                    />
+                  </label>
+
+                  <label className="settings__field">
+                    <span>上游协议</span>
+                    <select
+                      value={hostForm.provider}
+                      onChange={(event) => updateHost({ provider: event.target.value })}
+                    >
+                      <option value="openai">openai</option>
+                      <option value="anthropic">anthropic</option>
+                    </select>
+                  </label>
+
+                  <label className="settings__field settings__field--wide">
+                    <span>API key</span>
+                    <input
+                      type="password"
+                      aria-label="API key"
+                      autoComplete="new-password"
+                      spellCheck={false}
+                      value={hostForm.apiKey}
+                      disabled={hostForm.clearApiKey}
+                      placeholder={
+                        host.apiKeyPresent
+                          ? '已配置；留空不修改，粘贴新值则轮换'
+                          : '粘贴 API key（只写入当前项目，不回显）'
+                      }
+                      onChange={(event) => updateHost({ apiKey: event.target.value })}
+                    />
+                    <small>{apiKeyProtectionHint(host.apiKeyStorage)}</small>
+                  </label>
+
+                  {host.apiKeyPresent ? (
+                    <label className="settings__toggle settings__field--wide">
+                      <input
+                        type="checkbox"
+                        checked={hostForm.clearApiKey}
+                        onChange={(event) =>
+                          updateHost({
+                            clearApiKey: event.target.checked,
+                            ...(event.target.checked ? { apiKey: '' } : {}),
+                          })
+                        }
+                      />
+                      <span>清除当前项目文件里的 API key（环境变量不受影响）</span>
+                    </label>
+                  ) : null}
+
+                  <label className="settings__field">
+                    <span>单轮最大步数</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={hostForm.maxSteps}
+                      onChange={(event) => updateHost({ maxSteps: event.target.value })}
+                    />
+                  </label>
+
+                  <label className="settings__field">
+                    <span>输入单价（每百万 token）</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={hostForm.promptPrice}
+                      placeholder="留空 / 0 = 未配置"
+                      onChange={(event) => updateHost({ promptPrice: event.target.value })}
+                    />
+                  </label>
+
+                  <label className="settings__field">
+                    <span>输出单价（每百万 token）</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={hostForm.completionPrice}
+                      placeholder="留空 / 0 = 未配置"
+                      onChange={(event) => updateHost({ completionPrice: event.target.value })}
+                    />
+                  </label>
+
+                  <label className="settings__field">
+                    <span>沙箱档</span>
+                    <select
+                      value={hostForm.sandbox}
+                      onChange={(event) => updateHost({ sandbox: event.target.value })}
+                    >
+                      <option value="read_only">read_only（只读）</option>
+                      <option value="workspace_write">workspace_write（默认）</option>
+                      <option value="danger">danger（允许命令，需白名单）</option>
+                    </select>
+                  </label>
+
+                  <label className="settings__field settings__field--wide">
+                    <span>命令白名单</span>
+                    <textarea
+                      rows={3}
+                      value={hostForm.allowedPrograms}
+                      placeholder="git, rg, cargo（逗号或换行分隔；空 = 一个都不许）"
+                      onChange={(event) => updateHost({ allowedPrograms: event.target.value })}
+                    />
+                    <small>命中解释器/外壳（cmd、powershell、node、python 等）会被核心拒绝。</small>
+                  </label>
+
+                  <div className="settings__actions">
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      disabled={hostSaving}
+                      onClick={() => void saveHostSettings()}
+                    >
+                      {hostSaving ? '保存中…' : '保存模型与沙箱设置'}
+                    </button>
+                    {hostNotice ? (
+                      <span className="settings__notice" role="status">
+                        {hostNotice}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <dl className="settings__list settings__list--host">
+                    <dt>配置文件</dt>
+                    <dd>
+                      <code>{host.agentConfigPath}</code>
+                      <span className="settings__readonly">只读路径</span>
+                    </dd>
+                    <dt>API key</dt>
+                    <dd>{apiKeyStorageLabel(host.apiKeyStorage, host.apiKeyPresent)}</dd>
+                    <dt>环境变量覆盖</dt>
+                    <dd>
+                      {host.envOverrides.length > 0
+                        ? `${host.envOverrides.join('、')}（这些变量优先于文件同名字段）`
+                        : '无'}
+                    </dd>
+                    {host.warnings.length > 0 ? (
+                      <>
+                        <dt>文件提示</dt>
+                        <dd>
+                          {host.warnings.map((warning) => (
+                            <span key={warning} className="settings__warning">
+                              {warning}
+                            </span>
+                          ))}
+                        </dd>
+                      </>
+                    ) : null}
+                  </dl>
+                </div>
+              ) : null}
+            </div>
+
+          </div>
+
+          <div className="settings__wide">
+            <div className="settings__group settings__group--about" aria-label="关于">
+              <header className="settings__group-head">
+                <h3>关于</h3>
+                <p>版本 / 构建号 / 许可证 / 数据目录来自 <code>app_info</code>；只读，不在这里改任何东西。</p>
+              </header>
+              {appInfoError !== null ? (
+                <p className="settings__error">读取应用信息失败：{appInfoError}</p>
+              ) : appInfo === null ? (
+                <p className="settings__notice">正在读取应用信息…</p>
+              ) : (
+                <dl className="settings__list">
+                  <dt>产品</dt>
+                  <dd>{appInfo.name}</dd>
+                  <dt>版本</dt>
+                  <dd>{appInfo.version}</dd>
+                  <dt>构建号</dt>
+                  <dd>{appInfo.build}</dd>
+                  <dt>许可证</dt>
+                  <dd>{appInfo.license}</dd>
+                  <dt>平台</dt>
+                  <dd>{appInfo.platform}</dd>
+                  <dt>数据目录</dt>
+                  <dd>
+                    <code>{appInfo.dataDir}</code>
+                  </dd>
+                </dl>
+              )}
+            </div>
+
+            <dl className="settings__list settings__facts">
+              <dt>主题</dt>
               <dd>
-                <code>{appInfo.dataDir}</code>
+                {preferenceLabel(preference)}
+                {preference === 'system' ? `（当前${themeLabel(resolved)}）` : null}
+              </dd>
+              {preference === 'system' && system !== theme ? (
+                <>
+                  <dt>颜色生效</dt>
+                  <dd>界面已按系统主题重绘；编辑器配色要等下一次主题切换才跟上。</dd>
+                </>
+              ) : null}
+              <dt>运行时后端</dt>
+              <dd>
+                {mode === 'tauri'
+                  ? 'Tauri（IPC：invoke("dispatch") + hbot://event 事件）'
+                  : '浏览器 mock（无后端）'}
+              </dd>
+              <dt>侧栏宽度</dt>
+              <dd>
+                {SIDEBAR_MIN_WIDTH}–{SIDEBAR_MAX_WIDTH}，默认 {SIDEBAR_DEFAULT_WIDTH}px
+              </dd>
+              <dt>Agent 栏宽度</dt>
+              <dd>
+                {AGENT_MIN_WIDTH}–{AGENT_MAX_WIDTH}，默认 {AGENT_DEFAULT_WIDTH}px
+              </dd>
+              <dt>编辑区最小宽度</dt>
+              <dd>
+                {EDITOR_MIN_WIDTH}px（窗口变窄时先压 Agent 栏，压到底就自动折叠它）
+              </dd>
+              <dt>底部面板高度</dt>
+              <dd>
+                {BOTTOM_PANEL_MIN_HEIGHT}–{BOTTOM_PANEL_MAX_HEIGHT}，默认 {BOTTOM_PANEL_DEFAULT_HEIGHT}px
+              </dd>
+              <dt>活动栏 / 状态栏</dt>
+              <dd>
+                {ACTIVITY_BAR_WIDTH}px / {STATUS_BAR_HEIGHT}px
               </dd>
             </dl>
-          )}
+          </div>
         </div>
-
-        <dl className="settings__list">
-          <dt>主题</dt>
-          <dd>
-            {preferenceLabel(preference)}
-            {preference === 'system' ? `（当前${themeLabel(resolved)}）` : null}
-          </dd>
-          {preference === 'system' && system !== theme ? (
-            <>
-              <dt>颜色生效</dt>
-              <dd>界面已按系统主题重绘；编辑器配色要等下一次主题切换才跟上。</dd>
-            </>
-          ) : null}
-          <dt>运行时后端</dt>
-          <dd>
-            {mode === 'tauri'
-              ? 'Tauri（IPC：invoke("dispatch") + hbot://event 事件）'
-              : '浏览器 mock（无后端）'}
-          </dd>
-          <dt>侧栏宽度</dt>
-          <dd>
-            {SIDEBAR_MIN_WIDTH}–{SIDEBAR_MAX_WIDTH}，默认 {SIDEBAR_DEFAULT_WIDTH}px
-          </dd>
-          <dt>Agent 栏宽度</dt>
-          <dd>
-            {AGENT_MIN_WIDTH}–{AGENT_MAX_WIDTH}，默认 {AGENT_DEFAULT_WIDTH}px
-          </dd>
-          <dt>编辑区最小宽度</dt>
-          <dd>
-            {EDITOR_MIN_WIDTH}px（窗口变窄时先压 Agent 栏，压到底就自动折叠它）
-          </dd>
-          <dt>底部面板高度</dt>
-          <dd>
-            {BOTTOM_PANEL_MIN_HEIGHT}–{BOTTOM_PANEL_MAX_HEIGHT}，默认 {BOTTOM_PANEL_DEFAULT_HEIGHT}px
-          </dd>
-          <dt>活动栏 / 状态栏</dt>
-          <dd>
-            {ACTIVITY_BAR_WIDTH}px / {STATUS_BAR_HEIGHT}px
-          </dd>
-        </dl>
       </div>
     </section>
   )

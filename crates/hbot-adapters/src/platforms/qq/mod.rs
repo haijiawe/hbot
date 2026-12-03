@@ -85,6 +85,7 @@
 pub mod client;
 pub mod config;
 pub mod event;
+pub mod keyboard;
 pub mod normalize;
 pub mod send;
 
@@ -104,6 +105,7 @@ pub use event::{
     OP_HEARTBEAT, OP_HEARTBEAT_ACK, OP_HELLO, OP_IDENTIFY, OP_INVALID_SESSION, OP_RECONNECT,
     OP_RESUME,
 };
+pub use keyboard::{QqMenuItem, keyboard_value, menu_value};
 pub use normalize::{is_bot_mentioned, normalize, strip_at_mentions};
 pub use send::{QqSender, SendReceipt};
 

@@ -598,6 +598,7 @@ impl HandlerExecutor for RecordingExecutor {
                 text: format!("reply-{}", ctx.text().unwrap_or("?")),
                 reply_to: Some(ctx.external_id().to_owned()),
                 attachment: None,
+                keyboard: None,
             };
             replies
                 .send(reply)

@@ -1,0 +1,9 @@
+{
+  "id": "kfccrazythursday",
+  "name": "疯狂星期四",
+  "description": "随机一条疯狂星期四文案；/疯狂星期四",
+  "defaultEnabled": true,
+  "commands": ["疯狂星期四", "kfc", "v我50"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 3 }
+}

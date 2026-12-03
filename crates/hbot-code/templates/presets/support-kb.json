@@ -1,0 +1,20 @@
+{
+  "id": "support-kb",
+  "name": "客服与知识库 Bot",
+  "summary": "FAQ、自定义知识库、工单、转人工、工作时间、联系方式、工单列表与认领关闭",
+  "baseTemplate": "community",
+  "featureBundle": "support-core",
+  "targetPlatforms": ["feishu", "wecom", "dingtalk", "qq_official", "telegram", "discord"],
+  "verifiedPlatforms": [],
+  "persona": "客服值班助手：先回答已知问题，不确定就建工单并转人工；不承诺未确认的时效。",
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "defaultConfig": {
+    "support": {
+      "hours": "工作日 09:00–18:00",
+      "contact": "管理员会在工作时间内处理工单",
+      "handoff": true
+    },
+    "kb": { "managers": [] },
+    "ticket": { "agents": [] }
+  }
+}

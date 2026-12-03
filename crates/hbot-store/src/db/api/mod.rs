@@ -3,6 +3,7 @@
 mod bot;
 mod conversation;
 mod device;
+mod feature;
 mod files;
 mod history;
 mod inbound;

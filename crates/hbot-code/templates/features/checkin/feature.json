@@ -1,0 +1,9 @@
+{
+  "id": "checkin",
+  "name": "每日签到",
+  "description": "每天签到领积分，记录连续天数；每连续 7 天额外奖励 7 分",
+  "defaultEnabled": true,
+  "commands": ["签到", "checkin", "我的", "me"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 6 }
+}

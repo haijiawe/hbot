@@ -64,6 +64,7 @@ function runtimeView(botId = 'bot-1', status: 'running' | 'stopped' = 'running')
 beforeEach(() => {
   useRunStore.setState({
     botId: '',
+    logBotId: '',
     bots: [],
     runtimes: {},
     status: 'stopped',
@@ -115,7 +116,8 @@ describe('runStore.ingestEvent', () => {
     ])
   })
 
-  it('别的 bot 的日志不进当前缓冲', () => {
+  it('别的 bot 的日志不进当前日志范围', () => {
+    useRunStore.setState({ logBotId: 'bot-1' })
     ingest(runLog('当前 bot 的日志'))
     ingest(runLog('别人的日志', 'info', 'bot-2'))
 
@@ -129,7 +131,7 @@ describe('runStore.ingestEvent', () => {
       message: `旧 ${index}`,
       at: index,
     }))
-    useRunStore.setState({ botId: 'bot-1', logs: full })
+    useRunStore.setState({ botId: 'bot-1', logBotId: 'bot-1', logs: full })
 
     ingest(runLog('新的一行'))
 

@@ -50,6 +50,14 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(60);
 /// Default cap on the response body, in bytes.
 pub const DEFAULT_MAX_BYTES: usize = 256 * 1024;
+/// Hard ceiling a handler may ask for with `options.maxBytes`, in bytes.
+///
+/// A per-request override exists for public data dumps (for example a card
+/// database); it is still bounded here so a handler cannot turn one request
+/// into an unbounded allocation.
+pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+/// Hard ceiling on one `http.post` request body, in bytes.
+pub const MAX_REQUEST_BODY_BYTES: usize = 1024 * 1024;
 
 /// Most request headers one `http.get` may set.
 pub(crate) const MAX_REQUEST_HEADERS: usize = 32;
@@ -72,6 +80,27 @@ pub struct HttpRequest {
     pub url: String,
     /// Extra request headers, validated (no CR/LF, capped length).
     pub headers: Vec<(String, String)>,
+    /// How long the transport may take.
+    pub timeout: Duration,
+    /// Upper bound the transport should apply while reading the body.
+    pub max_bytes: usize,
+}
+
+/// One `POST`, as the transport receives it.
+///
+/// The body is already a byte string: the host layer does not parse JSON or
+/// form data, it only forwards what the handler built and records the declared
+/// `Content-Type`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpPostRequest {
+    /// The URL, exactly as the handler passed it.
+    pub url: String,
+    /// Extra request headers, validated (no CR/LF, capped length).
+    pub headers: Vec<(String, String)>,
+    /// Request body bytes.
+    pub body: Vec<u8>,
+    /// `Content-Type`; already validated by the host layer.
+    pub content_type: Option<String>,
     /// How long the transport may take.
     pub timeout: Duration,
     /// Upper bound the transport should apply while reading the body.
@@ -135,12 +164,28 @@ pub trait HttpTransport: Send + Sync {
     /// Any [`TransportError`]; the host layer maps them onto
     /// [`DENIED_CODE`]/[`FAILED_CODE`] without interpreting the text.
     fn get(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError>;
+
+    /// Perform one `POST`.
+    ///
+    /// The default implementation fails explicitly: a transport that only
+    /// speaks GET must not silently drop a body and turn a search request into
+    /// an empty GET. Production installs [`crate::http::HttpConfig`] with the
+    /// adapter transport, which overrides this.
+    fn post(&self, _request: &HttpPostRequest) -> Result<HttpResponse, TransportError> {
+        Err(TransportError::Failed(
+            "this HTTP transport does not support POST".to_owned(),
+        ))
+    }
 }
 
 /// A shared transport is a transport, so callers can keep their own `Arc`.
 impl<T: HttpTransport + ?Sized> HttpTransport for Arc<T> {
     fn get(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
         (**self).get(request)
+    }
+
+    fn post(&self, request: &HttpPostRequest) -> Result<HttpResponse, TransportError> {
+        (**self).post(request)
     }
 }
 
@@ -273,11 +318,15 @@ impl HttpConfig {
             budget = Duration::from_millis(1);
         }
 
+        let max_bytes = options
+            .max_bytes
+            .unwrap_or(self.max_bytes)
+            .min(MAX_RESPONSE_BYTES);
         let request = HttpRequest {
             url: url.clone(),
             headers,
             timeout: budget,
-            max_bytes: self.max_bytes,
+            max_bytes,
         };
 
         // 6. Blocking transport off the isolate thread. A timeout here stops
@@ -310,11 +359,114 @@ impl HttpConfig {
         // 7. Size cap. The body itself must never enter the message: the handler
         //    gets the length, not the payload, and the rejection text is shown to
         //    the user and the model.
-        if response.body.len() > self.max_bytes {
+        if response.body.len() > max_bytes {
             return Err(format!(
                 "{FAILED_CODE}: {where_} returned {} bytes, above the {}-byte limit",
                 response.body.len(),
-                self.max_bytes
+                max_bytes
+            ));
+        }
+
+        Ok(HttpResponse {
+            status: response.status,
+            body: response.body,
+            headers: sanitise_response_headers(response.headers),
+        })
+    }
+
+    /// Run one authorized `POST`.
+    ///
+    /// The authorization order is identical to [`Self::get`] on purpose: a
+    /// body must never make an unauthorized host reachable, and a read-only
+    /// sandbox must reject before the allow-list is consulted. The only
+    /// additional input check is the request body size and `Content-Type`.
+    pub(crate) async fn post(
+        &self,
+        url: String,
+        body: String,
+        options: PostOptions,
+        deadline: &Deadline,
+    ) -> Result<HttpResponse, String> {
+        if self.mode == SandboxMode::ReadOnly {
+            return Err(format!(
+                "{DENIED_CODE}: the sandbox is read-only, network access is disabled regardless of permissions.http"
+            ));
+        }
+
+        let target = permissions::authorize_target(&self.allowed, &url)
+            .map_err(|error| error.message().to_owned())?;
+        let where_ = target.display();
+
+        let headers = options.headers;
+        validate_headers(&headers)
+            .map_err(|detail| format!("{FAILED_CODE}: {where_}: {detail}"))?;
+        if body.len() > MAX_REQUEST_BODY_BYTES {
+            return Err(format!(
+                "{FAILED_CODE}: {where_}: request body is {} bytes, above the {MAX_REQUEST_BODY_BYTES}-byte limit",
+                body.len()
+            ));
+        }
+        let content_type = options
+            .content_type
+            .unwrap_or_else(|| "application/x-www-form-urlencoded".to_owned());
+        validate_content_type(&content_type)
+            .map_err(|detail| format!("{FAILED_CODE}: {where_}: {detail}"))?;
+
+        let transport = self.transport.as_ref().ok_or_else(|| {
+            format!("{FAILED_CODE}: {where_}: no HTTP transport is installed in this sandbox")
+        })?;
+        let transport = Arc::clone(transport);
+
+        let mut budget = clamp_timeout(options.timeout.unwrap_or(self.timeout));
+        if let Some(left) = deadline.remaining() {
+            budget = budget.min(left);
+        }
+        if budget.is_zero() {
+            budget = Duration::from_millis(1);
+        }
+
+        let max_bytes = options
+            .max_bytes
+            .unwrap_or(self.max_bytes)
+            .min(MAX_RESPONSE_BYTES);
+        let request = HttpPostRequest {
+            url: url.clone(),
+            headers,
+            body: body.into_bytes(),
+            content_type: Some(content_type),
+            timeout: budget,
+            max_bytes,
+        };
+
+        let outcome = tokio::time::timeout(
+            budget,
+            tokio::task::spawn_blocking(move || transport.post(&request)),
+        )
+        .await;
+        let response = match outcome {
+            Err(_elapsed) => {
+                return Err(format!(
+                    "{FAILED_CODE}: {where_} timed out after {} ms",
+                    budget.as_millis()
+                ));
+            }
+            Ok(Err(join_error)) => {
+                tracing::error!(
+                    host = %target.host,
+                    error = %join_error,
+                    "the http transport panicked"
+                );
+                return Err(format!("{FAILED_CODE}: {where_}: transport panicked"));
+            }
+            Ok(Ok(Err(error))) => return Err(map_transport_error(error, &where_)),
+            Ok(Ok(Ok(response))) => response,
+        };
+
+        if response.body.len() > max_bytes {
+            return Err(format!(
+                "{FAILED_CODE}: {where_} returned {} bytes, above the {}-byte limit",
+                response.body.len(),
+                max_bytes
             ));
         }
 
@@ -346,6 +498,16 @@ impl fmt::Debug for HttpConfig {
 pub(crate) struct GetOptions {
     pub(crate) headers: Vec<(String, String)>,
     pub(crate) timeout: Option<Duration>,
+    pub(crate) max_bytes: Option<usize>,
+}
+
+/// `http.post` options, already converted out of JavaScript.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PostOptions {
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) timeout: Option<Duration>,
+    pub(crate) content_type: Option<String>,
+    pub(crate) max_bytes: Option<usize>,
 }
 
 fn clamp_timeout(timeout: Duration) -> Duration {
@@ -357,6 +519,25 @@ fn clamp_timeout(timeout: Duration) -> Duration {
 /// CR/LF in a header value is request smuggling (a second request on the same
 /// connection), so it is rejected here even though the transport would also have
 /// to be careful: this is the layer that knows the value came from the handler.
+/// Refuse a `Content-Type` that could split the request head.
+fn validate_content_type(content_type: &str) -> Result<(), String> {
+    if content_type.is_empty() {
+        return Err("Content-Type must not be empty".to_owned());
+    }
+    if content_type.len() > MAX_HEADER_VALUE_BYTES {
+        return Err(format!(
+            "Content-Type is longer than {MAX_HEADER_VALUE_BYTES} bytes"
+        ));
+    }
+    if content_type
+        .bytes()
+        .any(|byte| byte == b'\r' || byte == b'\n' || byte == 0)
+    {
+        return Err("Content-Type contains CR/LF".to_owned());
+    }
+    Ok(())
+}
+
 fn validate_headers(headers: &[(String, String)]) -> Result<(), String> {
     if headers.len() > MAX_REQUEST_HEADERS {
         return Err(format!(
@@ -595,6 +776,7 @@ mod tests {
         let options = GetOptions {
             headers: vec![("x-evil".to_owned(), "a\r\nHost: attacker.test".to_owned())],
             timeout: None,
+            max_bytes: None,
         };
         let error = runtime()
             .block_on(config.get("https://example.com/".to_owned(), options, &deadline))

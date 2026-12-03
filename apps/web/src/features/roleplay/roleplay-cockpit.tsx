@@ -8,9 +8,11 @@
 
 import { useEffect, useState } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
-import type { BotRoleplaySaveResult, BotRoleplayView } from '../../lib/ipc'
+import type { BotRoleplaySaveResult, BotRoleplayTransferKind, BotRoleplayView } from '../../lib/ipc'
 import { errorMessage } from '../../lib/format'
-import { getBotRoleplay } from '../../lib/hub-api'
+import { exportBotRoleplay, getBotRoleplay, importBotRoleplay } from '../../lib/hub-api'
+import { pickRoleplayImport, runtimeMode, saveRoleplayExport } from '../../lib/ipc'
+import { useWorkspaceStore } from '../../stores/workspace-store'
 import { BotChatPanel } from '../bot/bot-chat-panel'
 import { BackupsPanel, CardEditor, FirstCardWizard, MemoryEditor, SettingsEditor, VariablesEditor, WorldEditor } from './roleplay-editors'
 import '../../styles/roleplay.css'
@@ -110,7 +112,7 @@ export function RoleplayCockpit({
           <h2>角色扮演</h2>
           <p>
             {botName ? `当前 Bot：${botName}。` : null}
-            角色卡、世界书、变量、记忆与 system 预览都从当前项目的 `.hbot/roleplay` 读取；
+            角色卡、世界书、变量、记忆与 system 预览都从当前项目的 <code>.hbot/roleplay</code> 读取；
             保存只写当前项目，覆盖前先备份。
           </p>
         </div>
@@ -155,7 +157,7 @@ export function RoleplayCockpit({
         <section className="bd-card bd-roleplay__empty" aria-busy="true">
           <span className="bd-roleplay__spin"><BotDeckIcon name="replay" size={20} /></span>
           <h2>正在读取当前 Bot 的角色扮演</h2>
-          <p>读取 `.hbot/roleplay/{botId}.json`、变量与记忆；不会写入任何文件。</p>
+          <p>读取 <code>.hbot/roleplay/{botId}.json</code>、变量与记忆；不会写入任何文件。</p>
         </section>
       ) : null}
 
@@ -322,6 +324,14 @@ function InactiveView({
           </button>
         </div>
       ) : null}
+      <TransferPanel
+        botId={botId}
+        kind="card"
+        baseHash={view.configHash}
+        defaultImport="imports/hero.json"
+        defaultExport="exports/hero.json"
+        onSaved={onSaved}
+      />
       <dl className="bd-roleplay__empty-paths">
         <FileRow label="配置" path={view.configPath} exists={view.configHash !== null} onOpen={onOpen} />
         <FileRow label="变量" path={view.variablesPath} exists={view.variablesHash !== null} onOpen={onOpen} />
@@ -353,6 +363,9 @@ function CardTab({
   const [editing, setEditing] = useState(false)
   const card = view.card
   if (card === null) return <p className="bd-inline-empty">没有角色卡。</p>
+  const cardFileName = card.path.split('/').pop() ?? 'hero.json'
+  const cardStem = cardFileName.replace(/\.[^.]+$/, '') || 'hero'
+  const cardExtension = card.path.toLowerCase().endsWith('.png') ? 'png' : 'json'
   if (editing) {
     return <CardEditor botId={botId} view={view} onSaved={onSaved} onCancel={() => setEditing(false)} />
   }
@@ -371,6 +384,14 @@ function CardTab({
           编辑角色卡
         </button>
       </div>
+      <TransferPanel
+        botId={botId}
+        kind="card"
+        baseHash={view.configHash}
+        defaultImport="imports/hero.json"
+        defaultExport={`exports/${cardStem}-export.${cardExtension}`}
+        onSaved={onSaved}
+      />
       <div className="bd-roleplay__identity">
         <div>
           <h3>{card.name}</h3>
@@ -420,6 +441,14 @@ function WorldTab({
             编辑世界书
           </button>
         </div>
+        <TransferPanel
+          botId={botId}
+          kind="world"
+          baseHash={view.configHash}
+          defaultImport="imports/lore.json"
+          defaultExport="exports/lore.json"
+          onSaved={onSaved}
+        />
         {sources.map((source) => (
           <section className="bd-rp-world-read" key={source.kind}>
             <header>
@@ -460,10 +489,30 @@ function WorldTab({
   }
   const entries = view.card?.worldEntries ?? []
   if (entries.length === 0) {
-    return <p className="bd-inline-empty">角色卡没有世界书条目。PNG 卡或没有外挂世界书时暂时只能读。</p>
+    return (
+      <div className="bd-roleplay__stack">
+        <p className="bd-inline-empty">角色卡没有世界书条目。可以导入一份 JSON 世界书，或先创建角色卡。</p>
+        <TransferPanel
+          botId={botId}
+          kind="world"
+          baseHash={view.configHash}
+          defaultImport="imports/lore.json"
+          defaultExport="exports/lore.json"
+          onSaved={onSaved}
+        />
+      </div>
+    )
   }
   return (
     <div className="bd-roleplay__stack">
+      <TransferPanel
+        botId={botId}
+        kind="world"
+        baseHash={view.configHash}
+        defaultImport="imports/lore.json"
+        defaultExport="exports/lore.json"
+        onSaved={onSaved}
+      />
       <p className="bd-roleplay__hint">
         共 {entries.length} 条；这里展示元数据与截断正文，完整内容在角色卡文件里。启用、常驻、位置和顺序按原字段读取。
       </p>
@@ -487,6 +536,189 @@ function WorldTab({
         </article>
       ))}
     </div>
+  )
+}
+
+function TransferPanel({
+  botId,
+  kind,
+  baseHash,
+  defaultImport,
+  defaultExport,
+  onSaved,
+}: {
+  botId: string
+  kind: BotRoleplayTransferKind
+  baseHash: string | null
+  defaultImport: string
+  defaultExport: string
+  onSaved: (result: BotRoleplaySaveResult) => void
+}) {
+  const [path, setPath] = useState('')
+  const [overwrite, setOverwrite] = useState(false)
+  const [busy, setBusy] = useState<'import' | 'export' | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const projectRoot = useWorkspaceStore((state) => state.projectRoot)
+  const label = kind === 'card' ? '角色卡' : '世界书'
+  const placeholder = busy === 'export' ? defaultExport : defaultImport
+  const desktop = runtimeMode() === 'tauri'
+  const remote = projectRoot?.startsWith('remote://') ?? false
+  const nativeAvailable = desktop && !remote
+  const extension = defaultExport.toLowerCase().endsWith('.png') ? 'png' : 'json'
+
+  async function run(action: 'import' | 'export', override?: string) {
+    const target = (override ?? path).trim()
+    if (target === '') {
+      setError('先填一个项目内相对路径，例如 imports/hero.json')
+      return
+    }
+    setBusy(action)
+    setError(null)
+    setMessage(null)
+    try {
+      const result =
+        action === 'import'
+          ? await importBotRoleplay(botId, kind, target, baseHash)
+          : await exportBotRoleplay(botId, kind, target, overwrite)
+      onSaved(result)
+      setPath(result.path)
+      setMessage(
+        action === 'import'
+          ? `已导入 ${label} 到 ${result.path}（${result.bytes} 字节）`
+          : `已导出 ${label} 到 ${result.path}（${result.bytes} 字节）`,
+      )
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function chooseImport() {
+    if (!nativeAvailable || busy !== null || picking) return
+    setPicking(true)
+    setError(null)
+    setMessage(null)
+    try {
+      const picked = await pickRoleplayImport(kind)
+      if (picked === null) return
+      setPath(picked.path)
+      await run('import', picked.path)
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setPicking(false)
+    }
+  }
+
+  async function saveAs() {
+    if (!nativeAvailable || busy !== null || picking) return
+    const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const staging = `exports/.staging/export-${stamp}.${extension}`
+    setBusy('export')
+    setError(null)
+    setMessage(null)
+    try {
+      const result = await exportBotRoleplay(botId, kind, staging, true)
+      onSaved(result)
+      setPath(result.path)
+      const saved = await saveRoleplayExport(
+        result.path,
+        defaultExport.split('/').pop() ?? `export.${extension}`,
+      )
+      setMessage(
+        saved === null
+          ? '已取消保存；项目内暂存文件已清理'
+          : `已另存到 ${saved.path}（${saved.bytes} 字节）`,
+      )
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <details className="bd-rp-transfer">
+      <summary>
+        <BotDeckIcon name="arrow" size={12} />
+        导入 / 导出{label}
+      </summary>
+      <div className="bd-rp-transfer__body">
+        <label className="bd-rp-transfer__path">
+          <span>项目内文件路径</span>
+          <input
+            type="text"
+            value={path}
+            placeholder={placeholder}
+            spellCheck={false}
+            onChange={(event) => setPath(event.currentTarget.value)}
+          />
+        </label>
+        <label className="bd-rp-transfer__check">
+          <input
+            type="checkbox"
+            checked={overwrite}
+            onChange={(event) => setOverwrite(event.currentTarget.checked)}
+          />
+          导出时覆盖已存在的目标
+        </label>
+        <div className="bd-rp-transfer__actions">
+          <button
+            type="button"
+            className="bd-btn bd-btn--primary bd-btn--sm"
+            disabled={busy !== null || picking}
+            onClick={() => void run('import')}
+          >
+            {busy === 'import' && !picking ? '导入中…' : `导入${label}`}
+          </button>
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            disabled={busy !== null || picking}
+            onClick={() => void run('export')}
+          >
+            {busy === 'export' ? '导出中…' : `导出${label}`}
+          </button>
+        </div>
+        {desktop ? (
+          <div className="bd-rp-transfer__native">
+            <button
+              type="button"
+              className="bd-btn bd-btn--sm"
+              disabled={busy !== null || picking || !nativeAvailable}
+              title={remote ? '远程 runtime 访问不到本机文件；请用服务器内相对路径' : undefined}
+              onClick={() => void chooseImport()}
+            >
+              {picking ? '选择中…' : '从电脑选择…'}
+            </button>
+            <button
+              type="button"
+              className="bd-btn bd-btn--sm"
+              disabled={busy !== null || picking || !nativeAvailable}
+              title={remote ? '远程 runtime 访问不到本机文件；请用服务器内相对路径' : undefined}
+              onClick={() => void saveAs()}
+            >
+              {busy === 'export' && !picking ? '另存中…' : '另存为…'}
+            </button>
+          </div>
+        ) : null}
+        {remote ? (
+          <p className="bd-rp-transfer__hint">
+            当前是远程 runtime：本机文件选择器不可用，只能用服务器项目内的相对路径。
+          </p>
+        ) : null}
+        {message !== null ? <p className="bd-rp-transfer__ok" role="status">{message}</p> : null}
+        {error !== null ? <p className="bd-rp-transfer__error" role="alert">{error}</p> : null}
+        <p className="bd-rp-transfer__hint">
+          路径相对项目根，不能写 `.hbot/`。角色卡支持 JSON / PNG；世界书支持 JSON。
+          「从电脑选择」会把外部文件复制到 `imports/`；「另存为」先导出到 `exports/` 再复制到
+          你选的位置。导入会自动取唯一文件名并更新配置，手动导出不会覆盖已有文件，除非勾选。
+        </p>
+      </div>
+    </details>
   )
 }
 

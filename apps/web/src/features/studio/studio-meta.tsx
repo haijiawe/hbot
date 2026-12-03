@@ -49,7 +49,7 @@ function Feedback({ patch }: { patch: ReturnType<typeof useStudioPatch> }) {
   if (patch.error !== null) {
     return <p className="bd-form-error" role="alert">{patch.error}</p>
   }
-  if (patch.saved) return <p className="bd-form-success">已保存到 `.hbot/studio.json`。</p>
+  if (patch.saved) return <p className="bd-form-success">已保存到 <code>.hbot/studio.json</code>。</p>
   return null
 }
 
@@ -91,7 +91,7 @@ export function StudioBriefEditor({ snapshot, onReload }: EditorProps) {
       <header className="bd-card__head">
         <div>
           <h2>项目元数据</h2>
-          <p>写给 `.hbot/studio.json`；不覆盖未知字段。预算只是说明，不改变运行时限额。</p>
+          <p>写给 <code>.hbot/studio.json</code>；不覆盖未知字段。预算只是说明，不改变运行时限额。</p>
         </div>
         <span className="bd-chip">手工维护</span>
       </header>
@@ -423,7 +423,7 @@ export function StudioCheckEditor({ snapshot, onReload }: EditorProps) {
   return (
     <section className="bd-card">
       <header className="bd-card__head">
-        <div><h2>检查项</h2><p>手工维护；没有 runner 的检查保持 `unknown`，不画假通过。</p></div>
+        <div><h2>检查项</h2><p>手工维护；没有 runner 的检查保持 <code>unknown</code>，不画假通过。</p></div>
         <button
           type="button"
           className="bd-btn bd-btn--sm"

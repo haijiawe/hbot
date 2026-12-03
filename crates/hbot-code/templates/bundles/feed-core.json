@@ -1,0 +1,6 @@
+{
+  "id": "feed-core",
+  "name": "订阅与推送",
+  "features": ["rss", "bilibilipush", "github", "weather", "feed", "bilibiliparse", "bilicover", "qzone"],
+  "always": []
+}

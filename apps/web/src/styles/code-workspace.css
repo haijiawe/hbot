@@ -1,0 +1,87 @@
+/* 代码工作区：只由 code-workspace.tsx 懒加载，不再混在启动台页面 CSS 里。 */
+
+.bd-code-workspace {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.bd-code-editor {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bd-code-editor .editor-area {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.bd-code-empty {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 28px;
+  color: var(--bd-ink-3);
+}
+
+.bd-code-empty h2 {
+  margin: 0;
+  color: var(--bd-ink);
+  font-size: 18px;
+}
+
+.bd-code-empty p {
+  margin: 0;
+  font-size: 11px;
+}
+
+.bd-code-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* 编辑器空态：主动作 + 最近文件，别让用户只看到一句“从左侧选文件”。 */
+.bd-editor-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bd-editor-empty__actions .wb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bd-editor-empty__kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 1;
+}
+
+.bd-editor-empty__files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.bd-editor-empty__files .wb-item {
+  padding: 7px 9px;
+}
+
+/* 底部面板复用旧 app.css，但单壳里只允许代码视图出现；变量已映射到冷色。 */
+.bd-code-workspace .bottom-panel {
+  background: var(--bd-surface);
+}

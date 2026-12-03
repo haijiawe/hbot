@@ -1,0 +1,9 @@
+{
+  "id": "kokomi",
+  "name": "原神玩家资料",
+  "description": "读取 Enka.Network 公开角色橱窗的玩家名片、成就和深渊摘要；默认关闭，需要 permissions.http 允许 enka.network；不登录、不渲染完整面板图",
+  "defaultEnabled": false,
+  "commands": ["kokomi", "原神资料"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 4, "perUserPerMinute": 1 }
+}

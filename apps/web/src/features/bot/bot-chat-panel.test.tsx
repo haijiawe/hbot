@@ -7,9 +7,10 @@
  * - 失败时保留输入，不伪造成功。
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BotChatReply, BotSessionSummary, BotSessionView } from '../../lib/ipc'
+import { emitMockEvent } from '../../lib/mock-events'
 import {
   chatBotSession,
   createBotSession,
@@ -19,6 +20,7 @@ import {
   regenerateBotSession,
   renameBotSession,
 } from '../../lib/hub-api'
+import { copyText } from '../../lib/clipboard'
 import { BotChatPanel } from './bot-chat-panel'
 
 vi.mock('../../lib/hub-api', () => ({
@@ -31,6 +33,8 @@ vi.mock('../../lib/hub-api', () => ({
   renameBotSession: vi.fn(),
 }))
 
+vi.mock('../../lib/clipboard', () => ({ copyText: vi.fn() }))
+
 const mockedList = vi.mocked(listBotSessions)
 const mockedGet = vi.mocked(getBotSession)
 const mockedCreate = vi.mocked(createBotSession)
@@ -38,6 +42,7 @@ const mockedChat = vi.mocked(chatBotSession)
 const mockedRegenerate = vi.mocked(regenerateBotSession)
 const mockedRename = vi.mocked(renameBotSession)
 const mockedDelete = vi.mocked(deleteBotSession)
+const mockedCopy = vi.mocked(copyText)
 
 const greeting: BotChatReply = {
   text: '灯还亮着。',
@@ -125,6 +130,7 @@ beforeEach(() => {
   mockedRegenerate.mockResolvedValue({ session: sessionView(), reply: modelReply })
   mockedRename.mockResolvedValue({ ...summaryOf(sessionView()), title: '守夜记录' })
   mockedDelete.mockResolvedValue({ deleted: true })
+  mockedCopy.mockResolvedValue()
 })
 
 afterEach(() => {
@@ -133,6 +139,30 @@ afterEach(() => {
 })
 
 describe('BotChatPanel', () => {
+  it('长会话只先渲染最近 80 条，往前翻才补历史', async () => {
+    const turns = Array.from({ length: 100 }, (_, index) => ({
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+      content: `第 ${index} 条`,
+      at: index + 1,
+      model: index % 2 === 0 ? null : 'mock-chat',
+      promptTokens: 0,
+      completionTokens: 0,
+      source: null,
+    }))
+    const long = sessionView({ turns })
+    mockedList.mockResolvedValue([summaryOf(long)])
+    mockedGet.mockResolvedValue(long)
+
+    render(<BotChatPanel botId="bot-1" botName="守夜人" />)
+
+    await screen.findByText('第 99 条')
+    expect(screen.queryByText('第 0 条')).toBeNull()
+    // 真正的窗口化：即使已经加载最近 80 条，也只挂载视口附近的消息。
+    expect(screen.queryByText('第 60 条')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '显示更早的 20 条' }))
+    await screen.findByText('第 0 条')
+  })
+
   it('打开最近会话，发送后展示本轮真实的提示词栈与统计', async () => {
     const initial = sessionView({ title: '旧会话' })
     mockedList.mockResolvedValue([summaryOf(initial)])
@@ -184,6 +214,79 @@ describe('BotChatPanel', () => {
     expect(screen.getByText('钟楼的钥匙在第三块砖下面。')).toBeTruthy()
     expect(screen.getByText('chat.mood')).toBeTruthy()
     expect(screen.getByText('"calm"')).toBeTruthy()
+  })
+
+  it('模型增量先显示，命令返回后替换为权威轮次', async () => {
+    const initial = sessionView({ title: '旧会话' })
+    mockedList.mockResolvedValue([summaryOf(initial)])
+    mockedGet.mockResolvedValue(initial)
+    let resolveChat: ((value: { session: BotSessionView; reply: BotChatReply }) => void) | null = null
+    mockedChat.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveChat = resolve
+        }),
+    )
+    const after = sessionView({
+      title: '在吗',
+      updatedAt: 3,
+      turns: [
+        ...initial.turns,
+        {
+          role: 'user',
+          content: '在吗',
+          at: 3,
+          model: null,
+          promptTokens: 0,
+          completionTokens: 0,
+          source: null,
+        },
+        {
+          role: 'assistant',
+          content: modelReply.text,
+          at: 4,
+          model: modelReply.model,
+          promptTokens: modelReply.promptTokens,
+          completionTokens: modelReply.completionTokens,
+          source: modelReply.source,
+        },
+      ],
+    })
+
+    render(<BotChatPanel botId="bot-1" botName="守夜人" />)
+    await screen.findByText('灯还亮着。')
+    const textarea = screen.getByPlaceholderText('问它一句；Enter 发送，Shift+Enter 换行')
+    fireEvent.change(textarea, {
+      target: { value: '在吗' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await screen.findByText('正在生成…')
+    // 乐观气泡已经显示用户这句话；输入框应立刻清空，失败时再回填。
+    expect((textarea as HTMLTextAreaElement).value).toBe('')
+
+    act(() => {
+      emitMockEvent({
+        type: 'bot.chat.delta',
+        botId: 'bot-1',
+        sessionId: 'session-1',
+        text: '我',
+      })
+    })
+    act(() => {
+      emitMockEvent({
+        type: 'bot.chat.delta',
+        botId: 'bot-1',
+        sessionId: 'session-1',
+        text: '在。',
+      })
+    })
+    await screen.findByText('我在。')
+
+    await act(async () => {
+      resolveChat?.({ session: after, reply: modelReply })
+    })
+    await screen.findByText('mock-chat · 输入 123 / 输出 4 tokens')
+    expect(screen.queryByText('生成中…')).toBeNull()
   })
 
   it('没有会话时自动新建，而不是留一个空白面板', async () => {
@@ -250,5 +353,43 @@ describe('BotChatPanel', () => {
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('没有可用的模型配置')
     expect((textarea as HTMLTextAreaElement).value).toBe('在吗')
+  })
+
+  it('消息按 Markdown 渲染，但原始 HTML 不会变成可执行节点', async () => {
+    const initial = sessionView({
+      turns: [
+        {
+          role: 'assistant',
+          content: '**粗体**\n\n`code`\n\n| 列 | 值 |\n| --- | --- |\n| a | 1 |\n\n<script>window.__xss = 1</script>',
+          at: 2,
+          model: 'mock-chat',
+          promptTokens: 1,
+          completionTokens: 2,
+          source: 'model',
+        },
+      ],
+    })
+    mockedList.mockResolvedValue([summaryOf(initial)])
+    mockedGet.mockResolvedValue(initial)
+
+    const { container } = render(<BotChatPanel botId="bot-1" />)
+    await screen.findByText('粗体')
+    expect(container.querySelector('strong')?.textContent).toBe('粗体')
+    expect(container.querySelector('code')?.textContent).toBe('code')
+    expect(container.querySelector('table')).toBeTruthy()
+    expect(container.querySelector('script')).toBeNull()
+  })
+
+  it('复制消息调用统一剪贴板入口，并给出可见反馈', async () => {
+    const initial = sessionView()
+    mockedList.mockResolvedValue([summaryOf(initial)])
+    mockedGet.mockResolvedValue(initial)
+
+    render(<BotChatPanel botId="bot-1" />)
+    await screen.findByText('灯还亮着。')
+    fireEvent.click(screen.getByRole('button', { name: '复制这条消息' }))
+
+    await waitFor(() => expect(mockedCopy).toHaveBeenCalledWith('灯还亮着。'))
+    expect(await screen.findByRole('button', { name: '已复制这条消息' })).toBeTruthy()
   })
 })

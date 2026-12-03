@@ -1,0 +1,9 @@
+{
+  "id": "liveops",
+  "name": "直播运营与场控",
+  "description": "开播流程、讲解清单、弹幕抽奖、场控关键词、直播数据与复盘；只做会话内场控，不接直播平台事件",
+  "defaultEnabled": true,
+  "commands": ["开播", "直播看板", "上讲解", "讲解清单", "删除讲解", "弹幕抽奖", "抽奖开奖", "直播数据", "下播", "直播复盘", "场控", "场控列表", "删除场控"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 20 }
+}

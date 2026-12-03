@@ -1,0 +1,9 @@
+{
+  "id": "crypter",
+  "name": "奇怪语言加解密",
+  "description": "对英文做 ROT13、对汉字做固定偏移；/加密 文本、/解密 文本",
+  "defaultEnabled": true,
+  "commands": ["加密", "解密", "crypter"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

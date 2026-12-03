@@ -192,7 +192,7 @@ pub fn normalize(
         sender_id,
         text,
         reply_to,
-        attachments: Vec::new(),
+        attachments: event.attachments(),
         platform_message_id: event.message_id,
         raw,
         received_at,
@@ -263,6 +263,47 @@ mod tests {
         assert_eq!(normalized.sender_id, "42");
         assert_eq!(normalized.text, "hi");
         assert_eq!(normalized.bot_platform_id, Some(9));
+    }
+
+    #[test]
+    fn image_and_record_segments_become_inbound_attachments() {
+        let event = parse(serde_json::json!({
+            "post_type": "message",
+            "message_type": "group",
+            "message_id": 78,
+            "user_id": 42,
+            "group_id": 1001,
+            "message": [
+                { "type": "image", "data": {
+                    "file": "a.png", "url": "https://example.test/a.png",
+                    "file_size": "123", "width": 640, "height": 480
+                }},
+                { "type": "record", "data": { "file": "a.amr", "file_id": "rec-1" }}
+            ]
+        }));
+        let normalized = normalize(
+            &event,
+            serde_json::json!({}),
+            Timestamp::from_unix_millis(1),
+        )
+        .expect("normalizes");
+        assert_eq!(normalized.attachments.len(), 2);
+        assert_eq!(
+            normalized.attachments[0].kind,
+            hbot_core::AttachmentKind::Image
+        );
+        assert_eq!(normalized.attachments[0].file_id.as_deref(), Some("a.png"));
+        assert_eq!(
+            normalized.attachments[0].url.as_deref(),
+            Some("https://example.test/a.png")
+        );
+        assert_eq!(normalized.attachments[0].file_size, Some(123));
+        assert_eq!(normalized.attachments[0].width, Some(640));
+        assert_eq!(
+            normalized.attachments[1].kind,
+            hbot_core::AttachmentKind::Audio
+        );
+        assert_eq!(normalized.attachments[1].file_id.as_deref(), Some("rec-1"));
     }
 
     #[test]

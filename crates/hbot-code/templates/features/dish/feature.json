@@ -1,0 +1,9 @@
+{
+  "id": "dish",
+  "name": "菜谱",
+  "description": "查看一份家常菜做法；/菜谱 番茄炒蛋、/菜谱 列表",
+  "defaultEnabled": true,
+  "commands": ["菜谱", "做饭", "dish"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

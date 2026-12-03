@@ -1,0 +1,9 @@
+{
+  "id": "bilibiliparse",
+  "name": "B 站视频解析",
+  "description": "解析 BV/av 号并返回视频标题、UP 主和播放量；默认关闭，需要 permissions.http 允许 api.bilibili.com",
+  "defaultEnabled": false,
+  "commands": ["b站", "bilibili", "bv"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 12, "perUserPerMinute": 2 }
+}

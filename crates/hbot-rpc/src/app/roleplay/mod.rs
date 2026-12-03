@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use hbot_core::{BotId, HbotError, Timestamp};
 use hbot_roleplay::{
-    CharacterCard, Compiled, DepthRole, MacroClock, MemoryRecord, MemoryStore, Position,
+    CharacterCard, Compiled, DepthRole, MacroClock, MemoryHit, MemoryRecord, MemoryStore, Position,
     PromptBlock, RegexTarget, Settings, Stats, Tokenizer, Turn, VariableStore, WorldEntry,
     apply_regex_scripts, compile_with_variables, parse_card, parse_entries, parse_entries_indexed,
     prefix_with_variables,
@@ -71,6 +71,7 @@ pub struct Runtime {
     variables: VariableStore,
     variables_dirty: bool,
     memory: MemoryStore,
+    memory_dirty: bool,
     now_ms: i64,
     temperature: Option<f32>,
     utc_offset_minutes: i32,
@@ -99,6 +100,70 @@ impl Runtime {
     #[must_use]
     pub fn memory(&self) -> &MemoryStore {
         &self.memory
+    }
+
+    /// 这次对话有没有新增或更新长期记忆。
+    #[must_use]
+    pub fn memory_dirty(&self) -> bool {
+        self.memory_dirty
+    }
+
+    /// 按查询召回记忆；给角色扮演工具用，返回带分数的命中项。
+    #[must_use]
+    pub fn recall_memory(&self, query: &str, limit: usize) -> Vec<MemoryHit> {
+        self.memory.recall(query, limit.clamp(1, 10), self.now_ms)
+    }
+
+    /// 写入一条长期记忆；重复正文会更新原记录，并把运行时标脏。
+    pub fn add_memory(
+        &mut self,
+        text: &str,
+        importance: u8,
+        tags: Vec<String>,
+    ) -> Option<MemoryRecord> {
+        let record = self.memory.add(text, importance, tags, self.now_ms);
+        if record.is_some() {
+            self.memory_dirty = true;
+        }
+        record
+    }
+
+    /// 读一个角色扮演变量；作用域只接受 `chat` / `global`。
+    #[must_use]
+    pub fn variable(&self, scope: &str, key: &str) -> Option<&serde_json::Value> {
+        match scope {
+            "chat" => self.variables.chat.get(key),
+            "global" => self.variables.global.get(key),
+            _ => None,
+        }
+    }
+
+    /// 写一个角色扮演变量；作用域只接受 `chat` / `global`。
+    pub fn set_variable(
+        &mut self,
+        scope: &str,
+        key: &str,
+        value: serde_json::Value,
+    ) -> Result<(), HbotError> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(HbotError::invalid("变量名不能为空"));
+        }
+        if key.chars().count() > 64 {
+            return Err(HbotError::invalid("变量名最多 64 个字符"));
+        }
+        let target = match scope {
+            "chat" => &mut self.variables.chat,
+            "global" => &mut self.variables.global,
+            other => {
+                return Err(HbotError::invalid(format!(
+                    "变量作用域只支持 chat / global，收到 `{other}`"
+                )));
+            }
+        };
+        target.insert(key.to_owned(), value);
+        self.variables_dirty = true;
+        Ok(())
     }
 
     /// 宏时钟使用的时区偏移。
@@ -317,6 +382,7 @@ fn build_runtime(
         variables,
         variables_dirty: false,
         memory,
+        memory_dirty: false,
         now_ms: now.unix_millis(),
         temperature: raw.and_then(|config| config.temperature.map(|value| value.clamp(0.0, 2.0))),
         utc_offset_minutes,

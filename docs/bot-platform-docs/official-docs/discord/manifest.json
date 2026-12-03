@@ -1,0 +1,1136 @@
+[
+  {
+    "title": "install project dependencies",
+    "url": "https://docs.discord.com/activities/building-an-activity",
+    "local": "pages/activities/building-an-activity.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/design-patterns.mdx",
+    "url": "https://docs.discord.com/activities/design-patterns",
+    "local": "pages/activities/design-patterns.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/development-guides/assets-and-metadata.mdx",
+    "url": "https://docs.discord.com/activities/development-guides/assets-and-metadata",
+    "local": "pages/activities/development-guides/assets-and-metadata.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/development-guides/growth-and-referrals.mdx",
+    "url": "https://docs.discord.com/activities/development-guides/growth-and-referrals",
+    "local": "pages/activities/development-guides/growth-and-referrals.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/development-guides/layout.mdx",
+    "url": "https://docs.discord.com/activities/development-guides/layout",
+    "local": "pages/activities/development-guides/layout.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/development-guides/local-development.mdx",
+    "url": "https://docs.discord.com/activities/development-guides/local-development",
+    "local": "pages/activities/development-guides/local-development.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/development-guides/mobile.mdx",
+    "url": "https://docs.discord.com/activities/development-guides/mobile",
+    "local": "pages/activities/development-guides/mobile.md",
+    "status": "ok"
+  },
+  {
+    "title": "Your public key can be found on your application in the Developer Portal",
+    "url": "https://docs.discord.com/activities/development-guides/multiplayer-experience",
+    "local": "pages/activities/development-guides/multiplayer-experience.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/development-guides/networking.mdx",
+    "url": "https://docs.discord.com/activities/development-guides/networking",
+    "local": "pages/activities/development-guides/networking.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/development-guides/production-readiness.mdx",
+    "url": "https://docs.discord.com/activities/development-guides/production-readiness",
+    "local": "pages/activities/development-guides/production-readiness.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/development-guides/user-actions.mdx",
+    "url": "https://docs.discord.com/activities/development-guides/user-actions",
+    "local": "pages/activities/development-guides/user-actions.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/development-guides.mdx",
+    "url": "https://docs.discord.com/activities/development-guides",
+    "local": "pages/activities/development-guides.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/how-activities-work.mdx",
+    "url": "https://docs.discord.com/activities/how-activities-work",
+    "local": "pages/activities/how-activities-work.md",
+    "status": "ok"
+  },
+  {
+    "title": "activities/overview.mdx",
+    "url": "https://docs.discord.com/activities/overview",
+    "local": "pages/activities/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "bots/overview.mdx",
+    "url": "https://docs.discord.com/bots/overview",
+    "local": "pages/bots/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "change-log.mdx",
+    "url": "https://docs.discord.com/change-log",
+    "local": "pages/change-log.md",
+    "status": "ok"
+  },
+  {
+    "title": "communities/guides/community-invites.mdx",
+    "url": "https://docs.discord.com/communities/guides/community-invites",
+    "local": "pages/communities/guides/community-invites.md",
+    "status": "ok"
+  },
+  {
+    "title": "components/overview.mdx",
+    "url": "https://docs.discord.com/components/overview",
+    "local": "pages/components/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "components/reference.mdx",
+    "url": "https://docs.discord.com/components/reference",
+    "local": "pages/components/reference.md",
+    "status": "ok"
+  },
+  {
+    "title": "components/using-message-components.mdx",
+    "url": "https://docs.discord.com/components/using-message-components",
+    "local": "pages/components/using-message-components.md",
+    "status": "ok"
+  },
+  {
+    "title": "components/using-modal-components.mdx",
+    "url": "https://docs.discord.com/components/using-modal-components",
+    "local": "pages/components/using-modal-components.md",
+    "status": "ok"
+  },
+  {
+    "title": "developer-tools/community-resources.mdx",
+    "url": "https://docs.discord.com/developer-tools/community-resources",
+    "local": "pages/developer-tools/community-resources.md",
+    "status": "ok"
+  },
+  {
+    "title": "developer-tools/embedded-app-sdk.mdx",
+    "url": "https://docs.discord.com/developer-tools/embedded-app-sdk",
+    "local": "pages/developer-tools/embedded-app-sdk.md",
+    "status": "ok"
+  },
+  {
+    "title": "developer-tools/game-sdk.mdx",
+    "url": "https://docs.discord.com/developer-tools/game-sdk",
+    "local": "pages/developer-tools/game-sdk.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/core-concepts/communication-features.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/core-concepts/communication-features",
+    "local": "pages/discord-social-sdk/core-concepts/communication-features.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/core-concepts/core-features.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/core-concepts/core-features",
+    "local": "pages/discord-social-sdk/core-concepts/core-features.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/core-concepts/integration-overview.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/core-concepts/integration-overview",
+    "local": "pages/discord-social-sdk/core-concepts/integration-overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/core-concepts/mobile.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/core-concepts/mobile",
+    "local": "pages/discord-social-sdk/core-concepts/mobile.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/core-concepts/oauth2-scopes.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/core-concepts/oauth2-scopes",
+    "local": "pages/discord-social-sdk/core-concepts/oauth2-scopes.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/core-concepts/platform-compatibility.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/core-concepts/platform-compatibility",
+    "local": "pages/discord-social-sdk/core-concepts/platform-compatibility.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/core-concepts/release-cadence-and-support.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/core-concepts/release-cadence-and-support",
+    "local": "pages/discord-social-sdk/core-concepts/release-cadence-and-support.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/core-concepts.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/core-concepts",
+    "local": "pages/discord-social-sdk/core-concepts.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/branding-guidelines.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/branding-guidelines",
+    "local": "pages/discord-social-sdk/design-guidelines/branding-guidelines.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/chat-history.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/chat-history",
+    "local": "pages/discord-social-sdk/design-guidelines/chat-history.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/connection-points.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/connection-points",
+    "local": "pages/discord-social-sdk/design-guidelines/connection-points.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/consoles.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/consoles",
+    "local": "pages/discord-social-sdk/design-guidelines/consoles.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/direct-messages.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/direct-messages",
+    "local": "pages/discord-social-sdk/design-guidelines/direct-messages.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/game-friends.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/game-friends",
+    "local": "pages/discord-social-sdk/design-guidelines/game-friends.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/linked-channels.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/linked-channels",
+    "local": "pages/discord-social-sdk/design-guidelines/linked-channels.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/principles.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/principles",
+    "local": "pages/discord-social-sdk/design-guidelines/principles.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/provisional-accounts.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/provisional-accounts",
+    "local": "pages/discord-social-sdk/design-guidelines/provisional-accounts.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/signing-in.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/signing-in",
+    "local": "pages/discord-social-sdk/design-guidelines/signing-in.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/social-settings.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/social-settings",
+    "local": "pages/discord-social-sdk/design-guidelines/social-settings.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/status-rich-presence.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/status-rich-presence",
+    "local": "pages/discord-social-sdk/design-guidelines/status-rich-presence.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines/unified-friends-list.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines/unified-friends-list",
+    "local": "pages/discord-social-sdk/design-guidelines/unified-friends-list.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/design-guidelines.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/design-guidelines",
+    "local": "pages/discord-social-sdk/design-guidelines.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/account-linking-from-discord.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/account-linking-from-discord",
+    "local": "pages/discord-social-sdk/development-guides/account-linking-from-discord.md",
+    "status": "ok"
+  },
+  {
+    "title": "Step 1: Get device authorization details",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/account-linking-on-consoles",
+    "local": "pages/discord-social-sdk/development-guides/account-linking-on-consoles.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/account-linking-on-mobile.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/account-linking-on-mobile",
+    "local": "pages/discord-social-sdk/development-guides/account-linking-on-mobile.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/account-linking-on-web.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/account-linking-on-web",
+    "local": "pages/discord-social-sdk/development-guides/account-linking-on-web.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/account-linking-with-discord.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/account-linking-with-discord",
+    "local": "pages/discord-social-sdk/development-guides/account-linking-with-discord.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/creating-a-unified-friends-list.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/creating-a-unified-friends-list",
+    "local": "pages/discord-social-sdk/development-guides/creating-a-unified-friends-list.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/linked-channels.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/linked-channels",
+    "local": "pages/discord-social-sdk/development-guides/linked-channels.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/managing-game-invites.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/managing-game-invites",
+    "local": "pages/discord-social-sdk/development-guides/managing-game-invites.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/managing-lobbies.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/managing-lobbies",
+    "local": "pages/discord-social-sdk/development-guides/managing-lobbies.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/managing-relationships.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/managing-relationships",
+    "local": "pages/discord-social-sdk/development-guides/managing-relationships.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/managing-voice-chat.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/managing-voice-chat",
+    "local": "pages/discord-social-sdk/development-guides/managing-voice-chat.md",
+    "status": "ok"
+  },
+  {
+    "title": "filepath: your_game/server/auth.py",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/provisional-accounts/bot-token-endpoint",
+    "local": "pages\\p057-bot-token-endpoint-afecc011.md",
+    "status": "ok"
+  },
+  {
+    "title": "filepath: your_game/server/auth.py",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/provisional-accounts/external-credentials-exchange",
+    "local": "pages\\p058-external-credentials-exchange-900239e8.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/provisional-accounts/identity-providers.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/provisional-accounts/identity-providers",
+    "local": "pages\\p059-identity-providers-97698a3f.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/provisional-accounts/managing-accounts.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/provisional-accounts/managing-accounts",
+    "local": "pages\\p060-managing-accounts-65f3e892.md",
+    "status": "ok"
+  },
+  {
+    "title": "See External Auth Types for all supported values",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/provisional-accounts/merging-accounts",
+    "local": "pages/discord-social-sdk/development-guides/provisional-accounts/merging-accounts.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/provisional-accounts/overview.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/provisional-accounts/overview",
+    "local": "pages/discord-social-sdk/development-guides/provisional-accounts/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/provisional-accounts/public-client.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/provisional-accounts/public-client",
+    "local": "pages/discord-social-sdk/development-guides/provisional-accounts/public-client.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/provisional-accounts/unmerging-accounts.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/provisional-accounts/unmerging-accounts",
+    "local": "pages\\p064-unmerging-accounts-02aa25bc.md",
+    "status": "ok"
+  },
+  {
+    "title": "Exchange the token",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/publisher-level-account-linking",
+    "local": "pages/discord-social-sdk/development-guides/publisher-level-account-linking.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/sending-direct-messages.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/sending-direct-messages",
+    "local": "pages/discord-social-sdk/development-guides/sending-direct-messages.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/setting-rich-presence.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/setting-rich-presence",
+    "local": "pages/discord-social-sdk/development-guides/setting-rich-presence.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides/unlinking-accounts.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides/unlinking-accounts",
+    "local": "pages/discord-social-sdk/development-guides/unlinking-accounts.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/development-guides.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/development-guides",
+    "local": "pages/discord-social-sdk/development-guides.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/getting-started/partials/dylib-mac-error.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/getting-started/partials/dylib-mac-error",
+    "local": "pages/discord-social-sdk/getting-started/partials/dylib-mac-error.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/getting-started/partials/getting-started.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/getting-started/partials/getting-started",
+    "local": "pages/discord-social-sdk/getting-started/partials/getting-started.md",
+    "status": "ok"
+  },
+  {
+    "title": "Define some handy Social SDK variables",
+    "url": "https://docs.discord.com/discord-social-sdk/getting-started/using-c++",
+    "local": "pages/discord-social-sdk/getting-started/using-c++.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/getting-started/using-unity.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/getting-started/using-unity",
+    "local": "pages/discord-social-sdk/getting-started/using-unity.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/getting-started/using-unreal-engine.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/getting-started/using-unreal-engine",
+    "local": "pages/discord-social-sdk/getting-started/using-unreal-engine.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/getting-started.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/getting-started",
+    "local": "pages/discord-social-sdk/getting-started.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/how-to/debug-log.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/how-to/debug-log",
+    "local": "pages/discord-social-sdk/how-to/debug-log.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/how-to/handle-rate-limits.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/how-to/handle-rate-limits",
+    "local": "pages/discord-social-sdk/how-to/handle-rate-limits.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/how-to/handle-special-characters-display-names.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/how-to/handle-special-characters-display-names",
+    "local": "pages/discord-social-sdk/how-to/handle-special-characters-display-names.md",
+    "status": "ok"
+  },
+  {
+    "title": "Instruct the client to hide this message — moderation service flagged it as toxic",
+    "url": "https://docs.discord.com/discord-social-sdk/how-to/integrate-moderation",
+    "local": "pages/discord-social-sdk/how-to/integrate-moderation.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/how-to/market-your-integration.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/how-to/market-your-integration",
+    "local": "pages/discord-social-sdk/how-to/market-your-integration.md",
+    "status": "ok"
+  },
+  {
+    "title": "filepath: /your/backend/auth.py",
+    "url": "https://docs.discord.com/discord-social-sdk/how-to/use-with-discord-apis",
+    "local": "pages/discord-social-sdk/how-to/use-with-discord-apis.md",
+    "status": "ok"
+  },
+  {
+    "title": "Example: Player A has blocked Player B.",
+    "url": "https://docs.discord.com/discord-social-sdk/how-to/voice-muting-for-blocked-players",
+    "local": "pages/discord-social-sdk/how-to/voice-muting-for-blocked-players.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/how-to.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/how-to",
+    "local": "pages/discord-social-sdk/how-to.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/overview.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/overview",
+    "local": "pages/discord-social-sdk/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/partials/callouts/console-access.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/partials/callouts/console-access",
+    "local": "pages/discord-social-sdk/partials/callouts/console-access.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/partials/callouts/oauth-comms-scopes.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/partials/callouts/oauth-comms-scopes",
+    "local": "pages/discord-social-sdk/partials/callouts/oauth-comms-scopes.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/partials/callouts/public-client.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/partials/callouts/public-client",
+    "local": "pages/discord-social-sdk/partials/callouts/public-client.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/partials/callouts/rate-limit.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/partials/callouts/rate-limit",
+    "local": "pages/discord-social-sdk/partials/callouts/rate-limit.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/partials/callouts/sony.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/partials/callouts/sony",
+    "local": "pages/discord-social-sdk/partials/callouts/sony.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/partials/callouts/support.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/partials/callouts/support",
+    "local": "pages/discord-social-sdk/partials/callouts/support.md",
+    "status": "ok"
+  },
+  {
+    "title": "discord-social-sdk/social-sdk-reference.mdx",
+    "url": "https://docs.discord.com/discord-social-sdk/social-sdk-reference",
+    "local": "pages/discord-social-sdk/social-sdk-reference.md",
+    "status": "ok"
+  },
+  {
+    "title": "discovery/best-practices.mdx",
+    "url": "https://docs.discord.com/discovery/best-practices",
+    "local": "pages/discovery/best-practices.md",
+    "status": "ok"
+  },
+  {
+    "title": "discovery/enabling-discovery.mdx",
+    "url": "https://docs.discord.com/discovery/enabling-discovery",
+    "local": "pages/discovery/enabling-discovery.md",
+    "status": "ok"
+  },
+  {
+    "title": "discovery/overview.mdx",
+    "url": "https://docs.discord.com/discovery/overview",
+    "local": "pages/discovery/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "events/gateway-events.mdx",
+    "url": "https://docs.discord.com/events/gateway-events",
+    "local": "pages/events/gateway-events.md",
+    "status": "ok"
+  },
+  {
+    "title": "Z_SYNC_FLUSH suffix",
+    "url": "https://docs.discord.com/events/gateway",
+    "local": "pages/events/gateway.md",
+    "status": "ok"
+  },
+  {
+    "title": "events/overview.mdx",
+    "url": "https://docs.discord.com/events/overview",
+    "local": "pages/events/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "events/webhook-events.mdx",
+    "url": "https://docs.discord.com/events/webhook-events",
+    "local": "pages/events/webhook-events.md",
+    "status": "ok"
+  },
+  {
+    "title": "game-development/how-to-add-proximity-voice-chat-to-your-game.mdx",
+    "url": "https://docs.discord.com/game-development/how-to-add-proximity-voice-chat-to-your-game",
+    "local": "pages/game-development/how-to-add-proximity-voice-chat-to-your-game.md",
+    "status": "ok"
+  },
+  {
+    "title": "game-development/how-to-create-a-community-for-your-game.mdx",
+    "url": "https://docs.discord.com/game-development/how-to-create-a-community-for-your-game",
+    "local": "pages/game-development/how-to-create-a-community-for-your-game.md",
+    "status": "ok"
+  },
+  {
+    "title": "game-development/how-to-get-your-game-seen.mdx",
+    "url": "https://docs.discord.com/game-development/how-to-get-your-game-seen",
+    "local": "pages/game-development/how-to-get-your-game-seen.md",
+    "status": "ok"
+  },
+  {
+    "title": "Build a Community to Capture Your Players",
+    "url": "https://docs.discord.com/game-development/how-to-grow-your-game",
+    "local": "pages/game-development/how-to-grow-your-game.md",
+    "status": "ok"
+  },
+  {
+    "title": "game-development/how-to-keep-your-players-engaged.mdx",
+    "url": "https://docs.discord.com/game-development/how-to-keep-your-players-engaged",
+    "local": "pages/game-development/how-to-keep-your-players-engaged.md",
+    "status": "ok"
+  },
+  {
+    "title": "gateway/getting-started-with-privileged-intent-review.mdx",
+    "url": "https://docs.discord.com/gateway/getting-started-with-privileged-intent-review",
+    "local": "pages/gateway/getting-started-with-privileged-intent-review.md",
+    "status": "ok"
+  },
+  {
+    "title": "gateway/you-might-not-need-a-privileged-intent.mdx",
+    "url": "https://docs.discord.com/gateway/you-might-not-need-a-privileged-intent",
+    "local": "pages/gateway/you-might-not-need-a-privileged-intent.md",
+    "status": "ok"
+  },
+  {
+    "title": "guides/activities.mdx",
+    "url": "https://docs.discord.com/guides/activities",
+    "local": "pages/guides/activities.md",
+    "status": "ok"
+  },
+  {
+    "title": "guides/bots.mdx",
+    "url": "https://docs.discord.com/guides/bots",
+    "local": "pages/guides/bots.md",
+    "status": "ok"
+  },
+  {
+    "title": "guides/communities.mdx",
+    "url": "https://docs.discord.com/guides/communities",
+    "local": "pages/guides/communities.md",
+    "status": "ok"
+  },
+  {
+    "title": "guides/game-development.mdx",
+    "url": "https://docs.discord.com/guides/game-development",
+    "local": "pages/guides/game-development.md",
+    "status": "ok"
+  },
+  {
+    "title": "guides/platform.mdx",
+    "url": "https://docs.discord.com/guides/platform",
+    "local": "pages/guides/platform.md",
+    "status": "ok"
+  },
+  {
+    "title": "guides/social-sdk.mdx",
+    "url": "https://docs.discord.com/guides/social-sdk",
+    "local": "pages/guides/social-sdk.md",
+    "status": "ok"
+  },
+  {
+    "title": "guides.mdx",
+    "url": "https://docs.discord.com/guides",
+    "local": "pages/guides.md",
+    "status": "ok"
+  },
+  {
+    "title": "This is an example CHAT_INPUT or Slash Command, with a type of 1",
+    "url": "https://docs.discord.com/interactions/application-commands",
+    "local": "pages/interactions/application-commands.md",
+    "status": "ok"
+  },
+  {
+    "title": "Your public key can be found on your application in the Developer Portal",
+    "url": "https://docs.discord.com/interactions/overview",
+    "local": "pages/interactions/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "interactions/receiving-and-responding.mdx",
+    "url": "https://docs.discord.com/interactions/receiving-and-responding",
+    "local": "pages/interactions/receiving-and-responding.md",
+    "status": "ok"
+  },
+  {
+    "title": "intro.mdx",
+    "url": "https://docs.discord.com/intro",
+    "local": "pages/intro.md",
+    "status": "ok"
+  },
+  {
+    "title": "link-previews/component-embeds.mdx",
+    "url": "https://docs.discord.com/link-previews/component-embeds",
+    "local": "pages/link-previews/component-embeds.md",
+    "status": "ok"
+  },
+  {
+    "title": "link-previews/overview.mdx",
+    "url": "https://docs.discord.com/link-previews/overview",
+    "local": "pages/link-previews/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "monetization/enabling-monetization.mdx",
+    "url": "https://docs.discord.com/monetization/enabling-monetization",
+    "local": "pages/monetization/enabling-monetization.md",
+    "status": "ok"
+  },
+  {
+    "title": "monetization/implementing-app-subscriptions.mdx",
+    "url": "https://docs.discord.com/monetization/implementing-app-subscriptions",
+    "local": "pages/monetization/implementing-app-subscriptions.md",
+    "status": "ok"
+  },
+  {
+    "title": "monetization/implementing-iap-for-activities.mdx",
+    "url": "https://docs.discord.com/monetization/implementing-iap-for-activities",
+    "local": "pages/monetization/implementing-iap-for-activities.md",
+    "status": "ok"
+  },
+  {
+    "title": "monetization/implementing-one-time-purchases.mdx",
+    "url": "https://docs.discord.com/monetization/implementing-one-time-purchases",
+    "local": "pages/monetization/implementing-one-time-purchases.md",
+    "status": "ok"
+  },
+  {
+    "title": "monetization/managing-skus.mdx",
+    "url": "https://docs.discord.com/monetization/managing-skus",
+    "local": "pages/monetization/managing-skus.md",
+    "status": "ok"
+  },
+  {
+    "title": "monetization/overview.mdx",
+    "url": "https://docs.discord.com/monetization/overview",
+    "local": "pages/monetization/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/account-linking.mdx",
+    "url": "https://docs.discord.com/platform/account-linking",
+    "local": "pages/platform/account-linking.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/activities.mdx",
+    "url": "https://docs.discord.com/platform/activities",
+    "local": "pages/platform/activities.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/app-monetization.mdx",
+    "url": "https://docs.discord.com/platform/app-monetization",
+    "local": "pages/platform/app-monetization.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/bots.mdx",
+    "url": "https://docs.discord.com/platform/bots",
+    "local": "pages/platform/bots.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/claim-your-game.mdx",
+    "url": "https://docs.discord.com/platform/claim-your-game",
+    "local": "pages/platform/claim-your-game.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/community-servers.mdx",
+    "url": "https://docs.discord.com/platform/community-servers",
+    "local": "pages/platform/community-servers.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/components.mdx",
+    "url": "https://docs.discord.com/platform/components",
+    "local": "pages/platform/components.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/discovery.mdx",
+    "url": "https://docs.discord.com/platform/discovery",
+    "local": "pages/platform/discovery.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/game-profiles.mdx",
+    "url": "https://docs.discord.com/platform/game-profiles",
+    "local": "pages/platform/game-profiles.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/interactions.mdx",
+    "url": "https://docs.discord.com/platform/interactions",
+    "local": "pages/platform/interactions.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/oauth2-and-permissions.mdx",
+    "url": "https://docs.discord.com/platform/oauth2-and-permissions",
+    "local": "pages/platform/oauth2-and-permissions.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/rich-presence.mdx",
+    "url": "https://docs.discord.com/platform/rich-presence",
+    "local": "pages/platform/rich-presence.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/server-and-channel-management.mdx",
+    "url": "https://docs.discord.com/platform/server-and-channel-management",
+    "local": "pages/platform/server-and-channel-management.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/social-layer.mdx",
+    "url": "https://docs.discord.com/platform/social-layer",
+    "local": "pages/platform/social-layer.md",
+    "status": "ok"
+  },
+  {
+    "title": "platform/webhooks.mdx",
+    "url": "https://docs.discord.com/platform/webhooks",
+    "local": "pages/platform/webhooks.md",
+    "status": "ok"
+  },
+  {
+    "title": "policies/developer-policy.mdx",
+    "url": "https://docs.discord.com/policies/developer-policy",
+    "local": "pages/policies/developer-policy.md",
+    "status": "ok"
+  },
+  {
+    "title": "policies/developer-terms-of-service.mdx",
+    "url": "https://docs.discord.com/policies/developer-terms-of-service",
+    "local": "pages/policies/developer-terms-of-service.md",
+    "status": "ok"
+  },
+  {
+    "title": "navigate to directory",
+    "url": "https://docs.discord.com/quick-start/getting-started",
+    "local": "pages/quick-start/getting-started.md",
+    "status": "ok"
+  },
+  {
+    "title": "quick-start/overview-of-apps.mdx",
+    "url": "https://docs.discord.com/quick-start/overview-of-apps",
+    "local": "pages/quick-start/overview-of-apps.md",
+    "status": "ok"
+  },
+  {
+    "title": "reference.mdx",
+    "url": "https://docs.discord.com/reference",
+    "local": "pages/reference.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/application-identity-profile.mdx",
+    "url": "https://docs.discord.com/resources/application-identity-profile",
+    "local": "pages/resources/application-identity-profile.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/application-role-connection-metadata.mdx",
+    "url": "https://docs.discord.com/resources/application-role-connection-metadata",
+    "local": "pages/resources/application-role-connection-metadata.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/application.mdx",
+    "url": "https://docs.discord.com/resources/application",
+    "local": "pages/resources/application.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/audit-log.mdx",
+    "url": "https://docs.discord.com/resources/audit-log",
+    "local": "pages/resources/audit-log.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/auto-moderation.mdx",
+    "url": "https://docs.discord.com/resources/auto-moderation",
+    "local": "pages/resources/auto-moderation.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/channel.mdx",
+    "url": "https://docs.discord.com/resources/channel",
+    "local": "pages/resources/channel.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/emoji.mdx",
+    "url": "https://docs.discord.com/resources/emoji",
+    "local": "pages/resources/emoji.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/entitlement.mdx",
+    "url": "https://docs.discord.com/resources/entitlement",
+    "local": "pages/resources/entitlement.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/guild-scheduled-event.mdx",
+    "url": "https://docs.discord.com/resources/guild-scheduled-event",
+    "local": "pages/resources/guild-scheduled-event.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/guild-template.mdx",
+    "url": "https://docs.discord.com/resources/guild-template",
+    "local": "pages/resources/guild-template.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/guild.mdx",
+    "url": "https://docs.discord.com/resources/guild",
+    "local": "pages/resources/guild.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/invite.mdx",
+    "url": "https://docs.discord.com/resources/invite",
+    "local": "pages/resources/invite.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/lobby.mdx",
+    "url": "https://docs.discord.com/resources/lobby",
+    "local": "pages/resources/lobby.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/message.mdx",
+    "url": "https://docs.discord.com/resources/message",
+    "local": "pages/resources/message.md",
+    "status": "ok"
+  },
+  {
+    "title": "Poll Endpoints",
+    "url": "https://docs.discord.com/resources/poll",
+    "local": "pages/resources/poll.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/sku.mdx",
+    "url": "https://docs.discord.com/resources/sku",
+    "local": "pages/resources/sku.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/soundboard.mdx",
+    "url": "https://docs.discord.com/resources/soundboard",
+    "local": "pages/resources/soundboard.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/stage-instance.mdx",
+    "url": "https://docs.discord.com/resources/stage-instance",
+    "local": "pages/resources/stage-instance.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/sticker.mdx",
+    "url": "https://docs.discord.com/resources/sticker",
+    "local": "pages/resources/sticker.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/subscription.mdx",
+    "url": "https://docs.discord.com/resources/subscription",
+    "local": "pages/resources/subscription.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/user.mdx",
+    "url": "https://docs.discord.com/resources/user",
+    "local": "pages/resources/user.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/voice.mdx",
+    "url": "https://docs.discord.com/resources/voice",
+    "local": "pages/resources/voice.md",
+    "status": "ok"
+  },
+  {
+    "title": "resources/webhook.mdx",
+    "url": "https://docs.discord.com/resources/webhook",
+    "local": "pages/resources/webhook.md",
+    "status": "ok"
+  },
+  {
+    "title": "rich-presence/best-practices.mdx",
+    "url": "https://docs.discord.com/rich-presence/best-practices",
+    "local": "pages/rich-presence/best-practices.md",
+    "status": "ok"
+  },
+  {
+    "title": "rich-presence/overview.mdx",
+    "url": "https://docs.discord.com/rich-presence/overview",
+    "local": "pages/rich-presence/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "rich-presence/using-with-the-embedded-app-sdk.mdx",
+    "url": "https://docs.discord.com/rich-presence/using-with-the-embedded-app-sdk",
+    "local": "pages/rich-presence/using-with-the-embedded-app-sdk.md",
+    "status": "ok"
+  },
+  {
+    "title": "social-commerce/overview.mdx",
+    "url": "https://docs.discord.com/social-commerce/overview",
+    "local": "pages/social-commerce/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "social-layer/game-stats-widgets/best-practices.mdx",
+    "url": "https://docs.discord.com/social-layer/game-stats-widgets/best-practices",
+    "local": "pages/social-layer/game-stats-widgets/best-practices.md",
+    "status": "ok"
+  },
+  {
+    "title": "social-layer/game-stats-widgets/overview.mdx",
+    "url": "https://docs.discord.com/social-layer/game-stats-widgets/overview",
+    "local": "pages/social-layer/game-stats-widgets/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "social-layer/game-stats-widgets/sending-game-data.mdx",
+    "url": "https://docs.discord.com/social-layer/game-stats-widgets/sending-game-data",
+    "local": "pages/social-layer/game-stats-widgets/sending-game-data.md",
+    "status": "ok"
+  },
+  {
+    "title": "social-layer/game-stats-widgets/widget-configuration.mdx",
+    "url": "https://docs.discord.com/social-layer/game-stats-widgets/widget-configuration",
+    "local": "pages/social-layer/game-stats-widgets/widget-configuration.md",
+    "status": "ok"
+  },
+  {
+    "title": "topics/certified-devices.mdx",
+    "url": "https://docs.discord.com/topics/certified-devices",
+    "local": "pages/topics/certified-devices.md",
+    "status": "ok"
+  },
+  {
+    "title": "topics/oauth2.mdx",
+    "url": "https://docs.discord.com/topics/oauth2",
+    "local": "pages/topics/oauth2.md",
+    "status": "ok"
+  },
+  {
+    "title": "topics/opcodes-and-status-codes.mdx",
+    "url": "https://docs.discord.com/topics/opcodes-and-status-codes",
+    "local": "pages/topics/opcodes-and-status-codes.md",
+    "status": "ok"
+  },
+  {
+    "title": "Permissions value that can Send Messages (0x800) and Add Reactions (0x40):",
+    "url": "https://docs.discord.com/topics/permissions",
+    "local": "pages/topics/permissions.md",
+    "status": "ok"
+  },
+  {
+    "title": "topics/rate-limits.mdx",
+    "url": "https://docs.discord.com/topics/rate-limits",
+    "local": "pages/topics/rate-limits.md",
+    "status": "ok"
+  },
+  {
+    "title": "topics/rpc.mdx",
+    "url": "https://docs.discord.com/topics/rpc",
+    "local": "pages/topics/rpc.md",
+    "status": "ok"
+  },
+  {
+    "title": "topics/teams.mdx",
+    "url": "https://docs.discord.com/topics/teams",
+    "local": "pages/topics/teams.md",
+    "status": "ok"
+  },
+  {
+    "title": "topics/threads.mdx",
+    "url": "https://docs.discord.com/topics/threads",
+    "local": "pages/topics/threads.md",
+    "status": "ok"
+  },
+  {
+    "title": "topics/voice-connections.mdx",
+    "url": "https://docs.discord.com/topics/voice-connections",
+    "local": "pages/topics/voice-connections.md",
+    "status": "ok"
+  },
+  {
+    "title": "tutorials/configuring-app-metadata-for-linked-roles.mdx",
+    "url": "https://docs.discord.com/tutorials/configuring-app-metadata-for-linked-roles",
+    "local": "pages/tutorials/configuring-app-metadata-for-linked-roles.md",
+    "status": "ok"
+  },
+  {
+    "title": "navigate to directory",
+    "url": "https://docs.discord.com/tutorials/developing-a-user-installable-app",
+    "local": "pages/tutorials/developing-a-user-installable-app.md",
+    "status": "ok"
+  },
+  {
+    "title": "tutorials/hosting-on-cloudflare-workers.mdx",
+    "url": "https://docs.discord.com/tutorials/hosting-on-cloudflare-workers",
+    "local": "pages/tutorials/hosting-on-cloudflare-workers.md",
+    "status": "ok"
+  },
+  {
+    "title": "tutorials/using-community-invites.mdx",
+    "url": "https://docs.discord.com/tutorials/using-community-invites",
+    "local": "pages/tutorials/using-community-invites.md",
+    "status": "ok"
+  }
+]

@@ -240,6 +240,7 @@ impl WebhookClient {
             "attachment": {
                 "kind": match file.kind {
                     AttachmentKind::Image => "image",
+                    AttachmentKind::Audio => "audio",
                     AttachmentKind::File => "file",
                 },
                 "name": file.filename,

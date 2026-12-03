@@ -1,0 +1,9 @@
+{
+  "id": "translate",
+  "name": "翻译",
+  "description": "用项目已配置的模型翻译一段文本；默认关闭，避免误耗 AI 预算",
+  "defaultEnabled": false,
+  "commands": ["翻译", "translate"],
+  "capabilities": ["ai"],
+  "rateLimit": { "perMinute": 20, "perUserPerMinute": 3 }
+}

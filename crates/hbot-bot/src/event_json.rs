@@ -47,7 +47,7 @@ pub struct EventSource<'a> {
 /// replay`）都调用它。字段名必须与 `hbot-code/src/dts.rs` 的 `HOST_DTS` 里
 /// `MessageCtx` 的声明一致（`botId` / `conversationId` / `messageId` / `externalId` /
 /// `senderId` / `text` / `kind` / `conversationExternalId` / `receivedAt` /
-/// `payload`）。
+/// `attachments` / `payload`）。
 ///
 /// `text` 的缺失值是**空串**而不是 `null`：`hbot.d.ts` 声明 `text: string`，
 /// 生成代码可以直接写 `ctx.text.length`（`docs/02-architecture.md` §6.3）。
@@ -63,6 +63,10 @@ pub fn event_json(source: &EventSource<'_>) -> serde_json::Value {
         "kind": kind_str(source.kind),
         "conversationExternalId": source.conversation_external_id,
         "receivedAt": source.received_at.unix_millis(),
+        // 归一化附件是 payload 的顶层字段（`NormalizedInbound::payload_json` 写入）；
+        // 单独摊到 ctx 上，业务代码不用按平台猜 `payload.attachments` 的形状。
+        // 没有附件时给空数组，而不是 `null`：hbot.d.ts 声明的是 `InboundAttachment[]`。
+        "attachments": source.payload.get("attachments").cloned().unwrap_or_else(|| serde_json::json!([])),
         "payload": source.payload,
     })
 }
@@ -105,6 +109,7 @@ mod tests {
                 "kind": "group",
                 "conversationExternalId": "group-42",
                 "receivedAt": 1_700_000_000_123_i64,
+                "attachments": [],
                 "payload": payload,
             })
         );
@@ -116,5 +121,25 @@ mod tests {
         let event = event_json(&source(None, &payload));
 
         assert_eq!(event.get("text"), Some(&json!("")));
+    }
+
+    #[test]
+    fn normalized_attachments_are_projected_onto_the_ctx() {
+        let payload = json!({
+            "attachments": [{
+                "kind": "image",
+                "fileId": "f-1",
+                "url": "https://example.test/a.png",
+            }],
+        });
+        let event = event_json(&source(Some(""), &payload));
+        assert_eq!(
+            event.get("attachments"),
+            Some(&json!([{
+                "kind": "image",
+                "fileId": "f-1",
+                "url": "https://example.test/a.png",
+            }]))
+        );
     }
 }

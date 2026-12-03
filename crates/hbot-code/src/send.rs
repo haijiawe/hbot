@@ -66,9 +66,10 @@ pub trait SendQueue: Send + Sync {
     /// 发一条带附件的消息。
     ///
     /// 与 [`Self::send`] 走**同一条**出站路径（同一个 outbound 表、同一套重试与死信），
-    /// 差别只在载荷。`request.path` 到了这里还是**相对项目的路径**：解析成绝对路径、
-    /// 校验它在项目根内、检查文件存在与大小上限，都是宿主在这个方法里做的事 ——
-    /// 只靠参数闸会漏掉符号链接。
+    /// 差别只在载荷。`request.path` 到了这里还是**相对项目的路径或 `http(s)://` URL**：
+    /// 本地路径解析成绝对路径、校验它在项目根内、检查文件存在与大小上限；远程 URL 先过
+    /// `permissions.http`，下载并核验后落成宿主临时文件。只靠参数闸会漏掉符号链接，
+    /// 也会漏掉远程 URL 的域名、SSRF 与 Content-Type 校验。
     ///
     /// # Errors
     ///
@@ -378,13 +379,30 @@ mod tests {
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].conversation, "123456");
         assert_eq!(requests[0].attachment, AttachmentKind::Image);
-        // 槽位不碰路径：相对项目的路径要原样交给宿主去核验（它才知道根在哪）。
+        // 槽位不碰路径：本地相对路径与 http(s) URL 都要原样交给宿主去核验
+        // （它才知道项目根、域名白名单和下载上限）。
         assert_eq!(requests[0].path, "assets/logo.png");
         assert_eq!(
             requests[0].effective_kind(),
             Some(ConversationKind::Private)
         );
         assert!(port.taken().is_empty(), "附件不该走纯文本那条端口方法");
+    }
+
+    #[test]
+    fn send_audio_passes_the_audio_kind_to_the_port() {
+        let (slot, port) = assembled();
+        slot.send_attachment(
+            "123456",
+            Some(ConversationKind::Private),
+            AttachmentKind::Audio,
+            "assets/voice.mp3",
+        )
+        .expect("音频也必须能走同一条出站路径");
+        let requests = port.taken_attachments();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].attachment, AttachmentKind::Audio);
+        assert_eq!(requests[0].path, "assets/voice.mp3");
     }
 
     #[test]

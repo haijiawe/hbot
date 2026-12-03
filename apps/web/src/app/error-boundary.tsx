@@ -10,6 +10,13 @@ import { log } from '../lib/log'
 interface ErrorBoundaryProps {
   name: string
   children: ReactNode
+  /**
+   * 换页面/项目时重置错误现场。
+   *
+   * 只靠「重试」按钮不够：某个页面的渲染错误会让整个主工作区停在错误卡片上，
+   * 用户切到另一个正常的页面也回不来。外壳传一个随路由变化的字符串，变了就清错。
+   */
+  resetKey?: string
 }
 
 interface ErrorBoundaryState {
@@ -26,6 +33,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     // 显式上报，不静默吞掉（AGENTS.md §0.8）。
     log.error(`[${this.props.name}] 渲染失败`, error, info.componentStack)
+  }
+
+  override componentDidUpdate(prevProps: ErrorBoundaryProps): void {
+    if (this.state.error !== null && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ error: null })
+    }
   }
 
   private readonly handleRetry = (): void => {

@@ -1,11 +1,13 @@
 //! Telegram 的 [`BotAdapter`] 实现：配置只校验，连接在 `subscribe` 建立。
 
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use hbot_adapters::platforms::telegram::{TelegramClient, TelegramConfig};
 use hbot_bot::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
 use hbot_core::HbotError;
+use hbot_core::bot_action::{GroupActionError, GroupActionKind, GroupActionRequest};
 use hbot_store::Bot;
 use tokio::sync::mpsc;
 
@@ -106,6 +108,105 @@ impl BotAdapter for TelegramAdapter {
             .await
             .map_err(HbotError::from)
     }
+
+    async fn group_action(&self, request: &GroupActionRequest) -> Result<(), GroupActionError> {
+        let client = self
+            .client
+            .lock()
+            .expect("telegram client lock")
+            .clone()
+            .ok_or_else(|| GroupActionError::Unavailable {
+                reason: "telegram 适配器尚未订阅，群管出口没有绑定".to_owned(),
+            })?;
+        match request.action {
+            GroupActionKind::Mute => {
+                let user = parse_telegram_user(request)?;
+                let seconds =
+                    request
+                        .duration_seconds
+                        .ok_or_else(|| GroupActionError::Invalid {
+                            message: "mute 需要 duration_seconds".to_owned(),
+                        })?;
+                let until = unix_now().saturating_add(i64::from(seconds));
+                client
+                    .restrict_chat_member(&request.conversation, user, false, Some(until))
+                    .await
+                    .map_err(telegram_failed)
+            }
+            GroupActionKind::Unmute => {
+                let user = parse_telegram_user(request)?;
+                client
+                    .restrict_chat_member(&request.conversation, user, true, None)
+                    .await
+                    .map_err(telegram_failed)
+            }
+            GroupActionKind::Kick => {
+                let user = parse_telegram_user(request)?;
+                // Telegram 没有“踢出但保留可再加入”的单步接口：先 ban 移出，再 unban
+                // 解除封禁。第二步失败时返回错误，不把“仍然被封禁”说成踢人成功。
+                client
+                    .ban_chat_member(&request.conversation, user)
+                    .await
+                    .map_err(telegram_failed)?;
+                client
+                    .unban_chat_member(&request.conversation, user)
+                    .await
+                    .map_err(telegram_failed)
+            }
+            GroupActionKind::Recall => {
+                let message_id = request
+                    .message_id
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "recall 需要 message_id（Telegram 数字消息 ID）".to_owned(),
+                    })?
+                    .parse::<i64>()
+                    .map_err(|_| GroupActionError::Invalid {
+                        message: "recall 的 message_id 必须是 Telegram 数字消息 ID".to_owned(),
+                    })?;
+                client
+                    .delete_message(&request.conversation, message_id)
+                    .await
+                    .map_err(telegram_failed)
+            }
+            GroupActionKind::SetTitle => {
+                let user = parse_telegram_user(request)?;
+                let title = request
+                    .text
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "set_title 需要 text".to_owned(),
+                    })?;
+                if title.chars().count() > 16 {
+                    return Err(GroupActionError::Invalid {
+                        message: "Telegram 自定义头衔最多 16 个字符".to_owned(),
+                    });
+                }
+                client
+                    .set_chat_administrator_custom_title(&request.conversation, user, title)
+                    .await
+                    .map_err(telegram_failed)
+            }
+            GroupActionKind::SetWholeBan => {
+                let enabled = request.enabled.ok_or_else(|| GroupActionError::Invalid {
+                    message: "set_whole_ban 需要 enabled".to_owned(),
+                })?;
+                // enabled=true 表示“全员禁言”，即默认权限不允许发言。
+                client
+                    .set_chat_permissions(&request.conversation, !enabled)
+                    .await
+                    .map_err(telegram_failed)
+            }
+            GroupActionKind::SetCard => Err(GroupActionError::Unsupported {
+                action: request.action,
+                reason: "Telegram 没有群名片（成员备注）能力".to_owned(),
+            }),
+            GroupActionKind::SetAdmin => Err(GroupActionError::Unsupported {
+                action: request.action,
+                reason: "Telegram 授予管理员需要逐项权限，适配器不替项目决定权限集合".to_owned(),
+            }),
+        }
+    }
 }
 
 impl TelegramAdapter {
@@ -124,4 +225,33 @@ impl AdapterFactory for TelegramAdapterFactory {
     fn create(&self, bot: &Bot, config: &BotConfig) -> Result<Arc<dyn BotAdapter>, HbotError> {
         TelegramAdapter::create(bot, config)
     }
+}
+
+/// 群管请求里的 `user` → Telegram 数字用户 ID。
+fn parse_telegram_user(request: &GroupActionRequest) -> Result<i64, GroupActionError> {
+    request
+        .user
+        .as_deref()
+        .ok_or_else(|| GroupActionError::Invalid {
+            message: format!("{} 需要 user（Telegram 数字用户 ID）", request.action),
+        })?
+        .parse::<i64>()
+        .map_err(|_| GroupActionError::Invalid {
+            message: format!("{} 的 user 必须是 Telegram 数字用户 ID", request.action),
+        })
+}
+
+/// 适配器错误 → 群管契约错误。
+fn telegram_failed(error: hbot_adapters::AdapterError) -> GroupActionError {
+    GroupActionError::Failed {
+        message: error.to_string(),
+    }
+}
+
+/// 当前 Unix 秒（系统时钟早于 epoch 时按 0 处理）。
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
 }

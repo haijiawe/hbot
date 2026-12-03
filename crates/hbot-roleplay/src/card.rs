@@ -120,13 +120,31 @@ pub fn is_png(bytes: &[u8]) -> bool {
     bytes.starts_with(&PNG_SIGNATURE)
 }
 
-/// 解析 JSON 卡。
-pub fn parse_json(bytes: &[u8]) -> Result<CharacterCard, CardError> {
+/// 读取角色卡的原始 JSON（JSON 卡直接解析，PNG 卡解 `chara`/`ccv3` 块）。
+///
+/// 与 [`parse_card`] 的区别：不把 `character_book` 收窄成 [`WorldEntry`]，保留
+/// 卡片作者写的未知字段。导出内嵌世界书时应走这里，否则重新序列化会丢字段。
+pub fn read_card_value(bytes: &[u8]) -> Result<Value, CardError> {
+    if is_png(bytes) {
+        parse_png_value(bytes)
+    } else {
+        parse_json_value(bytes)
+    }
+}
+
+/// 解析 JSON 卡并保留完整对象。
+pub fn parse_json_value(bytes: &[u8]) -> Result<Value, CardError> {
     let root: Value =
         serde_json::from_slice(bytes).map_err(|error| CardError::Json(error.to_string()))?;
     if !root.is_object() {
         return Err(CardError::Json("顶层不是一个对象".to_owned()));
     }
+    Ok(root)
+}
+
+/// 解析 JSON 卡。
+pub fn parse_json(bytes: &[u8]) -> Result<CharacterCard, CardError> {
+    let root = parse_json_value(bytes)?;
     // v2/v3 把字段放在 `data` 里；v1 平铺。`data` 存在但不是对象时按平铺处理。
     let data = root
         .get("data")
@@ -166,6 +184,32 @@ pub fn parse_json(bytes: &[u8]) -> Result<CharacterCard, CardError> {
 
 /// 解析 PNG 卡：优先 `ccv3`，再 `chara`。
 pub fn parse_png(bytes: &[u8]) -> Result<CharacterCard, CardError> {
+    let candidates = png_card_candidates(bytes)?;
+    let mut last_error = None;
+    for (_, payload) in candidates {
+        match decode_card_payload(&payload) {
+            Ok(card) => return Ok(card),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| CardError::Png("卡片数据无法解析".to_owned())))
+}
+
+/// 读取 PNG 卡里的原始 JSON；`ccv3` / `chara` 的选择规则与 [`parse_png`] 相同。
+pub fn parse_png_value(bytes: &[u8]) -> Result<Value, CardError> {
+    let candidates = png_card_candidates(bytes)?;
+    let mut last_error = None;
+    for (_, payload) in candidates {
+        match decode_payload_value(&payload) {
+            Ok(value) => return Ok(value),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| CardError::Png("卡片数据无法解析".to_owned())))
+}
+
+/// 按 PNG 块顺序收集 `tEXt` / `iTXt` 候选，`ccv3` 排在 `chara` 前面。
+fn png_card_candidates(bytes: &[u8]) -> Result<Vec<(String, String)>, CardError> {
     if !is_png(bytes) {
         return Err(CardError::Png("文件头不是 PNG".to_owned()));
     }
@@ -215,14 +259,7 @@ pub fn parse_png(bytes: &[u8]) -> Result<CharacterCard, CardError> {
     }
     // `ccv3` 优先；同一种关键字取第一个能解析的。
     candidates.sort_by_key(|(keyword, _)| if keyword == "ccv3" { 0 } else { 1 });
-    let mut last_error = None;
-    for (_, payload) in candidates {
-        match decode_card_payload(&payload) {
-            Ok(card) => return Ok(card),
-            Err(error) => last_error = Some(error),
-        }
-    }
-    Err(last_error.unwrap_or_else(|| CardError::Png("卡片数据无法解析".to_owned())))
+    Ok(candidates)
 }
 
 /// `tEXt`：`keyword\0text`（Latin-1；JSON 实际是 UTF-8 的 base64）。
@@ -252,16 +289,24 @@ fn split_itxt_chunk(payload: &[u8]) -> Option<(String, String)> {
 }
 
 /// 解 base64；个别卡直接把 JSON 塞进块里，也认。
-fn decode_card_payload(payload: &str) -> Result<CharacterCard, CardError> {
+fn decode_payload_bytes(payload: &str) -> Result<Vec<u8>, CardError> {
     let compact: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
     let engine = base64::engine::general_purpose::STANDARD;
     if let Ok(bytes) = engine.decode(&compact) {
-        return parse_json(&bytes);
+        return Ok(bytes);
     }
     if let Ok(bytes) = base64::engine::general_purpose::STANDARD_NO_PAD.decode(&compact) {
-        return parse_json(&bytes);
+        return Ok(bytes);
     }
-    parse_json(payload.as_bytes())
+    Ok(payload.as_bytes().to_vec())
+}
+
+fn decode_card_payload(payload: &str) -> Result<CharacterCard, CardError> {
+    parse_json(&decode_payload_bytes(payload)?)
+}
+
+fn decode_payload_value(payload: &str) -> Result<Value, CardError> {
+    parse_json_value(&decode_payload_bytes(payload)?)
 }
 
 fn first_text(value: &Value, keys: &[&str]) -> String {
@@ -459,6 +504,20 @@ mod tests {
         let png = png_with_chunk(b"tEXt", &text_payload("chara", &encoded));
         let card = parse_png(&png).unwrap();
         assert_eq!(card.name, "阿尔");
+    }
+
+    #[test]
+    fn reads_png_raw_value_without_dropping_book_fields() {
+        let mut raw = v2_card();
+        raw["data"]["character_book"]["extensions"] = serde_json::json!({"custom": {"keep": true}});
+        let encoded =
+            base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&raw).unwrap());
+        let png = png_with_chunk(b"tEXt", &text_payload("chara", &encoded));
+        let value = read_card_value(&png).unwrap();
+        assert_eq!(
+            value["data"]["character_book"]["extensions"]["custom"]["keep"],
+            serde_json::json!(true)
+        );
     }
 
     #[test]

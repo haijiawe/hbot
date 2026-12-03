@@ -65,8 +65,9 @@ impl PendingOutboxSource for StorePendingOutbox {
                         row.id, row.conversation_id
                     ))
                 })?;
-            // 先解析附件（借用 `row`），再 move 其余字段：`reply_to` 在字面量里会把它借住。
+            // 先解析附件与键盘（借用 `row`），再 move 其余字段：`reply_to` 在字面量里会把它借住。
             let attachment = attachment_of(&row)?;
+            let keyboard = keyboard_of(&row)?;
             pending.push(PendingOutbound {
                 id: row.id,
                 bot_id: row.bot_id,
@@ -77,6 +78,7 @@ impl PendingOutboxSource for StorePendingOutbox {
                 text: row.text,
                 reply_to: row.reply_to,
                 attachment,
+                keyboard,
                 attempts: row.attempts,
             });
         }
@@ -98,6 +100,24 @@ fn attachment_of(
     hbot_core::AttachmentRef::from_json(raw)
         .map(Some)
         .map_err(|error| HbotError::internal(error.to_string()))
+}
+
+/// 把 `outbound.keyboard_json` 还原成领域键盘。
+///
+/// 与附件同理：解析失败不降级成纯文本，否则重启前带按钮的回复会静默丢按钮。
+fn keyboard_of(
+    row: &hbot_store::OutboundRow,
+) -> Result<Option<hbot_core::MessageKeyboard>, HbotError> {
+    let Some(raw) = row.keyboard_json.as_deref() else {
+        return Ok(None);
+    };
+    let keyboard: hbot_core::MessageKeyboard = serde_json::from_str(raw).map_err(|error| {
+        HbotError::internal(format!("outbound {} 的键盘 JSON 无法解析：{error}", row.id))
+    })?;
+    keyboard.validate().map_err(|error| {
+        HbotError::internal(format!("outbound {} 的键盘不合法：{error}", row.id))
+    })?;
+    Ok(Some(keyboard))
 }
 
 impl std::fmt::Debug for StorePendingOutbox {

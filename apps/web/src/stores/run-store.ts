@@ -26,6 +26,13 @@ export const LOG_TAIL_LIMIT = 500
 
 export interface RunState {
   botId: string
+  /**
+   * 日志视图的范围。空串 = 全部 Bot（含 Agent 行），非空 = 只看这一台。
+   *
+   * 与 `botId` 分开：日志页的“全部 Bot”只是过滤条件，不能顺带把首页选中的
+   * 当前 Bot 清掉；此前两者共用一个字段，切一次日志范围就会丢掉用户的选择。
+   */
+  logBotId: string
   /** 当前项目的全部 bot（`bot_list` 的完整结果，最少含声明未启动的那些）。 */
   bots: BotSummary[]
   /**
@@ -62,7 +69,9 @@ export interface RunState {
    * 不在了就回落到列表第一条（避免界面停在一条已经不存在的记录上）。
    */
   selectBot: (botId: string) => void
-  /** 从 `logs_tail` 补读一次历史日志；`botId` 为空时读全项目（含 Agent 行）。 */
+  /** 只换日志范围（`''` = 全部 Bot），不动当前 Bot 的选择。 */
+  selectLogBot: (botId: string) => void
+  /** 从 `logs_tail` 补读一次历史日志；`logBotId` 为空时读全项目（含 Agent 行）。 */
   loadLogs: () => Promise<void>
   hydrate: () => Promise<void>
   start: () => Promise<void>
@@ -87,6 +96,7 @@ function appendLine(existing: LogLine[], line: LogLine): LogLine[] {
 
 export const useRunStore = create<RunState>()((set, get) => ({
   botId: '',
+  logBotId: '',
   bots: [],
   runtimes: {},
   status: 'stopped',
@@ -103,7 +113,12 @@ export const useRunStore = create<RunState>()((set, get) => ({
     // 换 bot 就是换日志视图：A 的行不能留在 B 的标题下（`logs.tail` 本来就按 bot 过滤），
     // 所以先清缓冲、再从库里补读这一台的历史 —— 不清就只剩"换过来之后的新行"，
     // 用户会以为这个 bot 从没输出过（任务书 §7 P1-1）。
-    set({ botId, status: found ? found.status : get().status, logs: [] })
+    set({ botId, logBotId: botId, status: found ? found.status : get().status, logs: [] })
+    void get().loadLogs()
+  },
+  selectLogBot(logBotId) {
+    if (get().logBotId === logBotId) return
+    set({ logBotId, logs: [] })
     void get().loadLogs()
   },
   resetProject() {
@@ -113,6 +128,7 @@ export const useRunStore = create<RunState>()((set, get) => ({
       bots: [],
       runtimes: {},
       botId: '',
+      logBotId: '',
       status: 'stopped',
       logs: [],
       busy: false,
@@ -132,6 +148,7 @@ export const useRunStore = create<RunState>()((set, get) => ({
           bots,
           runtimes: {},
           botId: '',
+          logBotId: '',
           status: 'stopped',
           logs: [],
           hydrated: true,
@@ -139,14 +156,20 @@ export const useRunStore = create<RunState>()((set, get) => ({
         })
         return
       }
+      // 日志范围指向的 bot 已经不在了：回落到当前 Bot，避免一直读一台不存在的 bot。
+      const currentLogBotId = get().logBotId
+      const logBotId =
+        currentLogBotId.length === 0 || bots.some((bot) => bot.botId === currentLogBotId)
+          ? currentLogBotId
+          : selected.botId
       // 事件已经到过就别用快照覆盖它（快照可能比事件旧）。
       if (get().live) {
-        set({ bots, hydrated: true })
+        set({ bots, logBotId, hydrated: true })
         await get().loadLogs()
         void get().loadRuntimes()
         return
       }
-      set({ bots, botId: selected.botId, status: selected.status, hydrated: true })
+      set({ bots, botId: selected.botId, logBotId, status: selected.status, hydrated: true })
       await get().loadLogs()
       void get().loadRuntimes()
     } catch (error) {
@@ -186,23 +209,23 @@ export const useRunStore = create<RunState>()((set, get) => ({
   },
 
   async loadLogs() {
-    const botId = get().botId
+    const logBotId = get().logBotId
     try {
       const rows = await dispatch({
         type: 'logs.tail',
-        // 没有选中 bot 时读全项目：Agent 行没有 bot 归属，只有 null 视图看得到。
-        botId: botId.length > 0 ? botId : null,
+        // 没有选中日志范围时读全项目：Agent 行没有 bot 归属，只有 null 视图看得到。
+        botId: logBotId.length > 0 ? logBotId : null,
         limit: LOG_TAIL_LIMIT,
       })
       const lines: LogLine[] = rows.map((row) => ({
         level: panelLevel(row.level),
         // Agent 行用 `[agent]` 前缀和普通 bot 日志区分开。
-        source: row.source === 'agent' ? '[agent]' : botId || 'bot',
+        source: row.source === 'agent' ? '[agent]' : logBotId || 'bot',
         message: row.line,
         at: row.at,
       }))
-      // 读盘期间可能又换了 bot：这批行属于上一台，落地就会把别人的日志顶上来。
-      if (get().botId !== botId) return
+      // 读盘期间可能又换了日志范围：这批行属于上一台，落地就会把别人的日志顶上来。
+      if (get().logBotId !== logBotId) return
       set({ logs: lines })
     } catch (error) {
       set({ error: `读取日志失败：${errorMessage(error)}` })
@@ -319,14 +342,15 @@ export const useRunStore = create<RunState>()((set, get) => ({
 
       case 'run.log': {
         const state = get()
-        if (state.botId.length > 0 && state.botId !== event.botId) return
+        if (state.logBotId.length > 0 && state.logBotId !== event.botId) return
         const line: LogLine = {
           level: panelLevel(event.level),
           source: event.botId,
           message: event.line,
           at: event.at,
         }
-        set({ botId: event.botId, logs: appendLine(state.logs, line) })
+        // 日志范围是视图，不是“当前 Bot”：收到日志不能顺手改掉首页的选中项。
+        set({ logs: appendLine(state.logs, line) })
         return
       }
 

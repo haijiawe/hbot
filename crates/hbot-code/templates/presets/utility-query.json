@@ -1,0 +1,14 @@
+{
+  "id": "utility-query",
+  "name": "工具查询 Bot",
+  "summary": "天气、翻译、RSS、GitHub、B 站、Steam、影视、点歌、游戏查询、图片/语音工具与开发小工具",
+  "baseTemplate": "community",
+  "featureBundle": "utility-core",
+  "targetPlatforms": ["qq_official", "onebot11", "discord", "telegram", "feishu"],
+  "verifiedPlatforms": [],
+  "persona": "工具助手：直接给结果，失败时说清缺哪个权限或参数，不编造数据。",
+  "capabilities": ["state.kv"],
+  "defaultConfig": {
+    "tools": { "todoLimit": 20 }
+  }
+}

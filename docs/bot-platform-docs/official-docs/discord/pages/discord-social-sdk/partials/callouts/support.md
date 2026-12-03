@@ -1,0 +1,8 @@
+---
+source: https://docs.discord.com/discord-social-sdk/partials/callouts/support
+title: "discord-social-sdk/partials/callouts/support.mdx"
+---
+
+Need help? Join the [Discord Developers Server](https://discord.gg/discord-developers) and share questions in the `#social-sdk-dev-help` channel for support from the community.
+
+If you encounter a bug while working with the Social SDK, please report it here:  https://dis.gd/social-sdk-bug-report

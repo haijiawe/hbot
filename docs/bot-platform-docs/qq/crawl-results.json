@@ -1,0 +1,3815 @@
+[
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/",
+    "title": "QQ Bot介绍与接入指南",
+    "slug": "index",
+    "lastUpdated": "11/13/2026, 4:52:33 PM",
+    "section": "root",
+    "bytes": 9409
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/bot_FAQ/",
+    "title": "QQ Bot常见问题答疑",
+    "slug": "bot_FAQ",
+    "lastUpdated": "11/11/2026, 7:19:48 PM",
+    "section": "root",
+    "bytes": 15775
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/changelog/",
+    "title": "文档更新日志",
+    "slug": "changelog",
+    "lastUpdated": "9/22/2026, 2:12:57 PM",
+    "section": "root",
+    "bytes": 19323
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/channels_channel_id.delete.html",
+    "title": "删除子频道",
+    "slug": "develop__api-v2__autogen__api__channels_channel_id.delete",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 999
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/agent-qqbot/",
+    "title": "Agent 接入",
+    "slug": "agent-qqbot",
+    "lastUpdated": "11/13/2026, 4:55:42 PM",
+    "section": "root",
+    "bytes": 64123
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/business/",
+    "title": "运营规范",
+    "slug": "business",
+    "lastUpdated": "11/9/2023, 3:28:06 PM",
+    "section": "root",
+    "bytes": 26348
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/",
+    "title": "启动接入",
+    "slug": "develop__api-v2",
+    "lastUpdated": "7/21/2026, 10:16:06 PM",
+    "section": "api-v2",
+    "bytes": 6770
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/",
+    "title": "接口文档索引",
+    "slug": "develop__api-v2__autogen",
+    "lastUpdated": "11/27/2026, 3:46:41 PM",
+    "section": "api-v2/autogen",
+    "bytes": 10473
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/channels_channel_id.get.html",
+    "title": "获取子频道详情",
+    "slug": "develop__api-v2__autogen__api__channels_channel_id.get",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1726
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/channels_channel_id.patch.html",
+    "title": "修改子频道",
+    "slug": "develop__api-v2__autogen__api__channels_channel_id.patch",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2176
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/gateway.get.html",
+    "title": "获取通用 WSS 接入点",
+    "slug": "develop__api-v2__autogen__api__gateway.get",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 893
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/guilds_guild_id.get.html",
+    "title": "获取频道详情",
+    "slug": "develop__api-v2__autogen__api__guilds_guild_id.get",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1267
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/interactions_interaction_id.put.html",
+    "title": "互动事件响应",
+    "slug": "develop__api-v2__autogen__api__interactions_interaction_id.put",
+    "lastUpdated": "8/12/2026, 8:53:07 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2343
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/guilds_guild_id_channels.get.html",
+    "title": "获取子频道列表",
+    "slug": "develop__api-v2__autogen__api__guilds_guild_id_channels.get",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1854
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/guilds_guild_id_channels.post.html",
+    "title": "创建子频道",
+    "slug": "develop__api-v2__autogen__api__guilds_guild_id_channels.post",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2444
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/users_me_guilds.get.html",
+    "title": "获取机器人频道列表",
+    "slug": "develop__api-v2__autogen__api__users_me_guilds.get",
+    "lastUpdated": "9/16/2026, 8:01:05 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1853
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_generate_url_link.post.html",
+    "title": "生成分享链接",
+    "slug": "develop__api-v2__autogen__api__v2_generate_url_link.post",
+    "lastUpdated": "9/16/2026, 8:01:05 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1775
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_id_upload_part_finish.post.html",
+    "title": "群聊分片上传完成",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_id_upload_part_finish.post",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2339
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_approval_join_request_member_openid.post.html",
+    "title": "入群申请审批",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_approval_join_request_member_openid.post",
+    "lastUpdated": "8/11/2026, 12:53:33 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1499
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/users_me.get.html",
+    "title": "获取机器人详情",
+    "slug": "develop__api-v2__autogen__api__users_me.get",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1255
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_batch_remove_members.post.html",
+    "title": "群成员批量移除",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_batch_remove_members.post",
+    "lastUpdated": "11/16/2026, 7:50:16 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1571
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_id_upload_prepare.post.html",
+    "title": "群聊富媒体预上传",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_id_upload_prepare.post",
+    "lastUpdated": "8/10/2026, 12:16:46 PM",
+    "section": "api-v2/autogen",
+    "bytes": 3478
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.html",
+    "title": "获取机器人群内状态",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_bot_state.get",
+    "lastUpdated": "8/10/2026, 12:16:46 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1644
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_files.post.html",
+    "title": "群聊富媒体上传",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_files.post",
+    "lastUpdated": "10/9/2026, 6:37:20 PM",
+    "section": "api-v2/autogen",
+    "bytes": 5138
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_info.get.html",
+    "title": "获取群基本信息",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_info.get",
+    "lastUpdated": "11/16/2026, 5:01:18 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1506
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_join_request_list.get.html",
+    "title": "入群申请列表拉取",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_join_request_list.get",
+    "lastUpdated": "9/3/2026, 5:58:32 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2706
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_member_blacklist.post.html",
+    "title": "群黑名单操作",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_member_blacklist.post",
+    "lastUpdated": "9/3/2026, 5:58:30 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1709
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_member_blacklist.get.html",
+    "title": "群黑名单查询",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_member_blacklist.get",
+    "lastUpdated": "9/3/2026, 5:58:29 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1965
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_members.get.html",
+    "title": "获取群成员列表",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_members.get",
+    "lastUpdated": "9/3/2026, 5:57:51 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1972
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_members_member_openid.get.html",
+    "title": "获取群成员信息",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_members_member_openid.get",
+    "lastUpdated": "11/27/2026, 3:46:41 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1800
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_restrict_chat_setting.get.html",
+    "title": "查询群禁言状态",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_restrict_chat_setting.get",
+    "lastUpdated": "8/10/2026, 7:29:39 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2881
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages_message_id.delete.html",
+    "title": "撤回群聊消息",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_messages_message_id.delete",
+    "lastUpdated": "11/27/2026, 3:40:05 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2166
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html",
+    "title": "发送群聊消息",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_messages.post",
+    "lastUpdated": "11/27/2026, 3:46:41 PM",
+    "section": "api-v2/autogen",
+    "bytes": 11894
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_restrict_chat_setting.post.html",
+    "title": "设置群成员禁言",
+    "slug": "develop__api-v2__autogen__api__v2_groups_group_openid_restrict_chat_setting.post",
+    "lastUpdated": "9/3/2026, 5:58:33 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1731
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_join_approval_strategy.get.html",
+    "title": "查询入群自动审批策略列表",
+    "slug": "develop__api-v2__autogen__api__v2_groups_join_approval_strategy.get",
+    "lastUpdated": "9/3/2026, 5:58:34 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1975
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_join_approval_strategy.post.html",
+    "title": "创建入群自动审批策略",
+    "slug": "develop__api-v2__autogen__api__v2_groups_join_approval_strategy.post",
+    "lastUpdated": "8/10/2026, 7:29:39 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1829
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_join_approval_strategy_strategy_id.delete.html",
+    "title": "删除入群自动审批策略",
+    "slug": "develop__api-v2__autogen__api__v2_groups_join_approval_strategy_strategy_id.delete",
+    "lastUpdated": "8/3/2026, 2:40:34 PM",
+    "section": "api-v2/autogen",
+    "bytes": 940
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_join_approval_strategy_strategy_id_execute.post.html",
+    "title": "执行入群自动审批策略",
+    "slug": "develop__api-v2__autogen__api__v2_groups_join_approval_strategy_strategy_id_execute.post",
+    "lastUpdated": "8/3/2026, 2:40:34 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1058
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_join_approval_strategy_strategy_id_whitelist_users.post.html",
+    "title": "修改入群自动审批策略的白名单号码",
+    "slug": "develop__api-v2__autogen__api__v2_groups_join_approval_strategy_strategy_id_whitelist_users.post",
+    "lastUpdated": "8/10/2026, 12:16:46 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1642
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_menu.get.html",
+    "title": "查询全局自定义菜单",
+    "slug": "develop__api-v2__autogen__api__v2_menu.get",
+    "lastUpdated": "10/9/2026, 6:46:49 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2965
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_join_approval_strategy_strategy_id.patch.html",
+    "title": "修改入群自动审批策略",
+    "slug": "develop__api-v2__autogen__api__v2_groups_join_approval_strategy_strategy_id.patch",
+    "lastUpdated": "8/3/2026, 2:40:34 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1971
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_menu.put.html",
+    "title": "修改全局自定义菜单",
+    "slug": "develop__api-v2__autogen__api__v2_menu.put",
+    "lastUpdated": "10/9/2026, 6:46:49 PM",
+    "section": "api-v2/autogen",
+    "bytes": 3868
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_panels.get.html",
+    "title": "查询指令面板列表",
+    "slug": "develop__api-v2__autogen__api__v2_panels.get",
+    "lastUpdated": "8/13/2026, 1:20:14 PM",
+    "section": "api-v2/autogen",
+    "bytes": 3650
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_panels_panel_id.delete.html",
+    "title": "删除指令面板",
+    "slug": "develop__api-v2__autogen__api__v2_panels_panel_id.delete",
+    "lastUpdated": "8/13/2026, 1:20:14 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1047
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_panels_panel_id.get.html",
+    "title": "查询指令面板详情",
+    "slug": "develop__api-v2__autogen__api__v2_panels_panel_id.get",
+    "lastUpdated": "8/13/2026, 1:20:14 PM",
+    "section": "api-v2/autogen",
+    "bytes": 3173
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_panels_panel_id.put.html",
+    "title": "修改指令面板",
+    "slug": "develop__api-v2__autogen__api__v2_panels_panel_id.put",
+    "lastUpdated": "8/13/2026, 1:20:14 PM",
+    "section": "api-v2/autogen",
+    "bytes": 3408
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_panels.post.html",
+    "title": "创建指令面板",
+    "slug": "develop__api-v2__autogen__api__v2_panels.post",
+    "lastUpdated": "8/13/2026, 1:20:14 PM",
+    "section": "api-v2/autogen",
+    "bytes": 4601
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_panels_panel_id_target.put.html",
+    "title": "修改指令面板关联对象",
+    "slug": "develop__api-v2__autogen__api__v2_panels_panel_id_target.put",
+    "lastUpdated": "8/13/2026, 1:20:14 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1935
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_files.post.html",
+    "title": "单聊富媒体上传",
+    "slug": "develop__api-v2__autogen__api__v2_users_user_openid_files.post",
+    "lastUpdated": "10/9/2026, 6:37:20 PM",
+    "section": "api-v2/autogen",
+    "bytes": 5025
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html",
+    "title": "发送单聊消息",
+    "slug": "develop__api-v2__autogen__api__v2_users_user_openid_messages.post",
+    "lastUpdated": "11/27/2026, 3:46:41 PM",
+    "section": "api-v2/autogen",
+    "bytes": 12781
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_info.get.html",
+    "title": "获取用户基本信息",
+    "slug": "develop__api-v2__autogen__api__v2_users_user_openid_info.get",
+    "lastUpdated": "11/16/2026, 8:20:41 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1474
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages_message_id.delete.html",
+    "title": "撤回单聊消息",
+    "slug": "develop__api-v2__autogen__api__v2_users_user_openid_messages_message_id.delete",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1489
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_id_upload_part_finish.post.html",
+    "title": "单聊分片上传完成",
+    "slug": "develop__api-v2__autogen__api__v2_users_user_id_upload_part_finish.post",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2220
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_stream_messages.post.html",
+    "title": "流式发送单聊消息",
+    "slug": "develop__api-v2__autogen__api__v2_users_user_openid_stream_messages.post",
+    "lastUpdated": "7/22/2026, 6:23:09 PM",
+    "section": "api-v2/autogen",
+    "bytes": 3064
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/c2c_msg_receive.html",
+    "title": "单聊消息接收开启",
+    "slug": "develop__api-v2__autogen__event__c2c_msg_receive",
+    "lastUpdated": "7/21/2026, 4:27:59 PM",
+    "section": "api-v2/autogen",
+    "bytes": 990
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/c2c_msg_reject.html",
+    "title": "单聊消息接收关闭",
+    "slug": "develop__api-v2__autogen__event__c2c_msg_reject",
+    "lastUpdated": "7/21/2026, 4:27:59 PM",
+    "section": "api-v2/autogen",
+    "bytes": 978
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/c2c_message_create.html",
+    "title": "单聊消息事件",
+    "slug": "develop__api-v2__autogen__event__c2c_message_create",
+    "lastUpdated": "11/16/2026, 5:13:05 PM",
+    "section": "api-v2/autogen",
+    "bytes": 4814
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/channel_delete.html",
+    "title": "子频道删除",
+    "slug": "develop__api-v2__autogen__event__channel_delete",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/autogen",
+    "bytes": 1009
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/channel_create.html",
+    "title": "子频道创建",
+    "slug": "develop__api-v2__autogen__event__channel_create",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/autogen",
+    "bytes": 1009
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/channel_update.html",
+    "title": "子频道更新",
+    "slug": "develop__api-v2__autogen__event__channel_update",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/autogen",
+    "bytes": 1012
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/friend_del.html",
+    "title": "用户删除好友",
+    "slug": "develop__api-v2__autogen__event__friend_del",
+    "lastUpdated": "7/21/2026, 4:27:59 PM",
+    "section": "api-v2/autogen",
+    "bytes": 993
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/friend_add.html",
+    "title": "用户添加好友",
+    "slug": "develop__api-v2__autogen__event__friend_add",
+    "lastUpdated": "8/13/2026, 12:37:16 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1613
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_at_message_create.html",
+    "title": "群@机器人消息",
+    "slug": "develop__api-v2__autogen__event__group_at_message_create",
+    "lastUpdated": "11/16/2026, 5:13:05 PM",
+    "section": "api-v2/autogen",
+    "bytes": 5421
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_add_robot.html",
+    "title": "机器人加入群聊",
+    "slug": "develop__api-v2__autogen__event__group_add_robot",
+    "lastUpdated": "11/16/2026, 5:01:18 PM",
+    "section": "api-v2/autogen",
+    "bytes": 997
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_join_request.html",
+    "title": "用户申请加群事件",
+    "slug": "develop__api-v2__autogen__event__group_join_request",
+    "lastUpdated": "9/3/2026, 5:58:35 PM",
+    "section": "api-v2/autogen",
+    "bytes": 2449
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_remove.html",
+    "title": "群成员退出",
+    "slug": "develop__api-v2__autogen__event__group_member_remove",
+    "lastUpdated": "11/16/2026, 5:01:18 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1034
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_add.html",
+    "title": "群成员加入",
+    "slug": "develop__api-v2__autogen__event__group_member_add",
+    "lastUpdated": "11/16/2026, 5:01:18 PM",
+    "section": "api-v2/autogen",
+    "bytes": 944
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_del_robot.html",
+    "title": "机器人退出群聊",
+    "slug": "develop__api-v2__autogen__event__group_del_robot",
+    "lastUpdated": "11/16/2026, 5:01:18 PM",
+    "section": "api-v2/autogen",
+    "bytes": 994
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html",
+    "title": "群消息（全量模式）",
+    "slug": "develop__api-v2__autogen__event__group_message_create",
+    "lastUpdated": "11/16/2026, 5:13:05 PM",
+    "section": "api-v2/autogen",
+    "bytes": 5490
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_msg_receive.html",
+    "title": "群聊消息接收开启",
+    "slug": "develop__api-v2__autogen__event__group_msg_receive",
+    "lastUpdated": "7/21/2026, 4:27:59 PM",
+    "section": "api-v2/autogen",
+    "bytes": 912
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_msg_reject.html",
+    "title": "群聊消息接收关闭",
+    "slug": "develop__api-v2__autogen__event__group_msg_reject",
+    "lastUpdated": "7/21/2026, 4:27:59 PM",
+    "section": "api-v2/autogen",
+    "bytes": 909
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/guild_create.html",
+    "title": "频道创建",
+    "slug": "develop__api-v2__autogen__event__guild_create",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/autogen",
+    "bytes": 1043
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/guild_update.html",
+    "title": "频道更新",
+    "slug": "develop__api-v2__autogen__event__guild_update",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/autogen",
+    "bytes": 1064
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/guild_delete.html",
+    "title": "频道解散",
+    "slug": "develop__api-v2__autogen__event__guild_delete",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/autogen",
+    "bytes": 1082
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/interaction_create.html",
+    "title": "互动事件",
+    "slug": "develop__api-v2__autogen__event__interaction_create",
+    "lastUpdated": "11/27/2026, 3:40:05 PM",
+    "section": "api-v2/autogen",
+    "bytes": 4330
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/subscribe_message_status.html",
+    "title": "订阅消息授权状态变更",
+    "slug": "develop__api-v2__autogen__event__subscribe_message_status",
+    "lastUpdated": "7/21/2026, 4:27:59 PM",
+    "section": "api-v2/autogen",
+    "bytes": 1613
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/changelog.html",
+    "title": "变更记录",
+    "slug": "develop__api-v2__changelog",
+    "lastUpdated": "11/27/2026, 3:40:05 PM",
+    "section": "api-v2",
+    "bytes": 3861
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/error-trace/",
+    "title": "错误与调试",
+    "slug": "develop__api-v2__dev-prepare__error-trace",
+    "lastUpdated": "12/20/2023, 4:46:30 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 722
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/error-trace/websocket.html",
+    "title": "WebSocket",
+    "slug": "develop__api-v2__dev-prepare__error-trace__websocket",
+    "lastUpdated": "7/21/2026, 9:50:42 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 1706
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/api-call-guide.html",
+    "title": "API 调用指南",
+    "slug": "develop__api-v2__dev-prepare__api-call-guide",
+    "lastUpdated": "9/17/2026, 11:37:24 AM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 14731
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/payload.html",
+    "title": "通用数据结构",
+    "slug": "develop__api-v2__dev-prepare__event-emit__payload",
+    "lastUpdated": "7/21/2026, 9:50:42 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 3864
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/access-token.html",
+    "title": "获取访问凭证",
+    "slug": "develop__api-v2__dev-prepare__access-token",
+    "lastUpdated": "9/16/2026, 8:01:05 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 3570
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/webhook.html",
+    "title": "Webhook 方式",
+    "slug": "develop__api-v2__dev-prepare__event-emit__webhook",
+    "lastUpdated": "9/11/2026, 7:11:03 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 1681
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html",
+    "title": "WebSocket 方式",
+    "slug": "develop__api-v2__dev-prepare__event-emit__websocket",
+    "lastUpdated": "7/30/2026, 10:21:27 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 5432
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/getting-started.html",
+    "title": "启动接入",
+    "slug": "develop__api-v2__dev-prepare__getting-started",
+    "lastUpdated": "7/21/2026, 10:16:06 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 6729
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/api-use.html",
+    "title": "接口调用与鉴权",
+    "slug": "develop__api-v2__dev-prepare__interface-framework__api-use",
+    "lastUpdated": "7/30/2026, 10:21:27 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 2118
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/",
+    "title": "接口通信基础框架",
+    "slug": "develop__api-v2__dev-prepare__interface-framework",
+    "lastUpdated": "5/20/2026, 8:38:10 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 713
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/opcode.html",
+    "title": "opcode",
+    "slug": "develop__api-v2__dev-prepare__interface-framework__opcode",
+    "lastUpdated": "9/12/2024, 9:12:52 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 1565
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/reference.html",
+    "title": "使用 Websocket 接入",
+    "slug": "develop__api-v2__dev-prepare__interface-framework__reference",
+    "lastUpdated": "7/30/2026, 10:21:27 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 3653
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/event-emit.html",
+    "title": "事件订阅与通知",
+    "slug": "develop__api-v2__dev-prepare__interface-framework__event-emit",
+    "lastUpdated": "9/11/2026, 6:09:37 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 9451
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/sign.html",
+    "title": "安全和授权",
+    "slug": "develop__api-v2__dev-prepare__interface-framework__sign",
+    "lastUpdated": "9/12/2024, 9:12:52 PM",
+    "section": "api-v2/dev-prepare",
+    "bytes": 1711
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/gateway/error/error.html",
+    "title": "websocket 错误",
+    "slug": "develop__api-v2__gateway__error__error",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/gateway",
+    "bytes": 1684
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/error/data/model.html",
+    "title": "业务报错返回的数据信息(Data)",
+    "slug": "develop__api-v2__openapi__error__data__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 729
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/gateway/error/data/model.html",
+    "title": "业务报错返回的数据信息(Data)",
+    "slug": "develop__api-v2__gateway__error__data__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/gateway",
+    "bytes": 716
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/emoji/model.html",
+    "title": "表情对象",
+    "slug": "develop__api-v2__openapi__emoji__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 4911
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/member/delete_member.html",
+    "title": "删除频道成员",
+    "slug": "develop__api-v2__openapi__member__delete_member",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 1622
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/member/get_member.html",
+    "title": "获取成员详情",
+    "slug": "develop__api-v2__openapi__member__get_member",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 795
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/error/error.html",
+    "title": "错误与调试",
+    "slug": "develop__api-v2__openapi__error__error",
+    "lastUpdated": "7/21/2026, 9:50:42 PM",
+    "section": "api-v2/openapi",
+    "bytes": 14541
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/member/get_members.html",
+    "title": "获取频道成员列表",
+    "slug": "develop__api-v2__openapi__member__get_members",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 1727
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/member/model.html",
+    "title": "成员对象(Member)",
+    "slug": "develop__api-v2__openapi__member__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 1272
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/user/me.html",
+    "title": "获取用户详情",
+    "slug": "develop__api-v2__openapi__user__me",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 718
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/user/guilds.html",
+    "title": "获取用户频道列表",
+    "slug": "develop__api-v2__openapi__user__guilds",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 1315
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/reaction/model.html",
+    "title": "表情表态对象",
+    "slug": "develop__api-v2__openapi__reaction__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 1051
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/wss/url_get.html",
+    "title": "获取通用 WSS 接入点",
+    "slug": "develop__api-v2__openapi__wss__url_get",
+    "lastUpdated": "7/30/2026, 10:21:27 PM",
+    "section": "api-v2/openapi",
+    "bytes": 750
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/user/model.html",
+    "title": "用户对象(User)",
+    "slug": "develop__api-v2__openapi__user__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/openapi",
+    "bytes": 1281
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/openapi/wss/shard_url_get.html",
+    "title": "获取带分片 WSS 接入点",
+    "slug": "develop__api-v2__openapi__wss__shard_url_get",
+    "lastUpdated": "7/30/2026, 10:21:27 PM",
+    "section": "api-v2/openapi",
+    "bytes": 1342
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/",
+    "title": "频道模块",
+    "slug": "develop__api-v2__server-inter__channel",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 425
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/api_permissions/",
+    "title": "频道模块",
+    "slug": "develop__api-v2__server-inter__channel__api_permissions",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 457
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/api_permissions/get_guild_api_permission.html",
+    "title": "获取机器人在频道可用权限列表",
+    "slug": "develop__api-v2__server-inter__channel__api_permissions__get_guild_api_permission",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1010
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_id_upload_prepare.post.html",
+    "title": "单聊富媒体预上传",
+    "slug": "develop__api-v2__autogen__api__v2_users_user_id_upload_prepare.post",
+    "lastUpdated": "8/10/2026, 12:16:46 PM",
+    "section": "api-v2/autogen",
+    "bytes": 3304
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/announces/delete_guild_announces.html",
+    "title": "删除频道公告",
+    "slug": "develop__api-v2__server-inter__channel__content__announces__delete_guild_announces",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 927
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/api_permissions/model.html",
+    "title": "接口权限对象",
+    "slug": "develop__api-v2__server-inter__channel__api_permissions__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1582
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/",
+    "title": "频道模块",
+    "slug": "develop__api-v2__server-inter__channel__content",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 441
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/api_permissions/post_api_permission_demand.html",
+    "title": "发送机器人在频道接口权限的授权链接",
+    "slug": "develop__api-v2__server-inter__channel__api_permissions__post_api_permission_demand",
+    "lastUpdated": "5/20/2026, 8:38:10 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1625
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/announces/model.html",
+    "title": "公告对象(Announces)",
+    "slug": "develop__api-v2__server-inter__channel__content__announces__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1054
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/audio/delete_mic.html",
+    "title": "机器人下麦",
+    "slug": "develop__api-v2__server-inter__channel__content__audio__delete_mic",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 941
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/announces/delete_channel_announces.html",
+    "title": "删除子频道公告（2022年3月15日后废弃）",
+    "slug": "develop__api-v2__server-inter__channel__content__announces__delete_channel_announces",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1236
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/announces/post_channel_announces.html",
+    "title": "创建子频道公告（2022年3月15日后废弃）",
+    "slug": "develop__api-v2__server-inter__channel__content__announces__post_channel_announces",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1275
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/announces/post_guild_announces.html",
+    "title": "创建频道公告",
+    "slug": "develop__api-v2__server-inter__channel__content__announces__post_guild_announces",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 2491
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/audio/audio_control.html",
+    "title": "音频控制",
+    "slug": "develop__api-v2__server-inter__channel__content__audio__audio_control",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1022
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/audio/model.html",
+    "title": "语音对象",
+    "slug": "develop__api-v2__server-inter__channel__content__audio__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1277
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/audio/put_mic.html",
+    "title": "机器人上麦",
+    "slug": "develop__api-v2__server-inter__channel__content__audio__put_mic",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 935
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/forum.html",
+    "title": "论坛事件对象(ForumEvent)",
+    "slug": "develop__api-v2__server-inter__channel__content__forum__forum",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1391
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/delete_thread.html",
+    "title": "删除帖子",
+    "slug": "develop__api-v2__server-inter__channel__content__forum__delete_thread",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 910
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/get_threads_list.html",
+    "title": "获取帖子列表",
+    "slug": "develop__api-v2__server-inter__channel__content__forum__get_threads_list",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1285
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/get_thread.html",
+    "title": "获取帖子详情",
+    "slug": "develop__api-v2__server-inter__channel__content__forum__get_thread",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1220
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/open_forum.html",
+    "title": "开放论坛事件对象(OpenForumEvent)",
+    "slug": "develop__api-v2__server-inter__channel__content__forum__open_forum",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 985
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/model.html",
+    "title": "论坛对象(forum)",
+    "slug": "develop__api-v2__server-inter__channel__content__forum__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 8270
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/pins/delete_pins_message.html",
+    "title": "删除精华消息",
+    "slug": "develop__api-v2__server-inter__channel__content__pins__delete_pins_message",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 861
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/pins/get_pins_message.html",
+    "title": "获取精华消息",
+    "slug": "develop__api-v2__server-inter__channel__content__pins__get_pins_message",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 825
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/pins/model.html",
+    "title": "精华消息对象(PinsMessage)",
+    "slug": "develop__api-v2__server-inter__channel__content__pins__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 707
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/delete_schedule.html",
+    "title": "删除日程",
+    "slug": "develop__api-v2__server-inter__channel__content__schedule__delete_schedule",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 883
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/put_thread.html",
+    "title": "发表帖子",
+    "slug": "develop__api-v2__server-inter__channel__content__forum__put_thread",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1592
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/pins/put_pins_message.html",
+    "title": "添加精华消息",
+    "slug": "develop__api-v2__server-inter__channel__content__pins__put_pins_message",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1082
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/get_schedule.html",
+    "title": "获取日程详情",
+    "slug": "develop__api-v2__server-inter__channel__content__schedule__get_schedule",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 867
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/get_schedules.html",
+    "title": "获取频道日程列表",
+    "slug": "develop__api-v2__server-inter__channel__content__schedule__get_schedules",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1136
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/model.html",
+    "title": "日程对象(Schedule)",
+    "slug": "develop__api-v2__server-inter__channel__content__schedule__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1297
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/post_schedule.html",
+    "title": "创建日程",
+    "slug": "develop__api-v2__server-inter__channel__content__schedule__post_schedule",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1336
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/manage/",
+    "title": "频道模块",
+    "slug": "develop__api-v2__server-inter__channel__manage",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 439
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/manage/channel/model.html",
+    "title": "子频道对象(Channel)",
+    "slug": "develop__api-v2__server-inter__channel__manage__channel__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 4165
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/manage/guild/model.html",
+    "title": "频道对象(Guild)",
+    "slug": "develop__api-v2__server-inter__channel__manage__guild__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1004
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/manage/user/model.html",
+    "title": "用户对象(User)",
+    "slug": "develop__api-v2__server-inter__channel__manage__user__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1319
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/message/event.html",
+    "title": "频道消息事件",
+    "slug": "develop__api-v2__server-inter__channel__message__event",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/server-inter",
+    "bytes": 2347
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/message/recall.html",
+    "title": "撤回子频道消息",
+    "slug": "develop__api-v2__server-inter__channel__message__recall",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/server-inter",
+    "bytes": 1222
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/message/format.html",
+    "title": "内嵌格式",
+    "slug": "develop__api-v2__server-inter__channel__message__format",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/server-inter",
+    "bytes": 1795
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/message/dms.html",
+    "title": "频道私信",
+    "slug": "develop__api-v2__server-inter__channel__message__dms",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/server-inter",
+    "bytes": 3199
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/message/send.html",
+    "title": "发送子频道消息",
+    "slug": "develop__api-v2__server-inter__channel__message__send",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/server-inter",
+    "bytes": 5071
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/miniapp/",
+    "title": "频道模块",
+    "slug": "develop__api-v2__server-inter__channel__miniapp",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 441
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/miniapp/interface.html",
+    "title": "获取频道和当前人信息",
+    "slug": "develop__api-v2__server-inter__channel__miniapp__interface",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 3604
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/",
+    "title": "频道模块",
+    "slug": "develop__api-v2__server-inter__channel__role-group",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 447
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/miniapp/opendata.html",
+    "title": "开放数据域加密",
+    "slug": "develop__api-v2__server-inter__channel__miniapp__opendata",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 914
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/channel_permissions/get_channel_permissions.html",
+    "title": "获取子频道用户权限",
+    "slug": "develop__api-v2__server-inter__channel__role-group__channel_permissions__get_channel_permissions",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1105
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/channel_permissions/get_channel_roles_permissions.html",
+    "title": "获取子频道身份组权限",
+    "slug": "develop__api-v2__server-inter__channel__role-group__channel_permissions__get_channel_roles_permissions",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1091
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/channel_permissions/put_channel_permissions.html",
+    "title": "修改子频道用户权限",
+    "slug": "develop__api-v2__server-inter__channel__role-group__channel_permissions__put_channel_permissions",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1669
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/delete_guild_role.html",
+    "title": "删除频道身份组",
+    "slug": "develop__api-v2__server-inter__channel__role-group__delete_guild_role",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 889
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/channel_permissions/model.html",
+    "title": "子频道权限对象(ChannelPermissions)",
+    "slug": "develop__api-v2__server-inter__channel__role-group__channel_permissions__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1612
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/delete_guild_member_role.html",
+    "title": "删除频道身份组成员",
+    "slug": "develop__api-v2__server-inter__channel__role-group__delete_guild_member_role",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1298
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/channel_permissions/put_channel_roles_permissions.html",
+    "title": "修改子频道身份组权限",
+    "slug": "develop__api-v2__server-inter__channel__role-group__channel_permissions__put_channel_roles_permissions",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1694
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/patch_guild_role.html",
+    "title": "修改频道身份组",
+    "slug": "develop__api-v2__server-inter__channel__role-group__patch_guild_role",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1503
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/get_guild_roles.html",
+    "title": "获取频道身份组列表",
+    "slug": "develop__api-v2__server-inter__channel__role-group__get_guild_roles",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1026
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/post_guild_role.html",
+    "title": "创建频道身份组",
+    "slug": "develop__api-v2__server-inter__channel__role-group__post_guild_role",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1443
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role-group/put_guild_member_role.html",
+    "title": "创建频道身份组成员",
+    "slug": "develop__api-v2__server-inter__channel__role-group__put_guild_member_role",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1290
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/",
+    "title": "频道模块",
+    "slug": "develop__api-v2__server-inter__channel__role",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 435
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/audio_or_live_channel_member.html",
+    "title": "音视频/直播子频道成员进出事件",
+    "slug": "develop__api-v2__server-inter__channel__role__audio_or_live_channel_member",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 786
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/guild_member.html",
+    "title": "频道成员事件",
+    "slug": "develop__api-v2__server-inter__channel__role__guild_member",
+    "lastUpdated": "7/22/2024, 10:40:23 AM",
+    "section": "api-v2/server-inter",
+    "bytes": 1122
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/get_online_nums.html",
+    "title": "获取子频道在线成员数",
+    "slug": "develop__api-v2__server-inter__channel__role__get_online_nums",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 779
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/member/delete_member.html",
+    "title": "删除频道成员",
+    "slug": "develop__api-v2__server-inter__channel__role__member__delete_member",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1651
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/member/get_member.html",
+    "title": "获取频道成员详情",
+    "slug": "develop__api-v2__server-inter__channel__role__member__get_member",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 861
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/member/get_members.html",
+    "title": "获取频道成员列表",
+    "slug": "develop__api-v2__server-inter__channel__role__member__get_members",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1773
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/member/model.html",
+    "title": "成员对象(Member)",
+    "slug": "develop__api-v2__server-inter__channel__role__member__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1365
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/member/role_model.html",
+    "title": "频道身份组对象(Role)",
+    "slug": "develop__api-v2__server-inter__channel__role__member__role_model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1031
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/speak/",
+    "title": "频道模块",
+    "slug": "develop__api-v2__server-inter__channel__speak",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 437
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/speak/patch_guild_mute.html",
+    "title": "频道全员禁言",
+    "slug": "develop__api-v2__server-inter__channel__speak__patch_guild_mute",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1451
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/speak/patch_guild_member_mute.html",
+    "title": "频道指定成员禁言",
+    "slug": "develop__api-v2__server-inter__channel__speak__patch_guild_member_mute",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1487
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/role/member/get_role_members.html",
+    "title": "获取频道身份组成员列表",
+    "slug": "develop__api-v2__server-inter__channel__role__member__get_role_members",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1722
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/speak/patch_guild_mute_multi_member.html",
+    "title": "频道批量成员禁言",
+    "slug": "develop__api-v2__server-inter__channel__speak__patch_guild_mute_multi_member",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1782
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/speak/setting/message_setting.html",
+    "title": "获取频道消息频率的设置详情",
+    "slug": "develop__api-v2__server-inter__channel__speak__setting__message_setting",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 886
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/speak/setting/model.html",
+    "title": "频道消息频率设置对象 (MessageSetting)",
+    "slug": "develop__api-v2__server-inter__channel__speak__setting__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 873
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/group/",
+    "title": "群组模块",
+    "slug": "develop__api-v2__server-inter__group",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 493
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/group/manage/",
+    "title": "群管理",
+    "slug": "develop__api-v2__server-inter__group__manage",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 426
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/",
+    "title": "消息相关",
+    "slug": "develop__api-v2__server-inter__message",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 425
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/menu-panel/",
+    "title": "自定义菜单与指令面板",
+    "slug": "develop__api-v2__server-inter__menu-panel",
+    "lastUpdated": "8/13/2026, 12:04:31 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 2070
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/material-management.html",
+    "title": "素材管理",
+    "slug": "develop__api-v2__server-inter__message__material-management",
+    "lastUpdated": "10/21/2026, 7:35:14 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 6912
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/rich-media.html",
+    "title": "富媒体消息概述",
+    "slug": "develop__api-v2__server-inter__message__rich-media",
+    "lastUpdated": "7/21/2026, 9:50:42 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 3369
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html",
+    "title": "消息收发概述",
+    "slug": "develop__api-v2__server-inter__message__overview",
+    "lastUpdated": "11/17/2026, 4:00:17 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 7618
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/template/model.html",
+    "title": "消息对象(Message)",
+    "slug": "develop__api-v2__server-inter__message__template__model",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 4870
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html",
+    "title": "消息按钮",
+    "slug": "develop__api-v2__server-inter__message__trans__msg-btn",
+    "lastUpdated": "7/21/2026, 3:25:45 AM",
+    "section": "api-v2/server-inter",
+    "bytes": 3212
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/emoji.html",
+    "title": "表情表态",
+    "slug": "develop__api-v2__server-inter__message__trans__emoji",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 3313
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html",
+    "title": "文本交互",
+    "slug": "develop__api-v2__server-inter__message__trans__text-chain",
+    "lastUpdated": "10/26/2026, 5:41:55 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 3397
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/ark.html",
+    "title": "结构化卡片消息",
+    "slug": "develop__api-v2__server-inter__message__type__ark",
+    "lastUpdated": "7/22/2026, 8:51:48 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 2630
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/overview.html",
+    "title": "消息交互概述",
+    "slug": "develop__api-v2__server-inter__message__trans__overview",
+    "lastUpdated": "7/21/2026, 9:50:42 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 2217
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/overview.html",
+    "title": "消息类型",
+    "slug": "develop__api-v2__server-inter__message__type__overview",
+    "lastUpdated": "7/23/2026, 4:32:35 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 2443
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/embed.html",
+    "title": "Embed 消息",
+    "slug": "develop__api-v2__server-inter__message__type__embed",
+    "lastUpdated": "5/20/2026, 8:38:10 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1326
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html",
+    "title": "Markdown 消息",
+    "slug": "develop__api-v2__server-inter__message__type__markdown",
+    "lastUpdated": "10/21/2026, 7:35:14 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1793
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/user/",
+    "title": "用户模块",
+    "slug": "develop__api-v2__server-inter__user",
+    "lastUpdated": "1/12/2026, 12:07:20 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 571
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/",
+    "title": "Go SDK 接入指南",
+    "slug": "develop__gosdk",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 3908
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/announce/create_channel_announce.html",
+    "title": "创建子频道公告",
+    "slug": "develop__gosdk__api__announce__create_channel_announce",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1150
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/user/manage/",
+    "title": "用户管理",
+    "slug": "develop__api-v2__server-inter__user__manage",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 433
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/user/manage/event.html",
+    "title": "事件",
+    "slug": "develop__api-v2__server-inter__user__manage__event",
+    "lastUpdated": "1/15/2026, 4:08:29 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 2679
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/announce/create_guild_announce.html",
+    "title": "创建频道全局公告",
+    "slug": "develop__gosdk__api__announce__create_guild_announce",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1203
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/announce/delete_channel_announce.html",
+    "title": "删除子频道公告",
+    "slug": "develop__gosdk__api__announce__delete_channel_announce",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 672
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/announce/post_recommended_channels.html",
+    "title": "创建频道公告推荐子频道",
+    "slug": "develop__gosdk__api__announce__post_recommended_channels",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2040
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/announce/delete_guild_announce.html",
+    "title": "删除频道全局公告",
+    "slug": "develop__gosdk__api__announce__delete_guild_announce",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 672
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/api_permissions/get_permissions.html",
+    "title": "获取频道可用权限列表",
+    "slug": "develop__gosdk__api__api_permissions__get_permissions",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1312
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/audio/post_audio.html",
+    "title": "音频控制",
+    "slug": "develop__gosdk__api__audio__post_audio",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1212
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/channel/create_channel.html",
+    "title": "创建子频道",
+    "slug": "develop__gosdk__api__channel__create_channel",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 3106
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/api_permissions/post_permission.html",
+    "title": "创建频道 API 权限授权链接",
+    "slug": "develop__gosdk__api__api_permissions__post_permission",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2508
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/channel/get_channel.html",
+    "title": "获取子频道信息",
+    "slug": "develop__gosdk__api__channel__get_channel",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2447
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/channel/delete_channel.html",
+    "title": "删除子频道",
+    "slug": "develop__gosdk__api__channel__delete_channel",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 917
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/channel/update_channel.html",
+    "title": "修改子频道",
+    "slug": "develop__gosdk__api__channel__update_channel",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2981
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/channel/get_channels.html",
+    "title": "获取子频道列表",
+    "slug": "develop__gosdk__api__channel__get_channels",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2309
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/channel_permissions/get_channel_permissions.html",
+    "title": "获取子频道权限",
+    "slug": "develop__gosdk__api__channel_permissions__get_channel_permissions",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1851
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/channel_permissions/get_channel_roles_permissions.html",
+    "title": "获取子频道身份组权限",
+    "slug": "develop__gosdk__api__channel_permissions__get_channel_roles_permissions",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1911
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/channel_permissions/update_channel_roles_permissions.html",
+    "title": "修改子频道身份组权限",
+    "slug": "develop__gosdk__api__channel_permissions__update_channel_roles_permissions",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2384
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/direct_msg/create_direct_message.html",
+    "title": "创建私信会话",
+    "slug": "develop__gosdk__api__direct_msg__create_direct_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1282
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/channel_permissions/update_channel_permissions.html",
+    "title": "修改子频道权限",
+    "slug": "develop__gosdk__api__channel_permissions__update_channel_permissions",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2598
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/guild/guild_role/create_guild_role_member.html",
+    "title": "添加频道身份组成员",
+    "slug": "develop__gosdk__api__guild__guild_role__create_guild_role_member",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1367
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/direct_msg/post_direct_message.html",
+    "title": "发送私信消息",
+    "slug": "develop__gosdk__api__direct_msg__post_direct_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1504
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/guild/get_guild.html",
+    "title": "获取频道详情",
+    "slug": "develop__gosdk__api__guild__get_guild",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1120
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/guild/guild_role/create_guild_role.html",
+    "title": "创建频道身份组",
+    "slug": "develop__gosdk__api__guild__guild_role__create_guild_role",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1438
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/guild/guild_role/delete_guild_role.html",
+    "title": "删除频道身份组",
+    "slug": "develop__gosdk__api__guild__guild_role__delete_guild_role",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 656
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/guild/guild_role/delete_guild_role_member.html",
+    "title": "删除频道身份组成员",
+    "slug": "develop__gosdk__api__guild__guild_role__delete_guild_role_member",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1362
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/guild/guild_role/get_guild_roles.html",
+    "title": "获取频道身份组列表",
+    "slug": "develop__gosdk__api__guild__guild_role__get_guild_roles",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1254
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/guild/guild_role/update_guild_role.html",
+    "title": "修改频道身份组",
+    "slug": "develop__gosdk__api__guild__guild_role__update_guild_role",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1499
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/member/get_guild_member.html",
+    "title": "获取频道成员详情",
+    "slug": "develop__gosdk__api__member__get_guild_member",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1968
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/member/get_guild_members.html",
+    "title": "获取频道成员列表",
+    "slug": "develop__gosdk__api__member__get_guild_members",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2242
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/message/get_message.html",
+    "title": "获取指定消息",
+    "slug": "develop__gosdk__api__message__get_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2622
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/member/delete_guild_member.html",
+    "title": "删除频道成员",
+    "slug": "develop__gosdk__api__member__delete_guild_member",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1412
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/message/get_messages.html",
+    "title": "拉取消息列表",
+    "slug": "develop__gosdk__api__message__get_messages",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2537
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/message/message_reference.html",
+    "title": "发送引用消息",
+    "slug": "develop__gosdk__api__message__message_reference",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 757
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/message/message_format.html",
+    "title": "消息内嵌格式",
+    "slug": "develop__gosdk__api__message__message_format",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 4630
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/message/post_ark_message.html",
+    "title": "发送模板消息",
+    "slug": "develop__gosdk__api__message__post_ark_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 5176
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/message/post_message.html",
+    "title": "发送消息",
+    "slug": "develop__gosdk__api__message__post_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 4564
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/message/recall_message.html",
+    "title": "撤回消息",
+    "slug": "develop__gosdk__api__message__recall_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 984
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/mute/mute_all.html",
+    "title": "禁言全员",
+    "slug": "develop__gosdk__api__mute__mute_all",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1075
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/mute/mute_member.html",
+    "title": "禁言指定成员",
+    "slug": "develop__gosdk__api__mute__mute_member",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1127
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/patch_schedule.html",
+    "title": "修改日程",
+    "slug": "develop__api-v2__server-inter__channel__content__schedule__patch_schedule",
+    "lastUpdated": "11/22/2023, 4:19:57 PM",
+    "section": "api-v2/server-inter",
+    "bytes": 1181
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/pins_message/get_pins_message.html",
+    "title": "获取精华消息",
+    "slug": "develop__gosdk__api__pins_message__get_pins_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 926
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/reaction/delete_reaction.html",
+    "title": "删除表情表态",
+    "slug": "develop__gosdk__api__reaction__delete_reaction",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1020
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/pins_message/delete_pins_message.html",
+    "title": "删除精华消息",
+    "slug": "develop__gosdk__api__pins_message__delete_pins_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 710
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/message/message_template.html",
+    "title": "消息模板",
+    "slug": "develop__gosdk__api__message__message_template",
+    "lastUpdated": "5/20/2026, 8:38:10 PM",
+    "section": "gosdk",
+    "bytes": 3153
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/pins_message/put_pins_message.html",
+    "title": "创建精华消息",
+    "slug": "develop__gosdk__api__pins_message__put_pins_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1228
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/schedule/get_schedules.html",
+    "title": "获取日程列表",
+    "slug": "develop__gosdk__api__schedule__get_schedules",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2264
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/reaction/post_reaction.html",
+    "title": "发表表情表态",
+    "slug": "develop__gosdk__api__reaction__post_reaction",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1021
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/schedule/get_schedule.html",
+    "title": "获取日程详情",
+    "slug": "develop__gosdk__api__schedule__get_schedule",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2017
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/schedule/post_schedule.html",
+    "title": "创建日程",
+    "slug": "develop__gosdk__api__schedule__post_schedule",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2366
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/schedule/delete_schedule.html",
+    "title": "删除日程",
+    "slug": "develop__gosdk__api__schedule__delete_schedule",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 823
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/user/me.html",
+    "title": "获取当前用户信息",
+    "slug": "develop__gosdk__api__user__me",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1062
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/schedule/update_schedule.html",
+    "title": "修改日程",
+    "slug": "develop__gosdk__api__schedule__update_schedule",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 2376
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/api_permission.html",
+    "title": "API 权限对象",
+    "slug": "develop__gosdk__model__api_permission",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1603
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/api/user/me_guilds.html",
+    "title": "获取当前用户频道列表",
+    "slug": "develop__gosdk__api__user__me_guilds",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1427
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/announce.html",
+    "title": "公告对象（Announces）",
+    "slug": "develop__gosdk__model__announce",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 942
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/guild.html",
+    "title": "频道对象(Guild)",
+    "slug": "develop__gosdk__model__guild",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 992
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/channel.html",
+    "title": "子频道对象(Channel)",
+    "slug": "develop__gosdk__model__channel",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 3201
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/channel_permission.html",
+    "title": "子频道权限对象(ChannelPermissions)",
+    "slug": "develop__gosdk__model__channel_permission",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1626
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/emoji.html",
+    "title": "表情对象",
+    "slug": "develop__gosdk__model__emoji",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 4868
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/member.html",
+    "title": "成员对象(Member)",
+    "slug": "develop__gosdk__model__member",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1066
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/message.html",
+    "title": "消息对象(Message)",
+    "slug": "develop__gosdk__model__message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 4534
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/reaction.html",
+    "title": "表情表态对象",
+    "slug": "develop__gosdk__model__reaction",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1703
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/schedule.html",
+    "title": "日程对象(Schedule)",
+    "slug": "develop__gosdk__model__schedule",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1144
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/user.html",
+    "title": "用户对象(User)",
+    "slug": "develop__gosdk__model__user",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1065
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/dms.html",
+    "title": "私信会话对象（DirectMessage）",
+    "slug": "develop__gosdk__model__dms",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 622
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/role.html",
+    "title": "频道身份组对象(Role)",
+    "slug": "develop__gosdk__model__role",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 992
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/websocket/listen_events.html",
+    "title": "WSS 消息体",
+    "slug": "develop__gosdk__websocket__listen_events",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 627
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/",
+    "title": "NodeSDK 接入指南",
+    "slug": "develop__nodesdk",
+    "lastUpdated": "5/20/2026, 8:38:10 PM",
+    "section": "nodesdk",
+    "bytes": 3373
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/announce/delete_channel_announce.html",
+    "title": "删除子频道公告 v2.2.0",
+    "slug": "develop__nodesdk__announce__delete_channel_announce",
+    "lastUpdated": "1/8/2022, 8:02:56 PM",
+    "section": "nodesdk",
+    "bytes": 846
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/announce/delete_guild_announce.html",
+    "title": "删除频道全局公告 v2.2.0",
+    "slug": "develop__nodesdk__announce__delete_guild_announce",
+    "lastUpdated": "1/8/2022, 8:02:56 PM",
+    "section": "nodesdk",
+    "bytes": 841
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/announce/post_guild_announce.html",
+    "title": "创建频道全局公告 v2.2.0",
+    "slug": "develop__nodesdk__announce__post_guild_announce",
+    "lastUpdated": "2/24/2022, 5:00:59 PM",
+    "section": "nodesdk",
+    "bytes": 1659
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/audio/audio_control.html",
+    "title": "音频控制 v1.0.0",
+    "slug": "develop__nodesdk__audio__audio_control",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1265
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/api_permissions/get_permissions.html",
+    "title": "获取频道可用权限列表 v2.8.0",
+    "slug": "develop__nodesdk__api_permissions__get_permissions",
+    "lastUpdated": "1/30/2022, 7:17:21 PM",
+    "section": "nodesdk",
+    "bytes": 1260
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/audio.html",
+    "title": "语音对象(AudioControl)",
+    "slug": "develop__gosdk__model__audio",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 1268
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/announce/post_guild_recommend.html",
+    "title": "创建频道公告推荐子频道 v2.9.0",
+    "slug": "develop__nodesdk__announce__post_guild_recommend",
+    "lastUpdated": "3/3/2022, 9:27:18 PM",
+    "section": "nodesdk",
+    "bytes": 2323
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/announce/post_channel_announce.html",
+    "title": "创建子频道公告 v2.2.0",
+    "slug": "develop__nodesdk__announce__post_channel_announce",
+    "lastUpdated": "2/24/2022, 5:00:59 PM",
+    "section": "nodesdk",
+    "bytes": 1558
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/api_permissions/post_permission.html",
+    "title": "创建频道 API 权限授权链接 v2.8.0",
+    "slug": "develop__nodesdk__api_permissions__post_permission",
+    "lastUpdated": "4/28/2022, 8:32:32 PM",
+    "section": "nodesdk",
+    "bytes": 2538
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/audio/bot_off_mic.html",
+    "title": "机器人下麦 v2.9.5",
+    "slug": "develop__nodesdk__audio__bot_off_mic",
+    "lastUpdated": "6/2/2022, 3:28:32 PM",
+    "section": "nodesdk",
+    "bytes": 873
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/changelog/",
+    "title": "NodeSDK更新日志",
+    "slug": "develop__nodesdk__changelog",
+    "lastUpdated": "1/13/2022, 6:48:19 PM",
+    "section": "nodesdk",
+    "bytes": 12511
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/channel/delete_channel.html",
+    "title": "删除子频道 v1.0.0",
+    "slug": "develop__nodesdk__channel__delete_channel",
+    "lastUpdated": "1/20/2022, 10:45:14 AM",
+    "section": "nodesdk",
+    "bytes": 1927
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/channel/get_channel.html",
+    "title": "获取子频道详情 v1.0.0",
+    "slug": "develop__nodesdk__channel__get_channel",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1695
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/audio/bot_on_mic.html",
+    "title": "机器人上麦 v2.9.5",
+    "slug": "develop__nodesdk__audio__bot_on_mic",
+    "lastUpdated": "6/2/2022, 3:28:32 PM",
+    "section": "nodesdk",
+    "bytes": 871
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/channel/patch_channel.html",
+    "title": "修改子频道 v1.0.0",
+    "slug": "develop__nodesdk__channel__patch_channel",
+    "lastUpdated": "1/20/2022, 10:45:14 AM",
+    "section": "nodesdk",
+    "bytes": 2791
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/channel_permissions/get_channel_role_permissions.html",
+    "title": "获取子频道身份组权限 v1.4.0",
+    "slug": "develop__nodesdk__channel_permissions__get_channel_role_permissions",
+    "lastUpdated": "6/2/2022, 11:31:30 AM",
+    "section": "nodesdk",
+    "bytes": 2796
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/channel/post_channels.html",
+    "title": "创建子频道 v1.0.0",
+    "slug": "develop__nodesdk__channel__post_channels",
+    "lastUpdated": "1/20/2022, 10:45:14 AM",
+    "section": "nodesdk",
+    "bytes": 2896
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/channel_permissions/get_channel_permissions.html",
+    "title": "获取子频道权限 v1.0.0",
+    "slug": "develop__nodesdk__channel_permissions__get_channel_permissions",
+    "lastUpdated": "6/2/2022, 11:31:30 AM",
+    "section": "nodesdk",
+    "bytes": 2783
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/dms/post_dms.html",
+    "title": "创建私信会话 v2.6.0",
+    "slug": "develop__nodesdk__dms__post_dms",
+    "lastUpdated": "1/20/2022, 10:44:29 PM",
+    "section": "nodesdk",
+    "bytes": 1310
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/channel_permissions/put_channel_permissions.html",
+    "title": "修改子频道权限 v1.0.0",
+    "slug": "develop__nodesdk__channel_permissions__put_channel_permissions",
+    "lastUpdated": "6/2/2022, 11:31:30 AM",
+    "section": "nodesdk",
+    "bytes": 3246
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/dms/post_dms_messages.html",
+    "title": "发送私信消息 v2.6.0",
+    "slug": "develop__nodesdk__dms__post_dms_messages",
+    "lastUpdated": "1/20/2022, 10:44:29 PM",
+    "section": "nodesdk",
+    "bytes": 1632
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/error/error.html",
+    "title": "openapi 错误 v1.0.0",
+    "slug": "develop__nodesdk__error__error",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 5298
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/channel_permissions/put_channel_role_permissions.html",
+    "title": "修改子频道身份组权限 v1.4.0",
+    "slug": "develop__nodesdk__channel_permissions__put_channel_role_permissions",
+    "lastUpdated": "6/2/2022, 11:31:30 AM",
+    "section": "nodesdk",
+    "bytes": 3289
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/guild/delete_guild_role.html",
+    "title": "删除频道身份组 v1.0.0",
+    "slug": "develop__nodesdk__guild__delete_guild_role",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1210
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/guild/delete_guild_member_role.html",
+    "title": "删除频道身份组成员 v1.0.0",
+    "slug": "develop__nodesdk__guild__delete_guild_member_role",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1495
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/channel/get_channels.html",
+    "title": "获取子频道列表 v1.0.0",
+    "slug": "develop__nodesdk__channel__get_channels",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1765
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/guild/get_guild.html",
+    "title": "获取频道详情 v1.0.0",
+    "slug": "develop__nodesdk__guild__get_guild",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1012
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/guild/get_guild_roles.html",
+    "title": "获取频道身份组列表 v1.0.0",
+    "slug": "develop__nodesdk__guild__get_guild_roles",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1213
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/guild/guilds.html",
+    "title": "获取频道列表 v1.0.0",
+    "slug": "develop__nodesdk__guild__guilds",
+    "lastUpdated": "1/21/2022, 12:11:17 AM",
+    "section": "nodesdk",
+    "bytes": 1367
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/guild/patch_guild_role.html",
+    "title": "修改频道身份组 v1.0.0",
+    "slug": "develop__nodesdk__guild__patch_guild_role",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1761
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/guild/post_guild_role.html",
+    "title": "创建频道身份组 v1.0.0",
+    "slug": "develop__nodesdk__guild__post_guild_role",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1691
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/member/delete_member.html",
+    "title": "删除频道成员 v1.0.0",
+    "slug": "develop__nodesdk__member__delete_member",
+    "lastUpdated": "1/20/2022, 10:45:14 AM",
+    "section": "nodesdk",
+    "bytes": 1114
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/member/get_members.html",
+    "title": "获取频道成员列表 v1.0.0",
+    "slug": "develop__nodesdk__member__get_members",
+    "lastUpdated": "1/20/2022, 10:45:14 AM",
+    "section": "nodesdk",
+    "bytes": 1953
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/member/get_member.html",
+    "title": "获取频道成员详情 v1.0.0",
+    "slug": "develop__nodesdk__member__get_member",
+    "lastUpdated": "1/11/2022, 7:40:35 PM",
+    "section": "nodesdk",
+    "bytes": 1614
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/member/get_voice_members.html",
+    "title": "获取语音子频道在线成员列表 v2.9.5",
+    "slug": "develop__nodesdk__member__get_voice_members",
+    "lastUpdated": "6/2/2022, 2:45:56 PM",
+    "section": "nodesdk",
+    "bytes": 1804
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/message/delete_message.html",
+    "title": "撤回消息 v2.1.0",
+    "slug": "develop__nodesdk__message__delete_message",
+    "lastUpdated": "5/12/2022, 2:54:15 PM",
+    "section": "nodesdk",
+    "bytes": 1104
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/message/get_message_of_id.html",
+    "title": "获取指定消息 v1.0.0",
+    "slug": "develop__nodesdk__message__get_message_of_id",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1921
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/guild/put_guild_member_role.html",
+    "title": "创建频道身份组成员 v1.0.0",
+    "slug": "develop__nodesdk__guild__put_guild_member_role",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1494
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/message/post_ark_messages.html",
+    "title": "发送模板消息 v1.0.0",
+    "slug": "develop__nodesdk__message__post_ark_messages",
+    "lastUpdated": "4/28/2022, 8:32:32 PM",
+    "section": "nodesdk",
+    "bytes": 4562
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/message/message_format.html",
+    "title": "消息内嵌格式 v1.0.0",
+    "slug": "develop__nodesdk__message__message_format",
+    "lastUpdated": "3/4/2022, 6:17:25 PM",
+    "section": "nodesdk",
+    "bytes": 3170
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/message/message_template.html",
+    "title": "消息模板 v1.0.0",
+    "slug": "develop__nodesdk__message__message_template",
+    "lastUpdated": "5/20/2026, 8:38:10 PM",
+    "section": "nodesdk",
+    "bytes": 3814
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/message/post_messages.html",
+    "title": "发送消息 v1.0.0",
+    "slug": "develop__nodesdk__message__post_messages",
+    "lastUpdated": "2/15/2022, 4:51:44 PM",
+    "section": "nodesdk",
+    "bytes": 4297
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/announce.html",
+    "title": "公告对象（Announce） v2.2.0",
+    "slug": "develop__nodesdk__model__announce",
+    "lastUpdated": "2/24/2022, 5:00:59 PM",
+    "section": "nodesdk",
+    "bytes": 1144
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/message/post_keyboard_message.html",
+    "title": "发送带有按钮的消息",
+    "slug": "develop__nodesdk__message__post_keyboard_message",
+    "lastUpdated": "5/20/2026, 8:38:10 PM",
+    "section": "nodesdk",
+    "bytes": 1480
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/api_permission.html",
+    "title": "API 权限对象 v2.8.0",
+    "slug": "develop__nodesdk__model__api_permission",
+    "lastUpdated": "1/27/2022, 1:26:54 PM",
+    "section": "nodesdk",
+    "bytes": 1634
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/message/post_reference_messages.html",
+    "title": "发送引用消息 v1.0.0",
+    "slug": "develop__nodesdk__message__post_reference_messages",
+    "lastUpdated": "2/15/2022, 4:51:44 PM",
+    "section": "nodesdk",
+    "bytes": 3247
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/audio.html",
+    "title": "语音对象(AudioControl) v1.0.0",
+    "slug": "develop__nodesdk__model__audio",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1288
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/channel.html",
+    "title": "子频道对象(Channel) v1.0.0",
+    "slug": "develop__nodesdk__model__channel",
+    "lastUpdated": "2/24/2022, 5:15:29 PM",
+    "section": "nodesdk",
+    "bytes": 3887
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/channel_permission.html",
+    "title": "子频道权限对象(ChannelPermissions) v1.0.0",
+    "slug": "develop__nodesdk__model__channel_permission",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 2125
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/emoji.html",
+    "title": "表情对象",
+    "slug": "develop__nodesdk__model__emoji",
+    "lastUpdated": "3/4/2022, 6:17:25 PM",
+    "section": "nodesdk",
+    "bytes": 4904
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/dms.html",
+    "title": "私信会话对象（DMS） v2.6.0",
+    "slug": "develop__nodesdk__model__dms",
+    "lastUpdated": "1/20/2022, 10:44:29 PM",
+    "section": "nodesdk",
+    "bytes": 675
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/guild.html",
+    "title": "频道对象(Guild) v1.0.0",
+    "slug": "develop__nodesdk__model__guild",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 975
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/inline_keyboard.html",
+    "title": "消息按钮组件（InlineKeyboard）v1.0.0",
+    "slug": "develop__nodesdk__model__inline_keyboard",
+    "lastUpdated": "6/9/2022, 10:36:07 AM",
+    "section": "nodesdk",
+    "bytes": 2757
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/message.html",
+    "title": "消息对象(Message) v1.0.0",
+    "slug": "develop__nodesdk__model__message",
+    "lastUpdated": "3/4/2022, 6:17:25 PM",
+    "section": "nodesdk",
+    "bytes": 4512
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/member.html",
+    "title": "成员对象(Member) v1.0.0",
+    "slug": "develop__nodesdk__model__member",
+    "lastUpdated": "1/11/2022, 7:40:35 PM",
+    "section": "nodesdk",
+    "bytes": 1362
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/pins_message.html",
+    "title": "精华消息对象(PinsMessage) v2.9.0",
+    "slug": "develop__nodesdk__model__pins_message",
+    "lastUpdated": "2/24/2022, 3:05:26 PM",
+    "section": "nodesdk",
+    "bytes": 787
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/reaction.html",
+    "title": "表情表态对象",
+    "slug": "develop__nodesdk__model__reaction",
+    "lastUpdated": "1/12/2022, 4:43:51 PM",
+    "section": "nodesdk",
+    "bytes": 1698
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/schedule.html",
+    "title": "日程对象(Schedule) v2.3.0",
+    "slug": "develop__nodesdk__model__schedule",
+    "lastUpdated": "1/11/2022, 7:40:35 PM",
+    "section": "nodesdk",
+    "bytes": 1192
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/role.html",
+    "title": "频道身份组对象(Role) v1.0.0",
+    "slug": "develop__nodesdk__model__role",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1008
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/model/user.html",
+    "title": "用户对象(User) v1.0.0",
+    "slug": "develop__nodesdk__model__user",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1092
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/mute/mute_member.html",
+    "title": "禁言指定成员 v2.1.0",
+    "slug": "develop__nodesdk__mute__mute_member",
+    "lastUpdated": "1/20/2022, 10:32:14 PM",
+    "section": "nodesdk",
+    "bytes": 1461
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/pins_message/delete_pins_message.html",
+    "title": "删除精华消息 v2.9.0",
+    "slug": "develop__nodesdk__pins_message__delete_pins_message",
+    "lastUpdated": "2/24/2022, 3:05:26 PM",
+    "section": "nodesdk",
+    "bytes": 883
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/mute/mute_members.html",
+    "title": "禁言批量成员 v2.9.2",
+    "slug": "develop__nodesdk__mute__mute_members",
+    "lastUpdated": "5/12/2022, 10:26:03 AM",
+    "section": "nodesdk",
+    "bytes": 1496
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/pins_message/get_pins_message.html",
+    "title": "获取精华消息 v2.9.0",
+    "slug": "develop__nodesdk__pins_message__get_pins_message",
+    "lastUpdated": "2/24/2022, 3:05:26 PM",
+    "section": "nodesdk",
+    "bytes": 1122
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/mute/mute_all.html",
+    "title": "禁言全员 v2.1.0",
+    "slug": "develop__nodesdk__mute__mute_all",
+    "lastUpdated": "1/20/2022, 10:32:14 PM",
+    "section": "nodesdk",
+    "bytes": 1355
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/pins_message/put_pins_message.html",
+    "title": "创建精华消息 v2.9.0",
+    "slug": "develop__nodesdk__pins_message__put_pins_message",
+    "lastUpdated": "2/24/2022, 3:05:26 PM",
+    "section": "nodesdk",
+    "bytes": 1472
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/reaction/post_reaction.html",
+    "title": "发表表情表态 v2.9.0",
+    "slug": "develop__nodesdk__reaction__post_reaction",
+    "lastUpdated": "3/14/2022, 10:00:12 PM",
+    "section": "nodesdk",
+    "bytes": 1492
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/reaction/delete_reaction.html",
+    "title": "删除表情表态 v2.9.0",
+    "slug": "develop__nodesdk__reaction__delete_reaction",
+    "lastUpdated": "3/14/2022, 10:00:12 PM",
+    "section": "nodesdk",
+    "bytes": 1489
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/schedule/get_schedule.html",
+    "title": "获取日程详情 v2.3.0",
+    "slug": "develop__nodesdk__schedule__get_schedule",
+    "lastUpdated": "1/11/2022, 7:40:35 PM",
+    "section": "nodesdk",
+    "bytes": 2038
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/reaction/get_reaction_user_list.html",
+    "title": "拉取表情表态用户列表 v2.9.4",
+    "slug": "develop__nodesdk__reaction__get_reaction_user_list",
+    "lastUpdated": "5/18/2022, 2:45:32 PM",
+    "section": "nodesdk",
+    "bytes": 2133
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/schedule/delete_schedule.html",
+    "title": "删除日程 v2.3.0",
+    "slug": "develop__nodesdk__schedule__delete_schedule",
+    "lastUpdated": "1/11/2022, 7:40:35 PM",
+    "section": "nodesdk",
+    "bytes": 903
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/schedule/get_schedules.html",
+    "title": "获取日程列表 v2.3.0",
+    "slug": "develop__nodesdk__schedule__get_schedules",
+    "lastUpdated": "1/11/2022, 7:40:35 PM",
+    "section": "nodesdk",
+    "bytes": 2285
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/schedule/patch_schedule.html",
+    "title": "修改日程 v2.3.0",
+    "slug": "develop__nodesdk__schedule__patch_schedule",
+    "lastUpdated": "2/8/2022, 3:33:47 PM",
+    "section": "nodesdk",
+    "bytes": 2722
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/schedule/post_schedule.html",
+    "title": "创建日程 v2.3.0",
+    "slug": "develop__nodesdk__schedule__post_schedule",
+    "lastUpdated": "1/11/2022, 7:40:35 PM",
+    "section": "nodesdk",
+    "bytes": 2877
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/user/guilds.html",
+    "title": "获取当前用户频道列表 v1.0.0",
+    "slug": "develop__nodesdk__user__guilds",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 929
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/user/me.html",
+    "title": "获取当前用户信息 v1.0.0",
+    "slug": "develop__nodesdk__user__me",
+    "lastUpdated": "1/1/2022, 12:28:26 PM",
+    "section": "nodesdk",
+    "bytes": 1074
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/nodesdk/wss/model.html",
+    "title": "WSS 消息体 v2.9.3",
+    "slug": "develop__nodesdk__wss__model",
+    "lastUpdated": "5/17/2022, 10:19:49 AM",
+    "section": "nodesdk",
+    "bytes": 824
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/",
+    "title": "Python SDK 接入指南",
+    "slug": "develop__pythonsdk",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 4039
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/announce/create_guild_announce.html",
+    "title": "创建频道公告推荐子频道",
+    "slug": "develop__pythonsdk__api__announce__create_guild_announce",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1115
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/announce/delete_channel_announce.html",
+    "title": "删除子频道公告",
+    "slug": "develop__pythonsdk__api__announce__delete_channel_announce",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 751
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/announce/delete_guild_announce.html",
+    "title": "删除频道推荐子频道",
+    "slug": "develop__pythonsdk__api__announce__delete_guild_announce",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 768
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/announce/create_channel_announce.html",
+    "title": "创建子频道公告",
+    "slug": "develop__pythonsdk__api__announce__create_channel_announce",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 775
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/api_permissions/post_permission.html",
+    "title": "创建频道 API 权限授权链接",
+    "slug": "develop__pythonsdk__api__api_permissions__post_permission",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2337
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/audio/audio_off_mic.html",
+    "title": "机器人下麦",
+    "slug": "develop__pythonsdk__api__audio__audio_off_mic",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 577
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/audio/audio_on_mic.html",
+    "title": "机器人上麦",
+    "slug": "develop__pythonsdk__api__audio__audio_on_mic",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 575
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/api_permissions/get_permissions.html",
+    "title": "获取频道可用权限列表",
+    "slug": "develop__pythonsdk__api__api_permissions__get_permissions",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1262
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/audio/post_audio.html",
+    "title": "音频控制",
+    "slug": "develop__pythonsdk__api__audio__post_audio",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1216
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/channel/create_channel.html",
+    "title": "创建子频道",
+    "slug": "develop__pythonsdk__api__channel__create_channel",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2453
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/channel/delete_channel.html",
+    "title": "删除子频道",
+    "slug": "develop__pythonsdk__api__channel__delete_channel",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1218
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/channel/get_channels.html",
+    "title": "获取子频道列表",
+    "slug": "develop__pythonsdk__api__channel__get_channels",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1750
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/channel/update_channel.html",
+    "title": "修改子频道",
+    "slug": "develop__pythonsdk__api__channel__update_channel",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2486
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/channel/get_channel.html",
+    "title": "获取子频道信息",
+    "slug": "develop__pythonsdk__api__channel__get_channel",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1877
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/channel_permissions/get_channel_permissions.html",
+    "title": "获取子频道权限",
+    "slug": "develop__pythonsdk__api__channel_permissions__get_channel_permissions",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2641
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/channel_permissions/get_channel_role_permissions.html",
+    "title": "获取子频道身份组权限",
+    "slug": "develop__pythonsdk__api__channel_permissions__get_channel_role_permissions",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2540
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/dms/create_dms.html",
+    "title": "创建私信会话",
+    "slug": "develop__pythonsdk__api__dms__create_dms",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1146
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/channel_permissions/update_channel_permissions.html",
+    "title": "修改子频道权限",
+    "slug": "develop__pythonsdk__api__channel_permissions__update_channel_permissions",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 3057
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/dms/post_dms.html",
+    "title": "发送私信消息",
+    "slug": "develop__pythonsdk__api__dms__post_dms",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1661
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/channel_permissions/update_channel_role_permissions.html",
+    "title": "修改子频道身份组权限",
+    "slug": "develop__pythonsdk__api__channel_permissions__update_channel_role_permissions",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2474
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/guild/get_guild.html",
+    "title": "获取频道详情",
+    "slug": "develop__pythonsdk__api__guild__get_guild",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1018
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/guild/guild_role/create_guild_role.html",
+    "title": "创建频道身份组",
+    "slug": "develop__pythonsdk__api__guild__guild_role__create_guild_role",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1540
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/guild/guild_role/delete_guild_role_member.html",
+    "title": "删除频道身份组成员",
+    "slug": "develop__pythonsdk__api__guild__guild_role__delete_guild_role_member",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1136
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/guild/guild_role/create_guild_role_member.html",
+    "title": "创建频道身份组成员",
+    "slug": "develop__pythonsdk__api__guild__guild_role__create_guild_role_member",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1135
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/guild/guild_role/delete_guild_role.html",
+    "title": "删除频道身份组",
+    "slug": "develop__pythonsdk__api__guild__guild_role__delete_guild_role",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 735
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/guild/guild_role/get_guild_roles.html",
+    "title": "获取频道身份组列表",
+    "slug": "develop__pythonsdk__api__guild__guild_role__get_guild_roles",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1235
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/guild/guild_role/update_guild_role.html",
+    "title": "修改频道身份组",
+    "slug": "develop__pythonsdk__api__guild__guild_role__update_guild_role",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1637
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/member/delete_guild_member.html",
+    "title": "删除频道成员",
+    "slug": "develop__pythonsdk__api__member__delete_guild_member",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1442
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/message/get_message.html",
+    "title": "获取指定消息",
+    "slug": "develop__pythonsdk__api__message__get_message",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1911
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/member/get_guild_members.html",
+    "title": "获取频道成员列表",
+    "slug": "develop__pythonsdk__api__member__get_guild_members",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1807
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/member/get_guild_member.html",
+    "title": "获取频道成员详情",
+    "slug": "develop__pythonsdk__api__member__get_guild_member",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1464
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/message/message_format.html",
+    "title": "消息内嵌格式",
+    "slug": "develop__pythonsdk__api__message__message_format",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 4147
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/message/message_template.html",
+    "title": "消息模板",
+    "slug": "develop__pythonsdk__api__message__message_template",
+    "lastUpdated": "5/20/2026, 8:38:10 PM",
+    "section": "pythonsdk",
+    "bytes": 3161
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/message/post_ark_message.html",
+    "title": "发送模板消息",
+    "slug": "develop__pythonsdk__api__message__post_ark_message",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 4320
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/message/post_reference_messages.html",
+    "title": "发送引用消息",
+    "slug": "develop__pythonsdk__api__message__post_reference_messages",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2335
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/message/post_message.html",
+    "title": "发送消息",
+    "slug": "develop__pythonsdk__api__message__post_message",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 3922
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/message/post_keyboard_message.html",
+    "title": "发送带有按钮的消息",
+    "slug": "develop__pythonsdk__api__message__post_keyboard_message",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1394
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/message/recall_message.html",
+    "title": "撤回消息",
+    "slug": "develop__pythonsdk__api__message__recall_message",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 939
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/mute/mute_all.html",
+    "title": "禁言全员",
+    "slug": "develop__pythonsdk__api__mute__mute_all",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1007
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/mute/mute_member.html",
+    "title": "禁言指定成员",
+    "slug": "develop__pythonsdk__api__mute__mute_member",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1105
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/mute/mute_multi_member.html",
+    "title": "批量禁言成员",
+    "slug": "develop__pythonsdk__api__mute__mute_multi_member",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1507
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/pins_message/delete_pins_message.html",
+    "title": "删除精华消息",
+    "slug": "develop__pythonsdk__api__pins_message__delete_pins_message",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 797
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/pins_message/put_pins_message.html",
+    "title": "创建精华消息",
+    "slug": "develop__pythonsdk__api__pins_message__put_pins_message",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1260
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/pins_message/get_pins_message.html",
+    "title": "获取精华消息",
+    "slug": "develop__pythonsdk__api__pins_message__get_pins_message",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 942
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/reaction/delete_reaction.html",
+    "title": "删除表情表态",
+    "slug": "develop__pythonsdk__api__reaction__delete_reaction",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1001
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/reaction/get_reaction_users.html",
+    "title": "拉取表情表态用户列表",
+    "slug": "develop__pythonsdk__api__reaction__get_reaction_users",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1229
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/schedule/get_schedule.html",
+    "title": "获取日程详情",
+    "slug": "develop__pythonsdk__api__schedule__get_schedule",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2042
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/schedule/delete_schedule.html",
+    "title": "删除日程",
+    "slug": "develop__pythonsdk__api__schedule__delete_schedule",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 907
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/schedule/get_schedules.html",
+    "title": "获取日程列表",
+    "slug": "develop__pythonsdk__api__schedule__get_schedules",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2298
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/reaction/post_reaction.html",
+    "title": "发表表情表态",
+    "slug": "develop__pythonsdk__api__reaction__post_reaction",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1004
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/schedule/update_schedule.html",
+    "title": "修改日程",
+    "slug": "develop__pythonsdk__api__schedule__update_schedule",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2567
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/schedule/post_schedule.html",
+    "title": "创建日程",
+    "slug": "develop__pythonsdk__api__schedule__post_schedule",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2717
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/user/me_guilds.html",
+    "title": "获取当前用户频道列表",
+    "slug": "develop__pythonsdk__api__user__me_guilds",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1032
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/api/user/me.html",
+    "title": "获取当前用户信息",
+    "slug": "develop__pythonsdk__api__user__me",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 1040
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/changelog/",
+    "title": "PythonSDK更新日志",
+    "slug": "develop__pythonsdk__changelog",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 4984
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/api_permission.html",
+    "title": "API 权限对象",
+    "slug": "develop__pythonsdk__model__api_permission",
+    "lastUpdated": "2/8/2022, 5:16:51 PM",
+    "section": "pythonsdk",
+    "bytes": 1622
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/announce.html",
+    "title": "公告对象（Announce）",
+    "slug": "develop__pythonsdk__model__announce",
+    "lastUpdated": "3/14/2022, 10:00:12 PM",
+    "section": "pythonsdk",
+    "bytes": 941
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/channel.html",
+    "title": "子频道对象(Channel)",
+    "slug": "develop__pythonsdk__model__channel",
+    "lastUpdated": "4/21/2022, 3:02:11 PM",
+    "section": "pythonsdk",
+    "bytes": 3932
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/audio.html",
+    "title": "语音对象(AudioControl)",
+    "slug": "develop__pythonsdk__model__audio",
+    "lastUpdated": "12/23/2021, 3:19:13 PM",
+    "section": "pythonsdk",
+    "bytes": 1280
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/dms.html",
+    "title": "私信会话对象（DMS）",
+    "slug": "develop__pythonsdk__model__dms",
+    "lastUpdated": "12/23/2021, 3:19:13 PM",
+    "section": "pythonsdk",
+    "bytes": 665
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/guild.html",
+    "title": "频道对象(Guild)",
+    "slug": "develop__pythonsdk__model__guild",
+    "lastUpdated": "12/23/2021, 3:19:13 PM",
+    "section": "pythonsdk",
+    "bytes": 967
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/emoji.html",
+    "title": "表情对象",
+    "slug": "develop__pythonsdk__model__emoji",
+    "lastUpdated": "3/14/2022, 10:00:12 PM",
+    "section": "pythonsdk",
+    "bytes": 4953
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/member.html",
+    "title": "成员对象(Member)",
+    "slug": "develop__pythonsdk__model__member",
+    "lastUpdated": "2/23/2022, 4:09:37 PM",
+    "section": "pythonsdk",
+    "bytes": 1302
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/inline_keyboard.html",
+    "title": "消息按钮组件（InlineKeyboard）",
+    "slug": "develop__pythonsdk__model__inline_keyboard",
+    "lastUpdated": "5/19/2022, 10:40:08 AM",
+    "section": "pythonsdk",
+    "bytes": 2751
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/pins_message.html",
+    "title": "精华消息对象(PinsMessage)",
+    "slug": "develop__pythonsdk__model__pins_message",
+    "lastUpdated": "3/14/2022, 10:00:12 PM",
+    "section": "pythonsdk",
+    "bytes": 789
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/channel_permission.html",
+    "title": "子频道权限对象(ChannelPermissions)",
+    "slug": "develop__pythonsdk__model__channel_permission",
+    "lastUpdated": "5/17/2022, 9:48:09 PM",
+    "section": "pythonsdk",
+    "bytes": 2061
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/message.html",
+    "title": "消息对象(Message)",
+    "slug": "develop__pythonsdk__model__message",
+    "lastUpdated": "5/19/2022, 10:40:08 AM",
+    "section": "pythonsdk",
+    "bytes": 4931
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/role.html",
+    "title": "频道身份组对象(Role)",
+    "slug": "develop__pythonsdk__model__role",
+    "lastUpdated": "12/23/2021, 3:19:13 PM",
+    "section": "pythonsdk",
+    "bytes": 1002
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/reaction.html",
+    "title": "表情表态对象",
+    "slug": "develop__pythonsdk__model__reaction",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 2083
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/user.html",
+    "title": "用户对象(User)",
+    "slug": "develop__pythonsdk__model__user",
+    "lastUpdated": "12/23/2021, 3:19:13 PM",
+    "section": "pythonsdk",
+    "bytes": 1084
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/model/schedule.html",
+    "title": "日程对象(Schedule)",
+    "slug": "develop__pythonsdk__model__schedule",
+    "lastUpdated": "2/8/2022, 5:16:51 PM",
+    "section": "pythonsdk",
+    "bytes": 1182
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/pythonsdk/websocket/listen_events.html",
+    "title": "事件监听",
+    "slug": "develop__pythonsdk__websocket__listen_events",
+    "lastUpdated": "6/24/2022, 6:27:11 PM",
+    "section": "pythonsdk",
+    "bytes": 5919
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/newfeature/",
+    "title": "QQ 机器人官方文档",
+    "slug": "newfeature",
+    "lastUpdated": "9/22/2026, 2:12:57 PM",
+    "section": "root",
+    "bytes": 687
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/newfeature/eleven/",
+    "title": "v.5(2023.11.08)",
+    "slug": "newfeature__eleven",
+    "lastUpdated": "9/22/2026, 2:12:57 PM",
+    "section": "root",
+    "bytes": 1228
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/newfeature/five/",
+    "title": "v.0(2021.11.30)",
+    "slug": "newfeature__five",
+    "lastUpdated": "9/22/2026, 2:12:57 PM",
+    "section": "root",
+    "bytes": 4738
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/develop/gosdk/model/pins_message.html",
+    "title": "精华消息对象(PinsMessage)",
+    "slug": "develop__gosdk__model__pins_message",
+    "lastUpdated": "4/29/2022, 2:13:18 PM",
+    "section": "gosdk",
+    "bytes": 767
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/newfeature/seven/",
+    "title": "v.2(2022.01.20)",
+    "slug": "newfeature__seven",
+    "lastUpdated": "9/22/2026, 2:12:57 PM",
+    "section": "root",
+    "bytes": 4557
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/newfeature/nine/",
+    "title": "v.3(2022.03.11)",
+    "slug": "newfeature__nine",
+    "lastUpdated": "9/22/2026, 2:12:57 PM",
+    "section": "root",
+    "bytes": 3818
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/newfeature/six/",
+    "title": "v.1(2021.12.15)",
+    "slug": "newfeature__six",
+    "lastUpdated": "9/22/2026, 2:12:57 PM",
+    "section": "root",
+    "bytes": 6571
+  },
+  {
+    "ok": true,
+    "url": "https://bot.q.qq.com/wiki/newfeature/ten/",
+    "title": "v.4(2022.04.08)",
+    "slug": "newfeature__ten",
+    "lastUpdated": "9/22/2026, 2:12:57 PM",
+    "section": "root",
+    "bytes": 2536
+  },
+  {
+    "ok": false,
+    "url": "https://bot.q.qq.com/wiki/404.html",
+    "error": "no content div",
+    "section": "root"
+  }
+]

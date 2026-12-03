@@ -1,0 +1,6 @@
+{
+  "id": "commerce-core",
+  "name": "电商与销售",
+  "features": ["system", "support", "commerce"],
+  "always": ["support"]
+}

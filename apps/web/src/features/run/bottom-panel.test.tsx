@@ -74,7 +74,7 @@ describe('BottomPanel 页签', () => {
     useWorkspaceStore.setState({ diagnostics: [diagnostic('一'), diagnostic('二')] })
     render(<BottomPanel />)
 
-    const tab = screen.getByRole('tab', { name: '问题' })
+    const tab = screen.getByRole('tab', { name: /^问题/ })
     expect(tab.querySelector('.panel-tab__count')?.textContent).toBe('2')
     expect(tab.querySelector('.panel-tab__count')?.getAttribute('aria-label')).toBe('2 项')
   })
@@ -85,7 +85,7 @@ describe('BottomPanel 页签', () => {
     useWorkspaceStore.setState({ diagnostics: [diagnostic('类型不匹配')] })
     render(<BottomPanel />)
 
-    await user.click(screen.getByRole('tab', { name: '问题' }))
+    await user.click(screen.getByRole('tab', { name: /^问题/ }))
 
     expect(useWorkspaceStore.getState().bottomPanelTab).toBe('problems')
     expect(await screen.findByRole('button', { name: /错误：类型不匹配/ })).toBeTruthy()
@@ -104,14 +104,14 @@ describe('BottomPanel 页签', () => {
     })
     render(<BottomPanel />)
 
-    expect(screen.getByRole('tab', { name: '调试' }).querySelector('.panel-tab__dot')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /^调试/ }).querySelector('.panel-tab__dot')).toBeTruthy()
     expect(screen.getAllByLabelText('已暂停')).toHaveLength(1)
   })
 
   it('没有诊断时问题页签显示 0 项（与日志的「0 行」、搜索的「0 处匹配」同一口径）', () => {
     render(<BottomPanel />)
 
-    const tab = screen.getByRole('tab', { name: '问题' })
+    const tab = screen.getByRole('tab', { name: /^问题/ })
     expect(tab.querySelector('.panel-tab__count')?.textContent).toBe('0')
     expect(tab.querySelector('.panel-tab__count')?.getAttribute('aria-label')).toBe('0 项')
   })
@@ -129,12 +129,12 @@ describe('BottomPanel 页签切换（state → aria）', () => {
     const user = userEvent.setup()
     render(<BottomPanel />)
 
-    expect(screen.getByRole('tab', { name: '日志' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: /^日志/ }).getAttribute('aria-selected')).toBe('true')
 
-    await user.click(screen.getByRole('tab', { name: '搜索' }))
+    await user.click(screen.getByRole('tab', { name: /^搜索/ }))
 
-    expect(screen.getByRole('tab', { name: '搜索' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('tab', { name: '日志' }).getAttribute('aria-selected')).toBe('false')
+    expect(screen.getByRole('tab', { name: /^搜索/ }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: /^日志/ }).getAttribute('aria-selected')).toBe('false')
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('bottom-tab-search')
 
     // 搜索面板确实挂上了（它的表单一出现就 focus 输入框）。

@@ -1,0 +1,9 @@
+{
+  "id": "minecraftobserver",
+  "name": "Minecraft 服务器状态",
+  "description": "通过 mcsrvstat.us 查询 Minecraft Java 服务器在线状态、玩家数、版本和 MOTD；默认关闭，需要 permissions.http 允许 api.mcsrvstat.us；只查一次，不做订阅推送",
+  "defaultEnabled": false,
+  "commands": ["mc", "mcstatus", "mc服务器状态"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 10, "perUserPerMinute": 2 }
+}

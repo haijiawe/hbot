@@ -1,0 +1,9 @@
+{
+  "id": "devtools",
+  "name": "开发小工具",
+  "description": "FNV-1a 哈希、Unix 时间戳、UUID、JSON 格式化与四则运算；全部本地计算",
+  "defaultEnabled": true,
+  "commands": ["哈希", "时间戳", "uuid", "json", "计算"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 20 }
+}

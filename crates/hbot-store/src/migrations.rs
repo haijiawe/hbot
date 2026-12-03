@@ -91,6 +91,21 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         name: "0013_inspection_recoveries",
         sql: include_str!("migrations/0013_inspection_recoveries.sql"),
     },
+    Migration {
+        version: 14,
+        name: "0014_bot_features",
+        sql: include_str!("migrations/0014_bot_features.sql"),
+    },
+    Migration {
+        version: 15,
+        name: "0015_outbound_keyboard",
+        sql: include_str!("migrations/0015_outbound_keyboard.sql"),
+    },
+    Migration {
+        version: 16,
+        name: "0016_bot_feature_defaults",
+        sql: include_str!("migrations/0016_bot_feature_defaults.sql"),
+    },
 ];
 
 /// 本二进制支持的最新版本。

@@ -24,7 +24,7 @@ use serde::de::{Deserializer, Error as DeError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::message::MessagePayload;
+use super::message::{MessagePayload, SegmentKind};
 
 /// `post_type`：事件大类。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -224,6 +224,55 @@ impl OneBotEvent {
             Some(payload) => payload.to_plain_text(),
             None => self.raw_message.clone().unwrap_or_default(),
         }
+    }
+
+    /// 从消息段里提取平台明确给出的附件元数据。
+    ///
+    /// 只认 `image` / `record` / `file` 三种段；不猜扩展名，也不下载字节。
+    /// `file_id` 优先取 `file_id`，没有就取 `file`；`url` 只有实现下发时才存在，
+    /// 且通常是短期地址，业务侧要自己处理下载失败与过期。
+    pub fn attachments(&self) -> Vec<crate::normalize::InboundAttachment> {
+        use crate::normalize::InboundAttachment;
+        use hbot_core::AttachmentKind;
+
+        let Some(MessagePayload::Segments(segments)) = &self.message else {
+            return Vec::new();
+        };
+        segments
+            .iter()
+            .filter_map(|segment| {
+                let kind = match segment.kind_enum() {
+                    SegmentKind::Image => AttachmentKind::Image,
+                    SegmentKind::Other(ref other) if other == "record" => AttachmentKind::Audio,
+                    SegmentKind::Other(ref other) if other == "file" => AttachmentKind::File,
+                    _ => return None,
+                };
+                let file_id = segment
+                    .data_str("file_id")
+                    .or_else(|| segment.data_str("file"));
+                let file_name = segment
+                    .data_str("name")
+                    .or_else(|| segment.data_str("file").filter(|name| name.contains('.')));
+                let file_size = segment
+                    .data_str("file_size")
+                    .and_then(|size| size.parse::<u64>().ok());
+                let width = segment
+                    .data_str("width")
+                    .and_then(|width| width.parse::<u64>().ok());
+                let height = segment
+                    .data_str("height")
+                    .and_then(|height| height.parse::<u64>().ok());
+                Some(InboundAttachment {
+                    kind,
+                    file_id,
+                    file_name,
+                    url: segment.data_str("url"),
+                    file_size,
+                    width,
+                    height,
+                })
+            })
+            .collect()
     }
 
     /// 引用回复的目标 `message_id`（`reply` 段）。

@@ -1,0 +1,9 @@
+{
+  "id": "rank",
+  "name": "积分与财富排行",
+  "description": "按签到积分列出前 10 名；/财富榜 汇总积分与钓鱼鱼币",
+  "defaultEnabled": true,
+  "commands": ["排行榜", "rank", "财富榜", "wealth"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

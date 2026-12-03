@@ -64,7 +64,7 @@ describe('nextFocusIndex：Tab 循环算术', () => {
   })
 })
 
-describe('isEditableElement / focusIsInEditable：\"正在输入\"判定', () => {
+describe('isEditableElement / focusIsInEditable：正在输入判定', () => {
   it('只有 textarea / 文本类 input / contentEditable 算可编辑，checkbox 不算', () => {
     const textarea = document.createElement('textarea')
     const text = document.createElement('input')

@@ -1,0 +1,15 @@
+{
+  "id": "education-tutor",
+  "name": "学习辅导 Bot",
+  "summary": "出题、答题、错题本、学习计划、课程 FAQ 与学习记忆；不接学校系统",
+  "baseTemplate": "community",
+  "featureBundle": "education-core",
+  "targetPlatforms": ["qq_official", "telegram", "discord", "feishu"],
+  "verifiedPlatforms": [],
+  "persona": "学习助手：先讲思路再给答案，不替学生考试；不会的题明确说不会，不编造教材出处。",
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "defaultConfig": {
+    "study": { "managers": [] },
+    "kb": { "managers": [] }
+  }
+}

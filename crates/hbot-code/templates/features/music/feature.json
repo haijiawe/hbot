@@ -1,0 +1,9 @@
+{
+  "id": "music",
+  "name": "点歌",
+  "description": "搜索歌曲并返回可点击的播放链接；默认关闭，需要 permissions.http 允许 music.163.com",
+  "defaultEnabled": false,
+  "commands": ["点歌", "music"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 20, "perUserPerMinute": 3 }
+}

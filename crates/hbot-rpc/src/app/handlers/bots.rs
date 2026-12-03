@@ -53,12 +53,17 @@ use config::{
     bot_autostart_set, bot_create, bot_delete, bot_manifest_set, bot_persona_set,
     bot_process_mode_set, bot_process_model, bot_profile_set, bot_update,
 };
-use runtime::{bot_conversations, bot_jobs, bot_runtime, bot_tickets, bot_waits, log_level};
+use runtime::{
+    bot_conversations, bot_feature_default_reset, bot_feature_default_set, bot_feature_defaults,
+    bot_feature_reset, bot_feature_set, bot_features, bot_history, bot_jobs, bot_kv_list,
+    bot_runtime, bot_tickets, bot_waits, log_level, project_features,
+};
 use secret::{model_test, secret_set, secret_status};
 use start::start_inner;
 use views::{
     adapter_list, bot_list, bot_profile, bot_roleplay, bot_roleplay_backups,
-    bot_roleplay_card_create, bot_roleplay_restore, bot_roleplay_save,
+    bot_roleplay_card_create, bot_roleplay_export, bot_roleplay_import, bot_roleplay_restore,
+    bot_roleplay_save,
 };
 
 pub(crate) use runtime::runtime_for_summary;
@@ -79,6 +84,10 @@ pub const MAX_LOG_LIMIT: usize = 1000;
 ///
 /// 超了按上限算而不是报错：面板轮询时传什么值都不该让整块 UI 变红。
 pub const MAX_VIEW_LIMIT: usize = 200;
+
+/// `bot_kv_list` 单次最多回多少行。玩家档案 + 过期对局通常远低于这个量；
+/// 上限只防止 UI 一次把整个 KV 拖进内存。
+pub const MAX_BOT_KV_LIMIT: usize = 20_000;
 
 /// 按命令分发到各 handler（`dispatch.rs` 是本模块唯一调用方）。
 pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
@@ -110,6 +119,18 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
             draft,
             base_hash,
         } => bot_roleplay_card_create(state, bot_id, draft, base_hash).await,
+        Command::BotRoleplayImport {
+            bot_id,
+            kind,
+            path,
+            base_hash,
+        } => bot_roleplay_import(state, bot_id, kind, path, base_hash).await,
+        Command::BotRoleplayExport {
+            bot_id,
+            kind,
+            path,
+            overwrite,
+        } => bot_roleplay_export(state, bot_id, kind, path, overwrite).await,
         Command::BotCreate {
             name,
             platform,
@@ -215,9 +236,46 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
         }
         Command::AdapterList => adapter_list(state).await,
         Command::BotConversations { bot_id } => bot_conversations(state, bot_id).await,
+        Command::ProjectFeatures => project_features(state).await,
+        Command::BotFeatures {
+            bot_id,
+            conversation_id,
+        } => bot_features(state, bot_id, conversation_id).await,
+        Command::BotFeatureSet {
+            bot_id,
+            conversation_id,
+            feature_id,
+            enabled,
+            config,
+        } => bot_feature_set(state, bot_id, conversation_id, feature_id, enabled, config).await,
+        Command::BotFeatureReset {
+            bot_id,
+            conversation_id,
+            feature_id,
+        } => bot_feature_reset(state, bot_id, conversation_id, feature_id).await,
+        Command::BotFeatureDefaults { bot_id } => bot_feature_defaults(state, bot_id).await,
+        Command::BotFeatureDefaultSet {
+            bot_id,
+            feature_id,
+            enabled,
+            config,
+        } => bot_feature_default_set(state, bot_id, feature_id, enabled, config).await,
+        Command::BotFeatureDefaultReset { bot_id, feature_id } => {
+            bot_feature_default_reset(state, bot_id, feature_id).await
+        }
+        Command::BotHistory {
+            bot_id,
+            conversation_id,
+            limit,
+        } => bot_history(state, bot_id, conversation_id, limit).await,
         Command::BotJobs { bot_id, limit } => bot_jobs(state, bot_id, limit).await,
         Command::BotWaits { bot_id, limit } => bot_waits(state, bot_id, limit).await,
         Command::BotTickets { bot_id, limit } => bot_tickets(state, bot_id, limit).await,
+        Command::BotKvList {
+            bot_id,
+            prefix,
+            limit,
+        } => bot_kv_list(state, bot_id, prefix, limit).await,
         other => unimplemented(other.kind()),
     }
 }

@@ -1,0 +1,9 @@
+{
+  "id": "gif",
+  "name": "随机猫 GIF",
+  "description": "发一张 cataas.com 的随机猫 GIF；需要 permissions.http 允许 cataas.com，发图需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["来点猫", "gif"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 8, "perUserPerMinute": 2 }
+}

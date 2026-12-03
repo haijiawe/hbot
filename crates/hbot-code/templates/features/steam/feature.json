@@ -1,0 +1,9 @@
+{
+  "id": "steam",
+  "name": "Steam 商店搜索",
+  "description": "搜索 Steam 商店条目并返回名称、价格、平台和链接；默认关闭，需要 permissions.http 允许 store.steampowered.com",
+  "defaultEnabled": false,
+  "commands": ["steam", "蒸汽"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 12, "perUserPerMinute": 2 }
+}

@@ -27,6 +27,15 @@ pub struct FileContent {
     pub size: u64,
 }
 
+/// 一次二进制写入的结果。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrittenFile {
+    /// 写入内容的 blake3 十六进制哈希。
+    pub hash: String,
+    /// 字节数。
+    pub size: u64,
+}
+
 /// 目录条目。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirEntryInfo {
@@ -118,36 +127,71 @@ impl Workspace {
     ) -> Result<FileContent, HbotError> {
         // 守卫先跑完（含尚不存在的父目录段）：越界在这里被拒，走不到建目录那一步。
         let path = self.resolve_write_target(rel)?;
-        let parent = path
-            .parent()
-            .ok_or_else(|| HbotError::invalid("path has no parent directory"))?
-            .to_path_buf();
         if path.is_dir() {
             return Err(HbotError::invalid(format!(
                 "`{}` is a directory",
                 self.display_path(&path)
             )));
         }
+        let written = self.write_resolved_bytes(&path, content.as_bytes(), expected_hash)?;
+        Ok(FileContent {
+            content: content.to_owned(),
+            hash: written.hash,
+            size: written.size,
+        })
+    }
 
+    /// 原子写入任意字节（PNG 等二进制文件）；路径守卫与乐观并发校验和
+    /// [`Workspace::write_file`] 相同。
+    ///
+    /// 这是角色卡导入导出用的窄入口，返回哈希与字节数；它不把内容解释成 UTF-8，
+    /// 也不绕过 `.git` / `.hbot` / `..` / 绝对路径与符号链接逃逸检查。
+    pub fn write_bytes(
+        &self,
+        rel: &Path,
+        bytes: &[u8],
+        expected_hash: Option<&str>,
+    ) -> Result<WrittenFile, HbotError> {
+        let path = self.resolve_write_target(rel)?;
+        if path.is_dir() {
+            return Err(HbotError::invalid(format!(
+                "`{}` is a directory",
+                self.display_path(&path)
+            )));
+        }
+        self.write_resolved_bytes(&path, bytes, expected_hash)
+    }
+
+    /// 已过守卫的原子字节写入；调用方负责解析路径与目录检查。
+    fn write_resolved_bytes(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        expected_hash: Option<&str>,
+    ) -> Result<WrittenFile, HbotError> {
+        let parent = path
+            .parent()
+            .ok_or_else(|| HbotError::invalid("path has no parent directory"))?
+            .to_path_buf();
         let _guard = self.lock_writes()?;
         if let Some(expected) = expected_hash {
-            let current = match fs::read(&path) {
+            let current = match fs::read(path) {
                 Ok(bytes) => Some(hash_bytes(&bytes)),
                 Err(err) if err.kind() == io::ErrorKind::NotFound => None,
-                Err(err) => return Err(io_error(self.root(), "file", &path, err)),
+                Err(err) => return Err(io_error(self.root(), "file", path, err)),
             };
             match current {
                 Some(actual) if actual.eq_ignore_ascii_case(expected) => {}
                 Some(actual) => {
                     return Err(HbotError::conflict(format!(
                         "file `{}` changed on disk (expected hash {expected}, found {actual})",
-                        self.display_path(&path)
+                        self.display_path(path)
                     )));
                 }
                 None => {
                     return Err(HbotError::conflict(format!(
                         "file `{}` does not exist, but hash {expected} was supplied",
-                        self.display_path(&path)
+                        self.display_path(path)
                     )));
                 }
             }
@@ -160,11 +204,10 @@ impl Workspace {
         }
 
         let tmp = parent.join(format!(".hbot-tmp-{}", uuid::Uuid::new_v4()));
-        write_atomic(self.root(), &tmp, &path, content.as_bytes())?;
-        Ok(FileContent {
-            content: content.to_owned(),
-            hash: hash_bytes(content.as_bytes()),
-            size: content.len() as u64,
+        write_atomic(self.root(), &tmp, path, bytes)?;
+        Ok(WrittenFile {
+            hash: hash_bytes(bytes),
+            size: bytes.len() as u64,
         })
     }
 
@@ -723,6 +766,21 @@ mod tests {
             .expect("read");
         assert_eq!(read.hash, written.hash);
         assert!(leftover_tmp_files(temp.path().join("src/lib").as_path()).is_empty());
+    }
+
+    /// 二进制写入与文本写入共用路径守卫；PNG 字节不会被 UTF-8 解释掉。
+    #[test]
+    fn write_bytes_preserves_binary_content() {
+        let temp = TestDir::new("write-bytes");
+        let workspace = temp.workspace();
+        let bytes = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+        let written = workspace
+            .write_bytes(Path::new("cards/hero.png"), bytes, None)
+            .expect("binary write");
+        assert_eq!(fs::read(temp.path().join("cards/hero.png")).unwrap(), bytes);
+        assert_eq!(written.size, bytes.len() as u64);
+        assert_eq!(written.hash, hash_bytes(bytes));
+        assert!(leftover_tmp_files(temp.path().join("cards").as_path()).is_empty());
     }
 
     /// **重点**：每一种越界写法都在建父目录**之前**被拒，磁盘上不留任何新目录

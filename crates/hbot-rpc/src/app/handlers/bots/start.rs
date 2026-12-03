@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use hbot_bot::{BotSpec, ConversationRef, Inbox, Supervisor, SupervisorDeps};
+use hbot_bot::{BotHandle, BotSpec, ConversationRef, Inbox, Supervisor, SupervisorDeps};
 use hbot_core::{BotId, BotStatus, ConversationKind, EventSink, HbotError};
 use hbot_store::{BOT_STATUS_RUNNING, Bot};
 use serde_json::json;
@@ -83,7 +83,10 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
         Arc::clone(state.clock()),
     )) as Arc<dyn hbot_code::send::SendQueue>;
 
-    // 能力装配只有这一处：八个端口必须逐个写出（`SandboxCapabilities` 没有 `Default`），
+    // 群管端口：先建空壳，等 supervisor 建好后再绑定（见 `runtime::group` 的模块文档）。
+    let group_sink = Arc::new(crate::app::runtime::group::LateGroupSink::default());
+
+    // 能力装配只有这一处：九个端口必须逐个写出（`SandboxCapabilities` 没有 `Default`），
     // 少接一个就是编译错误，而不是运行时某个 `ctx.*` 静默报不可用。
     let capabilities = SandboxCapabilities {
         // 状态能力：声明闸在 `StoreBotState` 里，工厂每次起 isolate 现读清单。
@@ -147,6 +150,9 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
                     declared_file_quota(&root),
                 ),
         )),
+        // 群管能力：晚绑定到下面的 supervisor；绑定时 `onStart` 还没跑，所以
+        // 生命周期钩子里也能执行群管动作。
+        group: Some(Arc::clone(&group_sink) as Arc<dyn hbot_core::GroupActionSink>),
         // 设备能力：闸是 `AppState` 那一份（唯一判据），后端是当前平台的那一个。
         // 生产装配只有这一处 —— 别的路径（测试/bench）不装，`ctx.device.*` 会明确报
         // `HBOT_DEVICE_UNAVAILABLE`，不会静默成功。
@@ -192,6 +198,9 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
     };
 
     let supervisor = Arc::new(Supervisor::new(spec, deps));
+    // 群管端口此刻绑定：`supervisor.start()` 之后再调会太晚 —— `onStart` 已经能执行
+    // 群管动作，而 `onStart` 就要在 start 之后立刻跑。
+    group_sink.bind(BotHandle::new(Arc::clone(&supervisor)));
     supervisor.start().await?;
 
     // `onStart`：**失败就是启动失败**。放在 supervisor.start 之后、登记之前 ——

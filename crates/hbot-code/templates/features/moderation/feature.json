@@ -1,0 +1,9 @@
+{
+  "id": "moderation",
+  "name": "群管动作",
+  "description": "警告、禁言、解禁、踢人、撤回与管理记录；默认观察模式，需显式配置管理员与群管能力",
+  "defaultEnabled": true,
+  "commands": ["警告", "禁言", "解禁", "踢人", "撤回", "管理记录"],
+  "capabilities": ["state.kv", "group.mute", "group.unmute", "group.kick", "group.recall"],
+  "rateLimit": { "perMinute": 20, "perUserPerMinute": 5 }
+}

@@ -39,10 +39,10 @@ use crate::error::{Result, StoreError};
 use crate::ids::{BotId, ConversationId, InboundId, JobId, OutboundId, ProjectId, WaitId};
 use crate::migrations;
 use crate::models::{
-    BOT_STATUSES, Bot, BotStatusRow, Conversation, DeviceAuditRow, DeviceSessionRow, HistoryRow,
-    InboundReplayRow, InboundRow, InspectionAlertState, JobRow, LogRow, NewAgentLog,
-    NewDeviceAudit, NewDeviceSession, NewInbound, NewJob, NewKvEntry, NewLog, NewOutbound, NewWait,
-    OutboundRow, OutboundTarget, Project, WaitRow, is_valid_bot_status,
+    BOT_STATUSES, Bot, BotFeatureRow, BotStatusRow, Conversation, DeviceAuditRow, DeviceSessionRow,
+    HistoryRow, InboundReplayRow, InboundRow, InspectionAlertState, JobRow, KvRow, LogRow,
+    NewAgentLog, NewDeviceAudit, NewDeviceSession, NewInbound, NewJob, NewKvEntry, NewLog,
+    NewOutbound, NewWait, OutboundRow, OutboundTarget, Project, WaitRow, is_valid_bot_status,
 };
 use crate::repositories;
 use crate::startup_trace;

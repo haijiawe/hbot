@@ -1,0 +1,15 @@
+{
+  "id": "game-economy",
+  "name": "游戏经济 Bot",
+  "summary": "签到、积分、钱包、排行榜、钓鱼、抽卡、骰子、猜词、扑克、塔罗、商店、每日任务、抽签与运势",
+  "baseTemplate": "community",
+  "featureBundle": "game-core",
+  "targetPlatforms": ["qq_official", "onebot11", "discord", "telegram"],
+  "verifiedPlatforms": [],
+  "persona": "游戏主持人：规则说清楚，结果可复算；不发未配置的奖励，不做真实货币兑换。",
+  "capabilities": ["state.kv", "state.history"],
+  "defaultConfig": {
+    "shop": { "currency": "points", "items": ["咖啡", "鲜花", "护身符"] },
+    "quest": { "rewardPoints": 5 }
+  }
+}

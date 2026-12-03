@@ -1,0 +1,9 @@
+{
+  "id": "tools",
+  "name": "小工具",
+  "description": "按会话隔离的待办清单与二维码链接；最多 20 条待办",
+  "defaultEnabled": true,
+  "commands": ["待办", "完成", "二维码"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 6 }
+}

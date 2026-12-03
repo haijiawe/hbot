@@ -111,6 +111,51 @@ export default defineBot({
 "#
 }
 
+/// 作业体同时用 `ctx.kv` 与 `ctx.http`：前者按 bot 隔离，后者走项目 `permissions.http`。
+///
+/// 这里刻意把 `permissions.http` 留空：`ctx.http.get` 必须被授权层拒绝，证明作业拿到的是
+/// 真的 HTTP 面而不是个空对象；同时 `kv` 写得进去读得回来，证明作业有 bot 身份但不带会话。
+fn job_context_handler() -> &'static str {
+    r#"
+import { defineBot, reply, log } from 'hbot';
+
+export default defineBot({
+  async onMessage(ctx) {
+    try {
+      await ctx.jobs.enqueue('probe', { from: ctx.text }, { conversation: 'local:default' });
+      reply('queued:' + ctx.text);
+    } catch (error) {
+      reply('jobs-error:' + error.message);
+    }
+  },
+  async onJob(ctx, name) {
+    try {
+      if (typeof ctx.http?.get !== 'function') {
+        log('job:http:missing');
+        return;
+      }
+      if (!ctx.kv || typeof ctx.kv.get !== 'function') {
+        log('job:kv:missing');
+        return;
+      }
+      await ctx.kv.set('job-probe', { name, payload: ctx.payload });
+      const back = await ctx.kv.get('job-probe');
+      log('job:kv:' + JSON.stringify(back));
+      try {
+        await ctx.http.get('https://example.com');
+        log('job:http:unexpected-ok');
+      } catch (error) {
+        log('job:http:' + error.message);
+      }
+      log('job:done');
+    } catch (error) {
+      log('job:error:' + error.message);
+    }
+  },
+});
+"#
+}
+
 /// 清单声明了作业类型，但代码**没有** `onJob`。
 fn no_job_hook_handler() -> &'static str {
     r#"
@@ -786,5 +831,50 @@ async fn a_job_within_the_default_host_budget_runs_to_completion() {
         "正常跑完的作业不该留 error 日志，实际：{:?}",
         harness.errors()
     );
+    assert_ok(&harness.stop().await, "bot_stop");
+}
+
+// ---------------------------------------------------------------------------
+// ⑦ 作业上下文：`kv` 按 bot 可用，`http` 仍受项目授权
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_job_context_carries_bot_kv_and_project_scoped_http() {
+    // 清单只开 jobs + state.kv，不给 permissions.http：`ctx.http.get` 必须被拒，
+    // 但 `ctx.kv` 必须能写能读。两者都通过就说明 `build_job_event` 真把这两个面挂上了。
+    let manifest = format!(
+        "{{\"name\":\"jobs-bot\",\"platform\":{{\"kind\":\"local\"}},\"capabilities\":{{\"jobs\":[{}],\"state\":{{\"kv\":true}}}},\"permissions\":{{\"http\":[]}}}}\n",
+        spec("probe", 60_000, 0)
+    );
+    let harness = Harness::new("job-ctx", job_context_handler(), &manifest).await;
+    assert_ok(&harness.start().await, "bot_start");
+
+    let before = harness.replies().len();
+    assert_ok(&harness.inject("ctx-probe").await, "bot_inject");
+    wait_for("入队回复", || harness.replies().len() > before).await;
+
+    wait_for("作业跑完", || {
+        harness.job_lines().iter().any(|line| line == "job:done")
+    })
+    .await;
+
+    let lines = harness.job_lines();
+    assert!(
+        lines.iter().any(|line| line.starts_with("job:kv:")),
+        "作业里 ctx.kv 必须能写能读，实际日志：{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.ends_with(":missing")),
+        "作业上下文不该缺 http/kv，实际日志：{lines:?}"
+    );
+    let http_line = lines
+        .iter()
+        .find(|line| line.starts_with("job:http:"))
+        .unwrap_or_else(|| panic!("作业里应当调用 ctx.http，实际日志：{lines:?}"));
+    assert!(
+        http_line.starts_with("job:http:HBOT_HTTP_DENIED"),
+        "permissions.http 为空时 ctx.http.get 必须被授权层拒绝，实际：{http_line}"
+    );
+
     assert_ok(&harness.stop().await, "bot_stop");
 }

@@ -3,7 +3,9 @@
 //! 这不是平台消息链路，也不创建 Agent 会话：它只把用户在 UI 里输入的一段话，按
 //! **这个 Bot 的 profile**（人设 / systemPrompt / 模型覆盖）送给宿主配置的 provider。
 //! 因此：
-//! - 不经过 `hbot-agent` 的工具网关，不带工具、不审批、不写项目文件；
+//! - 不经过 `hbot-agent` 的工具网关；只提供固定的角色扮演工具（记忆检索/写入、
+//!   变量读取/写入），不提供文件、命令或网络工具；
+//! - 工具只读写这个 Bot 自己的 `.hbot/roleplay` 记忆/变量，不写项目业务文件；
 //! - 不使用 `ctx.ai` 的 `capabilities.ai` 闸（那是给项目代码的），但模型配置仍是
 //!   宿主级 `agent.json` / `HBOT_LLM_*`，没配就明确失败；
 //! - 历史由 UI 持有并随请求带来，后端不落库，避免把"试聊"变成第二个会话系统。
@@ -12,9 +14,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hbot_agent::provider::NullSink;
-use hbot_agent::{CancellationToken, ChatMessage, CompletionRequest};
+use hbot_agent::{
+    CancellationToken, ChatMessage, CompletionRequest, StreamSink, ToolCallRequest, ToolSpec,
+};
+use hbot_contract::dto::common::BotProfileConfig;
 use hbot_core::{BotId, HbotError};
 use hbot_roleplay::{DepthInjection, DepthRole, RegexTarget, Turn, TurnRole};
+use serde_json::{Value, json};
 
 use crate::app::AppState;
 use crate::app::agent::default_provider_factory;
@@ -33,12 +39,46 @@ pub const MAX_CHAT_CHARS: usize = 32_000;
 pub const CHAT_TIMEOUT: Duration = Duration::from_secs(60);
 /// 单次回复的输出 token 上限。
 pub const CHAT_MAX_TOKENS: u32 = 1_024;
+/// 试聊最多允许多少个工具回合（防止模型来回调用）。
+pub const MAX_CHAT_TOOL_STEPS: usize = 4;
+/// 一次试聊最多执行多少个工具调用。
+pub const MAX_CHAT_TOOL_CALLS: usize = 8;
+
+/// UI 流式增量回调。只做展示，不参与最终结果判定。
+pub type ChatDeltaSink = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// 把 provider 的文本增量转给命令层；工具调用与 usage 不在这里消费。
+struct UiDeltaSink {
+    callback: ChatDeltaSink,
+}
+
+impl StreamSink for UiDeltaSink {
+    fn on_text_delta(&mut self, delta: &str) {
+        (self.callback)(delta);
+    }
+
+    fn on_tool_call(&mut self, _call: &ToolCallRequest) {}
+
+    fn on_usage(&mut self, _usage: hbot_agent::Usage) {}
+}
 
 /// 执行一次 Bot 对话。
 pub async fn chat(
     state: &Arc<AppState>,
     bot_id: BotId,
     messages: Vec<BotChatMessage>,
+) -> Result<BotChatReply, HbotError> {
+    chat_with_delta(state, bot_id, messages, None).await
+}
+
+/// 执行一次 Bot 对话，并把模型文本增量实时交给 UI。
+///
+/// `on_delta` 只影响展示；失败/超时/工具回合的最终结果仍以返回值为准。
+pub async fn chat_with_delta(
+    state: &Arc<AppState>,
+    bot_id: BotId,
+    messages: Vec<BotChatMessage>,
+    on_delta: Option<ChatDeltaSink>,
 ) -> Result<BotChatReply, HbotError> {
     if messages.len() > MAX_CHAT_MESSAGES {
         return Err(HbotError::invalid(format!(
@@ -104,6 +144,11 @@ pub async fn chat(
     let mut roleplay = state
         .blocking(move || crate::app::roleplay::load(&roleplay_root, bot_id, now))
         .await?;
+    let tools = if roleplay.is_some() {
+        roleplay_tools(profile.as_ref())
+    } else {
+        Vec::new()
+    };
     if messages.is_empty() {
         if let Some(runtime) = &roleplay {
             let greeting = runtime.rewrite(runtime.card.first_mes.trim(), RegexTarget::Assistant);
@@ -166,6 +211,31 @@ pub async fn chat(
 
     let mut all = Vec::with_capacity(messages.len() + 1);
     let mut context: Option<BotChatContextView>;
+    if roleplay.is_some() {
+        // 变量宏和角色扮演工具都可能改记忆/变量；在编译和执行工具之前留一份
+        // “本轮开始前”的快照，恢复时不会把半轮状态当成上一轮。
+        let workspace = state.workspace()?;
+        let backup_root = root.clone();
+        let backup_at = state.clock().now();
+        match state
+            .blocking(move || {
+                crate::app::roleplay::edit::snapshot_turn(
+                    &workspace,
+                    &backup_root,
+                    bot_id,
+                    backup_at,
+                )
+            })
+            .await
+        {
+            Ok(Some(path)) => tracing::debug!(bot = %bot_id, %path, "已写本轮角色扮演快照"),
+            Ok(None) => {}
+            Err(error) => {
+                // 备份失败不阻断聊天本身；但必须留下原因，不能静默吞掉。
+                tracing::warn!(bot = %bot_id, %error, "写本轮角色扮演快照失败");
+            }
+        }
+    }
     if let Some(runtime) = &mut roleplay {
         // 卡内 placement=1 的正则只改本轮输入，不翻旧账。
         if turns.last().is_some_and(|turn| turn.role == TurnRole::User)
@@ -261,15 +331,6 @@ pub async fn chat(
     if let Some(context) = &mut context {
         context.messages = all.iter().map(chat_message_view).collect();
     }
-    let cancel = CancellationToken::new();
-    let request = CompletionRequest {
-        model: model.clone(),
-        messages: all,
-        tools: Vec::new(),
-        temperature,
-        max_tokens: Some(CHAT_MAX_TOKENS),
-        cancel: cancel.clone(),
-    };
     let provider = match default_provider_factory(&config) {
         Ok(provider) => provider,
         Err(error) => {
@@ -286,36 +347,119 @@ pub async fn chat(
             return Err(HbotError::internal(message));
         }
     };
-    let mut sink = NullSink;
-    let completion =
-        match tokio::time::timeout(CHAT_TIMEOUT, provider.complete(request, &mut sink)).await {
-            Ok(Ok(completion)) => completion,
-            Ok(Err(error)) => {
-                let message = format!(
+    let cancel = CancellationToken::new();
+    let mut messages = all;
+    let mut total_prompt = 0u64;
+    let mut total_completion = 0u64;
+    let mut null_sink = NullSink;
+    let mut delta_sink = on_delta.map(|callback| UiDeltaSink { callback });
+    let outcome = match tokio::time::timeout(CHAT_TIMEOUT, async {
+        let mut steps = 0usize;
+        let mut tool_calls = 0usize;
+        loop {
+            steps += 1;
+            if steps > MAX_CHAT_TOOL_STEPS {
+                return Err(HbotError::internal(format!(
+                    "Bot 对话失败：工具回合超过 {MAX_CHAT_TOOL_STEPS} 步"
+                )));
+            }
+            if let Some(context) = &mut context {
+                context.messages = messages.iter().map(chat_message_view).collect();
+            }
+            let request = CompletionRequest {
+                model: model.clone(),
+                messages: messages.clone(),
+                tools: tools.clone(),
+                temperature,
+                max_tokens: Some(CHAT_MAX_TOKENS),
+                cancel: cancel.clone(),
+            };
+            let sink: &mut dyn StreamSink = match delta_sink.as_mut() {
+                Some(sink) => sink,
+                None => &mut null_sink,
+            };
+            let completion = provider.complete(request, sink).await.map_err(|error| {
+                HbotError::internal(format!(
                     "Bot 对话失败：{}",
                     hbot_core::redact::redact_text(&error.to_string())
-                );
-                state.bots().record_diagnostic_error(
-                    bot_id,
-                    "model_error",
-                    &message,
-                    state.clock().now(),
-                );
-                return Err(HbotError::internal(message));
+                ))
+            })?;
+            total_prompt = total_prompt.saturating_add(completion.usage.prompt_tokens);
+            total_completion = total_completion.saturating_add(completion.usage.completion_tokens);
+            if completion.tool_calls.is_empty() {
+                return Ok(completion.text().trim().to_owned());
             }
-            Err(_) => {
-                cancel.cancel();
-                let message = "Bot 对话超时：模型没有在 60 秒内返回";
-                state.bots().record_diagnostic_error(
-                    bot_id,
-                    "model_error",
-                    message,
-                    state.clock().now(),
-                );
-                return Err(HbotError::internal(message));
+            if tools.is_empty() {
+                return Err(HbotError::internal(
+                    "Bot 对话失败：模型返回了未启用的工具调用",
+                ));
             }
-        };
-    let text = completion.text().trim();
+            tool_calls = tool_calls.saturating_add(completion.tool_calls.len());
+            if tool_calls > MAX_CHAT_TOOL_CALLS {
+                return Err(HbotError::internal(format!(
+                    "Bot 对话失败：工具调用超过 {MAX_CHAT_TOOL_CALLS} 个"
+                )));
+            }
+            messages.push(ChatMessage::Assistant {
+                content: completion.content.clone(),
+                tool_calls: completion.tool_calls.clone(),
+            });
+            for call in &completion.tool_calls {
+                let output = match roleplay.as_mut() {
+                    Some(runtime) => execute_roleplay_tool(runtime, call),
+                    None => "角色扮演未启用，不能执行工具。".to_owned(),
+                };
+                messages.push(ChatMessage::tool_result(&call.id, output));
+            }
+        }
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => {
+            cancel.cancel();
+            Err(HbotError::internal("Bot 对话超时：模型没有在 60 秒内返回"))
+        }
+    };
+
+    // 工具可能改过记忆或变量；即使模型随后失败，也已经发生的本地写入要落盘。
+    if let Some(runtime) = roleplay.as_ref()
+        && (runtime.memory_dirty() || runtime.variables_dirty())
+    {
+        let workspace = state.workspace()?;
+        let save_root = root.clone();
+        let memory = runtime.memory_dirty().then(|| runtime.memory().clone());
+        let variables = runtime
+            .variables_dirty()
+            .then(|| runtime.variables().clone());
+        state
+            .blocking(move || {
+                if let Some(memory) = memory {
+                    crate::app::roleplay::save_memory(&workspace, &save_root, bot_id, &memory)?;
+                }
+                if let Some(variables) = variables {
+                    crate::app::roleplay::save_variables(
+                        &workspace, &save_root, bot_id, &variables,
+                    )?;
+                }
+                Ok(())
+            })
+            .await?;
+    }
+
+    let text = match outcome {
+        Ok(text) => text,
+        Err(error) => {
+            let message = error.to_string();
+            state.bots().record_diagnostic_error(
+                bot_id,
+                "model_error",
+                &message,
+                state.clock().now(),
+            );
+            return Err(error);
+        }
+    };
     if text.is_empty() {
         let message = "模型返回了空回复";
         state
@@ -325,7 +469,7 @@ pub async fn chat(
     }
     let text = roleplay.as_ref().map_or_else(
         || text.to_owned(),
-        |runtime| runtime.rewrite(text, RegexTarget::Assistant),
+        |runtime| runtime.rewrite(&text, RegexTarget::Assistant),
     );
     if text.trim().is_empty() {
         let message = "模型回复经角色卡正则改写后为空";
@@ -334,13 +478,19 @@ pub async fn chat(
             .record_diagnostic_error(bot_id, "model_error", message, state.clock().now());
         return Err(HbotError::internal(message));
     }
+    if let Some(context) = &mut context {
+        context.messages = messages.iter().map(chat_message_view).collect();
+        if let Some(runtime) = roleplay.as_ref() {
+            context.variables = variable_views(runtime.variables());
+        }
+    }
     // 模型这次真回了：清掉上游“模型不可用”的错误标记；事件历史仍保留。
     state.bots().clear_last_error(&bot_id);
     Ok(BotChatReply {
         text,
         model,
-        prompt_tokens: completion.usage.prompt_tokens,
-        completion_tokens: completion.usage.completion_tokens,
+        prompt_tokens: total_prompt,
+        completion_tokens: total_completion,
         source: "model".to_owned(),
         context,
     })
@@ -348,6 +498,276 @@ pub async fn chat(
 
 fn count_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+/// 角色扮演试聊能用的内置工具。**不包含** Agent 的文件、命令、HTTP 工具。
+fn roleplay_tool_catalog() -> Vec<ToolSpec> {
+    vec![
+        ToolSpec {
+            name: "roleplay_recall_memory".to_owned(),
+            description:
+                "按关键词召回这个 Bot 的长期记忆；适合在回答前确认旧线索、约定或人物关系。"
+                    .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "要查的关键词或短句"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 10, "description": "最多返回几条，默认 5"}
+                },
+                "required": ["query"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: "roleplay_save_memory".to_owned(),
+            description: "把一条值得长期记住的事实写入这个 Bot 的长期记忆；重复正文会更新原记录。"
+                .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "要记住的事实，最多 2000 字"},
+                    "importance": {"type": "integer", "minimum": 1, "maximum": 100, "description": "重要性，默认 50"},
+                    "tags": {"type": "array", "items": {"type": "string"}, "description": "可选标签，最多 8 个"}
+                },
+                "required": ["text"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: "roleplay_get_variable".to_owned(),
+            description: "读取角色扮演变量（如 hp、天气、好感度）；scope 默认 chat。".to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "scope": {"type": "string", "enum": ["chat", "global"], "description": "变量作用域，默认 chat"},
+                    "key": {"type": "string", "description": "变量名"}
+                },
+                "required": ["key"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: "roleplay_set_variable".to_owned(),
+            description: "写入角色扮演变量；只改变当前 Bot 的变量文件，不碰项目其他文件。"
+                .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "scope": {"type": "string", "enum": ["chat", "global"], "description": "变量作用域，默认 chat"},
+                    "key": {"type": "string", "description": "变量名"},
+                    "value": {"description": "任意 JSON 值，例如 12、\"雨\"、true"}
+                },
+                "required": ["key", "value"],
+                "additionalProperties": false
+            }),
+        },
+    ]
+}
+
+/// 按 Bot 的 `profile.tools` 与 allow/deny 过滤工具。
+///
+/// `tools` 为空表示不启用工具；`allow` 为空表示不额外限制；`deny` 优先。
+fn roleplay_tools(profile: Option<&BotProfileConfig>) -> Vec<ToolSpec> {
+    let Some(profile) = profile else {
+        return Vec::new();
+    };
+    if profile.tools.is_empty() {
+        return Vec::new();
+    }
+    roleplay_tool_catalog()
+        .into_iter()
+        .filter(|tool| {
+            profile.tools.iter().any(|name| name == &tool.name)
+                && !profile
+                    .permissions
+                    .deny
+                    .iter()
+                    .any(|name| name == &tool.name)
+                && (profile.permissions.allow.is_empty()
+                    || profile
+                        .permissions
+                        .allow
+                        .iter()
+                        .any(|name| name == &tool.name))
+        })
+        .collect()
+}
+
+/// 执行一个角色扮演工具；错误也作为工具结果回填，让模型有机会改正参数。
+fn execute_roleplay_tool(
+    runtime: &mut crate::app::roleplay::Runtime,
+    call: &ToolCallRequest,
+) -> String {
+    match roleplay_tool_result(runtime, call) {
+        Ok(text) => text,
+        Err(error) => format!(
+            "工具 `{}` 调用失败：{}",
+            call.name,
+            hbot_core::redact::redact_text(&error.to_string())
+        ),
+    }
+}
+
+fn roleplay_tool_result(
+    runtime: &mut crate::app::roleplay::Runtime,
+    call: &ToolCallRequest,
+) -> Result<String, HbotError> {
+    Ok(match call.name.as_str() {
+        "roleplay_recall_memory" => {
+            let query = tool_string_arg(&call.arguments, "query")?;
+            let limit = match call.arguments.get("limit") {
+                None => 5,
+                Some(value) => usize::try_from(
+                    value
+                        .as_u64()
+                        .ok_or_else(|| HbotError::invalid("工具参数 limit 必须是 1–10 的整数"))?,
+                )
+                .unwrap_or(5)
+                .clamp(1, 10),
+            };
+            let hits = runtime.recall_memory(query, limit);
+            if hits.is_empty() {
+                "没有命中长期记忆。".to_owned()
+            } else {
+                let records: Vec<Value> = hits
+                    .iter()
+                    .map(|hit| {
+                        json!({
+                            "id": hit.record.id,
+                            "text": truncate_tool(&hit.record.text, 600),
+                            "importance": hit.record.effective_importance(),
+                            "tags": hit.record.tags,
+                            "score": (hit.score * 1000.0).round() / 1000.0,
+                        })
+                    })
+                    .collect();
+                json!({
+                    "query": query,
+                    "count": records.len(),
+                    "hits": records,
+                })
+                .to_string()
+            }
+        }
+        "roleplay_save_memory" => {
+            let text = tool_string_arg(&call.arguments, "text")?;
+            if text.chars().count() > hbot_roleplay::MAX_TEXT_CHARS {
+                return Ok("工具 `roleplay_save_memory` 失败：正文最多 2000 字。".to_owned());
+            }
+            let importance = match call.arguments.get("importance") {
+                None => 50,
+                Some(value) => {
+                    let value = value.as_u64().ok_or_else(|| {
+                        HbotError::invalid("工具参数 importance 必须是 1–100 的整数")
+                    })?;
+                    if !(1..=100).contains(&value) {
+                        return Err(HbotError::invalid("工具参数 importance 必须在 1–100 之间"));
+                    }
+                    u8::try_from(value).unwrap_or(50)
+                }
+            };
+            let tags = match call.arguments.get("tags") {
+                None => Vec::new(),
+                Some(Value::Array(items)) => items
+                    .iter()
+                    .map(|item| {
+                        item.as_str()
+                            .map(str::trim)
+                            .filter(|tag| !tag.is_empty())
+                            .map(ToOwned::to_owned)
+                            .ok_or_else(|| HbotError::invalid("工具参数 tags 必须是字符串数组"))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+                Some(_) => {
+                    return Ok(
+                        "工具 `roleplay_save_memory` 失败：tags 必须是字符串数组。".to_owned()
+                    );
+                }
+            };
+            let Some(record) = runtime.add_memory(text, importance, tags) else {
+                return Ok("工具 `roleplay_save_memory` 失败：正文不能为空。".to_owned());
+            };
+            json!({
+                "saved": true,
+                "id": record.id,
+                "text": truncate_tool(&record.text, 600),
+                "importance": record.effective_importance(),
+                "tags": record.tags,
+            })
+            .to_string()
+        }
+        "roleplay_get_variable" => {
+            let scope = tool_scope(&call.arguments)?;
+            let key = tool_string_arg(&call.arguments, "key")?;
+            match runtime.variable(scope, key) {
+                Some(value) => json!({
+                    "scope": scope,
+                    "key": key,
+                    "exists": true,
+                    "value": value,
+                })
+                .to_string(),
+                None => json!({
+                    "scope": scope,
+                    "key": key,
+                    "exists": false,
+                    "value": null,
+                })
+                .to_string(),
+            }
+        }
+        "roleplay_set_variable" => {
+            let scope = tool_scope(&call.arguments)?;
+            let key = tool_string_arg(&call.arguments, "key")?;
+            let value = call
+                .arguments
+                .get("value")
+                .cloned()
+                .ok_or_else(|| HbotError::invalid("工具参数缺少 value"))?;
+            runtime.set_variable(scope, key, value.clone())?;
+            json!({
+                "saved": true,
+                "scope": scope,
+                "key": key,
+                "value": value,
+            })
+            .to_string()
+        }
+        other => {
+            return Ok(format!("工具 `{other}` 不在角色扮演工具目录里，不能调用。"));
+        }
+    })
+}
+
+fn tool_string_arg<'a>(arguments: &'a Value, key: &str) -> Result<&'a str, HbotError> {
+    arguments
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| HbotError::invalid(format!("工具参数缺少非空字符串 `{key}`")))
+}
+
+fn tool_scope(arguments: &Value) -> Result<&str, HbotError> {
+    let scope = arguments
+        .get("scope")
+        .and_then(Value::as_str)
+        .unwrap_or("chat");
+    match scope {
+        "chat" | "global" => Ok(scope),
+        other => Err(HbotError::invalid(format!(
+            "变量作用域只支持 chat / global，收到 `{other}`"
+        ))),
+    }
+}
+
+fn truncate_tool(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(max_chars).collect();
+    out.push('…');
+    out
 }
 
 fn variable_views(store: &hbot_roleplay::VariableStore) -> Vec<BotChatContextVariableView> {
@@ -515,6 +935,71 @@ mod tests {
         assert_eq!(all[3], ChatMessage::system("before-last"));
         assert_eq!(all[4], ChatMessage::user("u2"));
         assert_eq!(all[5], ChatMessage::user("after-last"));
+    }
+
+    #[test]
+    fn ui_delta_sink_forwards_text_only_and_ignores_usage() {
+        use std::sync::{Arc, Mutex};
+
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured = Arc::clone(&seen);
+        let mut sink = UiDeltaSink {
+            callback: Arc::new(move |text: &str| {
+                captured
+                    .lock()
+                    .expect("增量回调锁不应中毒")
+                    .push(text.to_owned());
+            }),
+        };
+        sink.on_text_delta("你");
+        sink.on_text_delta("好");
+        sink.on_usage(hbot_agent::Usage::default());
+        assert_eq!(
+            seen.lock().expect("增量记录锁不应中毒").as_slice(),
+            ["你", "好"]
+        );
+    }
+
+    #[test]
+    fn roleplay_tools_are_opt_in_and_respect_allow_deny() {
+        let mut profile = BotProfileConfig::default();
+        assert!(roleplay_tools(Some(&profile)).is_empty(), "空 tools 不启用");
+        assert!(roleplay_tools(None).is_empty(), "没有 profile 不启用");
+
+        profile.tools = vec![
+            "roleplay_recall_memory".to_owned(),
+            "roleplay_save_memory".to_owned(),
+            "read_file".to_owned(),
+        ];
+        let names: Vec<_> = roleplay_tools(Some(&profile))
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect();
+        assert_eq!(
+            names,
+            vec!["roleplay_recall_memory", "roleplay_save_memory"],
+            "只暴露角色扮演内置工具，未知工具名忽略"
+        );
+
+        profile.permissions.allow = vec!["roleplay_save_memory".to_owned()];
+        let names: Vec<_> = roleplay_tools(Some(&profile))
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect();
+        assert_eq!(names, vec!["roleplay_save_memory"]);
+
+        profile.permissions.deny = vec!["roleplay_save_memory".to_owned()];
+        assert!(
+            roleplay_tools(Some(&profile)).is_empty(),
+            "deny 必须优先于 allow"
+        );
+    }
+
+    #[test]
+    fn tool_results_are_visible_in_the_context_snapshot() {
+        let view = chat_message_view(&ChatMessage::tool_result("call-1", "记忆已写入"));
+        assert_eq!(view.role, "tool");
+        assert_eq!(view.content, "记忆已写入");
     }
 
     /// 与 `chat` 相同的纯校验段（不碰 `AppState`，便于单测）。

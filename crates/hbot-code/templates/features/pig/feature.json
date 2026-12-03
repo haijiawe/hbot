@@ -1,0 +1,9 @@
+{
+  "id": "pig",
+  "name": "猪猪表情",
+  "description": "随机发一段 ASCII 猪猪表情和一句猪猪语录；纯本地，不依赖已失效的 pig_data.json 与图片资产",
+  "defaultEnabled": false,
+  "commands": ["猪猪", "pig"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 20, "perUserPerMinute": 5 }
+}

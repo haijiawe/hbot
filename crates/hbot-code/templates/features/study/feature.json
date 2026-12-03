@@ -1,0 +1,9 @@
+{
+  "id": "study",
+  "name": "学习与测验",
+  "description": "出题、答题、错题本、学习计划与进度；题库支持会话内自定义，不对接学校系统",
+  "defaultEnabled": true,
+  "commands": ["出题", "答题", "学习计划", "学习进度", "添加题目", "删除题目", "错题"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 10 }
+}

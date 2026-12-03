@@ -1,0 +1,9 @@
+{
+  "id": "airecord",
+  "name": "AI 语音回复",
+  "description": "让模型生成一句短回复，再用公开 TTS 念出来；需要 capabilities.ai 与 send，permissions.http 允许 translate.google.com",
+  "defaultEnabled": false,
+  "commands": ["语音回复", "airecord"],
+  "capabilities": ["ai", "http", "send"],
+  "rateLimit": { "perMinute": 4, "perUserPerMinute": 1 }
+}

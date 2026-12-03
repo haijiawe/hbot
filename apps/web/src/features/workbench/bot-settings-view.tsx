@@ -1,5 +1,5 @@
 /**
- * 工坊「设置」面：一个项目一个 Bot 的唯一配置入口。
+ * 工坊「Bot 本体」面：一个项目一个 Bot 的唯一配置入口。
  *
  * 旧实例列表退场后，模型 / 密钥 / 人设 / 知识源 / 工具策略不能跟着消失；
  * 这里复用详情页的 `BotConfig`，但隐藏重复的渠道连接区，连接仍由「渠道」面负责。
@@ -13,7 +13,11 @@ import { getBotProfile } from '../../lib/hub-api'
 import { useRunStore } from '../../stores/run-store'
 import { BotConfig } from '../hub/bot-detail'
 
-export default function BotSettingsView() {
+export default function BotSettingsView({
+  onOpenCode,
+}: {
+  onOpenCode?: (path?: string) => void
+}) {
   const bots = useRunStore((state) => state.bots)
   const selectedId = useRunStore((state) => state.botId)
   const bot = bots.find((item) => item.botId === selectedId) ?? bots[0] ?? null
@@ -33,7 +37,7 @@ export default function BotSettingsView() {
         if (active) setProfile(view)
       })
       .catch((cause: unknown) => {
-        if (active) setError('读取 Bot 设置失败：' + errorMessage(cause))
+        if (active) setError('读取 Bot 本体失败：' + errorMessage(cause))
       })
     return () => {
       active = false
@@ -44,7 +48,7 @@ export default function BotSettingsView() {
     return (
       <section className="bd-card bd-card--center">
         <h2>这个项目还没有 Bot</h2>
-        <p className="bd-note">先在项目根目录的 bots.json 登记一个 Bot，设置面才有可编辑对象。</p>
+        <p className="bd-note">先在项目根目录的 bots.json 登记一个 Bot，Bot 本体面才有可编辑对象。</p>
       </section>
     )
   }
@@ -65,9 +69,5 @@ export default function BotSettingsView() {
     )
   }
 
-  return (
-    <section className="bd-card bd-card--embed">
-      <BotConfig profile={profile} onSaved={setProfile} embedded />
-    </section>
-  )
+  return <BotConfig profile={profile} onSaved={setProfile} onOpenCode={onOpenCode} embedded />
 }

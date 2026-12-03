@@ -1,0 +1,9 @@
+{
+  "id": "chouxianghua",
+  "name": "抽象话",
+  "description": "把常见词替换成抽象话；/抽象话 今天上班好累",
+  "defaultEnabled": true,
+  "commands": ["抽象话", "chouxianghua"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

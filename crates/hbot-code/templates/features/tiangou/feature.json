@@ -1,0 +1,9 @@
+{
+  "id": "tiangou",
+  "name": "舔狗日记",
+  "description": "随机一条自嘲式日记；/舔狗日记",
+  "defaultEnabled": true,
+  "commands": ["舔狗日记", "tiangou"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 3 }
+}

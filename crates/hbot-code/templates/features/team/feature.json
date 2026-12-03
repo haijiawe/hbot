@@ -1,0 +1,9 @@
+{
+  "id": "team",
+  "name": "游戏组队",
+  "description": "创建队伍、加入、队伍列表、我的队伍与解散；4 小时有效，不接游戏房间 API",
+  "defaultEnabled": true,
+  "commands": ["组队", "队伍列表", "加入队伍", "我的队伍", "解散队伍"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 10 }
+}

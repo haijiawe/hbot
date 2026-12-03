@@ -65,6 +65,14 @@ impl BotHandle {
         self.supervisor.send(request).await
     }
 
+    /// 执行一条群管动作。
+    pub async fn group_action(
+        &self,
+        request: &hbot_core::GroupActionRequest,
+    ) -> Result<(), hbot_core::GroupActionError> {
+        self.supervisor.group_action(request).await
+    }
+
     /// 取回底层 supervisor（需要直接调高级 API 时用）。
     pub fn supervisor(&self) -> &Arc<Supervisor> {
         &self.supervisor

@@ -1,0 +1,6 @@
+{
+  "id": "workflow-core",
+  "name": "企业审批与流程",
+  "features": ["system", "workflow", "event"],
+  "always": []
+}

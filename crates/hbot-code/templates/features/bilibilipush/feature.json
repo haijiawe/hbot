@@ -1,0 +1,9 @@
+{
+  "id": "bilibilipush",
+  "name": "B 站动态",
+  "description": "读取指定 UP 主的 B 站动态；需要在功能配置 bilibilipush 里填 cookie，并让 permissions.http 允许 api.bilibili.com。无 Cookie 时接口返回 412，包会明确提示配置",
+  "defaultEnabled": false,
+  "commands": ["b站动态", "bilibilipush"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 6, "perUserPerMinute": 2 }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "workflow",
+  "name": "审批流",
+  "description": "会话内审批：发起、待办列表、通过/驳回、我的审批；审批人来自 workflow.approvers",
+  "defaultEnabled": true,
+  "commands": ["发起审批", "审批列表", "我的审批", "审批"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 8 }
+}

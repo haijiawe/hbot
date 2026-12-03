@@ -1,0 +1,9 @@
+{
+  "id": "movies",
+  "name": "电影查询",
+  "description": "读取猫眼公开的今日电影/预售电影列表，返回片名、评分、类型、上映时间和主演；默认关闭，需要 permissions.http 允许 m.maoyan.com",
+  "defaultEnabled": false,
+  "commands": ["电影", "今日电影", "预售电影"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 8, "perUserPerMinute": 2 }
+}

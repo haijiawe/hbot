@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../../styles/command-palette.css'
 import { jumpToProblem } from '../../app/use-global-keybindings'
+import { closeActiveTab } from '../../lib/close-tab'
 import { requestInlineEdit } from '../../lib/inline-edit'
 import {
   KEYBINDINGS,
@@ -92,6 +93,10 @@ export function CommandPalette({ mode: initialMode, onClose, onNotice }: Command
   const setBottomPanelTab = useWorkspaceStore((state) => state.setBottomPanelTab)
   const setSidebarView = useWorkspaceStore((state) => state.setSidebarView)
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
+  const activePath = useWorkspaceStore((state) => state.activePath)
+  const closedTabs = useWorkspaceStore((state) => state.closedTabs)
+  const reopenClosedTab = useWorkspaceStore((state) => state.reopenClosedTab)
+  const cycleTab = useWorkspaceStore((state) => state.cycleTab)
   const start = useRunStore((state) => state.start)
   const stop = useRunStore((state) => state.stop)
   const debugPaused = useDebugStore((state) => state.paused !== null)
@@ -113,6 +118,26 @@ export function CommandPalette({ mode: initialMode, onClose, onNotice }: Command
       'global-search': { run: () => openSearch() },
       save: { run: () => void saveActive() },
       'save-all': { run: () => void saveAll() },
+      'close-tab': {
+        title: '关闭当前标签',
+        disabled: activePath === null,
+        run: () => closeActiveTab(),
+      },
+      'reopen-tab': {
+        title: '重新打开关闭的标签',
+        disabled: closedTabs.length === 0,
+        run: () => void reopenClosedTab(),
+      },
+      'next-tab': {
+        title: '下一个标签',
+        disabled: tabs.length < 2,
+        run: () => cycleTab(1),
+      },
+      'previous-tab': {
+        title: '上一个标签',
+        disabled: tabs.length < 2,
+        run: () => cycleTab(-1),
+      },
       'inline-edit': {
         run: () => {
           // 快捷键层不判有没有选区，命令面板也一样：没有可编辑的编辑器时给一句提示，
@@ -214,11 +239,15 @@ export function CommandPalette({ mode: initialMode, onClose, onNotice }: Command
     ]
   }, [
     agentCollapsed,
+    activePath,
     bottomPanelCollapsed,
+    closedTabs,
+    cycleTab,
     debugPaused,
     debugResume,
     debugStep,
     onNotice,
+    reopenClosedTab,
     saveActive,
     saveAll,
     setBottomPanelTab,
@@ -226,6 +255,7 @@ export function CommandPalette({ mode: initialMode, onClose, onNotice }: Command
     showProjectDialog,
     start,
     stop,
+    tabs,
     toggleAgent,
     toggleBottomPanel,
   ])

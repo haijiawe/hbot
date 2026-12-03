@@ -5,13 +5,13 @@
 // 其余（editor.api / editor-surface / studio-pages / bot-detail / run-log …）
 // 都是点进对应视图才加载，不计入。
 //
-// 为什么不用 dist/index.html 的 modulepreload 列表：hub-pages 是 `lazy()`，
-// 由 React 在首帧后自己发请求，HTML 里看不到它 —— 只看 HTML 会漏掉它。
+// CSS 也必须按同一口径算：`index-*.css` 之外，启动台首帧会加载 `hub-pages-*.css`
+// （HubPageView 的页面壳样式）。只统计 index 会把真实的 92 kB 首屏 CSS 报成 59 kB。
 //
 // 阈值来源：`audit/C-量化性能与容量.md` C-01（2026-11-27 实测 510 → 427.8 kB）。
 // 2026-11-27 增加分块口径：入口单块 ≤ 350 kB；首屏 CSS 按页面功能段拆到懒加载
-// CSS 后，从 110 kB 收紧到 60 kB（实测 58.4 kB）。`ipc-mock` 改为首次 dispatch 时
-// 动态加载，首屏 JS 实测 397.8 kB / gzip 126.6 kB，四条口径均达到报告 R-06 目标。
+// CSS 后，从 110 kB 收紧到 60 kB（当时只算 index）。2026-12-03 把 `hub-pages-*.css`
+// 纳入首屏口径后实测 92.7 kB；随代码工作区样式拆成 lazy CSS 降到 91.8 kB，预算收紧到 94 kB。
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -20,7 +20,7 @@ import { gzipSync } from 'node:zlib'
 const TOTAL_BUDGET_BYTES = 400_000
 const ENTRY_BUDGET_BYTES = 350_000
 const GZIP_BUDGET_BYTES = 130_000
-const CSS_BUDGET_BYTES = 60_000
+const CSS_BUDGET_BYTES = 94_000
 const ASSETS = join(import.meta.dirname, '..', 'dist', 'assets')
 
 const groups = {
@@ -57,13 +57,27 @@ for (const { label, name, size, gzip } of picked) {
 console.log(`首屏 JS 合计 ${total} B（预算 ${TOTAL_BUDGET_BYTES} B）`)
 console.log(`首屏 JS gzip 合计 ${gzipTotal} B（预算 ${GZIP_BUDGET_BYTES} B）`)
 
-const css = files.filter((name) => /^index-[A-Za-z0-9_-]+\.css$/.test(name))
-if (css.length !== 1) {
-  console.error(`首屏 CSS 期望恰好 1 个，命中 ${css.length} 个：${css.join(', ')}`)
-  process.exit(1)
+const cssPatterns = [
+  ['entry', /^index-[A-Za-z0-9_-]+\.css$/],
+  ['hubPages', /^hub-pages-[A-Za-z0-9_-]+\.css$/],
+]
+const cssPicked = []
+let cssSize = 0
+for (const [label, pattern] of cssPatterns) {
+  const matches = files.filter((name) => pattern.test(name))
+  if (matches.length !== 1) {
+    console.error(`首屏 CSS 期望恰好 1 个，${label} 命中 ${matches.length} 个：${matches.join(', ')}`)
+    process.exit(1)
+  }
+  const path = join(ASSETS, matches[0])
+  const size = statSync(path).size
+  cssPicked.push({ label, name: matches[0], size })
+  cssSize += size
 }
-const cssSize = statSync(join(ASSETS, css[0])).size
-console.log(`首屏 CSS ${cssSize} B（预算 ${CSS_BUDGET_BYTES} B）`)
+for (const { label, name, size } of cssPicked) {
+  console.log(`${(label + ' CSS').padEnd(10)} ${String(size).padStart(9)} B  ${name}`)
+}
+console.log(`首屏 CSS 合计 ${cssSize} B（预算 ${CSS_BUDGET_BYTES} B）`)
 
 const entry = picked.find((item) => item.label === 'entry')
 let failed = false

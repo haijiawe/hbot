@@ -1,0 +1,9 @@
+{
+  "id": "alipayvoice",
+  "name": "支付宝到账语音",
+  "description": "把 /支付宝到账 <金额或文本> 念成支付宝到账提示音；需要 permissions.http 允许 translate.google.com，发语音需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["支付宝到账", "alipayvoice"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 8, "perUserPerMinute": 3 }
+}

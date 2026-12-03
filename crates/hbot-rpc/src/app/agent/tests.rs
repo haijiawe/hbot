@@ -294,6 +294,25 @@ impl super::bot_dev::BotDevControl for NoopBotDev {
         Err(hbot_core::HbotError::internal("测试端口不执行"))
     }
 
+    async fn features(
+        &self,
+        _bot_id: hbot_core::BotId,
+        _conversation_id: hbot_core::ConversationId,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
+    async fn feature_set(
+        &self,
+        _bot_id: hbot_core::BotId,
+        _conversation_id: hbot_core::ConversationId,
+        _feature_id: String,
+        _enabled: bool,
+        _config: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value, hbot_core::HbotError> {
+        Err(hbot_core::HbotError::internal("测试端口不执行"))
+    }
+
     async fn inject(
         &self,
         _bot_id: hbot_core::BotId,

@@ -1,0 +1,9 @@
+{
+  "id": "shindan",
+  "name": "占卜",
+  "description": "优先调用功能配置 shindan.endpoint 指向的 Shindanmaker 兼容服务；未配置时用 senderId+名字+日期做本地确定性占卜。需要 permissions.http 允许 endpoint 域名",
+  "defaultEnabled": false,
+  "commands": ["占卜", "shindan"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 6, "perUserPerMinute": 2 }
+}

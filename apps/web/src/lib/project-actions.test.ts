@@ -253,4 +253,14 @@ describe('createProject', () => {
       { path: 'C:/work/template-bot', name: 'template-bot', template: 'chat' },
     ])
   })
+
+  it('带 preset 时只发 preset，不和 template 混着发', async () => {
+    startSessionPersistence({ store: createMemoryJournalStore() })
+
+    await createProject('C:/work/preset-bot', 'preset-bot', null, 'support-kb')
+
+    expect(commandsOf('project.create')).toEqual([
+      { path: 'C:/work/preset-bot', name: 'preset-bot', preset: 'support-kb' },
+    ])
+  })
 })

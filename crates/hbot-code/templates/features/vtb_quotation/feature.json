@@ -1,0 +1,9 @@
+{
+  "id": "vtb_quotation",
+  "name": "主播语录",
+  "description": "原创虚拟主播口吻短句；/主播语录",
+  "defaultEnabled": true,
+  "commands": ["主播语录", "vtb语录", "vtb_quotation"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

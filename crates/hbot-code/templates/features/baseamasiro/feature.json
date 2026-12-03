@@ -1,0 +1,9 @@
+{
+  "id": "baseamasiro",
+  "name": "天城文编码",
+  "description": "用天城文码位做可逆文本编码；/天城文加密 文本、/天城文解密 密文",
+  "defaultEnabled": true,
+  "commands": ["天城文加密", "天城文解密", "baseamasiro"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

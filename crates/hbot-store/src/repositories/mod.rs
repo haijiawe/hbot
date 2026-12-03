@@ -7,6 +7,7 @@ pub(crate) mod alerts;
 pub(crate) mod bot;
 pub(crate) mod conversation;
 pub(crate) mod device;
+pub(crate) mod feature;
 pub(crate) mod files_usage;
 pub(crate) mod history;
 pub(crate) mod inbound;

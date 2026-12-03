@@ -65,6 +65,7 @@ pub(super) async fn run_webhook<'js>(
             event: RawEvent {
                 logs: Vec::new(),
                 replies: Vec::new(),
+                keyboards: Vec::new(),
                 duration: started.elapsed(),
                 interrupted: false,
                 result: Err(error),
@@ -90,7 +91,7 @@ pub(super) async fn run_webhook<'js>(
     let _ = ctx.globals().set(instrument::DEBUG_FLAG, false);
     deadline.disarm();
     let interrupted = deadline.take_interrupted();
-    let (logs, replies) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let (logs, replies, keyboards) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
 
     let (result, response) = match result {
         Ok(response) => (Ok(()), response),
@@ -101,6 +102,7 @@ pub(super) async fn run_webhook<'js>(
         event: RawEvent {
             logs,
             replies,
+            keyboards,
             duration,
             interrupted,
             result,
@@ -154,6 +156,7 @@ fn json_of_return<'js>(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn invoke_job<'js>(
     ctx: &Ctx<'js>,
+    bot_id: hbot_core::BotId,
     name: &str,
     payload: &serde_json::Value,
     idempotency_key: &str,
@@ -169,6 +172,7 @@ pub(super) async fn invoke_job<'js>(
     let result = async {
         let event = build_job_event(
             ctx,
+            bot_id,
             name,
             payload,
             idempotency_key,
@@ -231,6 +235,7 @@ pub(super) async fn run_resume<'js>(
         return RawEvent {
             logs: Vec::new(),
             replies: Vec::new(),
+            keyboards: Vec::new(),
             duration: started.elapsed(),
             interrupted: false,
             result: Err(error),
@@ -269,11 +274,12 @@ pub(super) async fn run_resume<'js>(
     let _ = ctx.globals().set(instrument::DEBUG_FLAG, false);
     deadline.disarm();
     let interrupted = deadline.take_interrupted();
-    let (logs, replies) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let (logs, replies, keyboards) = output.lock().unwrap_or_else(PoisonError::into_inner).take();
 
     RawEvent {
         logs,
         replies,
+        keyboards,
         duration,
         interrupted,
         result,
@@ -416,12 +422,13 @@ pub(super) fn build_resume_event<'js>(
 }
 /// 交给 `onJob` 的 ctx，作业名同时作为第二个参数。
 ///
-/// 比消息 ctx 还窄（`kv` / `history` / `device` / `jobs` 都没有），与 `onTimer` 同一套
-/// 理由：作业没有入站身份，挂上这三个面就等于让它沿用上一个事件的人。作业要写状态，
-/// 由它入队时那条消息去写 —— 那是有身份的。
+/// 比消息 ctx 窄：**没有** `history` / `device` / `jobs` / `session` / `reply` 的会话身份。
+/// 但作业仍然属于某个 bot，所以 `kv` 可以按 bot 隔离，`http` 也按项目的
+/// `permissions.http` 授权；它们不依赖入站会话，不会让作业读到上一个人的东西。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_job_event<'js>(
     ctx: &Ctx<'js>,
+    bot_id: hbot_core::BotId,
     name: &str,
     payload: &serde_json::Value,
     idempotency_key: &str,
@@ -436,9 +443,11 @@ pub(super) fn build_job_event<'js>(
     job_event.set("name", name)?;
     job_event.set("payload", ctx.json_parse(payload.to_string())?)?;
     job_event.set("idempotencyKey", idempotency_key)?;
-    // 每次显式清空：作业没有身份，任何残留都会变成「读到上一个人的东西」。
+    // 设备面不挂：作业没有屏幕/窗口身份，清空避免继承上一条消息。
+    // 状态面只记 bot（不记会话）：`ctx.kv` 的键空间按 bot 隔离，`history` 需要会话，
+    // 因此作业能读写 bot 级 KV，但 `ctx.history` 仍不出现。
     device.set_current_bot(None);
-    state.set_current_bot(None, None);
+    state.set_current_bot(Some(bot_id), None);
     ai.reset_event();
     // 幂等键也清掉：作业事件里 `ctx.jobs.enqueue` 没有消息 id 可兜底，
     // 不显式清就会拿上一条消息的 messageId 当新作业的幂等键（两条不同的活撞成一条）。
@@ -470,6 +479,10 @@ pub(super) fn build_job_event<'js>(
     job_event.set("log", host.get::<_, Function<'js>>("log")?)?;
     job_event.set("sleep", host.get::<_, Function<'js>>("sleep")?)?;
     job_event.set("ai", host.get::<_, Object<'js>>("ai")?)?;
+    // `http` 走项目级 permissions.http，和消息事件同一份实现；`kv` 走 bot 级
+    // 状态槽（上面的 set_current_bot）。两者都不需要入站会话。
+    job_event.set("http", host.get::<_, Object<'js>>("http")?)?;
+    job_event.set("kv", host.get::<_, Object<'js>>("kv")?)?;
     Ok(job_event)
 }
 /// `onWebhook` 的上下文：请求字段 + `log` / `sleep` / `ai` / `notify`。
@@ -630,8 +643,9 @@ pub(super) async fn invoke_inner<'js>(
     jobs: &JobSlot,
     session: &crate::session::SessionSlot,
     sql: &crate::sql::SqlSlot,
+    feature: &crate::feature::FeatureSlot,
 ) -> rquickjs::Result<()> {
-    let event = build_event(ctx, payload, device, state, ai, jobs, session, sql)?;
+    let event = build_event(ctx, payload, device, state, ai, jobs, session, sql, feature)?;
     let function = handler.clone().restore(ctx)?;
     // `MaybePromise` accepts both `onMessage(ctx) {}` and
     // `async onMessage(ctx) {}`; awaiting it is also what drives any
@@ -666,6 +680,7 @@ pub(super) fn build_event<'js>(
     jobs: &JobSlot,
     session: &crate::session::SessionSlot,
     sql: &crate::sql::SqlSlot,
+    feature: &crate::feature::FeatureSlot,
 ) -> rquickjs::Result<Object<'js>> {
     let parsed: Value<'js> = ctx.json_parse(payload.to_owned())?;
     let event = match Object::from_value(parsed.clone()) {
@@ -694,11 +709,19 @@ pub(super) fn build_event<'js>(
     // 作业、恢复事件里都能用，只是**没有 bot 身份的事件**（比如 webhook 与生命周期）里
     // 会明确报 `HBOT_SQL_INVALID`。
     sql.set_current_bot(bot_id_of(payload));
+    // 功能包快照是每事件的：没有 `features` 字段就清空，绝不继承上一条消息的开关。
+    feature.set(feature_states_of(payload));
 
     let host: Object<'js> = ctx.globals().get("__hbot")?;
     event.set("reply", host.get::<_, Function<'js>>("reply")?)?;
+    let reply_keyboard: Function<'js> = host.get("replyKeyboard")?;
+    event.set("replyKeyboard", reply_keyboard)?;
     event.set("log", host.get::<_, Function<'js>>("log")?)?;
     event.set("sleep", host.get::<_, Function<'js>>("sleep")?)?;
+    // 消息与作业共用同一份 HTTP 面；授权在调用时按项目 `permissions.http` 判。
+    // 它不是事件 JSON 的字段（函数无法序列化），所以 `event_shape_dts` 的键比对
+    // 仍只看入站字段。
+    event.set("http", host.get::<_, Object<'js>>("http")?)?;
     event.set("device", host.get::<_, Object<'js>>("device")?)?;
     event.set("kv", host.get::<_, Object<'js>>("kv")?)?;
     event.set("history", host.get::<_, Function<'js>>("history")?)?;
@@ -708,11 +731,18 @@ pub(super) fn build_event<'js>(
     // 出站是**平铺**在 ctx 上的两个函数（与 reply / history 同形），不是对象：
     // `dts` 的 message_ctx_functions 按「4 空格缩进且含左括号」收集它们。
     event.set("send", host.get::<_, Function<'js>>("send")?)?;
+    event.set("sendAudio", host.get::<_, Function<'js>>("sendAudio")?)?;
     event.set("sendFile", host.get::<_, Function<'js>>("sendFile")?)?;
     event.set("sendImage", host.get::<_, Function<'js>>("sendImage")?)?;
     event.set("notify", host.get::<_, Function<'js>>("notify")?)?;
     event.set("sql", host.get::<_, Object<'js>>("sql")?)?;
     event.set("files", host.get::<_, Object<'js>>("files")?)?;
+    // 群管是显式目标动作，不继承事件会话：调用方要自己给 conversationId。
+    // 这样一条消息的 handler 不能“顺手”把动作打到当前群以外的群，除非它
+    // 明确写出那个群号（而那仍然受 capabilities.group 白名单约束）。
+    event.set("group", host.get::<_, Object<'js>>("group")?)?;
+    // 功能包开关与配置：宿主在事件 JSON 里已经合成好快照，这里只挂对象。
+    event.set("feature", host.get::<_, Object<'js>>("feature")?)?;
     Ok(event)
 }
 
@@ -764,6 +794,23 @@ fn message_id_of(payload: &str) -> Option<String> {
     parsed.get("messageId")?.as_str().map(str::to_owned)
 }
 
+/// 事件 JSON 里的功能包快照。
+///
+/// 宿主（`hbot-rpc`）已经按「清单默认值 + 会话开关」合成；这里只反序列化。字段
+/// 缺失/类型不对时返回空列表而不是报错：功能包是附加信息，坏掉不该让一条普通
+/// 消息处理失败；真正要报的“未知 id”留给 `ctx.feature.enabled`。
+fn feature_states_of(payload: &str) -> Vec<crate::feature::FeatureState> {
+    let parsed: serde_json::Value = match serde_json::from_str(payload) {
+        Ok(parsed) => parsed,
+        Err(_) => return Vec::new(),
+    };
+    parsed
+        .get("features")
+        .cloned()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
+}
+
 /// The `conversationId` the event JSON carries, if it parses as a
 /// [`hbot_core::ConversationId`].
 ///
@@ -811,6 +858,7 @@ pub(super) fn describe(
 pub(super) struct RawEvent {
     pub(super) logs: Vec<String>,
     pub(super) replies: Vec<String>,
+    pub(super) keyboards: Vec<Option<hbot_core::MessageKeyboard>>,
     pub(super) duration: Duration,
     pub(super) interrupted: bool,
     pub(super) result: Result<(), CodeError>,
@@ -830,6 +878,7 @@ pub(super) fn finish(
         Ok(()) => Ok(EventOutcome {
             logs: raw.logs,
             replies: raw.replies,
+            keyboards: raw.keyboards,
             duration: raw.duration,
             memory,
         }),

@@ -1,0 +1,9 @@
+{
+  "id": "aiimage",
+  "name": "AI 画图",
+  "description": "把提示词拼成 Pollinations 公开图片 URL 并发送；可用功能配置 aiimage.endpoint 换成自建兼容服务。发图需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["画图", "aiimage"],
+  "capabilities": ["send"],
+  "rateLimit": { "perMinute": 4, "perUserPerMinute": 1 }
+}

@@ -470,6 +470,22 @@ body.is-resizing {
   color: var(--fg);
 }
 
+.tabs__reopen {
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0 6px;
+  padding: 3px 7px;
+  color: var(--fg-dim);
+  font-size: 13px;
+  line-height: 1;
+  border-radius: var(--radius-sm);
+}
+
+.tabs__reopen:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
 .editor-loading {
   padding: 16px;
   color: var(--fg-muted);

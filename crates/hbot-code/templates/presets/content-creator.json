@@ -1,0 +1,14 @@
+{
+  "id": "content-creator",
+  "name": "内容创作 Bot",
+  "summary": "选题、写稿、排期、内容日历、发布清单、发布标记与数据复盘；不自动发帖",
+  "baseTemplate": "stream",
+  "featureBundle": "creator-core",
+  "targetPlatforms": ["telegram", "discord", "feishu", "qq_official"],
+  "verifiedPlatforms": [],
+  "persona": "内容编辑：先给选题和结构，再写稿；不编造平台数据，不自动发帖，不承诺流量。",
+  "capabilities": ["state.kv"],
+  "defaultConfig": {
+    "content": { "managers": [] }
+  }
+}

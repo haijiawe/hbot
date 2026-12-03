@@ -12,7 +12,7 @@ use common::{Fixture, TestExecutor, event, wait_until};
 use hbot_bot::outbox::OutboxConfig;
 use hbot_bot::queue::QueueConfig;
 use hbot_bot::supervisor::StartupStep;
-use hbot_bot::{ConversationRef, InjectOutcome, OutboundRequest, conversation_id_for};
+use hbot_bot::{ConversationRef, Inbox, InjectOutcome, OutboundRequest, conversation_id_for};
 use hbot_core::{BotId, BotStatus, ConversationKind, HbotError, InboundId};
 use hbot_store::NewInbound;
 use tokio::sync::Semaphore;
@@ -635,6 +635,7 @@ async fn outbound_is_persisted_then_retried_until_sent() {
             text: "reply".to_owned(),
             reply_to: None,
             attachment: None,
+            keyboard: None,
         })
         .await
         .expect("persisted and queued");
@@ -699,6 +700,7 @@ async fn outbound_gives_up_after_max_attempts() {
             text: "never delivered".to_owned(),
             reply_to: None,
             attachment: None,
+            keyboard: None,
         })
         .await
         .expect("persisted");
@@ -785,4 +787,39 @@ fn executor_fake_does_not_leak_running_counter() {
     let executor = TestExecutor::new();
     assert_eq!(executor.running(), 0);
     assert_eq!(executor.max_running(), 0);
+}
+
+#[tokio::test]
+async fn admitted_inbound_persists_the_platform_sender_id() {
+    let fixture = Fixture::new(Vec::new());
+    fixture
+        .store
+        .insert_bot(&hbot_store::Bot {
+            id: bot_id(),
+            project_id: fixture.project_id,
+            name: "sender test".to_owned(),
+            platform: "test".to_owned(),
+            config_json: "{}".to_owned(),
+            enabled: true,
+            created_at: 0,
+        })
+        .expect("insert bot");
+    let inbox = Inbox::new(
+        Arc::clone(&fixture.store),
+        fixture.ids.clone(),
+        fixture.clock.clone(),
+    );
+    let event = event("group-sender", "sender-msg-1", "记住发送者");
+    let conversation_id = conversation_id_for(&bot_id(), "group-sender");
+
+    assert!(matches!(
+        inbox.admit(&bot_id(), &event).await.expect("admit"),
+        hbot_bot::Admission::New(_)
+    ));
+    let history = fixture
+        .store
+        .list_history(&bot_id(), &conversation_id, 10)
+        .expect("history");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].sender_id, "user-1");
 }

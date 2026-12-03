@@ -192,6 +192,7 @@ impl SandboxHandler {
                 // 主动消息：没有可引用的历史事件，**不得**冒用旧 ID。
                 reply_to: None,
                 attachment: None,
+                keyboard: None,
             };
             self.replies.send(request).await.map_err(|_| {
                 HbotError::internal(format!(
@@ -323,6 +324,7 @@ impl SandboxHandler {
             // 主动消息：没有可引用的历史事件，不得冒用旧 ID。
             reply_to: None,
             attachment: None,
+            keyboard: None,
         };
         match self.replies.send(request).await {
             Ok(()) => {
@@ -495,8 +497,17 @@ impl SandboxHandler {
         let name = row.name.clone();
         let key = row.idempotency_key.clone();
         let conversation = row.conversation.clone();
+        let bot_id = self.bot_id;
         tokio::task::spawn_blocking(move || {
-            sandbox.dispatch_job_collecting(job_id, budget_ms, &name, payload, &key, conversation)
+            sandbox.dispatch_job_collecting(
+                job_id,
+                bot_id,
+                budget_ms,
+                &name,
+                payload,
+                &key,
+                conversation,
+            )
         })
         .await
         .map_err(|error| {
@@ -647,6 +658,7 @@ impl SandboxHandler {
                 // 主动消息：作业背后没有可引用的历史事件，**不得**冒用旧 ID。
                 reply_to: None,
                 attachment: None,
+                keyboard: None,
             };
             self.replies.send(request).await.map_err(|_| {
                 HbotError::internal(format!(

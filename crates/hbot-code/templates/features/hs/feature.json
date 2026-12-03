@@ -1,0 +1,9 @@
+{
+  "id": "hs",
+  "name": "炉石卡牌查询",
+  "description": "用暴雪官网公开卡牌库按名称搜索炉石卡牌；需要 permissions.http 允许 hearthstone.blizzard.com，单次响应约 1–30 KB",
+  "defaultEnabled": false,
+  "commands": ["炉石", "hs"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 10, "perUserPerMinute": 3 }
+}

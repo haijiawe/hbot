@@ -21,7 +21,9 @@ pub(crate) mod ai_api;
 pub(crate) mod cpu_time;
 pub(crate) mod debug_host;
 pub(crate) mod device_api;
+pub(crate) mod feature_api;
 pub(crate) mod file_api;
+pub(crate) mod group_api;
 pub(crate) mod host_api;
 mod isolate;
 pub(crate) mod jobs_api;
@@ -59,6 +61,8 @@ pub struct EventOutcome {
     pub logs: Vec<String>,
     /// Everything the handler passed to `reply(...)`, in call order.
     pub replies: Vec<String>,
+    /// 与 `replies` 等长：第 i 条回复附带的键盘（`None` = 纯文本）。
+    pub keyboards: Vec<Option<hbot_core::MessageKeyboard>>,
     /// Wall-clock time spent inside the handler.
     pub duration: Duration,
     /// Heap after the handler returned.

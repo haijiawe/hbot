@@ -1,0 +1,14 @@
+{
+  "id": "live-ops",
+  "name": "直播运营 Bot",
+  "summary": "开播流程、讲解清单、弹幕抽奖、场控词、直播数据与复盘；不接直播平台事件",
+  "baseTemplate": "stream",
+  "featureBundle": "live-core",
+  "targetPlatforms": ["qq_official", "onebot11", "telegram", "discord", "webhook"],
+  "verifiedPlatforms": [],
+  "persona": "直播场控：按运营给的流程和话术工作，不伪造在线人数或成交，不接直播平台事件。",
+  "capabilities": ["state.kv"],
+  "defaultConfig": {
+    "liveops": { "managers": [] }
+  }
+}

@@ -36,19 +36,22 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use rquickjs::prelude::Async;
+use rquickjs::prelude::{Async, Opt};
 use rquickjs::{Ctx, Exception, Function, IntoJs, Object, Value};
 
 use crate::ai::AiSlot;
 use crate::device::DeviceSlot;
 use crate::error::CodeError;
+use crate::feature::FeatureSlot;
 use crate::file::FileSlot;
-use crate::http::{GetOptions, HttpConfig, HttpResponse};
+use crate::group::GroupSlot;
+use crate::http::{GetOptions, HttpConfig, HttpResponse, PostOptions};
 use crate::jobs::JobSlot;
 use crate::limits::Deadline;
 use crate::send::SendSlot;
 use crate::sql::SqlSlot;
 use crate::state::StateSlot;
+use hbot_core::{KeyboardButton, MessageKeyboard};
 
 /// The keys [`install`] writes on `globalThis.__hbot`, in one place.
 ///
@@ -58,6 +61,7 @@ use crate::state::StateSlot;
 pub(crate) const HOST_BINDING_KEYS: &[&str] = &[
     "log",
     "reply",
+    "replyKeyboard",
     "sleep",
     "http",
     "device",
@@ -67,11 +71,14 @@ pub(crate) const HOST_BINDING_KEYS: &[&str] = &[
     "jobs",
     "session",
     "send",
+    "sendAudio",
     "sendFile",
     "sendImage",
     "notify",
     "sql",
     "files",
+    "group",
+    "feature",
 ];
 
 /// Upper bound on captured `log`/`reply` entries per event.
@@ -92,6 +99,8 @@ const MAX_SLEEP_MS: f64 = 10.0 * 60.0 * 1000.0;
 pub struct HostOutput {
     logs: Vec<String>,
     replies: Vec<String>,
+    /// 与 `replies` 等长：第 i 条回复附带的键盘（`None` = 纯文本）。
+    keyboards: Vec<Option<MessageKeyboard>>,
 }
 
 impl HostOutput {
@@ -105,6 +114,11 @@ impl HostOutput {
         &self.replies
     }
 
+    /// 与 [`Self::replies`] 等长的键盘列表。
+    pub fn keyboards(&self) -> &[Option<MessageKeyboard>] {
+        &self.keyboards
+    }
+
     /// Whether the handler emitted anything at all.
     pub fn is_empty(&self) -> bool {
         self.logs.is_empty() && self.replies.is_empty()
@@ -113,6 +127,7 @@ impl HostOutput {
     pub(crate) fn clear(&mut self) {
         self.logs.clear();
         self.replies.clear();
+        self.keyboards.clear();
     }
 
     pub(crate) fn push_log(&mut self, message: impl Into<String>) {
@@ -120,13 +135,31 @@ impl HostOutput {
     }
 
     pub(crate) fn push_reply(&mut self, message: impl Into<String>) {
-        push_capped(&mut self.replies, message.into());
+        if self.replies.len() >= MAX_CAPTURED_ENTRIES {
+            return;
+        }
+        self.replies.push(truncate(message.into()));
+        self.keyboards.push(None);
     }
 
-    pub(crate) fn take(&mut self) -> (Vec<String>, Vec<String>) {
+    /// 推一条带内嵌键盘的回复。键盘必须已经通过 `MessageKeyboard::validate`。
+    pub(crate) fn push_reply_keyboard(
+        &mut self,
+        message: impl Into<String>,
+        keyboard: MessageKeyboard,
+    ) {
+        if self.replies.len() >= MAX_CAPTURED_ENTRIES {
+            return;
+        }
+        self.replies.push(truncate(message.into()));
+        self.keyboards.push(Some(keyboard));
+    }
+
+    pub(crate) fn take(&mut self) -> (Vec<String>, Vec<String>, Vec<Option<MessageKeyboard>>) {
         (
             std::mem::take(&mut self.logs),
             std::mem::take(&mut self.replies),
+            std::mem::take(&mut self.keyboards),
         )
     }
 }
@@ -174,6 +207,8 @@ pub(crate) fn install<'js>(
     send: Arc<SendSlot>,
     sql: Arc<SqlSlot>,
     files: Arc<FileSlot>,
+    group: Arc<GroupSlot>,
+    feature: Arc<FeatureSlot>,
 ) -> Result<(), CodeError> {
     let host = Object::new(ctx.clone()).map_err(super::js_error)?;
 
@@ -201,6 +236,33 @@ pub(crate) fn install<'js>(
                 .push_reply(message);
         })
         .and_then(|function| function.with_name("reply"))
+        .map_err(super::js_error)?
+    };
+
+    // `replyKeyboard(text, rows)`：和 `reply` 写同一个输出槽，只是多带一份键盘。
+    // 键盘在宿主侧再校验一次（JS 侧的类型只是提示，不能信任）。
+    let reply_keyboard = {
+        let output = Arc::clone(&output);
+        Function::new(
+            ctx.clone(),
+            move |handle: Ctx<'js>, message: String, rows: Value<'js>| -> rquickjs::Result<()> {
+                let keyboard = parse_keyboard(&rows).map_err(|error| {
+                    Exception::throw_message(
+                        &handle,
+                        &format!(
+                            "{}: replyKeyboard(text, rows): {error}",
+                            crate::permissions::FAILED_CODE
+                        ),
+                    )
+                })?;
+                output
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push_reply_keyboard(message, keyboard);
+                Ok(())
+            },
+        )
+        .and_then(|function| function.with_name("replyKeyboard"))
         .map_err(super::js_error)?
     };
 
@@ -232,13 +294,15 @@ pub(crate) fn install<'js>(
     let http_object = {
         let config = Arc::clone(&http);
         let deadline = Arc::clone(&deadline);
+        let post_config = Arc::clone(&http);
+        let post_deadline = Arc::clone(&deadline);
         let get = Function::new(
             ctx.clone(),
-            Async(move |url: String, options: Value<'js>| {
+            Async(move |url: String, options: Opt<Value<'js>>| {
                 // Parsing rides along with the future instead of returning a
                 // rejected promise here: `Async` already turns an `Err` from
                 // `IntoJs` into a rejection, and this keeps one error shape.
-                let parsed = parse_get_options(&options);
+                let parsed = parse_get_options(options.0.as_ref());
                 let config = Arc::clone(&config);
                 let deadline = Arc::clone(&deadline);
                 async move {
@@ -252,8 +316,26 @@ pub(crate) fn install<'js>(
         )
         .and_then(|function| function.with_name("get"))
         .map_err(super::js_error)?;
+        let post = Function::new(
+            ctx.clone(),
+            Async(move |url: String, body: String, options: Opt<Value<'js>>| {
+                let parsed = parse_post_options(options.0.as_ref());
+                let config = Arc::clone(&post_config);
+                let deadline = Arc::clone(&post_deadline);
+                async move {
+                    let outcome = match parsed {
+                        Ok(options) => config.post(url, body, options, &deadline).await,
+                        Err(message) => Err(message),
+                    };
+                    HttpOutcome(outcome)
+                }
+            }),
+        )
+        .and_then(|function| function.with_name("post"))
+        .map_err(super::js_error)?;
         let http_object = Object::new(ctx.clone()).map_err(super::js_error)?;
         http_object.set("get", get).map_err(super::js_error)?;
+        http_object.set("post", post).map_err(super::js_error)?;
         http_object
     };
 
@@ -274,9 +356,13 @@ pub(crate) fn install<'js>(
     // SQL 不需要预算参数：每条语句在一次 `spawn_blocking` 里跑完，isolate 只等结果。
     let sql_object = super::sql_api::install(ctx, &sql)?;
     let files_object = super::file_api::install(ctx, &files)?;
+    let group_object = super::group_api::install(ctx, &group)?;
+    let feature_object = super::feature_api::install(ctx, &feature)?;
 
     host.set("log", log).map_err(super::js_error)?;
     host.set("reply", reply).map_err(super::js_error)?;
+    host.set("replyKeyboard", reply_keyboard)
+        .map_err(super::js_error)?;
     host.set("sleep", sleep).map_err(super::js_error)?;
     host.set("http", http_object).map_err(super::js_error)?;
     host.set("device", device_object).map_err(super::js_error)?;
@@ -289,6 +375,8 @@ pub(crate) fn install<'js>(
         .map_err(super::js_error)?;
     host.set("send", send_bindings.send)
         .map_err(super::js_error)?;
+    host.set("sendAudio", send_bindings.send_audio)
+        .map_err(super::js_error)?;
     host.set("sendFile", send_bindings.send_file)
         .map_err(super::js_error)?;
     host.set("sendImage", send_bindings.send_image)
@@ -297,6 +385,9 @@ pub(crate) fn install<'js>(
         .map_err(super::js_error)?;
     host.set("sql", sql_object).map_err(super::js_error)?;
     host.set("files", files_object).map_err(super::js_error)?;
+    host.set("group", group_object).map_err(super::js_error)?;
+    host.set("feature", feature_object)
+        .map_err(super::js_error)?;
     debug_assert_eq!(
         host.keys::<String>()
             .filter_map(Result::ok)
@@ -334,11 +425,118 @@ impl<'js> IntoJs<'js> for HttpOutcome {
     }
 }
 
+/// Read `replyKeyboard(text, rows)`'s second argument.
+///
+/// Shape: `Array<Array<{ label: string; command: string; enter?: boolean; reply?: boolean }>>`.
+/// Rejects anything else instead of coercing: a typo like `{ lable: "帮助" }` would
+/// otherwise produce an empty/incorrect button and only show up on the phone.
+pub(crate) fn parse_keyboard<'js>(value: &Value<'js>) -> Result<MessageKeyboard, String> {
+    let rows = value
+        .as_array()
+        .ok_or_else(|| "rows must be an array of button rows".to_owned())?;
+    let mut parsed_rows = Vec::new();
+    for (row_index, row_value) in rows.iter::<Value<'js>>().enumerate() {
+        let row_value = row_value.map_err(|error| error.to_string())?;
+        let row = row_value.as_array().ok_or_else(|| {
+            format!(
+                "row {} must be an array of buttons, got {}",
+                row_index + 1,
+                js_type_name(&row_value)
+            )
+        })?;
+        let mut buttons = Vec::new();
+        for (button_index, button_value) in row.iter::<Value<'js>>().enumerate() {
+            let button_value = button_value.map_err(|error| error.to_string())?;
+            let object = button_value.as_object().ok_or_else(|| {
+                format!(
+                    "row {} button {} must be an object, got {}",
+                    row_index + 1,
+                    button_index + 1,
+                    js_type_name(&button_value)
+                )
+            })?;
+            // Ensure no unknown keys silently disappear (e.g. `lable`).
+            for key in object.keys::<String>() {
+                let key = key.map_err(|error| error.to_string())?;
+                if !matches!(key.as_str(), "label" | "command" | "enter" | "reply") {
+                    return Err(format!(
+                        "row {} button {} has unknown key `{key}` (expected label, command, enter, reply)",
+                        row_index + 1,
+                        button_index + 1
+                    ));
+                }
+            }
+            let label: String = object
+                .get::<_, Option<String>>("label")
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| {
+                    format!(
+                        "row {} button {} is missing the `label` field",
+                        row_index + 1,
+                        button_index + 1
+                    )
+                })?;
+            let command: String = object
+                .get::<_, Option<String>>("command")
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| {
+                    format!(
+                        "row {} button {} is missing the `command` field",
+                        row_index + 1,
+                        button_index + 1
+                    )
+                })?;
+            let enter: bool = object
+                .get::<_, Option<bool>>("enter")
+                .map_err(|error| error.to_string())?
+                .unwrap_or(false);
+            let reply: bool = object
+                .get::<_, Option<bool>>("reply")
+                .map_err(|error| error.to_string())?
+                .unwrap_or(false);
+            buttons.push(KeyboardButton {
+                label,
+                command,
+                enter,
+                reply,
+            });
+        }
+        parsed_rows.push(buttons);
+    }
+    let keyboard = MessageKeyboard { rows: parsed_rows };
+    keyboard.validate()?;
+    Ok(keyboard)
+}
+
+/// A short JS-side type name for error messages (never includes user payload).
+fn js_type_name(value: &Value<'_>) -> &'static str {
+    if value.is_undefined() {
+        "undefined"
+    } else if value.is_null() {
+        "null"
+    } else if value.is_string() {
+        "string"
+    } else if value.is_number() {
+        "number"
+    } else if value.is_bool() {
+        "boolean"
+    } else if value.is_array() {
+        "array"
+    } else if value.is_object() {
+        "object"
+    } else {
+        "value"
+    }
+}
+
 /// Read `http.get(url, options)`'s second argument.
 ///
 /// Only the two documented keys are read; `timeoutMs` is clamped later against
 /// both [`crate::http::MAX_TIMEOUT`] and the handler's remaining budget.
-fn parse_get_options<'js>(value: &Value<'js>) -> Result<GetOptions, String> {
+fn parse_get_options<'js>(value: Option<&Value<'js>>) -> Result<GetOptions, String> {
+    let Some(value) = value else {
+        return Ok(GetOptions::default());
+    };
     if value.is_undefined() || value.is_null() {
         return Ok(GetOptions::default());
     }
@@ -384,6 +582,92 @@ fn parse_get_options<'js>(value: &Value<'js>) -> Result<GetOptions, String> {
             ));
         }
         options.timeout = Some(Duration::from_millis(ms.min(MAX_SLEEP_MS) as u64));
+    }
+
+    if let Some(max) = object
+        .get::<_, Option<f64>>("maxBytes")
+        .map_err(js_message)?
+    {
+        if !max.is_finite() || max < 1.0 {
+            return Err(format!(
+                "{}: http.get(url, options): maxBytes must be a positive number",
+                crate::permissions::FAILED_CODE
+            ));
+        }
+        options.max_bytes = Some(max.min(crate::http::MAX_RESPONSE_BYTES as f64) as usize);
+    }
+
+    Ok(options)
+}
+
+/// Read `http.post(url, body, options)`'s third argument.
+fn parse_post_options<'js>(value: Option<&Value<'js>>) -> Result<PostOptions, String> {
+    let Some(value) = value else {
+        return Ok(PostOptions::default());
+    };
+    if value.is_undefined() || value.is_null() {
+        return Ok(PostOptions::default());
+    }
+    let Some(object) = value.as_object() else {
+        return Err(format!(
+            "{}: http.post(url, body, options): options must be an object",
+            crate::permissions::FAILED_CODE
+        ));
+    };
+
+    let mut options = PostOptions::default();
+    if let Some(headers) = object
+        .get::<_, Option<Object<'js>>>("headers")
+        .map_err(js_message)?
+    {
+        for name in headers.keys::<String>() {
+            let name = name.map_err(js_message)?;
+            let value: Value<'js> = headers.get(name.as_str()).map_err(js_message)?;
+            if !value.is_string() {
+                return Err(format!(
+                    "{}: http.post(url, body, options): header `{name}` must be a string",
+                    crate::permissions::FAILED_CODE
+                ));
+            }
+            let text = value
+                .as_string()
+                .and_then(|string| string.to_string().ok())
+                .unwrap_or_default();
+            options.headers.push((name, text));
+        }
+    }
+
+    if let Some(content_type) = object
+        .get::<_, Option<String>>("contentType")
+        .map_err(js_message)?
+    {
+        options.content_type = Some(content_type);
+    }
+
+    if let Some(ms) = object
+        .get::<_, Option<f64>>("timeoutMs")
+        .map_err(js_message)?
+    {
+        if !ms.is_finite() || ms <= 0.0 {
+            return Err(format!(
+                "{}: http.post(url, body, options): timeoutMs must be a positive number",
+                crate::permissions::FAILED_CODE
+            ));
+        }
+        options.timeout = Some(Duration::from_millis(ms.min(MAX_SLEEP_MS) as u64));
+    }
+
+    if let Some(max) = object
+        .get::<_, Option<f64>>("maxBytes")
+        .map_err(js_message)?
+    {
+        if !max.is_finite() || max < 1.0 {
+            return Err(format!(
+                "{}: http.post(url, body, options): maxBytes must be a positive number",
+                crate::permissions::FAILED_CODE
+            ));
+        }
+        options.max_bytes = Some(max.min(crate::http::MAX_RESPONSE_BYTES as f64) as usize);
     }
 
     Ok(options)
@@ -442,6 +726,17 @@ export function reply(text) {
 }
 
 /**
+ * 回复一条带内嵌键盘的消息（消息按钮）。
+ *
+ * `rows` 是按钮行的数组：`[[{ label, command, enter?, reply? }], ...]`。
+ * `command` 是点击后填入/发送的指令（QQ 官方适配器会插入 `@bot /指令`）。
+ * 目前只有 QQ 官方适配器渲染按钮；其它平台会退化为纯文本（正文照常发送）。
+ */
+export function replyKeyboard(text, rows) {
+  return host.replyKeyboard(text, rows);
+}
+
+/**
  * 主动发一条消息给指定会话（**不是**回复入站消息）。
  *
  * 与 `reply()` 的差别只有一处，但它是安全边界：`reply()` 绑定在触发这次 handler
@@ -466,10 +761,12 @@ export function send(conversationId, text, options) {
 /**
  * 主动发一个**图片**文件给指定会话。
  *
- * `path` 是**相对项目根目录**的路径（与 `ctx.files` 同一套坐标系），例如
- * `'assets/logo.png'`。绝对路径、带 `..` 的路径一律 `HBOT_SEND_INVALID` ——
- * 附件不是读任意文件的口子。宿主在入队前会把它解析成绝对路径、确认它落在项目根内、
- * 确认文件存在且不超过大小上限；任何一条不满足都失败而不是"只发正文"。
+ * `pathOrUrl` 可以是**相对项目根目录**的路径（与 `ctx.files` 同一套坐标系），例如
+ * `'assets/logo.png'`；也可以是公开的 `http(s)://` 图片 URL。绝对路径、带 `..`
+ * 的本地路径一律 `HBOT_SEND_INVALID` —— 附件不是读任意文件的口子。本地路径由宿主
+ * 在入队前解析成绝对路径、确认落在项目根内、存在且不超过大小上限；远程 URL 先过
+ * `hbot.json` 的 `permissions.http`，再下载到宿主临时文件，并要求响应的
+ * `Content-Type` 是 `image/*`。任何一条不满足都失败而不是"只发正文"。
  *
  * 图片在平台侧以图片段发出（OneBot 是 `{"type":"image"}`），是否显示成图片由接收方
  * 决定；本方法只保证"按图片发"。
@@ -477,17 +774,32 @@ export function send(conversationId, text, options) {
  * 需要 `hbot.json` 的 `capabilities.send: true`。没声明报 `HBOT_SEND_NOT_DECLARED`，
  * 宿主没接出站队列报 `HBOT_SEND_UNAVAILABLE`，参数或路径不合法报 `HBOT_SEND_INVALID`。
  */
-export function sendImage(conversationId, path, options) {
-  return host.sendImage(conversationId, path, options);
+export function sendImage(conversationId, pathOrUrl, options) {
+  return host.sendImage(conversationId, pathOrUrl, options);
+}
+
+/**
+ * 主动发一段**音频**给指定会话（对应 `AttachmentKind::Audio`）。
+ *
+ * 路径/URL 规则、错误码与 `sendImage` 完全一致；`sendAudio` 额外要求远程响应的
+ * `Content-Type` 是 `audio/*`，避免把 HTML 错误页当音频发出去。本地文件不按扩展名
+ * 猜 MIME，是否播放由平台与接收端决定。
+ *
+ * 平台能力不同：Telegram 走原生 `sendAudio`，OneBot 走 `record` 段；Discord / 飞书 /
+ * 企业微信 / 钉钉没有通用音频消息，宿主按**文件**发出；QQ 官方没有媒体上传接口，
+ * 会明确失败而不是假装发送。能力面板只应展示它真正支持的发送方式。
+ */
+export function sendAudio(conversationId, pathOrUrl, options) {
+  return host.sendAudio(conversationId, pathOrUrl, options);
 }
 
 /**
  * 主动发一个**普通文件**给指定会话（`{"type":"file"}`）。
  *
- * 路径规则、错误码与 `sendImage` 完全一致，只是平台侧按文件段发出。
+ * 路径/URL 规则、错误码与 `sendImage` 完全一致，只是平台侧按文件段发出。
  */
-export function sendFile(conversationId, path, options) {
-  return host.sendFile(conversationId, path, options);
+export function sendFile(conversationId, pathOrUrl, options) {
+  return host.sendFile(conversationId, pathOrUrl, options);
 }
 
 /**
@@ -511,11 +823,16 @@ export function sleep(ms) {
  *
  * Rejects (never resolves) on a host outside the list, a non-http(s) URL, a
  * timeout or an oversized response; the message starts with `HBOT_HTTP_DENIED`
- * or `HBOT_HTTP_FAILED`. GET only, no redirects, no gzip.
+ * or `HBOT_HTTP_FAILED`. GET/POST only, no redirects, no gzip.
+ * `post(url, body, options)` sends UTF-8 text and defaults `Content-Type` to
+ * `application/x-www-form-urlencoded`.
  */
 export const http = {
   get(url, options) {
     return host.http.get(url, options);
+  },
+  post(url, body, options) {
+    return host.http.post(url, body, options);
   },
 };
 
@@ -737,7 +1054,7 @@ export const sql = {
 
 /**
  * 文件（C3）。`files.read(path, options?)` / `files.readBytes(path, options?)` /
- * `files.write(path, text, options?)` / `files.list(path?, options?)` / `files.remove(path, options?)`。
+ * `files.write(path, text, options?)` / `files.writeBytes(path, base64)` / `files.list(path?, options?)` / `files.remove(path, options?)`。
  *
  * 三条硬规则：
  * ① **只认项目内的相对路径**：绝对路径、`..`、盘符、反斜杠一律 `HBOT_FILE_DENIED`；
@@ -761,6 +1078,9 @@ export const files = {
   write(path, text, options) {
     return host.files.write(path, text, options);
   },
+  writeBytes(path, base64) {
+    return host.files.writeBytes(path, base64);
+  },
   list(path, options) {
     return host.files.list(path, options);
   },
@@ -769,7 +1089,41 @@ export const files = {
   },
 };
 
-export default { defineBot, log, reply, sleep, http, device, kv, history, ai, jobs, session, send, sendImage, sendFile, notify, sql, files };
+/**
+ * 群管（C6）。`group.perform(action, options)`。
+ *
+ * 目标必须显式给 `options.conversationId`（平台侧群号）：群管不会继承当前消息的
+ * 会话，避免一段 handler “顺手”把动作打到别的群。每个动作还要在
+ * `capabilities.group` 白名单里列过；没列过报 `HBOT_GROUP_DENIED`，宿主没装平台
+ * 动作出口报 `HBOT_GROUP_UNAVAILABLE`。
+ */
+export const group = {
+  perform(action, options) {
+    return host.group.perform(action, options);
+  },
+};
+
+/**
+ * 功能包（项目级 TypeScript 玩法）。`feature.enabled(id)` / `feature.config(id)` /
+ * `feature.list()`。
+ *
+ * 快照是**每事件**的：宿主在消息事件里按「清单默认值 + 会话开关」合成，用户在 UI
+ * 里关掉一个功能，下一条消息就看不到它。未知 id 报 `HBOT_FEATURE_UNKNOWN`，不会
+ * 静默返回 `false`（拼错 id 的 handler 应该当场失败）。
+ */
+export const feature = {
+  enabled(id) {
+    return host.feature.enabled(id);
+  },
+  config(id) {
+    return host.feature.config(id);
+  },
+  list() {
+    return host.feature.list();
+  },
+};
+
+export default { defineBot, log, reply, replyKeyboard, sleep, http, device, kv, history, ai, jobs, session, send, sendAudio, sendImage, sendFile, notify, sql, files, group, feature };
 "#;
 
 #[cfg(test)]
@@ -807,9 +1161,10 @@ mod tests {
         let mut output = HostOutput::default();
         output.push_log("a".to_owned());
         output.push_reply("b".to_owned());
-        let (logs, replies) = output.take();
+        let (logs, replies, keyboards) = output.take();
         assert_eq!(logs, vec!["a".to_owned()]);
         assert_eq!(replies, vec!["b".to_owned()]);
+        assert_eq!(keyboards, vec![None]);
         assert!(output.is_empty());
     }
 

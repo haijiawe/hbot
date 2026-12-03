@@ -44,6 +44,7 @@
   --accent-soft: rgba(232, 116, 42, 0.13);
   --ok: #1f7f60;
   --warn: #8a5f0d;
+  --warn-text: #7a4e00;
   --danger: #c0392b;
   /* 文字档：图形用上面的 --ok/--danger 就够（≥3:1），做成文字时换这三个。
      tag 底色是 10% 混色，所以字要更深：#176a50 对 10% ok 底 5.65、#a93226 对 10% danger 底 5.63；
@@ -104,6 +105,7 @@ html[data-theme='dark'] {
   --accent-soft: rgba(243, 154, 92, 0.16);
   --ok: #4ecf9f;
   --warn: #e8b65c;
+  --warn-text: #e8b65c;
   --danger: #f06a6a;
   /* 深色下 --ok/--danger 本身已经很亮，但"红字压在 12% 红底上"仍会掉到 4.42
      （--danger #f06a6a 对 tag 10% 底也只有 4.56），所以文字档单独提亮一格：

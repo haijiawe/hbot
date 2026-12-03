@@ -1,0 +1,17 @@
+{
+  "id": "community-moderation-core",
+  "name": "社群治理与群管动作",
+  "features": [
+    "system",
+    "rules",
+    "guard",
+    "keyword",
+    "chatcount",
+    "admin",
+    "moderation",
+    "poll",
+    "event",
+    "breakrepeat"
+  ],
+  "always": ["guard", "keyword", "breakrepeat"]
+}

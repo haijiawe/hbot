@@ -133,8 +133,9 @@ export function BotDeckHeader({
               </>
             ) : null}
           </div>
-          <h1>{title}</h1>
-          <p>{sub}</p>
+          {/* 顶栏是应用 chrome，不是页面标题：每个视图自己拥有唯一的 h1。 */}
+          <p className="bd-header__title">{title}</p>
+          <p className="bd-header__sub">{sub}</p>
         </div>
       </div>
 

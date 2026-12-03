@@ -1,0 +1,9 @@
+{
+  "id": "ticket",
+  "name": "工单台账",
+  "description": "工单列表、详情、认领、关闭与我的工单；数据来自 support 写入的会话级工单",
+  "defaultEnabled": true,
+  "commands": ["工单列表", "工单", "我的工单", "认领工单", "关闭工单"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 8 }
+}

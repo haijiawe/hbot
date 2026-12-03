@@ -18,7 +18,7 @@ use crate::app::runtime::send::declared_egress;
 use crate::app::runtime::sql::declared_sql;
 use crate::app::runtime::waits::declared_session;
 
-use super::util::{declared_schedules, device_apps, lock, sandbox_start_error};
+use super::util::{declared_group, declared_schedules, device_apps, lock, sandbox_start_error};
 use super::{CRASH_BUDGET_LIMIT, SandboxHandler};
 
 /// 一个 worker 槽位：指纹一致就复用，不一致说明代码变了，换新 isolate。
@@ -287,6 +287,9 @@ impl SandboxHandler {
                     Arc::clone(backend) as Arc<dyn hbot_core::FileStore>,
                 );
             }
+            // 群管能力：动作白名单与平台动作端口一起装。没装配端口时 `ctx.group.perform`
+            // 会报 `HBOT_GROUP_UNAVAILABLE`；白名单为空时先撞 `HBOT_GROUP_NOT_DECLARED`。
+            sandbox.set_group(declared_group(&self.project_root), self.group.clone());
             tracing::debug!(
                 bot = %self.bot_id,
                 worker = index,

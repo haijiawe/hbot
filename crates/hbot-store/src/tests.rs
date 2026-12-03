@@ -12,7 +12,8 @@ use crate::error::StoreError;
 use crate::migrations;
 use crate::models::{
     BOT_STATUS_RUNNING, BOT_STATUS_STOPPED, Bot, Conversation, InspectionAlertState, NewAgentLog,
-    NewInspectionRecovery, NewLog, OUTBOUND_STATE_FAILED, OUTBOUND_STATE_SENT, is_valid_bot_status,
+    NewInspectionRecovery, NewLog, OUTBOUND_STATE_FAILED, OUTBOUND_STATE_PENDING,
+    OUTBOUND_STATE_SENT, is_valid_bot_status,
 };
 use crate::test_support::{
     TempDir, bot_id, bot_id_at, conversation_id, fixed_uuid, inbound_id, new_inbound,
@@ -819,6 +820,32 @@ fn an_attachment_outbound_round_trips_through_the_pending_scan() {
     assert!(text.attachment_json.is_none(), "纯文本行不带附件描述");
 }
 
+/// 带内嵌键盘的出站行：`keyboard_json` 必须原样往返。
+///
+/// 和附件同一条理由：重启续发时丢了键盘，带按钮的帮助会静默退化成纯文本。
+#[test]
+fn a_keyboard_outbound_round_trips_through_the_pending_scan() {
+    let dir = TempDir::new("outbound-keyboard");
+    let store = open_store(&dir);
+
+    let keyboard_json =
+        r#"{"rows":[[{"label":"帮助","command":"/帮助","enter":true,"reply":false}]]}"#;
+    store
+        .enqueue_outbound_with_target(
+            new_outbound(23),
+            outbound_target("{\"group\":\"42\"}", None).with_keyboard(keyboard_json),
+        )
+        .expect("enqueue keyboard outbound");
+
+    let pending = store.list_pending_outbound(10).expect("list pending");
+    let row = pending.first().expect("one pending row");
+    assert_eq!(
+        row.keyboard_json.as_deref(),
+        Some(keyboard_json),
+        "键盘 JSON 必须原样往返：重试/续发不该丢按钮"
+    );
+}
+
 /// 恢复顺序：`created_at` 相同（同一毫秒）时按插入顺序，不同时按时间升序。
 ///
 /// 这是 `D4` 的核心断言：UUID 主键 + 同一毫秒的连续回复，只有 `rowid` 能保住生产顺序。
@@ -1551,6 +1578,20 @@ fn history_reads_agree_on_both_paths() {
             "limit={limit}：两条读路径结果必须一致（否则说明有人在第二处写了 SQL）"
         );
     }
+
+    let rows = store
+        .list_history(&bot_id(), &conversation_id(), 10)
+        .expect("history with state");
+    for row in rows {
+        if row.direction == "outbound" {
+            assert_eq!(
+                row.state, OUTBOUND_STATE_PENDING,
+                "新出站必须带 pending 状态"
+            );
+        } else {
+            assert_eq!(row.state, "", "入站没有出站状态");
+        }
+    }
 }
 
 /// 0004 老库升级到 0005：`bot_kv` 建出来、旧数据一条不少、水位推到 5。
@@ -1765,4 +1806,121 @@ fn upgrading_from_0004_creates_bot_kv_and_keeps_existing_rows() {
         .query_row("SELECT COUNT(*) FROM bot_kv", [], |row| row.get(0))
         .expect("count kv");
     assert_eq!(kv_count, 1, "重跑 0005 不许清表");
+}
+
+/// 功能包状态：按会话列出、upsert 覆盖、删会话级联。
+#[test]
+fn bot_features_are_scoped_to_conversation() {
+    let dir = TempDir::new("bot-features");
+    let store = open_store(&dir);
+    let bot = bot_id();
+    let conversation = conversation_id();
+
+    store
+        .set_bot_feature(&bot, &conversation, "signin", false, r#"{"coins":5}"#, 10)
+        .expect("写功能状态");
+    store
+        .set_bot_feature(&bot, &conversation, "duel", true, "{}", 11)
+        .expect("写第二个功能状态");
+    let rows = store
+        .list_bot_features(&bot, &conversation)
+        .expect("列功能状态");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].feature_id, "duel");
+    assert!(rows[0].enabled);
+    assert_eq!(rows[1].feature_id, "signin");
+    assert!(!rows[1].enabled);
+    assert_eq!(rows[1].config_json, r#"{"coins":5}"#);
+
+    // upsert：同一 (bot, conversation, feature) 覆盖而不是插第二行。
+    store
+        .set_bot_feature(&bot, &conversation, "signin", true, r#"{"coins":6}"#, 12)
+        .expect("覆盖功能状态");
+    let rows = store
+        .list_bot_features(&bot, &conversation)
+        .expect("再列功能状态");
+    assert_eq!(rows.len(), 2);
+    assert!(rows[1].enabled);
+    assert_eq!(rows[1].config_json, r#"{"coins":6}"#);
+    assert_eq!(rows[1].updated_at, 12);
+
+    // 删除覆盖后只剩另一个功能包；再删一次仍成功（幂等）。
+    store
+        .delete_bot_feature(&bot, &conversation, "signin")
+        .expect("删功能覆盖");
+    let rows = store
+        .list_bot_features(&bot, &conversation)
+        .expect("删后列功能状态");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].feature_id, "duel");
+    store
+        .delete_bot_feature(&bot, &conversation, "signin")
+        .expect("重复删除必须幂等");
+}
+
+/// Bot 默认：按 bot 隔离、upsert、删除幂等；不会串到别的 bot。
+#[test]
+fn bot_feature_defaults_are_scoped_to_bot() {
+    let dir = TempDir::new("bot-feature-defaults");
+    let store = open_store(&dir);
+    let bot = bot_id();
+    let other_bot = bot_id_at(991);
+    store
+        .insert_bot(&Bot {
+            id: other_bot,
+            project_id: project_id(),
+            name: "other-bot".to_owned(),
+            platform: "onebot".to_owned(),
+            config_json: "{}".to_owned(),
+            enabled: true,
+            created_at: 3,
+        })
+        .expect("插入第二个 bot");
+
+    store
+        .set_bot_feature_default(&bot, "signin", false, r#"{"coins":5}"#, 10)
+        .expect("写 Bot 默认");
+    store
+        .set_bot_feature_default(&bot, "duel", true, "{}", 11)
+        .expect("写第二个 Bot 默认");
+    let rows = store.list_bot_feature_defaults(&bot).expect("列 Bot 默认");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].feature_id, "duel");
+    assert!(rows[0].enabled);
+    assert_eq!(rows[1].feature_id, "signin");
+    assert!(!rows[1].enabled);
+    assert_eq!(rows[1].config_json, r#"{"coins":5}"#);
+    assert!(
+        store
+            .list_bot_feature_defaults(&other_bot)
+            .expect("列另一个 bot 的默认")
+            .is_empty(),
+        "Bot 默认不能串到别的 bot"
+    );
+
+    // upsert：同一 (bot, feature) 覆盖而不是插第二行。
+    store
+        .set_bot_feature_default(&bot, "signin", true, r#"{"coins":6}"#, 12)
+        .expect("覆盖 Bot 默认");
+    let rows = store
+        .list_bot_feature_defaults(&bot)
+        .expect("再列 Bot 默认");
+    assert_eq!(rows.len(), 2);
+    assert!(rows[1].enabled);
+    assert_eq!(rows[1].config_json, r#"{"coins":6}"#);
+    assert_eq!(rows[1].updated_at, 12);
+
+    store
+        .delete_bot_feature_default(&bot, "signin")
+        .expect("删 Bot 默认");
+    assert_eq!(
+        store
+            .list_bot_feature_defaults(&bot)
+            .expect("删后列 Bot 默认")
+            .len(),
+        1
+    );
+    store
+        .delete_bot_feature_default(&bot, "signin")
+        .expect("重复删除必须幂等");
 }

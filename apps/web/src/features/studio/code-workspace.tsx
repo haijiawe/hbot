@@ -8,6 +8,7 @@
 
 import { lazy, Suspense } from 'react'
 import '../../styles/hub-pages.css'
+import '../../styles/code-workspace.css'
 import {
   BOTTOM_PANEL_MAX_HEIGHT,
   BOTTOM_PANEL_MIN_HEIGHT,
@@ -21,9 +22,11 @@ const BottomPanel = lazy(() => import('../run/bottom-panel'))
 
 export interface CodeWorkspaceProps {
   bottomPanelVisible: boolean
+  onQuickOpen: () => void
+  onOpenProject: () => void
 }
 
-export function CodeWorkspace({ bottomPanelVisible }: CodeWorkspaceProps) {
+export function CodeWorkspace({ bottomPanelVisible, onQuickOpen, onOpenProject }: CodeWorkspaceProps) {
   const projectRoot = useWorkspaceStore((state) => state.projectRoot)
   const bottomPanelHeight = useWorkspaceStore((state) => state.layout.bottomPanelHeight)
   const setBottomPanelHeight = useWorkspaceStore((state) => state.setBottomPanelHeight)
@@ -31,17 +34,24 @@ export function CodeWorkspace({ bottomPanelVisible }: CodeWorkspaceProps) {
   if (projectRoot === null) {
     return (
       <div className="bd-code-empty" role="status" aria-label="还没有打开项目">
+        <h1 className="sr-only">代码编辑器</h1>
         <h2>还没有打开项目</h2>
         <p>代码编辑器需要一个项目根。先打开项目，再从工坊项目页进入代码编辑。</p>
+        <div className="bd-code-empty__actions">
+          <button type="button" className="wb-btn wb-btn--primary" onClick={onOpenProject}>
+            打开项目…
+          </button>
+        </div>
       </div>
     )
   }
 
   return (
     <div className="bd-code-workspace">
+      <h1 className="sr-only">代码编辑器</h1>
       <div className="bd-code-editor">
         <ErrorBoundary name="编辑器">
-          <EditorArea />
+          <EditorArea onQuickOpen={onQuickOpen} />
         </ErrorBoundary>
       </div>
 

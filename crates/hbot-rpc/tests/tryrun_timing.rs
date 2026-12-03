@@ -505,6 +505,7 @@ async fn project_create_to_first_reply_timing() {
                 path: project.display().to_string(),
                 name: format!("created-{round}"),
                 template: None,
+                preset: None,
             },
         )
         .await;

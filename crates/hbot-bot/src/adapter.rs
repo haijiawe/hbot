@@ -9,7 +9,10 @@
 //! `connect` 之前、由 supervisor 在队列就绪后建立，见 [`crate::supervisor`]。
 
 use async_trait::async_trait;
-use hbot_core::{AttachmentRef, BotId, ConversationId, HbotError, OutboundId};
+use hbot_core::{
+    AttachmentRef, BotId, ConversationId, GroupActionError, GroupActionRequest, HbotError,
+    MessageKeyboard, OutboundId,
+};
 use tokio::sync::mpsc;
 
 use crate::event::{ConversationRef, PlatformEvent};
@@ -42,6 +45,11 @@ pub struct OutboundEnvelope {
     /// 过（在项目根内、文件存在、大小不超限），**适配器不要重新按用户输入解析路径**。
     /// 读文件失败要返回 `Err`（交给 outbox 重试 / 死信），不要静默降级成「只发正文」。
     pub attachment: Option<AttachmentRef>,
+    /// 内嵌键盘（`None` = 不带按钮）。
+    ///
+    /// 目前只有 QQ 官方适配器会把它翻译成平台 `keyboard`；其它平台不支持下线时
+    /// **不得**静默丢弃：适配器要么实现它，要么返回明确错误（由 outbox 重试/死信）。
+    pub keyboard: Option<MessageKeyboard>,
     /// 本条消息已尝试次数（含本次）；用于适配器侧日志与死信判定。
     pub attempts: u32,
 }
@@ -200,6 +208,19 @@ pub trait BotAdapter: Send + Sync + 'static {
 
     /// 发送一条出站消息；返回 `Err` 由 outbox 决定重试/死信。
     async fn send(&self, envelope: OutboundEnvelope) -> Result<(), HbotError>;
+
+    /// 执行一条群管动作（禁言、踢人、撤回……）。
+    ///
+    /// 默认实现返回 `UNSUPPORTED`，而不是假装成功：平台没有这个动作时，调用方
+    /// 必须看到“这个适配器不支持”，不能把一次踢人静默当成已完成。支持群管的
+    /// 适配器覆写它，并且仍然要自己校验一次平台侧参数（这里的 `validate_group_action`
+    /// 只保证形状，平台 ID 能否解析是适配器的事）。
+    async fn group_action(&self, request: &GroupActionRequest) -> Result<(), GroupActionError> {
+        Err(GroupActionError::Unsupported {
+            action: request.action,
+            reason: format!("{} 适配器没有实现群管动作", self.id()),
+        })
+    }
 }
 
 #[cfg(test)]

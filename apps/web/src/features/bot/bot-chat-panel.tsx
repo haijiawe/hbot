@@ -8,8 +8,11 @@
  * - 不接工具、不经过 Agent 会话，历史也不只活在这个组件里。
  */
 
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
+import { Button, EmptyState, InlineError } from '../../components/ui'
+import { copyText } from '../../lib/clipboard'
 import { errorMessage } from '../../lib/format'
 import {
   chatBotSession,
@@ -20,15 +23,145 @@ import {
   regenerateBotSession,
   renameBotSession,
 } from '../../lib/hub-api'
+import { onEvent } from '../../lib/ipc'
 import type {
   BotChatContextView,
   BotSessionSummary,
   BotSessionView,
 } from '../../lib/ipc'
 import '../../styles/bot-chat.css'
+import { ChatMarkdown } from './chat-markdown'
 
-// 运行时联调只在用户切到该页签时才加载；首屏仍只付本地试聊的成本。
+// 渠道会话只在用户切到该页签时才加载；首屏仍只付本地试聊的成本。
 const BotLiveTrial = lazy(() => import('./bot-live-trial'))
+
+/** 一次渲染的最近消息数；更早的历史按需往前翻，避免长会话把 DOM 无限撑大。 */
+const CHAT_PAGE_SIZE = 80
+
+/** 流式预览；它不是后端轮次，命令返回后立刻被权威 `session` 替换。 */
+interface ChatStream {
+  mode: 'send' | 'regenerate'
+  user: string
+  text: string
+  at: number
+}
+
+interface VirtualWindow {
+  start: number
+  end: number
+  topPad: number
+  bottomPad: number
+  measure: (index: number, height: number) => void
+  onScroll: () => void
+}
+
+/**
+ * 动态高度窗口化。
+ *
+ * 只渲染视口附近（含 480px overscan）的轮次，未渲染部分用上下占位撑住滚动高度；
+ * 每轮通过 ResizeObserver 回报真实高度，Markdown 展开、字体变化和流式文本变长都
+ * 会自动重算，不依赖固定行高。`follow` 为真时窗口直接贴住内容底部，避免“新消息
+ * 已到但虚拟窗口还停在旧位置”。
+ */
+function useVirtualTurns(
+  turns: BotSessionView['turns'],
+  logRef: RefObject<HTMLDivElement | null>,
+  follow: boolean,
+  resetKey: string | null,
+): VirtualWindow {
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewport, setViewport] = useState(600)
+  const [heights, setHeights] = useState<Record<number, number>>({})
+
+  useEffect(() => {
+    setScrollTop(0)
+    setHeights({})
+  }, [resetKey])
+
+  useEffect(() => {
+    const node = logRef.current
+    if (!node) return
+    const sync = (): void => setViewport(node.clientHeight > 0 ? node.clientHeight : 600)
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(sync)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [logRef])
+
+  const measure = useCallback((index: number, height: number) => {
+    const next = Math.max(48, height)
+    setHeights((current) => {
+      if (Math.abs((current[index] ?? 0) - next) < 1) return current
+      return { ...current, [index]: next }
+    })
+  }, [])
+
+  const onScroll = useCallback(() => {
+    const node = logRef.current
+    if (node) setScrollTop(node.scrollTop)
+  }, [logRef])
+
+  const estimate = 96
+  const offsets: number[] = []
+  let total = 0
+  for (let index = 0; index < turns.length; index += 1) {
+    offsets.push(total)
+    total += heights[index] ?? estimate
+  }
+
+  const viewTop = follow
+    ? Math.max(0, total - viewport)
+    : Math.min(Math.max(0, scrollTop), Math.max(0, total - viewport))
+  const overscan = 480
+
+  let start = 0
+  while (start < turns.length && (offsets[start] ?? 0) + (heights[start] ?? estimate) < viewTop - overscan) {
+    start += 1
+  }
+  let end = start
+  while (end < turns.length && (offsets[end] ?? 0) < viewTop + viewport + overscan) {
+    end += 1
+  }
+  if (end === start && turns.length > 0) end = Math.min(turns.length, start + 1)
+
+  const endOffset = end < turns.length ? (offsets[end] ?? total) : total
+  return {
+    start,
+    end,
+    topPad: offsets[start] ?? 0,
+    bottomPad: Math.max(0, total - endOffset),
+    measure,
+    onScroll,
+  }
+}
+
+function VirtualTurn({
+  index,
+  measure,
+  children,
+}: {
+  index: number
+  measure: (index: number, height: number) => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return
+    const report = (): void => measure(index, node.offsetHeight > 0 ? node.offsetHeight : 96)
+    report()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(report)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [index, measure])
+  return (
+    <div ref={ref} className="bd-chat-virtual__item">
+      {children}
+    </div>
+  )
+}
 
 export function BotChatPanel({
   botId,
@@ -52,16 +185,80 @@ export function BotChatPanel({
   const [titleDraft, setTitleDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [replyContext, setReplyContext] = useState<BotChatContextView | null>(null)
+  const [follow, setFollow] = useState(true)
+  const [copiedTurn, setCopiedTurn] = useState<number | null>(null)
+  const [visibleCount, setVisibleCount] = useState(CHAT_PAGE_SIZE)
+  const [stream, setStream] = useState<ChatStream | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
+  const copyTimer = useRef<number | null>(null)
 
   const busy = loading || sending
   const lastTurnAt = session?.turns.at(-1)?.at
+  const streamText = stream?.text ?? ''
 
   useEffect(() => {
+    if (!follow) return
     const log = logRef.current
     if (!log) return
     log.scrollTop = log.scrollHeight
-  }, [activeId, lastTurnAt, sending])
+  }, [activeId, lastTurnAt, sending, follow, streamText])
+
+  // 流式增量只认当前 Bot / 当前会话；切走后旧回调即使晚到也不会污染新对话。
+  useEffect(() => {
+    return onEvent((event) => {
+      if (event.type !== 'bot.chat.delta') return
+      if (event.botId !== botId || event.sessionId !== activeId) return
+      setStream((current) =>
+        current === null ? current : { ...current, text: current.text + event.text },
+      )
+    })
+  }, [activeId, botId])
+
+  // 切会话时重新贴底；上一个会话里用户滚到哪里，不该带到新会话。
+  useEffect(() => {
+    setFollow(true)
+    setVisibleCount(CHAT_PAGE_SIZE)
+  }, [activeId])
+
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+    }
+  }, [])
+
+  function handleLogScroll(): void {
+    const log = logRef.current
+    if (!log) return
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight <= 32
+    setFollow(atBottom)
+  }
+
+  function jumpToLatest(): void {
+    setFollow(true)
+    const log = logRef.current
+    if (log) log.scrollTop = log.scrollHeight
+  }
+
+  function showEarlier(): void {
+    const log = logRef.current
+    setVisibleCount((count) => count + CHAT_PAGE_SIZE)
+    // 明确“看更早”：加载后把视口移到新加载段顶部，而不是留在底部看不见。
+    setFollow(false)
+    window.requestAnimationFrame(() => {
+      if (log) log.scrollTop = 0
+    })
+  }
+
+  async function copyTurnText(index: number, content: string): Promise<void> {
+    try {
+      await copyText(content)
+      setCopiedTurn(index)
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+      copyTimer.current = window.setTimeout(() => setCopiedTurn(null), 1600)
+    } catch (cause) {
+      setError(`复制失败：${errorMessage(cause)}`)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -72,6 +269,7 @@ export function BotChatPanel({
     setActiveId(null)
     setReplyContext(null)
     setRenaming(false)
+    setStream(null)
     void (async () => {
       try {
         const list = await listBotSessions(botId)
@@ -111,6 +309,7 @@ export function BotChatPanel({
     setError(null)
     setRenaming(false)
     setReplyContext(null)
+    setStream(null)
     try {
       const view = await getBotSession(botId, sessionId)
       setSession(view)
@@ -127,6 +326,7 @@ export function BotChatPanel({
     setError(null)
     setRenaming(false)
     setReplyContext(null)
+    setStream(null)
     try {
       const created = await createBotSession(botId)
       setSession(created)
@@ -145,14 +345,21 @@ export function BotChatPanel({
     if (text === '') return
     setSending(true)
     setError(null)
+    setStream({ mode: 'send', user: text, text: '', at: Date.now() })
+    // 先清空输入：乐观气泡已经把这句话显示出来了，输入框再留一份会像“没发出去”。
+    // 失败时在 catch 里把正文还回去，不丢用户写的内容。
+    setInput('')
     try {
       const result = await chatBotSession(botId, activeId, text)
       setSession(result.session)
       setSessions((current) => upsertSummary(current, summaryOf(result.session)))
       setReplyContext(result.reply.context ?? null)
-      setInput('')
+      setStream(null)
     } catch (cause) {
+      // 后端失败不会写 user 轮次；把输入还给用户，避免“发出去又消失”。
       setError(errorMessage(cause))
+      setInput(text)
+      setStream(null)
     } finally {
       setSending(false)
     }
@@ -163,13 +370,16 @@ export function BotChatPanel({
     if (activeId === null || !canRegenerate) return
     setSending(true)
     setError(null)
+    setStream({ mode: 'regenerate', user: '', text: '', at: Date.now() })
     try {
       const result = await regenerateBotSession(botId, activeId)
       setSession(result.session)
       setSessions((current) => upsertSummary(current, summaryOf(result.session)))
       setReplyContext(result.reply.context ?? null)
+      setStream(null)
     } catch (cause) {
       setError(errorMessage(cause))
+      setStream(null)
     } finally {
       setSending(false)
     }
@@ -203,6 +413,7 @@ export function BotChatPanel({
     setError(null)
     setRenaming(false)
     setReplyContext(null)
+    setStream(null)
     try {
       await deleteBotSession(botId, activeId)
       const remaining = sessions.filter((item) => item.id !== activeId)
@@ -230,7 +441,36 @@ export function BotChatPanel({
     }
   }
 
-  const turns = session?.turns ?? []
+  const committedTurns = session?.turns ?? []
+  const streamUserTurn: BotSessionView['turns'][number] = {
+    role: 'user',
+    content: stream?.user ?? '',
+    at: stream?.at ?? 0,
+    model: null,
+    promptTokens: 0,
+    completionTokens: 0,
+    source: null,
+  }
+  const streamAssistantTurn: BotSessionView['turns'][number] = {
+    role: 'assistant',
+    content: stream?.text ?? '',
+    at: stream?.at ?? 0,
+    model: null,
+    promptTokens: 0,
+    completionTokens: 0,
+    source: null,
+  }
+  const turns: BotSessionView['turns'] =
+    stream === null
+      ? committedTurns
+      : stream.mode === 'regenerate'
+        ? [...committedTurns.slice(0, -1), streamAssistantTurn]
+        : [...committedTurns, streamUserTurn, streamAssistantTurn]
+  const firstVisible = Math.max(0, turns.length - visibleCount)
+  const visibleTurns = turns.slice(firstVisible)
+  const hiddenTurns = firstVisible
+  const virtual = useVirtualTurns(visibleTurns, logRef, follow, `${activeId ?? 'none'}:${firstVisible}`)
+  const renderedTurns = visibleTurns.slice(virtual.start, virtual.end)
   const lastTurn = turns.at(-1)
   const canRegenerate = !busy && lastTurn?.role === 'assistant' && turns.at(-2)?.role === 'user'
   const sessionOptions = sessions.length > 0 ? sessions : session ? [summaryOf(session)] : []
@@ -239,24 +479,23 @@ export function BotChatPanel({
     <section className={'bd-card bd-chat-card' + (compact ? ' bd-chat-card--compact' : '')}>
       <header className="bd-card__head">
         <div>
-          <h2>{mode === 'live' ? '和这个 Bot 运行时联调' : title}</h2>
+          <h2>{mode === 'live' ? '这个 Bot 的渠道会话' : title}</h2>
           <p>
             {botName ? `当前 Bot：${botName}。` : null}
             {mode === 'live'
-              ? '注入一条模拟入站消息，走 runtime 的真实消息链路；不代表外部平台已连通。'
+              ? '读取 runtime 的 inbound / outbound 账本；这是平台真实收发记录，不是本地试聊，也不代表平台一定已连通。'
               : '本地试聊写入项目 .hbot/bot_sessions，按角色卡或 bots.json 人设编译；不接工具、不经过 Agent 会话。'}
           </p>
         </div>
         <div className="bd-chat-card__actions">
-          <button
-            type="button"
-            className="bd-btn bd-btn--sm"
+          <Button
+            size="sm"
             disabled={!canRegenerate}
             onClick={() => void regenerate()}
           >
             <BotDeckIcon name="replay" size={12} />
             重新生成
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -277,13 +516,14 @@ export function BotChatPanel({
           className={'bd-chat-mode' + (mode === 'live' ? ' is-active' : '')}
           onClick={() => setMode('live')}
         >
-          运行时联调
+          渠道会话
         </button>
       </div>
 
       {mode === 'live' ? (
-        <Suspense fallback={<p className="bd-note">正在加载运行时联调…</p>}>
-          <BotLiveTrial botId={botId} />
+        <Suspense fallback={<p className="bd-note">正在加载渠道会话…</p>}>
+          {/* 按 bot 重新挂载：渠道会话的自动读取与轮询都带 botId，换 Bot 时不能复用旧状态。 */}
+          <BotLiveTrial key={botId} botId={botId} />
         </Suspense>
       ) : (
         <>
@@ -304,13 +544,12 @@ export function BotChatPanel({
           </select>
         </label>
         <div className="bd-chat-sessions__actions">
-          <button type="button" className="bd-btn bd-btn--sm" disabled={busy} onClick={() => void newSession()}>
+          <Button size="sm" disabled={busy} onClick={() => void newSession()}>
             <BotDeckIcon name="plus" size={12} />
             新对话
-          </button>
-          <button
-            type="button"
-            className="bd-btn bd-btn--sm"
+          </Button>
+          <Button
+            size="sm"
             disabled={busy || session === null}
             onClick={() => {
               if (!session) return
@@ -321,16 +560,16 @@ export function BotChatPanel({
           >
             <BotDeckIcon name="edit" size={12} />
             重命名
-          </button>
-          <button
-            type="button"
-            className="bd-btn bd-btn--sm bd-btn--danger"
+          </Button>
+          <Button
+            size="sm"
+            variant="danger"
             disabled={busy || session === null}
             onClick={() => void removeSession()}
           >
             <BotDeckIcon name="x" size={12} />
             删除
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -355,40 +594,104 @@ export function BotChatPanel({
               }
             }}
           />
-          <button type="submit" className="bd-btn bd-btn--sm bd-btn--primary" disabled={sending || titleDraft.trim() === ''}>
+          <Button type="submit" size="sm" variant="primary" disabled={sending || titleDraft.trim() === ''}>
             保存
-          </button>
-          <button type="button" className="bd-btn bd-btn--sm" disabled={sending} onClick={() => setRenaming(false)}>
+          </Button>
+          <Button size="sm" disabled={sending} onClick={() => setRenaming(false)}>
             取消
-          </button>
+          </Button>
         </form>
       ) : null}
 
-      <div className="bd-chat-log" role="log" aria-label="Bot 对话记录" ref={logRef}>
-        {loading && session === null ? (
-          <p className="bd-note">正在读取对话…</p>
-        ) : turns.length === 0 ? (
-          <p className="bd-inline-empty">
-            这个对话还没有消息。发一句开始；配置了角色卡时，真实开场白会由后端写入。
-          </p>
-        ) : (
-          turns.map((turn, index) => (
-            <div key={`${turn.role}-${index}-${turn.at}`} className={'bd-chat-turn bd-chat-turn--' + turn.role}>
-              <span className="bd-chat-role">{turn.role === 'user' ? '你' : 'Bot'}</span>
-              <p>{turn.content}</p>
-              {turn.role === 'assistant' && turn.model ? (
-                <small>
-                  {turn.model} · 输入 {turn.promptTokens} / 输出 {turn.completionTokens} tokens
-                  {turn.source === 'first_mes' ? ' · 角色卡开场白' : ''}
-                </small>
+      <div className="bd-chat-log-wrap">
+        <div
+          className={
+            'bd-chat-log' +
+            (!loading && session !== null && turns.length === 0 ? ' bd-chat-log--empty' : '')
+          }
+          role="log"
+          aria-label="Bot 对话记录"
+          tabIndex={0}
+          ref={logRef}
+          onScroll={() => {
+            handleLogScroll()
+            virtual.onScroll()
+          }}
+        >
+          {loading && session === null ? (
+            <p className="bd-note">正在读取对话…</p>
+          ) : turns.length === 0 ? (
+            <EmptyState
+              className="bd-chat-empty"
+              icon={
+                <span className="bd-chat-empty__icon">
+                  <BotDeckIcon name="bot" size={20} />
+                </span>
+              }
+              title="从一句话开始"
+            >
+              这个对话还没有消息。发一句开始；配置了角色卡时，真实开场白会由后端写入。
+            </EmptyState>
+          ) : (
+            <>
+              {hiddenTurns > 0 ? (
+                <button type="button" className="bd-chat-earlier" onClick={showEarlier}>
+                  显示更早的 {hiddenTurns} 条
+                </button>
               ) : null}
-              {index === turns.length - 1 && replyContext ? <ChatContextDetails context={replyContext} /> : null}
-            </div>
-          ))
-        )}
-        {sending ? <p className="bd-note">正在等模型回复…</p> : null}
+              <div className="bd-chat-virtual">
+                {virtual.topPad > 0 ? <div aria-hidden style={{ height: virtual.topPad }} /> : null}
+                {renderedTurns.map((turn, offset) => {
+                  const localIndex = virtual.start + offset
+                  const index = firstVisible + localIndex
+                  return (
+                    <VirtualTurn key={`${turn.role}-${index}-${turn.at}`} index={localIndex} measure={virtual.measure}>
+                      <div className={'bd-chat-turn bd-chat-turn--' + turn.role}>
+                        <div className="bd-chat-turn__head">
+                          <span className="bd-chat-role">{turn.role === 'user' ? '你' : 'Bot'}</span>
+                          <button
+                            type="button"
+                            className="bd-chat-copy"
+                            aria-label={copiedTurn === index ? '已复制这条消息' : '复制这条消息'}
+                            title="复制这条消息"
+                            onClick={() => void copyTurnText(index, turn.content)}
+                          >
+                            <BotDeckIcon name={copiedTurn === index ? 'check' : 'copy'} size={11} />
+                            {copiedTurn === index ? '已复制' : '复制'}
+                          </button>
+                        </div>
+                        <ChatMarkdown content={turn.content} />
+                        {stream !== null && index === turns.length - 1 ? (
+                          <span className="bd-chat-streaming" role="status">
+                            {stream.text === '' ? '正在生成…' : '生成中…'}
+                          </span>
+                        ) : null}
+                        {turn.role === 'assistant' && turn.model ? (
+                          <small>
+                            {turn.model} · 输入 {turn.promptTokens} / 输出 {turn.completionTokens} tokens
+                            {turn.source === 'first_mes' ? ' · 角色卡开场白' : ''}
+                          </small>
+                        ) : null}
+                        {stream === null && index === turns.length - 1 && replyContext ? (
+                          <ChatContextDetails context={replyContext} />
+                        ) : null}
+                      </div>
+                    </VirtualTurn>
+                  )
+                })}
+                {virtual.bottomPad > 0 ? <div aria-hidden style={{ height: virtual.bottomPad }} /> : null}
+              </div>
+            </>
+          )}
+          {sending && stream === null ? <p className="bd-note">正在等模型回复…</p> : null}
+        </div>
+        {!follow && turns.length > 0 ? (
+          <button type="button" className="bd-chat-jump" onClick={jumpToLatest}>
+            回到底部
+          </button>
+        ) : null}
       </div>
-      {error !== null ? <p className="inline-error" role="alert">{error}</p> : null}
+      {error !== null ? <InlineError>{error}</InlineError> : null}
       {session !== null ? (
         <div className="bd-chat-compose">
           <textarea
@@ -404,14 +707,13 @@ export function BotChatPanel({
               }
             }}
           />
-          <button
-            type="button"
-            className="bd-btn bd-btn--primary"
+          <Button
+            variant="primary"
             disabled={busy || input.trim() === ''}
             onClick={() => void send()}
           >
             {sending ? '发送中…' : '发送'}
-          </button>
+          </Button>
         </div>
       ) : (
         <p className="bd-note">{loading ? '正在准备对话…' : '没有可用的对话；点“新对话”重试。'}</p>

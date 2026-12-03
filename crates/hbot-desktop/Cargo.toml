@@ -18,6 +18,7 @@ hbot-rpc = { path = "../hbot-rpc" }
 # 不再为了写一行日志重新打开任何项目库。
 serde.workspace = true
 serde_json.workspace = true
+base64.workspace = true
 anyhow.workspace = true
 sysinfo.workspace = true
 # `tray-icon`：托盘图标与菜单。`tauri.conf.json` 的 `app.trayIcon` 只在编译期嵌图标，
@@ -26,6 +27,9 @@ tauri = { version = "2", features = ["tray-icon"] }
 # 官方单实例插件：第二个进程在插件初始化阶段就把 argv/cwd 交给第一个实例并 exit(0)，
 # 那时配置窗口还没创建、`AppState` 还没打开 —— 正好满足"不能开第二个 DB 写入者/WebView"。
 tauri-plugin-single-instance = "2.5"
+# 原生文件选择器：只用于角色卡/世界书导入导出。宿主在 Rust 侧调用，不把
+# dialog 命令暴露给 WebView；项目内路径守卫仍由 runtime 负责。
+tauri-plugin-dialog = "2"
 tokio = { workspace = true, features = ["process", "net", "io-util", "time", "sync"] }
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
@@ -51,6 +55,7 @@ windows-registry = "0.6"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_JobObjects",

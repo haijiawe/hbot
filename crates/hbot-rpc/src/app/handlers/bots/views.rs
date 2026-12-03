@@ -15,7 +15,9 @@ use crate::app::runtime::bots_doc;
 use crate::app::runtime::config::BOTS_FILE;
 use crate::app::runtime::onebot::PLATFORM;
 use crate::app::store_failed;
-use crate::dto::{AdapterView, BotProfileView, BotRoleplaySection, BotSummary, Response};
+use crate::dto::{
+    AdapterView, BotProfileView, BotRoleplaySection, BotRoleplayTransferKind, BotSummary, Response,
+};
 
 use super::lookup_project;
 use super::runtime::{capabilities_of, live_status};
@@ -292,6 +294,66 @@ pub async fn bot_roleplay_card_create(
         })
         .await;
     roleplay_result(result, "BotRoleplaySaveResult")
+}
+
+/// `bot_roleplay_import`：从项目内文件导入角色卡/世界书。
+pub async fn bot_roleplay_import(
+    state: &AppState,
+    bot_id: BotId,
+    kind: BotRoleplayTransferKind,
+    path: String,
+    base_hash: Option<String>,
+) -> Response {
+    let root = match roleplay_root(state, bot_id).await {
+        Ok(root) => root,
+        Err(error) => return failed(error),
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let now = state.clock().now();
+    let result = state
+        .blocking(move || {
+            crate::app::roleplay::edit::import_transfer(
+                &workspace,
+                &root,
+                bot_id,
+                kind,
+                &path,
+                base_hash.as_deref(),
+                now,
+            )
+        })
+        .await;
+    roleplay_result(result, "BotRoleplayTransferResult")
+}
+
+/// `bot_roleplay_export`：把当前角色卡/世界书导出到项目内文件。
+pub async fn bot_roleplay_export(
+    state: &AppState,
+    bot_id: BotId,
+    kind: BotRoleplayTransferKind,
+    path: String,
+    overwrite: bool,
+) -> Response {
+    let root = match roleplay_root(state, bot_id).await {
+        Ok(root) => root,
+        Err(error) => return failed(error),
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let now = state.clock().now();
+    let result = state
+        .blocking(move || {
+            crate::app::roleplay::edit::export_transfer(
+                &workspace, &root, bot_id, kind, &path, overwrite, now,
+            )
+        })
+        .await;
+    roleplay_result(result, "BotRoleplayTransferResult")
 }
 
 async fn roleplay_root(state: &AppState, bot_id: BotId) -> Result<std::path::PathBuf, HbotError> {

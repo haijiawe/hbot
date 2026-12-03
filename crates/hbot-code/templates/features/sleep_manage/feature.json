@@ -1,0 +1,9 @@
+{
+  "id": "sleep_manage",
+  "name": "睡眠管理",
+  "description": "记录晚安/早安并计算睡眠时长，显示最近 7 次平均；/晚安、/早安、/睡眠",
+  "defaultEnabled": true,
+  "commands": ["晚安", "早安", "睡眠"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 120, "perUserPerMinute": 20 }
+}

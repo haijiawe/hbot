@@ -176,6 +176,8 @@ pub struct CompiledProject {
     stats: CompileStats,
     /// `Some` only for [`BuildMode::Debug`].
     debug: Option<DebugInfo>,
+    /// 项目里的功能包清单（`src/features/*/feature.json`）。
+    features: crate::feature::FeatureRegistry,
 }
 
 impl CompiledProject {
@@ -189,6 +191,15 @@ impl CompiledProject {
     #[must_use]
     pub fn debug_info(&self) -> Option<&DebugInfo> {
         self.debug.as_ref()
+    }
+
+    /// 项目里的功能包清单。
+    ///
+    /// 每次编译重新扫描，所以改 `feature.json` 会随下一次编译生效；指纹缓存
+    /// 也把清单文件算进去，否则「只改清单」不会触发编译。
+    #[must_use]
+    pub fn features(&self) -> &crate::feature::FeatureRegistry {
+        &self.features
     }
 
     /// Whether this project was built with [`BuildMode::Debug`].
@@ -415,6 +426,9 @@ impl Compiler {
         }
 
         let modules = link(&stripped)?;
+        // 功能包清单与源码一起加载：坏清单在这里报，而不是等第一条消息到了
+        // 才在事件拼装里静默丢掉。
+        let features = crate::feature::FeatureRegistry::load(root)?;
         self.cache = kept;
         stats.files = modules.len();
         stats.elapsed = started.elapsed();
@@ -425,6 +439,7 @@ impl Compiler {
             entry: entry.to_owned(),
             stats,
             debug,
+            features,
         })
     }
 

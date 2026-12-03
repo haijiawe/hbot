@@ -12,7 +12,7 @@
  *
  * 本文件只做**形状适配**（M0 手写契约 ↔ 生成 DTO），不放业务判断。
  *
- * 97 条同形命令的 wire 名与成功形状登记在 `command-registry.ts`，这里不再逐条
+ * 111 条同形命令的 wire 名与成功形状登记在 `command-registry.ts`，这里不再逐条
  * 抄 switch；只有 7 条确实要改形状的命令走 `custom`：
  * - `workspace.tree` → 递归 `file_list`（wire 只有一层列表）；
  * - `fs.read` / `fs.write` → `file_read` / `file_write`，内容哈希在本地缓存，
@@ -168,6 +168,19 @@ async function invokeWire(cmd: string, args?: Record<string, unknown>): Promise<
 }
 
 /**
+ * 调一个宿主级 Tauri 命令（不属于项目业务契约，不经过 `dispatch`）。
+ *
+ * 只给桌面壳自己的窄命令用：项目 runtime、窗格、角色卡导入导出。浏览器 dev
+ * 没有这些命令，调用方必须先判断运行时。
+ */
+export async function invokeAppCommand<T>(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  return (await invokeWire(command, args)) as T
+}
+
+/**
  * 一个正在跑的**项目 runtime**（A 路线：一个项目 = 一个 `hbot serve --project` 进程）。
  *
  * 这是宿主级只读快照，不属于项目业务契约；数据来自 `project_runtimes` Tauri 命令。
@@ -188,6 +201,8 @@ export interface ProjectRuntimeView {
   memory_bytes: number
   /** 非空 = 远程 runtime，值为操作者填的 `ws(s)://` 地址；本地子进程为 null。 */
   remote_url?: string | null
+  /** `true` = 只有加密保存的凭据，当前没有活连接；打开时自动重连。 */
+  saved?: boolean
 }
 
 /** 当前在跑的项目 runtime 列表；非 Tauri 环境返回空数组（浏览器 mock 没有子进程）。 */
@@ -248,6 +263,102 @@ export async function stopProjectRuntime(path: string): Promise<boolean> {
     throw new IpcError({ code: INTERNAL_CODE, message: payload.error, data: null })
   }
   return payload.stopped === true
+}
+
+/** 原生选择并暂存到项目 `imports/` 的文件；路径是项目内相对路径。 */
+export interface RoleplayStagedImport {
+  path: string
+  bytes: number
+  source: string
+}
+
+/**
+ * 打开系统文件选择器，把角色卡/世界书复制到当前项目的 `imports/`。
+ *
+ * 返回 `null` = 用户取消。远程 runtime 或浏览器 dev 会抛 `IpcError`：前者
+ * 服务端访问不到本机路径，后者没有桌面壳。
+ */
+export async function pickRoleplayImport(
+  kind: 'card' | 'world',
+): Promise<RoleplayStagedImport | null> {
+  if (!isTauriRuntime()) {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: '系统文件选择器只在桌面端可用',
+      data: null,
+    })
+  }
+  const payload = await invokeWire('roleplay_pick_import', { kind })
+  if (!isRecord(payload)) {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: 'roleplay_pick_import 返回形状非法',
+      data: null,
+    })
+  }
+  if (payload.canceled === true) return null
+  if (typeof payload.error === 'string' && payload.error.length > 0) {
+    throw new IpcError({ code: INTERNAL_CODE, message: payload.error, data: null })
+  }
+  if (typeof payload.path !== 'string' || payload.path.length === 0) {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: 'roleplay_pick_import 没有返回文件路径',
+      data: null,
+    })
+  }
+  return {
+    path: payload.path,
+    bytes: typeof payload.bytes === 'number' ? payload.bytes : 0,
+    source: typeof payload.source === 'string' ? payload.source : payload.path,
+  }
+}
+
+/** 已保存到用户选择位置的文件；绝对路径只用于展示。 */
+export interface RoleplaySavedExport {
+  path: string
+  bytes: number
+}
+
+/**
+ * 打开系统“另存为”，把 runtime 导出的暂存文件复制到用户选的位置。
+ *
+ * `source` 必须是项目 `exports/` 下的相对路径；返回 `null` = 用户取消。
+ */
+export async function saveRoleplayExport(
+  source: string,
+  suggestedName: string,
+): Promise<RoleplaySavedExport | null> {
+  if (!isTauriRuntime()) {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: '系统保存对话框只在桌面端可用',
+      data: null,
+    })
+  }
+  const payload = await invokeWire('roleplay_save_export', { source, suggestedName })
+  if (!isRecord(payload)) {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: 'roleplay_save_export 返回形状非法',
+      data: null,
+    })
+  }
+  if (payload.canceled === true) return null
+  if (typeof payload.error === 'string' && payload.error.length > 0) {
+    throw new IpcError({ code: INTERNAL_CODE, message: payload.error, data: null })
+  }
+  if (payload.saved !== true || typeof payload.path !== 'string') {
+    throw new IpcError({
+      code: INTERNAL_CODE,
+      message: 'roleplay_save_export 没有确认保存结果',
+      data: null,
+    })
+  }
+  return {
+    path: payload.path,
+    bytes: typeof payload.bytes === 'number' ? payload.bytes : 0,
+  }
 }
 
 /** 订阅一个 Tauri 事件；返回取消订阅函数。 */
@@ -535,22 +646,20 @@ async function dispatchCustomTauri(
           path: command.path,
         }),
       )
-    case 'project.create':
-      return callWire<ProjectSummary>(
-        'project_create',
-        command.template === undefined || command.template === null
-          ? {
-              type: 'project_create',
-              path: command.path,
-              name: command.name,
-            }
-          : {
-              type: 'project_create',
-              path: command.path,
-              name: command.name,
-              template: command.template,
-            },
-      )
+    case 'project.create': {
+      const base = {
+        type: 'project_create' as const,
+        path: command.path,
+        name: command.name,
+      }
+      if (command.preset !== undefined && command.preset !== null && command.preset.length > 0) {
+        return callWire<ProjectSummary>('project_create', { ...base, preset: command.preset })
+      }
+      if (command.template !== undefined && command.template !== null) {
+        return callWire<ProjectSummary>('project_create', { ...base, template: command.template })
+      }
+      return callWire<ProjectSummary>('project_create', base)
+    }
     case 'project.connect_remote':
       // 宿主命令直接返回 `ProjectOpenResult`（`path` = `remote://<url>`），不再转发给任何
       // 本地 runtime；这里与 `project.open` 共用形状校验。
@@ -582,7 +691,7 @@ async function dispatchCustomTauri(
 /**
  * 把 M0 手写命令翻译成 wire 命令。
  *
- * 97 条同形命令由 `command-registry.ts` 的表驱动；只有 registry 标记为 `custom`
+ * 111 条同形命令由 `command-registry.ts` 的表驱动；只有 registry 标记为 `custom`
  * 的 8 条会进入上面的专门适配。返回值故意是 `unknown`：具体类型由 `ipc.ts` 的
  * `CommandOutputs` 收窄，这里只保证**形状按契约**。
  */

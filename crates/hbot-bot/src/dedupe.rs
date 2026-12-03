@@ -9,8 +9,9 @@
 //! 这里的顺序是硬约束：
 //!
 //! 1. **先** `ensure_conversation`（写 `inbound` 之前 FK 目标必须存在）；
-//! 2. **再** `insert_inbound_if_new`：`None` = 重复投递，直接 ACK（不执行、不入队）；
-//!    `Some(id)` = 首次，返回可入队的 [`InboundMessage`]；
+//! 2. **再** `insert_inbound_with_sender`：`None` = 重复投递，直接 ACK（不执行、不入队）；
+//!    `Some(id)` = 首次，返回可入队的 [`InboundMessage`]；平台发送者 ID 一并落库，
+//!    否则启动台的会话账本只能显示“未知发送者”。
 //! 3. 执行成功后写 `processed_at`（[`Inbox::mark_processed`]）。
 //!
 //! 幂等键是 `inbound.id`（生成代码里的 `ctx.messageId`）。重复投递之所以安全，是因为
@@ -102,9 +103,10 @@ impl Inbox {
             received_at: received_at.unix_millis(),
         };
         let inbound_id = row.id;
+        let sender_id = event.sender_id.clone();
         let store = Arc::clone(&self.store);
-        let inserted = run_store("insert_inbound_if_new", move || {
-            store.insert_inbound_if_new(row)
+        let inserted = run_store("insert_inbound_with_sender", move || {
+            store.insert_inbound_with_sender(row, sender_id)
         })
         .await?;
 
@@ -113,7 +115,7 @@ impl Inbox {
                 external_id: event.external_id.clone(),
             }),
             Some(id) => {
-                // `insert_inbound_if_new` 回显行主键；与分配值不一致说明存储层违约，
+                // `insert_inbound_with_sender` 回显行主键；与分配值不一致说明存储层违约，
                 // 记录后仍按回显值走（以库为准），不静默吞。
                 if id.as_uuid() != inbound_id.as_uuid() {
                     tracing::warn!(

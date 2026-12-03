@@ -142,8 +142,9 @@ pub async fn project_create(
     path: String,
     name: String,
     template: Option<String>,
+    preset: Option<String>,
 ) -> Response {
-    match create_project(state, path, name, template).await {
+    match create_project(state, path, name, template, preset).await {
         Ok(summary) => match serde_json::to_value(&summary) {
             Ok(value) => Response::with_data(value),
             // `ProjectSummary` 只有字符串字段，理论上不会失败；仍然显式报错而不是
@@ -161,6 +162,7 @@ async fn create_project(
     path: String,
     name: String,
     template: Option<String>,
+    preset: Option<String>,
 ) -> Result<ProjectSummary, HbotError> {
     let name = name.trim().to_owned();
     if name.is_empty() {
@@ -177,6 +179,23 @@ async fn create_project(
                 manifest::TEMPLATE_IDS.join(" / ")
             )));
         }
+    }
+    let preset = preset.map(|value| value.trim().to_owned());
+    if let Some(value) = &preset {
+        if value.is_empty() {
+            return Err(HbotError::invalid("project_create: preset 不能为空串"));
+        }
+        if !manifest::PRESET_IDS.contains(&value.as_str()) {
+            return Err(HbotError::invalid(format!(
+                "project_create: 未知 preset `{value}`；可用 preset：{}",
+                manifest::PRESET_IDS.join(" / ")
+            )));
+        }
+    }
+    if template.is_some() && preset.is_some() {
+        return Err(HbotError::invalid(
+            "project_create: template 与 preset 只能二选一",
+        ));
     }
 
     let raw = path.trim();
@@ -210,8 +229,17 @@ async fn create_project(
         let name = name.clone();
         let local_bot_id = local_bot_id.clone();
         let template = template.clone();
+        let preset = preset.clone();
         state
-            .blocking(move || scaffold_project(&dir, &name, &local_bot_id, template.as_deref()))
+            .blocking(move || {
+                scaffold_project(
+                    &dir,
+                    &name,
+                    &local_bot_id,
+                    template.as_deref(),
+                    preset.as_deref(),
+                )
+            })
             .await?
     };
 
@@ -282,10 +310,21 @@ fn scaffold_project(
     name: &str,
     local_bot_id: &str,
     template: Option<&str>,
+    preset: Option<&str>,
 ) -> Result<Scaffolded, HbotError> {
-    let report = match template {
-        Some(template) => manifest::scaffold_template(dir, name, template).map_err(code_failed)?,
-        None => manifest::scaffold(dir, name).map_err(code_failed)?,
+    let report = match (template, preset) {
+        (Some(_), Some(_)) => {
+            return Err(HbotError::invalid(
+                "project_create: template 与 preset 只能二选一",
+            ));
+        }
+        (Some(template), None) => {
+            manifest::scaffold_template(dir, name, template).map_err(code_failed)?
+        }
+        (None, Some(preset)) => {
+            manifest::scaffold_preset(dir, name, preset).map_err(code_failed)?
+        }
+        (None, None) => manifest::scaffold(dir, name).map_err(code_failed)?,
     };
     // `scaffold` 内部虽然也写了 `hbot.d.ts`，但"声明文件必须与当前生成器一致"
     // 这条不变量只由 `dts` 模块决定；再调一次 `write_host_dts`（原子写、幂等）
@@ -448,6 +487,17 @@ mod tests {
             path.display().to_string(),
             name.to_owned(),
             None,
+            None,
+        ))
+    }
+
+    fn create_preset(state: &AppState, path: &Path, name: &str, preset: &str) -> Response {
+        runtime().block_on(project_create(
+            state,
+            path.display().to_string(),
+            name.to_owned(),
+            None,
+            Some(preset.to_owned()),
         ))
     }
 
@@ -534,6 +584,35 @@ mod tests {
             matches!(read, Response::Ok { .. }),
             "file_read 必须立刻可用，实际 {read:?}"
         );
+    }
+
+    #[test]
+    fn project_create_with_a_preset_uses_the_bundle_and_writes_metadata() {
+        let (dir, state) = temp_state();
+        let target = dir.path().join("客服预设");
+        let summary = expect_ok(create_preset(&state, &target, "客服预设", "support-kb"));
+        let root = PathBuf::from(&summary.path);
+
+        hbot_code::compile_project(&root).expect("preset 脚手架必须可编译");
+        assert!(
+            root.join("preset.json").is_file(),
+            "preset 项目要留下组合元数据"
+        );
+        assert!(
+            root.join("src/features/support/feature.json").is_file(),
+            "support-kb 应带 support 功能包"
+        );
+        assert!(
+            !root.join("src/features/checkin").exists(),
+            "只应复制 bundle 内的功能包，不能把 88 个全量下发"
+        );
+        let manifest = hbot_code::manifest::load(&root).expect("preset 清单必须合法");
+        assert_eq!(manifest.name, "客服预设");
+        assert!(manifest.capabilities.ai, "support-kb 需要声明 ai");
+        assert!(manifest.capabilities.state.history, "客服要读最近历史");
+
+        let bad = create_preset(&state, &target, "重复", "no-such");
+        assert_eq!(expect_error_code(bad), -32002);
     }
 
     /// 新建项目必须自带一条能启动的 local 平台声明。

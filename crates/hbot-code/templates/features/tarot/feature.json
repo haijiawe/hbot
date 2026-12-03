@@ -1,0 +1,9 @@
+{
+  "id": "tarot",
+  "name": "塔罗牌",
+  "description": "抽一张塔罗牌，或查一张牌的牌义；/塔罗、/解塔罗 愚者",
+  "defaultEnabled": true,
+  "commands": ["塔罗", "tarot", "抽塔罗", "解塔罗"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 120, "perUserPerMinute": 30 }
+}

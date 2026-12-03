@@ -29,6 +29,7 @@ pub mod cli;
 pub mod crash;
 pub mod dpi;
 pub mod project_runtime;
+mod remote_store;
 mod runtime_job;
 pub mod settings;
 pub mod shell;
@@ -42,6 +43,7 @@ use hbot_rpc::dto::ProjectOpenResult;
 use hbot_rpc::{ApiError, AppInfo, Command, Response};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
+use tauri_plugin_dialog::DialogExt;
 use tokio::sync::broadcast;
 use tracing_subscriber::EnvFilter;
 
@@ -270,17 +272,22 @@ impl DesktopHost {
 
     /// 打开项目：确保 runtime 起来，然后切 active；**不杀旧项目**。
     ///
-    /// 远程连接键 `remote://…` 只切 active，不重连也不 spawn；连接已断开时明确报错，
-    /// 让用户重新走「连接远程 runtime」。
+    /// 远程连接键 `remote://…` 只切 active，不 spawn；连接已断开时用当前进程内
+    /// 保存的 URL/token 自动重连一次，失败才让用户重新走「连接远程 runtime」。
     async fn open_project(&self, path: &str) -> Response {
         let root = if project_runtime::remote_url_of_key(Path::new(path)).is_some() {
             let key = PathBuf::from(path);
-            match self.supervisor.remote_runtime(&key).await {
+            let runtime = match self.supervisor.remote_runtime(&key).await {
+                Some(runtime) => Some(runtime),
+                None => self.supervisor.reconnect_remote(&key).await,
+            };
+            match runtime {
                 Some(_) => key,
                 None => {
                     return Response::error(ApiError {
                         code: -32002,
-                        message: "远程项目连接已断开：请重新连接远程 runtime".to_owned(),
+                        message: "远程项目连接已断开，自动重连也失败：请重新连接远程 runtime"
+                            .to_owned(),
                         data: None,
                     });
                 }
@@ -325,8 +332,13 @@ impl DesktopHost {
         path: String,
         name: String,
         template: Option<String>,
+        preset: Option<String>,
     ) -> Response {
-        let summary = match self.supervisor.create_project(&path, &name, template).await {
+        let summary = match self
+            .supervisor
+            .create_project(&path, &name, template, preset)
+            .await
+        {
             Ok(summary) => summary,
             Err(error) => return Response::error(ApiError::from(error)),
         };
@@ -371,13 +383,17 @@ impl DesktopHost {
         let runtime = if project_runtime::remote_url_of_key(&root).is_some() {
             match self.supervisor.remote_runtime(&root).await {
                 Some(runtime) => runtime,
-                None => {
-                    return Response::error(ApiError {
-                        code: -32006,
-                        message: "远程项目连接已断开：请重新执行 project_connect_remote".to_owned(),
-                        data: None,
-                    });
-                }
+                None => match self.supervisor.reconnect_remote(&root).await {
+                    Some(runtime) => runtime,
+                    None => {
+                        return Response::error(ApiError {
+                            code: -32006,
+                            message: "远程项目连接已断开，自动重连失败：请重新执行 project_connect_remote"
+                                .to_owned(),
+                            data: None,
+                        });
+                    }
+                },
             }
         } else {
             match self.supervisor.ensure_project(&root).await {
@@ -416,7 +432,8 @@ pub async fn dispatch_on(host: &DesktopHost, command: Command) -> Response {
             path,
             name,
             template,
-        } => host.create_project(path, name, template).await,
+            preset,
+        } => host.create_project(path, name, template, preset).await,
         Command::ProjectConnectRemote { url, token } => host.connect_remote(&url, &token).await,
         other => host.dispatch_project(other).await,
     }
@@ -555,6 +572,268 @@ fn reveal_command(path: &Path) -> std::process::Command {
         let mut command = std::process::Command::new("xdg-open");
         command.arg(path);
         command
+    }
+}
+
+/// 角色卡/世界书外部文件的上限。角色卡通常是几十 KB，PNG 卡也很少超过几 MB；
+/// 32 MiB 足够挡住误选视频/镜像，同时不让 runtime 读一个无界文件。
+const ROLEPLAY_TRANSFER_MAX_BYTES: u64 = 32 * 1024 * 1024;
+const ROLEPLAY_IMPORT_DIR: &str = "imports";
+
+/// 原生导入：选一个项目外文件，复制进 `<project>/imports/`，返回项目内相对路径。
+///
+/// 真正的角色卡解析仍由 runtime 的 `bot_roleplay_import` 做；这里只负责“把文件拿进
+/// 项目”，不解析内容，也不把任意绝对路径交给业务命令。
+#[tauri::command]
+async fn roleplay_pick_import(app: AppHandle, kind: String) -> serde_json::Value {
+    let Some(host) = app.try_state::<Arc<DesktopHost>>() else {
+        return json!({ "canceled": false, "error": "桌面宿主未装配" });
+    };
+    let Some(root) = host.active_project() else {
+        return json!({ "canceled": false, "error": "还没有打开项目" });
+    };
+    if project_runtime::remote_url_of_key(&root).is_some() {
+        return json!({
+            "canceled": false,
+            "error": "远程 runtime 只能用服务器内的相对路径；本机文件选择器不可用"
+        });
+    }
+    let (label, extensions) = match kind.as_str() {
+        "card" => ("角色卡（JSON / PNG）", vec!["json", "png"]),
+        "world" => ("世界书（JSON）", vec!["json"]),
+        _ => return json!({ "canceled": false, "error": "未知的导入类型" }),
+    };
+    // 必须用异步回调 API：`blocking_pick_file` / `blocking_save_file` 在 Tauri
+    // 同步命令（主线程）里会和对话框自己的消息循环互相等待，实机表现是点击后
+    // 一直停在“选择中…/另存中…”。oneshot 把用户选择送回 async 命令。
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("选择要导入的文件")
+        .add_filter(label, &extensions)
+        .pick_file(move |file| {
+            let _ = sender.send(file);
+        });
+    let Some(selected) = receiver.await.ok().flatten() else {
+        return json!({ "canceled": true });
+    };
+    let source = match selected.into_path() {
+        Ok(path) => path,
+        Err(error) => {
+            return json!({ "canceled": false, "error": format!("无法读取所选文件：{error}") });
+        }
+    };
+    match stage_roleplay_import(&root, &kind, &source) {
+        Ok((relative, bytes)) => json!({
+            "canceled": false,
+            "path": relative,
+            "bytes": bytes,
+            "source": source.display().to_string()
+        }),
+        Err(error) => json!({ "canceled": false, "error": error }),
+    }
+}
+
+/// 把用户选中的外部文件复制进项目，返回 `/` 分隔的项目内相对路径。
+fn stage_roleplay_import(root: &Path, kind: &str, source: &Path) -> Result<(String, u64), String> {
+    let metadata =
+        std::fs::metadata(source).map_err(|error| format!("无法读取所选文件：{error}"))?;
+    if !metadata.is_file() {
+        return Err("所选路径不是文件".to_owned());
+    }
+    if metadata.len() > ROLEPLAY_TRANSFER_MAX_BYTES {
+        return Err(format!(
+            "文件超过 {} MiB 上限",
+            ROLEPLAY_TRANSFER_MAX_BYTES / 1024 / 1024
+        ));
+    }
+    let extension = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !match kind {
+        "card" => matches!(extension.as_str(), "json" | "png"),
+        "world" => extension == "json",
+        _ => false,
+    } {
+        return Err("文件类型与导入目标不匹配".to_owned());
+    }
+    let directory = root.join(ROLEPLAY_IMPORT_DIR);
+    std::fs::create_dir_all(&directory).map_err(|error| format!("无法创建导入目录：{error}"))?;
+    let unique = uuid::Uuid::new_v4().simple().to_string();
+    let name = format!("import-{}.{}", &unique[..12], extension);
+    let target = directory.join(&name);
+    std::fs::copy(source, &target).map_err(|error| format!("复制导入文件失败：{error}"))?;
+    Ok((format!("{ROLEPLAY_IMPORT_DIR}/{name}"), metadata.len()))
+}
+
+/// 原生另存为：把 runtime 刚导出的 staging 文件复制到用户选的位置。
+///
+/// `source` 必须是当前项目 `exports/` 下的相对路径；宿主只读这一处，避免把命令变成
+/// 任意文件复制器。目标由系统保存对话框给出，允许覆盖（Windows 自己会二次确认）。
+#[tauri::command]
+async fn roleplay_save_export(
+    app: AppHandle,
+    source: String,
+    suggested_name: String,
+) -> serde_json::Value {
+    let Some(host) = app.try_state::<Arc<DesktopHost>>() else {
+        return json!({ "canceled": false, "error": "桌面宿主未装配" });
+    };
+    let Some(root) = host.active_project() else {
+        return json!({ "canceled": false, "error": "还没有打开项目" });
+    };
+    if project_runtime::remote_url_of_key(&root).is_some() {
+        return json!({
+            "canceled": false,
+            "error": "远程 runtime 只能用服务器内的相对路径；本机保存对话框不可用"
+        });
+    }
+    let source_path = match resolve_roleplay_export(&root, &source) {
+        Ok(path) => path,
+        Err(error) => return json!({ "canceled": false, "error": error }),
+    };
+    let metadata = match std::fs::metadata(&source_path) {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            return json!({ "canceled": false, "error": format!("无法读取导出文件：{error}") });
+        }
+    };
+    if !metadata.is_file() {
+        return json!({ "canceled": false, "error": "导出路径不是文件" });
+    }
+    if metadata.len() > ROLEPLAY_TRANSFER_MAX_BYTES {
+        return json!({ "canceled": false, "error": "导出文件超过 32 MiB 上限" });
+    }
+    let suggested = sanitize_suggested_name(&suggested_name);
+    let extension = source_path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("json")
+        .to_ascii_lowercase();
+    let label = if extension == "png" {
+        "PNG 角色卡"
+    } else {
+        "JSON 文件"
+    };
+    // 同导入：异步回调，不阻塞主线程消息循环。
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("导出到")
+        // 默认落在项目 `exports/`：这是用户本来就在操作的项目目录，避免 Windows
+        // 把默认目录设成 `C:\Users\Default\Documents` 这类当前账户不可写的位置。
+        .set_directory(root.join("exports"))
+        .set_file_name(&suggested)
+        .add_filter(label, &[extension.as_str()])
+        .save_file(move |file| {
+            let _ = sender.send(file);
+        });
+    let Some(selected) = receiver.await.ok().flatten() else {
+        cleanup_staging(&source_path);
+        return json!({ "canceled": true });
+    };
+    let destination = match selected.into_path() {
+        Ok(path) => path,
+        Err(error) => {
+            return json!({ "canceled": false, "error": format!("无法读取保存位置：{error}") });
+        }
+    };
+    let same_file = std::fs::canonicalize(&source_path)
+        .ok()
+        .zip(std::fs::canonicalize(&destination).ok())
+        .is_some_and(|(source, destination)| source == destination);
+    if same_file {
+        return json!({ "canceled": false, "error": "保存位置不能是导出暂存文件本身" });
+    }
+    match std::fs::copy(&source_path, &destination) {
+        Ok(bytes) => {
+            cleanup_staging(&source_path);
+            json!({
+                "canceled": false,
+                "saved": true,
+                "path": destination.display().to_string(),
+                "bytes": bytes
+            })
+        }
+        Err(error) => json!({ "canceled": false, "error": format!("保存失败：{error}") }),
+    }
+}
+
+/// 只允许 `exports/` 下的项目内相对路径，并解析符号链接后仍须落在项目内。
+fn resolve_roleplay_export(root: &Path, source: &str) -> Result<std::path::PathBuf, String> {
+    let relative = Path::new(source);
+    if relative.is_absolute() {
+        return Err("导出源必须是项目内相对路径".to_owned());
+    }
+    let mut components = relative.components();
+    let first_is_exports = matches!(
+        components.next(),
+        Some(std::path::Component::Normal(value)) if value == std::ffi::OsStr::new("exports")
+    );
+    if !first_is_exports {
+        return Err("导出源必须位于项目 exports/ 下".to_owned());
+    }
+    for component in relative.components() {
+        if !matches!(
+            component,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        ) {
+            return Err("导出源包含非法路径段".to_owned());
+        }
+    }
+    let canonical_root =
+        std::fs::canonicalize(root).map_err(|error| format!("无法解析项目根：{error}"))?;
+    let canonical_source = std::fs::canonicalize(root.join(relative))
+        .map_err(|error| format!("导出文件不存在：{error}"))?;
+    if !canonical_source.starts_with(&canonical_root) {
+        return Err("导出源越出项目目录".to_owned());
+    }
+    Ok(canonical_source)
+}
+
+fn cleanup_staging(path: &Path) {
+    let staging = path
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|value| value.to_str());
+    let under_staging = path
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::file_name)
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value == "exports")
+        && staging == Some(".staging");
+    if under_staging {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn sanitize_suggested_name(value: &str) -> String {
+    let candidate = Path::new(value)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("export.json");
+    let cleaned: String = candidate
+        .chars()
+        .map(|character| {
+            if matches!(
+                character,
+                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
+            ) || character.is_control()
+            {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    if trimmed.is_empty() {
+        "export.json".to_owned()
+    } else {
+        trimmed.to_owned()
     }
 }
 
@@ -764,13 +1043,17 @@ pub fn run() -> i32 {
             tracing::info!("检测到第二次启动，把已有窗口带到前台");
             shell::show_main_window(app);
         }))
+        // 原生文件选择器由宿主 Rust 侧调用；WebView 不直接拿 dialog 权限。
+        .plugin(tauri_plugin_dialog::init())
         // 项目 runtime 由 `project_open` 按需拉起；启动阶段不再打开任何业务库。
         .invoke_handler(tauri::generate_handler![
             dispatch,
             startup_mark,
             project_runtimes,
             project_stop,
-            project_reveal
+            project_reveal,
+            roleplay_pick_import,
+            roleplay_save_export
         ])
         .on_menu_event(shell::on_menu_event)
         .on_tray_icon_event(|app, event| shell::on_tray_icon_event(app, &event))
@@ -1831,19 +2114,113 @@ mod tests {
             other => panic!("远程命令转发失败：{other:?}"),
         }
 
-        // 断开（停远程 runtime 只断本端，不发停止文件）后，再次发命令必须明确报“连接已断开”，
-        // 不能悄悄在本地另起一个 runner。
+        // 由服务端侧断线（不是用户 stop）：保持连接参数，下一次命令自动重连。
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        let mut restarted = tokio::process::Command::new(&runtime)
+            .arg("serve")
+            .arg("--bind")
+            .arg(&addr)
+            .arg("--project")
+            .arg(&project)
+            .arg("--token")
+            .arg(token)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("重启远程 hbot serve");
+        let stdout = restarted.stdout.take().expect("重启后 stdout");
+        let mut lines = BufReader::new(stdout).lines();
+        let ready = tokio::time::timeout(std::time::Duration::from_secs(20), lines.next_line())
+            .await
+            .expect("重启 20s 内必须就绪")
+            .expect("读重启就绪行")
+            .expect("重启就绪行不能为空");
+        let ready: serde_json::Value = serde_json::from_str(&ready).expect("重启就绪 JSON");
+        assert_eq!(ready["addr"].as_str(), Some(addr.as_str()));
+
+        // 模拟桌面重启：新宿主只拿到同一个 data_dir，没有进程内 token；凭据应从
+        // 加密文件恢复，project_open 自动重连，而不是要求用户重新填 token。
+        let rebooted = DesktopHost::new(dir.path().join("data"));
+        let saved = rebooted.project_snapshots().await;
+        assert!(
+            saved
+                .iter()
+                .any(|info| info.root == root && info.saved && !info.alive),
+            "重启后的宿主应把已保存的远程连接标成 saved：{saved:?}"
+        );
+        match dispatch_on(
+            &rebooted,
+            Command::ProjectOpen {
+                path: root.to_string_lossy().into_owned(),
+            },
+        )
+        .await
+        {
+            Response::Ok { data } => {
+                let reopened: ProjectOpenResult =
+                    serde_json::from_value(data.expect("重启后自动重连必须带 data")).expect("形状");
+                assert_eq!(PathBuf::from(reopened.path), root);
+            }
+            other => panic!("重启后从保存凭据自动重连失败：{other:?}"),
+        }
+        match dispatch_on(&rebooted, Command::BotList).await {
+            Response::Ok { data } => {
+                let value = data.expect("重启重连后的 bot_list 必须带 data");
+                assert!(
+                    value.is_array(),
+                    "重启重连后的 bot_list 应回数组，实际 {value}"
+                );
+            }
+            other => panic!("重启重连后的远程命令失败：{other:?}"),
+        }
+        assert!(
+            rebooted
+                .stop_project(&root)
+                .await
+                .expect("停止重启宿主连接")
+        );
+        let after_forget = DesktopHost::new(dir.path().join("data"));
+        assert!(
+            after_forget
+                .project_snapshots()
+                .await
+                .iter()
+                .all(|info| info.root != root || !info.saved),
+            "用户停止远程连接后必须忘记保存的凭据"
+        );
+
+        match dispatch_on(&host, Command::BotList).await {
+            Response::Ok { data } => {
+                let value = data.expect("重连后的 bot_list 必须带 data");
+                assert!(value.is_array(), "重连后的 bot_list 应回数组，实际 {value}");
+            }
+            other => panic!("断线后自动重连失败：{other:?}"),
+        }
+        assert!(
+            host.supervisor
+                .remote_runtime(&root)
+                .await
+                .expect("自动重连后必须仍能找到同一 key")
+                .is_alive(),
+            "自动重连后的 runtime 必须是活连接"
+        );
+
+        // 用户明确 stop 远程连接后，不再自动重连，必须明确报错。
         match host.stop_project(&root).await {
             Ok(true) => {}
             other => panic!("停止远程连接应返回 true：{other:?}"),
         }
         match dispatch_on(&host, Command::BotList).await {
             Response::Error { error } => assert_eq!(error.code, -32002),
-            other => panic!("远程断开后必须报错而不是走本地：{other:?}"),
+            other => panic!("用户停止远程后必须报错而不是自动重连：{other:?}"),
         }
 
-        let _ = child.start_kill();
-        let _ = child.wait().await;
+        let _ = restarted.start_kill();
+        let _ = restarted.wait().await;
     }
 
     /// 远程地址只接受 ws/wss（http/https 自动换协议），其余 scheme 明确拒绝而不是
@@ -1867,5 +2244,63 @@ mod tests {
     #[test]
     fn event_channel_is_the_documented_protocol_name() {
         assert_eq!(EVENT_CHANNEL, "hbot://event");
+    }
+
+    #[test]
+    fn stages_an_external_card_into_project_imports() {
+        let project = TempDir::new("roleplay-stage");
+        let outside = TempDir::new("roleplay-stage-source");
+        let source = outside.path().join("英雄卡.PNG");
+        std::fs::write(&source, b"\x89PNG\r\n\x1a\nfake").expect("写测试卡");
+        let (relative, bytes) =
+            stage_roleplay_import(project.path(), "card", &source).expect("PNG 角色卡应能暂存");
+        assert!(relative.starts_with("imports/import-"));
+        assert!(relative.ends_with(".png"));
+        assert_eq!(bytes, 12);
+        let staged = project.path().join(&relative);
+        assert_eq!(
+            std::fs::read(staged).expect("读暂存文件"),
+            b"\x89PNG\r\n\x1a\nfake"
+        );
+    }
+
+    #[test]
+    fn rejects_import_extensions_that_do_not_match_the_target() {
+        let project = TempDir::new("roleplay-stage-reject");
+        let outside = TempDir::new("roleplay-stage-reject-source");
+        let source = outside.path().join("world.png");
+        std::fs::write(&source, b"not a world book").expect("写测试文件");
+        let error = stage_roleplay_import(project.path(), "world", &source)
+            .expect_err("世界书不能导入 PNG");
+        assert!(error.contains("不匹配"));
+    }
+
+    #[test]
+    fn export_source_must_stay_under_project_exports() {
+        let project = TempDir::new("roleplay-export-scope");
+        std::fs::create_dir_all(project.path().join("exports/.staging")).expect("建导出目录");
+        std::fs::write(project.path().join("exports/.staging/card.json"), b"{}").expect("写导出");
+        std::fs::create_dir_all(project.path().join("other")).expect("建其他目录");
+        std::fs::write(project.path().join("other/card.json"), b"{}").expect("写其他文件");
+
+        assert!(resolve_roleplay_export(project.path(), "exports/.staging/card.json").is_ok());
+        assert!(resolve_roleplay_export(project.path(), "../outside.json").is_err());
+        assert!(resolve_roleplay_export(project.path(), "other/card.json").is_err());
+        assert!(resolve_roleplay_export(project.path(), "exports/../../outside.json").is_err());
+    }
+
+    #[test]
+    fn cleanup_only_removes_files_under_export_staging() {
+        let project = TempDir::new("roleplay-cleanup");
+        let staging = project.path().join("exports/.staging/card.json");
+        std::fs::create_dir_all(staging.parent().expect("staging 目录")).expect("建目录");
+        std::fs::write(&staging, b"{}").expect("写文件");
+        cleanup_staging(&staging);
+        assert!(!staging.exists());
+
+        let kept = project.path().join("exports/card.json");
+        std::fs::write(&kept, b"{}").expect("写普通导出");
+        cleanup_staging(&kept);
+        assert!(kept.exists());
     }
 }

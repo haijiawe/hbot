@@ -1,0 +1,9 @@
+{
+  "id": "hitokoto",
+  "name": "一言",
+  "description": "本地短句随机抽一条；/一言",
+  "defaultEnabled": true,
+  "commands": ["一言", "hitokoto"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

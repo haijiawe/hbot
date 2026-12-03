@@ -50,6 +50,7 @@ function runLog(index: number): CoreEvent {
 function reset(): void {
   useRunStore.setState({
     botId: BOT_ID,
+    logBotId: BOT_ID,
     status: 'running',
     logs: [],
     busy: false,

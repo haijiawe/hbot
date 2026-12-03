@@ -201,6 +201,16 @@ pub struct SandboxHandler {
     /// 与其它能力同一条纪律：**每次新建 isolate 时**才 `set_files`，所以清单里
     /// `capabilities.state.files` 的改动会在热重载后生效。
     files: Option<Arc<crate::app::runtime::files::ProjectFiles>>,
+    /// 群管动作端口（`None` = 未装配，`ctx.group.perform` 报 `HBOT_GROUP_UNAVAILABLE`）。
+    ///
+    /// 与其它能力同一条纪律：**每次新建 isolate 时**才 `set_group`，所以清单里
+    /// `capabilities.group` 的改动会在热重载后生效。
+    group: Option<Arc<dyn hbot_core::GroupActionSink>>,
+    /// 功能包命令限流窗口（进程内，按 bot 实例）。
+    ///
+    /// 只统计**已启用功能包声明的命令**；普通聊天不经过这里。窗口是滑动一分钟，
+    /// 不落库：重启清空是可以接受的（限流是保护，不是计费）。
+    feature_limits: hbot_code::FeatureRateLimiter,
 }
 
 impl SandboxHandler {
@@ -223,6 +233,7 @@ impl SandboxHandler {
             send,
             sql,
             files,
+            group,
             device,
         } = config.capabilities;
         Self {
@@ -251,6 +262,8 @@ impl SandboxHandler {
             send,
             sql,
             files,
+            group,
+            feature_limits: hbot_code::FeatureRateLimiter::default(),
         }
     }
 

@@ -316,6 +316,24 @@ pub(super) fn store_loop(connection: Connection, receiver: Receiver<StoreOp>) {
                     repositories::kv::list(&connection, &bot_id, prefix.as_deref(), limit, now),
                 );
             }
+            StoreOp::ListKvRows {
+                bot_id,
+                prefix,
+                limit,
+                now,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::kv::list_rows(
+                        &connection,
+                        &bot_id,
+                        prefix.as_deref(),
+                        limit,
+                        now,
+                    ),
+                );
+            }
             StoreOp::SetKvMany {
                 bot_id,
                 entries,
@@ -325,6 +343,90 @@ pub(super) fn store_loop(connection: Connection, receiver: Receiver<StoreOp>) {
                 reply_send(
                     reply,
                     repositories::kv::set_many(&connection, &bot_id, &entries, now),
+                );
+            }
+            StoreOp::ListBotFeatures {
+                bot_id,
+                conversation_id,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::feature::list(&connection, &bot_id, &conversation_id),
+                );
+            }
+            StoreOp::SetBotFeature {
+                bot_id,
+                conversation_id,
+                feature_id,
+                enabled,
+                config_json,
+                updated_at,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::feature::set(
+                        &connection,
+                        &bot_id,
+                        &conversation_id,
+                        &feature_id,
+                        enabled,
+                        &config_json,
+                        updated_at,
+                    ),
+                );
+            }
+            StoreOp::DeleteBotFeature {
+                bot_id,
+                conversation_id,
+                feature_id,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::feature::delete(
+                        &connection,
+                        &bot_id,
+                        &conversation_id,
+                        &feature_id,
+                    ),
+                );
+            }
+            StoreOp::ListBotFeatureDefaults { bot_id, reply } => {
+                reply_send(
+                    reply,
+                    repositories::feature::list_defaults(&connection, &bot_id),
+                );
+            }
+            StoreOp::SetBotFeatureDefault {
+                bot_id,
+                feature_id,
+                enabled,
+                config_json,
+                updated_at,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::feature::set_default(
+                        &connection,
+                        &bot_id,
+                        &feature_id,
+                        enabled,
+                        &config_json,
+                        updated_at,
+                    ),
+                );
+            }
+            StoreOp::DeleteBotFeatureDefault {
+                bot_id,
+                feature_id,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::feature::delete_default(&connection, &bot_id, &feature_id),
                 );
             }
             StoreOp::FileUsage { bot_id, reply } => {

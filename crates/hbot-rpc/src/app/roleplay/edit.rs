@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dto::{
     BotRoleplayBackupList, BotRoleplayBackupView, BotRoleplayCardDraft, BotRoleplaySaveResult,
-    BotRoleplaySection,
+    BotRoleplaySection, BotRoleplayTransferKind, BotRoleplayTransferResult,
 };
 
 use super::{
@@ -27,8 +27,10 @@ use super::{
 
 /// 备份根目录（相对项目根）。
 const BACKUP_ROOT: &str = ".hbot/backups/roleplay";
-/// 每个 Bot 保留的最近备份份数；再多由本模块清理。
+/// 每个 Bot 保留的最近手工/编辑备份份数；再多由本模块清理。
 const BACKUP_KEEP: usize = 20;
+/// 每个 Bot 保留的最近逐轮备份份数。逐轮备份不挤掉手工快照。
+const TURN_BACKUP_KEEP: usize = 20;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +47,21 @@ struct BackupManifest {
 struct BackupFile {
     path: String,
     hash: String,
+}
+
+/// 每轮试聊前给记忆与变量留一份快照。
+///
+/// 工具和变量宏都可能在下一轮改这两份文件；快照必须在编译/工具执行前做，
+/// 这样恢复拿到的是“这轮开始前”的状态。没有文件时返回 `None`，不产生空备份。
+pub fn snapshot_turn(
+    workspace: &Workspace,
+    root: &Path,
+    bot_id: BotId,
+    now: Timestamp,
+) -> Result<Option<String>, HbotError> {
+    ensure_same_project(workspace, root)?;
+    let paths = [memory_path(root, bot_id), variables_path(root, bot_id)];
+    snapshot_files(workspace, root, bot_id, "turn", &paths, now)
 }
 
 /// 保存一个编辑区，返回新视图与写前快照。
@@ -216,6 +233,212 @@ fn next_card_path(root: &Path, name: &str) -> Result<(String, PathBuf), HbotErro
     Err(HbotError::conflict(
         "cards/ 下同名角色卡太多；换一个角色名再试",
     ))
+}
+
+/// 生成一个项目根内唯一、可读的素材路径；`dir` 是 `cards` 或 `worldbooks`。
+fn next_unique_path(
+    root: &Path,
+    dir: &str,
+    name: &str,
+    extension: &str,
+) -> Result<(String, PathBuf), HbotError> {
+    let mut stem = String::new();
+    for ch in name.chars() {
+        if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+            stem.push(ch.to_ascii_lowercase());
+        } else if ch.is_whitespace() {
+            stem.push('-');
+        }
+        if stem.chars().count() >= 40 {
+            break;
+        }
+    }
+    let stem = stem.trim_matches('-').trim_matches('_');
+    let stem = if stem.is_empty() { "import" } else { stem };
+    for suffix in 0..100 {
+        let file = if suffix == 0 {
+            format!("{stem}.{extension}")
+        } else {
+            format!("{stem}-{}.{extension}", suffix + 1)
+        };
+        let relative = format!("{dir}/{file}");
+        let path = root.join(dir).join(&file);
+        if !path.exists() {
+            return Ok((relative, path));
+        }
+    }
+    Err(HbotError::conflict(format!(
+        "{dir}/ 下同名素材太多；换一个名字再试"
+    )))
+}
+
+/// 从项目内文件导入角色卡或世界书，并把它设为当前 Bot 的素材。
+///
+/// 导入只读取用户点名的项目内文件，复制到 `cards/` 或 `worldbooks/` 的唯一
+/// 文件名；随后通过 `save_config_section` 合并 `character` / `world`，因此配置
+/// 仍走现有的哈希校验与写前备份。配置写失败时删掉刚复制的素材，避免留下
+/// “文件在、配置没指” 的半成品。
+pub fn import_transfer(
+    workspace: &Workspace,
+    root: &Path,
+    bot_id: BotId,
+    kind: BotRoleplayTransferKind,
+    source: &str,
+    base_hash: Option<&str>,
+    now: Timestamp,
+) -> Result<BotRoleplayTransferResult, HbotError> {
+    let source_path = super::resolve_in_root(root, source)?;
+    let bytes = std::fs::read(&source_path).map_err(|error| {
+        HbotError::invalid(format!(
+            "导入文件读取失败（{}）：{error}",
+            source_path.display()
+        ))
+    })?;
+    let source_stem = source_path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("import");
+
+    let (relative, path, patch) = match kind {
+        BotRoleplayTransferKind::Card => {
+            let card = parse_card(&bytes).map_err(|error| {
+                HbotError::invalid(format!(
+                    "角色卡解析失败（{}）：{error}",
+                    source_path.display()
+                ))
+            })?;
+            let extension = if hbot_roleplay::card::is_png(&bytes) {
+                "png"
+            } else {
+                "json"
+            };
+            let name = if card.name.trim().is_empty() {
+                source_stem
+            } else {
+                card.name.trim()
+            };
+            let (relative, path) = next_unique_path(root, "cards", name, extension)?;
+            (relative.clone(), path, json!({ "character": relative }))
+        }
+        BotRoleplayTransferKind::World => {
+            let value: Value = serde_json::from_slice(&bytes).map_err(|error| {
+                HbotError::invalid(format!(
+                    "世界书 JSON 解析失败（{}）：{error}",
+                    source_path.display()
+                ))
+            })?;
+            if parse_entries(&value).is_empty() {
+                return Err(HbotError::invalid("世界书里没有可导入的 entries"));
+            }
+            let (relative, path) = next_unique_path(root, "worldbooks", source_stem, "json")?;
+            (relative.clone(), path, json!({ "world": relative }))
+        }
+    };
+
+    let written = workspace.write_bytes(Path::new(&relative), &bytes, None)?;
+    let backup = match save_config_section(workspace, root, bot_id, &patch, base_hash, now) {
+        Ok(backup) => backup,
+        Err(error) => {
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
+    };
+    let view = view(root, bot_id, now)?;
+    Ok(BotRoleplayTransferResult {
+        view,
+        path: relative,
+        backup_path: backup,
+        bytes: written.size,
+        hash: written.hash,
+    })
+}
+
+/// 把当前角色卡或世界书导出到项目内文件。
+///
+/// 角色卡原样复制（JSON/PNG）。世界书优先复制外挂 JSON；没有外挂时从角色卡
+/// 内嵌的 `character_book` 取原始对象，保留未知字段。PNG 卡会先解出原始 JSON，
+/// 因此内嵌世界书可以直接导出成 JSON，不需要改写 PNG 本身。
+pub fn export_transfer(
+    workspace: &Workspace,
+    root: &Path,
+    bot_id: BotId,
+    kind: BotRoleplayTransferKind,
+    target: &str,
+    overwrite: bool,
+    now: Timestamp,
+) -> Result<BotRoleplayTransferResult, HbotError> {
+    let target = target.trim();
+    if target.is_empty() {
+        return Err(HbotError::invalid("导出路径不能为空"));
+    }
+    if !overwrite && root.join(target).exists() {
+        return Err(HbotError::conflict(format!(
+            "导出目标 `{target}` 已存在；勾选覆盖或换一个路径"
+        )));
+    }
+
+    let bytes = match kind {
+        BotRoleplayTransferKind::Card => {
+            let runtime = load(root, bot_id, now)?.ok_or_else(|| {
+                HbotError::invalid("没有可用角色卡：先配置 character 或 persona.source")
+            })?;
+            std::fs::read(&runtime.source).map_err(|error| {
+                HbotError::invalid(format!(
+                    "角色卡读取失败（{}）：{error}",
+                    runtime.source.display()
+                ))
+            })?
+        }
+        BotRoleplayTransferKind::World => {
+            let config = read_config(root, bot_id)?;
+            let external = config
+                .as_ref()
+                .and_then(|config| config.get("world"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            if let Some(external) = external {
+                let path = super::resolve_in_root(root, external)?;
+                std::fs::read(&path).map_err(|error| {
+                    HbotError::invalid(format!("世界书读取失败（{}）：{error}", path.display()))
+                })?
+            } else {
+                let runtime = load(root, bot_id, now)?.ok_or_else(|| {
+                    HbotError::invalid("没有可用角色卡：先配置 character 或 persona.source")
+                })?;
+                let card_bytes = std::fs::read(&runtime.source).map_err(|error| {
+                    HbotError::invalid(format!(
+                        "角色卡读取失败（{}）：{error}",
+                        runtime.source.display()
+                    ))
+                })?;
+                let raw = hbot_roleplay::card::read_card_value(&card_bytes).map_err(|error| {
+                    HbotError::invalid(format!(
+                        "角色卡无法解析（{}）：{error}",
+                        runtime.source.display()
+                    ))
+                })?;
+                let book = raw
+                    .pointer("/data/character_book")
+                    .or_else(|| raw.get("character_book"))
+                    .ok_or_else(|| HbotError::invalid("角色卡里没有 character_book 可导出"))?;
+                let mut text = serde_json::to_string_pretty(book)
+                    .map_err(|error| HbotError::internal(format!("序列化世界书失败：{error}")))?;
+                text.push('\n');
+                text.into_bytes()
+            }
+        }
+    };
+
+    let written = workspace.write_bytes(Path::new(target), &bytes, None)?;
+    let view = view(root, bot_id, now)?;
+    Ok(BotRoleplayTransferResult {
+        view,
+        path: target.to_owned(),
+        backup_path: None,
+        bytes: written.size,
+        hash: written.hash,
+    })
 }
 
 fn save_card(
@@ -838,7 +1061,7 @@ pub fn list_backups(root: &Path, bot_id: BotId) -> Result<BotRoleplayBackupList,
             .cmp(&left.created_at_ms)
             .then_with(|| right.id.cmp(&left.id))
     });
-    backups.truncate(BACKUP_KEEP);
+    backups.truncate(BACKUP_KEEP + TURN_BACKUP_KEEP);
     Ok(BotRoleplayBackupList {
         backup_root: backup_dir_relative(bot_id),
         backups,
@@ -1083,9 +1306,26 @@ fn prune_backups(root: &Path, bot_id: BotId) {
         .map(|entry| entry.path())
         .collect();
     dirs.sort_by(|left, right| right.file_name().cmp(&left.file_name()));
-    for old in dirs.into_iter().skip(BACKUP_KEEP) {
-        if let Err(error) = std::fs::remove_dir_all(&old) {
-            tracing::warn!(path = %old.display(), %error, "清理旧角色扮演备份失败");
+    // 逐轮快照和编辑快照分开限额：聊天多了不能把手工保存前的证据挤掉。
+    let mut kept_turn = 0usize;
+    let mut kept_other = 0usize;
+    for dir in dirs {
+        let section = read_manifest(&dir)
+            .ok()
+            .flatten()
+            .map_or_else(String::new, |manifest| manifest.section);
+        let keep = if section == "turn" {
+            kept_turn += 1;
+            kept_turn <= TURN_BACKUP_KEEP
+        } else {
+            kept_other += 1;
+            kept_other <= BACKUP_KEEP
+        };
+        if keep {
+            continue;
+        }
+        if let Err(error) = std::fs::remove_dir_all(&dir) {
+            tracing::warn!(path = %dir.display(), %error, "清理旧角色扮演备份失败");
         }
     }
 }

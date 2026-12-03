@@ -1,0 +1,9 @@
+{
+  "id": "animetrace",
+  "name": "动漫角色识图",
+  "description": "把图片直链 POST 给 AnimeTrace 公开接口，识别角色与作品；需要 permissions.http 允许 api.animetrace.com。支持 /识图 <图片直链> 或直接发带 URL 的图片",
+  "defaultEnabled": false,
+  "commands": ["识图", "animetrace"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 4, "perUserPerMinute": 1 }
+}

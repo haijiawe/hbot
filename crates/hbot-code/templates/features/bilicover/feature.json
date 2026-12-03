@@ -1,0 +1,9 @@
+{
+  "id": "bilicover",
+  "name": "B 站视频封面",
+  "description": "读取公开 B 站视频封面并作为图片发到当前会话；默认关闭，需要 hbot.json 的 capabilities.send，并让 permissions.http 允许 api.bilibili.com 与封面域名（如 i1.hdslb.com）",
+  "defaultEnabled": false,
+  "commands": ["bili封面", "bilicover"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 6, "perUserPerMinute": 2 }
+}

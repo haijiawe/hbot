@@ -1,8 +1,9 @@
-//! 命令行参数：`hbot version` / `hbot serve` / `hbot check` / `hbot replay` / `hbot fixture`。
+//! 命令行参数：`hbot version` / `hbot new` / `hbot presets` / `hbot serve` / `hbot check` /
+//! `hbot replay` / `hbot fixture`。
 //!
 //! 这里只做"字符串 → 配置"的解析与默认值，不启动任何服务；可测的纯逻辑放在
-//! [`crate::serve`] / [`crate::check`] / [`crate::replay`] / [`crate::fixture`] /
-//! [`crate::version`]。
+//! [`crate::serve`] / [`crate::scaffold`] / [`crate::check`] / [`crate::replay`] /
+//! [`crate::fixture`] / [`crate::version`]。
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use clap::{Args, Parser, Subcommand};
 #[command(
     name = "hbot",
     version,
-    about = "hbot：无头 RPC 服务、项目体检与版本信息",
+    about = "hbot：生成项目、无头 RPC 服务、项目体检与版本信息",
     long_about = None,
 )]
 pub struct Cli {
@@ -28,6 +29,10 @@ pub struct Cli {
 pub enum Command {
     /// 打印版本、平台与能力位。
     Version,
+    /// 用架构模板或 Bot 类型 preset 生成一个新项目目录。
+    New(NewArgs),
+    /// 列出可用的 Bot 类型 preset（id、名称、摘要）。
+    Presets(PresetsArgs),
     /// 启动后台 WebSocket RPC 服务（`docs/02-architecture.md` §9.3）。
     Serve(ServeArgs),
     /// 对项目目录做占位体检（只查目录与 `hbot.json`）。
@@ -38,6 +43,33 @@ pub enum Command {
     Fixture(FixtureArgs),
     /// 生成一个认证 token（可选直接写成 systemd 的 `EnvironmentFile`）。
     Token(TokenArgs),
+}
+
+/// `hbot new` 的参数。
+#[derive(Debug, Args)]
+pub struct NewArgs {
+    /// 目标项目目录；不存在时连父目录一起创建，已存在时只允许空目录。
+    pub dir: PathBuf,
+    /// 展示名，写进 `hbot.json` 的 `name`；缺省用目录名。
+    #[arg(long)]
+    pub name: Option<String>,
+    /// 架构模板 id（`chat` / `agent` / `workflow` 等）；与 `--preset` 互斥。
+    #[arg(long, conflicts_with = "preset")]
+    pub template: Option<String>,
+    /// Bot 类型 preset id（`community-admin` / `crm-desk` 等）；与 `--template` 互斥。
+    #[arg(long)]
+    pub preset: Option<String>,
+    /// 输出机器可读的单行 JSON。
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `hbot presets` 的参数。
+#[derive(Debug, Args)]
+pub struct PresetsArgs {
+    /// 输出机器可读的单行 JSON 数组。
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// `hbot serve` 的参数。

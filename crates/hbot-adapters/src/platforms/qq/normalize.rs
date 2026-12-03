@@ -90,6 +90,11 @@ pub fn normalize(
     let event_name = frame
         .event_name()
         .ok_or_else(|| AdapterError::protocol("qq dispatch frame is missing the `t` event name"))?;
+    // `READY` / `RESUMED` / 成员变更等也是 `op:0`，但它们没有消息时间戳。
+    // 先按事件名分流，别让这些控制事件落进消息时间戳的兜底警告。
+    if !is_message_event(event_name) {
+        return Ok(None);
+    }
     let received_at = match event_timestamp(&frame.data) {
         Some(timestamp) => timestamp,
         None => {
@@ -109,6 +114,17 @@ pub fn normalize(
         EVENT_AT_MESSAGE_CREATE => normalize_channel(frame, received_at),
         _ => Ok(None),
     }
+}
+
+/// 这个事件名是否是本适配器要归一化的消息事件。
+fn is_message_event(event_name: &str) -> bool {
+    matches!(
+        event_name,
+        EVENT_GROUP_MESSAGE_CREATE
+            | EVENT_GROUP_AT_MESSAGE_CREATE
+            | EVENT_C2C_MESSAGE_CREATE
+            | EVENT_AT_MESSAGE_CREATE
+    )
 }
 
 /// 这条消息是否 @ 了机器人。
@@ -654,6 +670,27 @@ mod tests {
                 normalize(&frame, at(1)).expect("normalize"),
                 None,
                 "expected `{text}` to be ignored"
+            );
+        }
+    }
+
+    #[test]
+    fn only_message_events_are_treated_as_messages() {
+        for event in [
+            EVENT_GROUP_MESSAGE_CREATE,
+            EVENT_GROUP_AT_MESSAGE_CREATE,
+            EVENT_C2C_MESSAGE_CREATE,
+            EVENT_AT_MESSAGE_CREATE,
+        ] {
+            assert!(
+                is_message_event(event),
+                "`{event}` should be a message event"
+            );
+        }
+        for event in ["READY", "RESUMED", "GROUP_ADD_ROBOT"] {
+            assert!(
+                !is_message_event(event),
+                "`{event}` must not enter the message timestamp fallback"
             );
         }
     }

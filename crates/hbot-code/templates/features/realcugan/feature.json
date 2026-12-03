@@ -1,0 +1,9 @@
+{
+  "id": "realcugan",
+  "name": "图片超分",
+  "description": "把图片直链 POST 给自建/第三方 Real-CUGAN 服务做超分；需要在功能配置 realcugan 里填 endpoint，可选 apiKey，并让 permissions.http 允许该域名，发图需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["超分", "realcugan"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 4, "perUserPerMinute": 1 }
+}

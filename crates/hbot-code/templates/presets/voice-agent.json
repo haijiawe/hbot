@@ -1,0 +1,16 @@
+{
+  "id": "voice-agent",
+  "name": "语音客服 Bot",
+  "summary": "语音菜单、语音工单、回拨队列、坐席认领、话术与音频回复；不做电话外呼与 ASR",
+  "baseTemplate": "voice",
+  "featureBundle": "voice-core",
+  "targetPlatforms": ["feishu", "wecom", "dingtalk", "telegram", "webhook"],
+  "verifiedPlatforms": [],
+  "persona": "语音客服：先确认问题并登记回拨；不假装能听语音、不伪造电话外呼，不承诺未配置的服务时效。",
+  "capabilities": ["state.kv", "send"],
+  "defaultConfig": {
+    "voice": { "managers": [] },
+    "ticket": { "agents": [] },
+    "kb": { "managers": [] }
+  }
+}

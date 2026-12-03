@@ -363,6 +363,7 @@ export default defineBot({
   | `defineBot(config)` | 已实现 | 只校验 `config` 是对象且 `onMessage` 是函数；多余字段被忽略，**不校验** |
   | `log(message)` | 已实现 | 进本次事件的捕获输出，转成 `RunLog` |
   | `reply(text)` | 已实现 | 被动回复；`injected` 标记存在时按主动消息发送（`sandbox_handler.rs:621-634`） |
+  | `replyKeyboard(text, rows)` | 已实现（2026-12-02） | 与 `reply` 同一条被动回复链路，额外携带消息内键盘。上限：5 行 × 每行 5 个按钮、`label` ≤10 字符、`command` ≤256 字节且不能换行；未知按钮字段直接报错（`lable` 不会被静默当成 `label`）。QQ 官方适配器把整条消息切成 `msg_type=2` markdown 并渲染 `keyboard.content.rows`（纯文本 + keyboard 平台会收下但不显示按钮）；其它平台仍发文本、忽略键盘（不因平台不支持而丢整条回复）。键盘随 outbound 行落库（`keyboard_json`），重启续发不丢按钮。全局指令菜单是另一条路：QQ `PUT /v2/menu`，启动时同步 10 个固定短标签（帮助 / 功能 / 签到 / 钱包 / 今日签 / 画图 / 小说 / 猜单词 / 炉石 / 一言），和帮助消息里的按钮同名同命令 |
   | `sleep(ms)` | 已实现 | 会被 handler 预算截断：`await sleep(60000)` 在 2s handler 里约 2s 后由中断处理器判超时 |
   | `http.get(url, options?)` | 已实现 | 受 `permissions.http` 约束：默认拒绝（空表 = 全禁）、只 GET、不跟随 3xx 重定向、不支持 gzip；单次超时默认 10s（上限 60s，且被 handler 剩余预算截断）、响应体上限 256 KiB；`read-only` 档**在授权判断之前**就拒绝（不建 socket）。失败以 `HBOT_HTTP_DENIED` / `HBOT_HTTP_FAILED` 前缀 reject，异常消息里的 query 抹成 `?<redacted>`。返回 `{ status, body, headers }`（headers 名小写）。**传输层由 `hbot-rpc` 注入**（`crates/hbot-rpc/src/app/runtime/net.rs` 的 `AdaptersHttpTransport`，在 `sandbox_handler.rs` 建 isolate 时按 `hbot.json` 装进沙箱），它转调 `hbot-adapters` 的 HTTP/1.1 客户端；**授权只有一份判据**（`hbot-code` 的 `permissions.rs`），适配层不按地址位置二次拒绝，所以清单写 `127.0.0.1:11434` 就真能连本机（策略 C，见 §6.6）。清单缺失/非法时退回 `HttpConfig::deny_all()`，沙箱照常启动 |
   | `ctx.kv.*` | 已实现（2026-11-18） | `get` / `set` / `delete` / `list` / `setMany`，值都是 JSON；每 bot 一个命名空间、走 store 单写者线程。三道判据：清单 `capabilities.state.kv`（`HBOT_STATE_NOT_DECLARED`）→ 宿主装配（`HBOT_STATE_UNAVAILABLE`）→ 参数闸（键 128B / 值 64KiB / 批量 100 / TTL 30 天 / list 1000，`HBOT_STATE_INVALID`）。`set` 返回后紧接的 `get` 必须看得见（所以读也走写线程）。细节见 `docs/07` §5.0 |
@@ -384,23 +385,25 @@ export default defineBot({
   | `text` | `string` | 已归一化的纯文本（`@`、图片、表情都被替换成占位符）；**没有文本的入站（纯图片/表情）是空串，不是 `null`** |
   | `kind` | `"private"｜"group"｜"channel"` | 会话类型 |
   | `receivedAt` | `number` | unix 毫秒 |
+  | `attachments` | `InboundAttachment[]` | 入站附件元数据；没有附件是 `[]`。`kind` 只有 `image` / `audio` / `file`，宿主不下载字节 |
   | `payload` | `unknown` | 原始平台事件（各平台不同，别当契约用） |
-  | `reply` / `log` / `sleep` | 函数 | 与模块导出的同名函数等价 |
+  | `reply` / `replyKeyboard` / `log` / `sleep` | 函数 | 与模块导出的同名函数等价；`replyKeyboard` 只挂在消息事件上 |
+  | `http` | 对象 | `ctx.http.get(url, options?)`，与模块级 `http.get` 同一份实现；每次调用按 `permissions.http` 判域名 |
   | `kv` | 对象 | `ctx.kv.get/set/delete/list/setMany`；未声明或未装配时每个方法都 reject（`HBOT_STATE_NOT_DECLARED` / `HBOT_STATE_UNAVAILABLE`），不会返回 `undefined` 假装成功 |
   | `history` | 函数 | `ctx.history(n)`；同样有声明/装配两道失败码 |
   | `device` | 对象 | `ctx.device.*` 七个方法 + `ocr`；未声明/未装配/超限/限速各有独立错误码（`docs/09`） |
   | `ai` | 对象 | `ctx.ai.complete(options)`；同上 |
 
-  > `kv` / `history` / `device` / `ai` 这几个在 `MessageCtx` 里**必须写成 `readonly X: YApi;`（名字含空格）**：
+  > `http` / `kv` / `history` / `device` / `ai` 这几个在 `MessageCtx` 里**必须写成 `readonly X: YApi;`（名字含空格）**：
   > 两个 d.ts 扫描器（`dts.rs` 的 `message_ctx_properties` 与 `hbot-rpc/tests/event_shape_dts.rs`）靠
-  > "名字不是纯 alnum"把它们与入站字段区分开；写成 `kv: KvApi;` 会被当成入站字段，两个 crate 同时红。
+  > "名字不是纯 alnum"把它们与入站字段区分开；写成 `http: HttpApi;` 会被当成入站字段，两个 crate 同时红。
 
 - **`onTimer(ctx, name)` 的 `ctx` 真实形状**：刻意比消息上下文窄，只有五项 —— `name`（计划名，声明里那个字符串）、`reply(text)`、`log(message)`、`sleep(ms)`、`ai`（`ctx.ai.complete`）。
   不挂 `kv` / `history` / `device`：定时器背后没有会话与 bot 身份，挂上只会得到「声明了却每次 `HBOT_STATE_INVALID`」的困惑，或者更糟 —— 沿用上一个事件的身份读到别人的消息。要持久状态的计划应建模成消息驱动的动作（`C4.jobs`）。
   `reply` 是**另一份实现**（不是消息路径那个）：计划没有声明 `conversation` 时它抛 `HBOT_TIMER_NO_TARGET`，有目标才进回复通道。定时器事件的构造函数是 `build_timer_event`，**变量名刻意不叫 `event`** —— `dts.rs` 的 `ctx_function_keys` 扫描器按 `event.set(` 行首收集消息 ctx 的宿主函数，改名才能让两类事件互不污染（踩过一次）。
 
   新增**入站字段**的顺序（硬）：先 `hbot-bot/src/event_json.rs` 的 `EventSource` / `event_json` → 再 `dts.rs` 的 `HOST_DTS` 声明 → 最后本表与 `dts.rs` 测试里的字段清单；`crates/hbot-rpc/tests/event_shape_dts.rs` 会把 d.ts 声明的字段名集合与 `event_json` 的真实输出逐键比对，漏一处就红。
-  新增宿主 API 的顺序（硬）：先 `HOST_MODULE_SOURCE` 注入 → 再 `build_event` 挂到 ctx（模块级导出如 `defineBot` / `http` **不挂 ctx**，`build_event` 只挂 ctx 上的函数）→ 再 `dts.rs` 声明 → 最后文档这张表，四处同一批改，缺一处就红。
+  新增宿主 API 的顺序（硬）：先 `HOST_MODULE_SOURCE` 注入 → 再 `build_event` 挂到 ctx → 再 `dts.rs` 声明 → 最后文档这张表，四处同一批改，缺一处就红。`defineBot` 是纯 JS 的配置校验，不挂 ctx；`http` 既有模块级导出，也挂在 `ctx` 上（功能包统一写 `ctx.http`）。
 - 超时/内存超限：中断 isolate，记录错误 + 源码位置；该消息进死信，bot 标记 degraded。
 - 异步宿主调用的返回必须经 oneshot 回到同一 isolate 线程；禁止在宿主线程直接 resolve promise。
 

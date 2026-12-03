@@ -121,6 +121,14 @@ pub(super) fn declared_schedules(root: &std::path::Path) -> Vec<hbot_core::Sched
     manifest.capabilities.timer().to_vec()
 }
 
+/// 清单里声明的群管动作白名单（`capabilities.group`），读不到就是空表。
+pub(super) fn declared_group(root: &std::path::Path) -> Vec<hbot_core::GroupActionKind> {
+    let Ok(manifest) = hbot_code::manifest::load(root) else {
+        return Vec::new();
+    };
+    manifest.capabilities.group.clone()
+}
+
 /// 会话 → worker 的稳定映射（FNV-1a，非加密；只要求同会话恒定）。
 pub(super) fn stable_index(key: &str, modulo: usize) -> usize {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;

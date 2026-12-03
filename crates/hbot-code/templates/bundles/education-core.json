@@ -1,0 +1,6 @@
+{
+  "id": "education-core",
+  "name": "学习与测验",
+  "features": ["system", "study", "kb", "memory"],
+  "always": []
+}

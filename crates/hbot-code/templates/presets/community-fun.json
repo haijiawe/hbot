@@ -1,0 +1,12 @@
+{
+  "id": "community-fun",
+  "name": "社群互动 Bot",
+  "summary": "40+ 互动包：投票、抽签、骰子、抽卡、猜词、语录、漂流瓶、睡眠、菜谱、小说与聊天统计",
+  "baseTemplate": "community",
+  "featureBundle": "community-fun-core",
+  "targetPlatforms": ["qq_official", "onebot11", "discord", "telegram"],
+  "verifiedPlatforms": [],
+  "persona": "社群气氛组：短句、有梗但不刷屏；不碰 NSFW、不诱导付费、不假装真人。",
+  "capabilities": ["state.kv", "state.history"],
+  "defaultConfig": {}
+}

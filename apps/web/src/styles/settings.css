@@ -8,6 +8,89 @@
   height: 100%;
 }
 
+/*
+ * 设置页按内容区宽度分栏，而不是按视口：右侧 Agent 栏展开后视口仍是 1440，
+ * 内容区却只剩 ~730px。容器查询能让布局跟着真正可用的宽度走。
+ */
+.settings .panel-scroll {
+  container-type: inline-size;
+}
+
+.settings__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 12px 16px;
+}
+
+/* 窄容器下让分栏容器“消失”，保持 启动行为 → 模型 → 指标 → 关于 → 事实 的阅读顺序。 */
+.settings__column,
+.settings__wide {
+  display: contents;
+}
+
+.settings__group--startup {
+  order: 1;
+}
+
+.settings__group--model {
+  order: 2;
+}
+
+.settings__group--metrics {
+  order: 3;
+}
+
+.settings__group--about {
+  order: 4;
+}
+
+.settings__facts {
+  order: 5;
+}
+
+.settings__column > .settings__group,
+.settings__wide > .settings__group {
+  margin: 0;
+}
+
+@container (min-width: 980px) {
+  .settings__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+    grid-template-areas:
+      "left model"
+      "wide wide";
+    align-items: start;
+  }
+
+  .settings__column {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    grid-area: left;
+  }
+
+  .settings__column--model {
+    grid-area: model;
+  }
+
+  .settings__wide {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    grid-area: wide;
+  }
+
+  /* 宽屏下把两组只读事实排成两对键值，避免整行卡片只有左侧一列字。 */
+  .settings__group--about .settings__list,
+  .settings__list.settings__facts {
+    grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+    column-gap: 18px;
+    row-gap: 8px;
+  }
+}
+
 .settings__list {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -128,6 +211,17 @@
   line-height: 1.5;
 }
 
+.settings__dirty {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--border));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--warn) 8%, var(--bg-panel));
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .settings__error {
   margin: 0 0 10px;
   color: var(--danger);
@@ -137,6 +231,14 @@
   margin-top: 12px;
   padding: 10px 0 0;
   border-top: 1px dashed var(--border);
+}
+
+.settings__facts {
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
 }
 
 .settings__readonly {

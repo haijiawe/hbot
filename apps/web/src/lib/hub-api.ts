@@ -16,6 +16,7 @@ import type {
   BotChatMessage,
   BotChatReply,
   BotConnectionInput,
+  BotKvSnapshotView,
   BotPersona,
   BotProfileConfig,
   BotProfileView,
@@ -24,6 +25,8 @@ import type {
   BotRoleplayCardDraft,
   BotRoleplaySaveResult,
   BotRoleplaySection,
+  BotRoleplayTransferKind,
+  BotRoleplayTransferResult,
   BotRoleplayView,
   BotModelTestView,
   BotSecretStatusView,
@@ -45,6 +48,8 @@ import type {
   StudioProjectView,
   StudioSurfaceView,
   PlatformCatalogEntry,
+  ProjectFeatureView,
+  FeatureDefaultView,
   KnowledgeSearchResult,
   EvaluationReport,
   AgentRunLedger,
@@ -64,6 +69,20 @@ export function listAdapters(): Promise<AdapterView[]> {
 /** 一个 Bot 的项目级资料：人设 + 已声明能力；清单读不了时带 `manifestError`。 */
 export function getBotProfile(botId: string): Promise<BotProfileView> {
   return dispatch({ type: 'bot.profile', botId })
+}
+
+/**
+ * 按前缀读当前 Bot 的原始 KV 快照（只读）。
+ *
+ * 这是项目读模型的底层入口，不解析业务语义；玩家数据面板在 feature 层把
+ * `rpg:profile:` / `rpg:session:` 归一化。`limit` 由核心夹到 20000。
+ */
+export function listBotKv(
+  botId: string,
+  prefix: string,
+  limit = 20_000,
+): Promise<BotKvSnapshotView> {
+  return dispatch({ type: 'bot_kv_list', botId, prefix, limit })
 }
 
 /** 读取当前 Bot 的角色扮演只读视图；没有角色卡时返回空态，不补默认角色。 */
@@ -101,6 +120,26 @@ export function createBotRoleplayCard(
   baseHash?: string | null,
 ): Promise<BotRoleplaySaveResult> {
   return dispatch({ type: 'bot.roleplay-card-create', botId, draft, baseHash })
+}
+
+/** 从项目内文件导入角色卡/世界书；目标自动取唯一文件名，不覆盖已有素材。 */
+export function importBotRoleplay(
+  botId: string,
+  kind: BotRoleplayTransferKind,
+  path: string,
+  baseHash?: string | null,
+): Promise<BotRoleplayTransferResult> {
+  return dispatch({ type: 'bot.roleplay-import', botId, kind, path, baseHash })
+}
+
+/** 把当前角色卡/世界书导出到项目内文件；目标存在时只有 overwrite 才替换。 */
+export function exportBotRoleplay(
+  botId: string,
+  kind: BotRoleplayTransferKind,
+  path: string,
+  overwrite: boolean,
+): Promise<BotRoleplayTransferResult> {
+  return dispatch({ type: 'bot.roleplay-export', botId, kind, path, overwrite })
 }
 
 /** 写这个 Bot 的模型 API key；空串清除。返回只含 present/storage 的状态。 */
@@ -315,6 +354,40 @@ export function getPlatformCatalog(): Promise<PlatformCatalogEntry[]> {
   return dispatch({ type: 'platform_catalog' })
 }
 
+/** 项目功能包只读目录：只读 `src/features/<id>/feature.json`，不依赖会话。 */
+export function listProjectFeatures(): Promise<ProjectFeatureView[]> {
+  return dispatch({ type: 'project_features' })
+}
+
+/** 当前 Bot 的功能包默认层：跨会话共享；`updatedAt=null` 表示仍跟随清单。 */
+export function listBotFeatureDefaults(botId: string): Promise<FeatureDefaultView[]> {
+  return dispatch({ type: 'bot_feature_defaults', botId })
+}
+
+/** 改当前 Bot 的功能包默认开关/配置；`config=null` 保留原默认配置。 */
+export function setBotFeatureDefault(
+  botId: string,
+  featureId: string,
+  enabled: boolean,
+  config: Record<string, unknown> | null,
+): Promise<FeatureDefaultView[]> {
+  return dispatch({
+    type: 'bot_feature_default_set',
+    botId,
+    featureId,
+    enabled,
+    config,
+  })
+}
+
+/** 删除当前 Bot 的功能包默认，恢复清单 `defaultEnabled`；不存在时幂等成功。 */
+export function resetBotFeatureDefault(
+  botId: string,
+  featureId: string,
+): Promise<FeatureDefaultView[]> {
+  return dispatch({ type: 'bot_feature_default_reset', botId, featureId })
+}
+
 /** 在当前 Bot 登记的知识源里检索；不建索引，返回段落原文与路径。 */
 export function searchKnowledge(
   botId: string,
@@ -332,7 +405,7 @@ export function runEvaluation(
   return dispatch({ type: 'evaluation_run', botId, path })
 }
 
-/** Agent 运行账本：从 `source = 'agent'` 的日志按会话短前缀聚合。 */
+/** Agent 运行账本：从 source=agent 的日志按会话短前缀聚合。 */
 export function getAgentRunLedger(limit = 20): Promise<AgentRunLedger> {
   return dispatch({ type: 'agent_run_ledger', limit })
 }

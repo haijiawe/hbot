@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use clap::Parser as _;
-use hbot_cli::check::check_project;
+use hbot_cli::check::{KNOWN_PLATFORMS, check_project};
 use hbot_cli::cli::{Cli, Command};
 use hbot_cli::serve::{ServePlan, TokenSource, generate_token, ready_line, resolve_token};
 use hbot_cli::version::version_text;
@@ -45,6 +45,51 @@ fn write_project_with_platform(dir: &Path, platform: &str) {
         format!("{{\"name\":\"fixture\",\"platform\":{platform}}}"),
     )
     .expect("写 hbot.json");
+}
+
+#[test]
+fn new_accepts_a_preset_and_rejects_two_sources() {
+    let cli = Cli::parse_from([
+        "hbot",
+        "new",
+        "my-crm",
+        "--name",
+        "销售助手",
+        "--preset",
+        "crm-desk",
+        "--json",
+    ]);
+    let Command::New(args) = cli.command else {
+        panic!("应是 new 子命令");
+    };
+    assert_eq!(args.dir, PathBuf::from("my-crm"));
+    assert_eq!(args.name.as_deref(), Some("销售助手"));
+    assert_eq!(args.preset.as_deref(), Some("crm-desk"));
+    assert!(args.template.is_none());
+    assert!(args.json);
+
+    assert!(
+        Cli::try_parse_from([
+            "hbot",
+            "new",
+            "my-bot",
+            "--template",
+            "chat",
+            "--preset",
+            "support-kb"
+        ])
+        .is_err(),
+        "--template 与 --preset 必须互斥"
+    );
+}
+
+#[test]
+fn presets_command_parses_json_flag() {
+    let cli = Cli::parse_from(["hbot", "presets", "--json"]);
+    let Command::Presets(args) = cli.command else {
+        panic!("应是 presets 子命令");
+    };
+    assert!(args.json);
 }
 
 // ── version ────────────────────────────────────────────────────────────────
@@ -369,7 +414,7 @@ fn check_reports_a_compile_error_with_its_typescript_line() {
 #[test]
 fn check_warns_about_an_unrecognised_platform_but_still_passes() {
     let dir = temp_project("unknown-platform");
-    write_project_with_platform(&dir, r#"{"kind":"telegram"}"#);
+    write_project_with_platform(&dir, r#"{"kind":"slack"}"#);
 
     let report = check_project(&dir);
     assert!(report.ok, "未知平台只告警：errors={:?}", report.errors);
@@ -381,7 +426,7 @@ fn check_warns_about_an_unrecognised_platform_but_still_passes() {
         report.warnings
     );
     assert!(
-        report.warnings[0].contains("\"telegram\"") && report.warnings[0].contains("qq_official"),
+        report.warnings[0].contains("\"slack\"") && report.warnings[0].contains("telegram"),
         "提示要点名收到的值与合法取值：{:?}",
         report.warnings
     );
@@ -398,7 +443,7 @@ fn check_warns_about_an_unrecognised_platform_but_still_passes() {
 #[test]
 fn check_warns_about_an_ignored_ws_on_an_unknown_platform() {
     let dir = temp_project("unknown-platform-ws");
-    write_project_with_platform(&dir, r#"{"kind":"telegram","ws":"ws://127.0.0.1:3001"}"#);
+    write_project_with_platform(&dir, r#"{"kind":"slack","ws":"ws://127.0.0.1:3001"}"#);
 
     let report = check_project(&dir);
     assert!(report.ok, "errors：{:?}", report.errors);
@@ -434,6 +479,33 @@ fn check_accepts_qq_official_without_ws() {
     assert_eq!(report.warnings, Vec::<String>::new(), "不该有告警");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 所有 native 平台都必须被 `hbot check` 认出来；不能只认最老的三个。
+#[test]
+fn check_accepts_every_native_platform_kind() {
+    for kind in KNOWN_PLATFORMS {
+        let dir = temp_project(&format!("native-{kind}"));
+        let platform = if kind == "onebot11" {
+            r#"{"kind":"onebot11","ws":"ws://127.0.0.1:3001"}"#.to_owned()
+        } else {
+            format!(r#"{{"kind":"{kind}"}}"#)
+        };
+        write_project_with_platform(&dir, &platform);
+
+        let report = check_project(&dir);
+        assert!(report.ok, "{kind} 应通过：errors={:?}", report.errors);
+        assert!(
+            !report
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("未被本版本识别")),
+            "{kind} 不该被当作未知平台：{:?}",
+            report.warnings
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// 反过来：QQ 官方写了 `ws`（手写草稿常见），只提示会被忽略，不失败。

@@ -316,6 +316,7 @@ Bot 的 profile 里本来就有一个"角色卡来源 id"字段：
 - `messages` 为空时是"取开场白"：有 `first_mes` 就返回它，`source = "first_mes"`，不解析模型路由、不调模型；没有开场白返回空正文，`source = "none"`；
 - 试聊面板打开时先调用一次空 `messages`，把 `first_mes` 作为第一条 assistant 消息展示；`none` 保持空状态，不当作错误。
 - 正常模型回复会带 `context`：provider 实际收到的完整消息栈、system/示例/历史/深度 token、世界书/记忆/深度条数、命中的世界书标签、召回的长期记忆正文、编译后的变量快照、卡片路径与来源。面板默认折叠，展开可核对“这一轮回复实际用了什么”；开场白与空探针的 `context` 为 `null`。
+- 角色扮演工具是 opt-in：`profile.tools` 里显式写 `roleplay_recall_memory` / `roleplay_save_memory` / `roleplay_get_variable` / `roleplay_set_variable` 才启用；`permissions.deny` 优先于 `allow`。最多 4 个模型回合、8 个工具调用，工具失败作为结果回填给模型；工具改过的记忆/变量会在本轮结束前落盘，`context.messages` 会显示 `assistant(tool_calls)` 与 `tool` 结果，`context.variables` 显示工具执行后的变量。
 - 试聊面板的"重新生成"只丢掉最后一条 assistant，用同一段历史再调一次；没有候选列表、分支或 swipe。
 
 ### 7.2 `ctx.ai`（平台消息里的 `ctx.ai.complete`）
@@ -441,7 +442,7 @@ story string 生效时 `prompt_order` 不再参与（模板自己决定顺序）
 - `memory_limit` 控制每轮最多注入几条，默认 `4`，`0` 关闭召回；
 - 召回发生在 `Runtime::system_for` / `compile_for` / `preview_system`：把正文填进 `Settings.memories`，编译成 `## 长期记忆` 区块，位置在“补充设定”之后、“作者注”之前；`prompt_order` 不含 `memory` 或 `story_string` 自己用 `{{memory}}` 时按对应规则处理；
 - `bot_chat` 与平台消息的 `ctx.ai` 都走同一条 Runtime，因此都自动带记忆；`preview_system("")` 查询为空，不会把记忆塞进预览；描述接口单独给 `memoryCount`；
-- `bot_memory_list` / `bot_memory_write` 是当前唯一的写入入口；没有自动摘要、自动抽取、embedding / 向量召回；
+- 管理面写入入口是 `bot_memory_list` / `bot_memory_write`；角色扮演工具启用后，`bot_chat` 也能通过 `roleplay_save_memory` 写入；没有自动摘要、自动抽取、embedding / 向量召回；
 - 记忆正文计入 system 的 token 预算，没有单独的裁剪或摘要；过长时靠 `memory_limit` 控制条数。
 
 记忆和变量一样按 **Bot** 存，没有 chat id：同一 Bot 的所有聊天共享一份记忆，做不到每段聊天独立；并发写仍是后写覆盖。记忆文件在 `.hbot/roleplay/<bot>/` 这个 Bot 自己的目录里，不再写共享的 `<bot>.memory.json`。旧版单文件不读取、不自动删除，需要时可手动清理；新记忆从空开始。
@@ -510,15 +511,40 @@ P4 把驾驶舱从只读改成可编辑。写入仍遵守“一个 Bot = 一个�
 - PNG 角色卡拒绝编辑，避免破坏 PNG 内嵌 JSON 块。
 - 显式保存前把旧文件快照到 `.hbot/backups/roleplay/<botId>/<unixMs>-<uuid8>/`；文件在 `files/<项目内相对路径>`，清单为 `manifest.json`，每个 Bot 保留最近 20 份。第一次写新文件没有旧内容，`backupPath` 为 `null`，不伪造空备份。
 - 恢复前先检查 `is_running` / `is_reserved`；Bot 运行或启动中返回冲突，提示先停止。恢复会先把当前文件再快照一份（`section = restore`），然后只覆盖清单列出的文件，不删除快照之后新建的文件。
-- 备份只挂在显式 `bot_roleplay_save` / `bot_roleplay_restore` 上；`bot_chat` 自动写变量、宏写变量等运行时写入没有逐轮快照，避免每轮聊天产生备份。
+- 备份只挂在显式 `bot_roleplay_save` / `bot_roleplay_restore` 上；`bot_chat` 自动写变量、宏写变量、角色扮演工具写记忆等运行时写入没有逐轮快照，避免每轮聊天产生备份。
 
 当前边界：
 
-- 世界书条目、工具、渠道仍未做编辑；世界书页签只读。
-- 没有“新建第一张 JSON 角色卡”的向导；没有角色卡时仍显示真实空态，第一张卡通过代码工作区 / Agent 创建。
-- 编译顺序 `prompt_order` 仍只读；本轮可编辑的是 system 文本、作者注、预算、tokenizer 等设置。
+- 工具、渠道仍未做结构化编辑；世界书页签已可编辑条目（P7），角色卡和世界书支持项目内导入/导出（P20）。
+- 首张角色卡向导已存在（P9）；没有角色卡时仍显示真实空态。
+- 编译顺序 `prompt_order` 已可编辑（P9）；system 文本、作者注、预算、tokenizer 等设置也已可编辑。
 - 恢复的运行态拒绝已由真实 runtime 验收证明；尚未补 handler 级集成测试。`edit.rs` 的四条直接函数测试覆盖保存、冲突、跨项目隔离和恢复。
 - 真实 `hbot-desktop.exe` 已在 Windows 上复验：Tauri WebView2 直接走 `window.__TAURI_INTERNALS__`（`window.__HBOT__` 不存在），角色卡保存 / 外部修改冲突 / 备份恢复 / 变量 / 编译设置 / 记忆增删均通过；不等同浏览器桥。启动前要确保 `target/debug/hbot.exe` 是最新 runtime（`cargo build -p hbot-cli --bin hbot`），否则壳会优先拉起同目录旧 sidecar，表现为新命令 `unknown variant`、驾驶舱误报“未创建”。
+
+### 10.1 导入 / 导出（P20，P24/P25 收口）
+
+驾驶舱的角色卡页、世界书页和未激活卡片空态都提供「导入 / 导出」折叠面板。路径一律相对当前项目根，不能写绝对路径、`..`、`.git/` 或 `.hbot/`；服务端仍走 workspace 的写守卫。
+
+| 操作 | IPC | 行为 |
+|---|---|---|
+| 导入角色卡 | `bot_roleplay_import`（`kind=card`） | 读取项目内 JSON / PNG，`parse_card` 校验后复制到 `cards/<唯一名>.<json|png>`，再把 `character` 合并进配置 |
+| 导入世界书 | `bot_roleplay_import`（`kind=world`） | 读取项目内 JSON，`parse_entries` 至少一条有效条目后复制到 `worldbooks/<唯一名>.json`，再把 `world` 合并进配置 |
+| 导出角色卡 | `bot_roleplay_export`（`kind=card`） | 把当前 `runtime.source` 原样复制到目标路径 |
+| 导出世界书 | `bot_roleplay_export`（`kind=world`） | 优先导出外挂 `world` 文件；没有外挂时从角色卡原始 JSON 的 `data.character_book` / `character_book` 取对象，JSON / PNG 卡都支持 |
+
+规则与边界：
+
+- 导入文件名会安全化并截到 40 字符，重名自动加 `-2`、`-3` 后缀，不覆盖已有素材。
+- 导入会把新素材设为当前素材；配置写入仍走 `base_hash` 校验和写前备份，配置写失败会删除刚复制的素材，避免“文件在、配置没指”的半成品。
+- 导出目标已存在时默认返回 conflict（`-32003`），只有勾选「导出时覆盖已存在的目标」才替换。
+- 世界书导出保持原始对象，不重新拼条目；PNG 角色卡内嵌世界书会解出 `chara` / `ccv3` 的原始 JSON 再导出，未知字段原样保留，不回写 PNG。
+- 本地桌面提供系统文件选择器：导入点「从电脑选择…」，宿主把外部文件复制到 `imports/import-<uuid>.<ext>` 后再交给 runtime；导出先写到 `exports/.staging/`，再用「另存为…」保存到用户目标，成功后清理暂存。保存对话框默认落在项目 `exports/`。
+- 宿主只接受 32 MiB 以内的卡/世界书文件；导入扩展名 card=`json|png`、world=`json`；导出源必须位于项目 `exports/`，符号链接解析后仍须在项目内。
+- 远程 `remote://` runtime 不弹本机文件选择器，只接受服务器内项目相对路径；手动路径输入保留给高级用法和远程项目。
+
+真实桌面验收（2026-11-30）：在 `target/debug/hbot-desktop.exe` 的 WebView2 里打开临时项目 `hbot-p20-ui`，角色卡页导入 `imports/hero.json` → `cards/验收角色.json`（964 B），配置 `character` 指向新文件；导出 `exports/hero-export.json` 成功，重复导出不勾覆盖返回 `-32003 conflict`，勾选覆盖后再次成功。世界书页导入 `imports/lore.json` → `worldbooks/lore.json`（618 B），配置增加 `world`；导出 `exports/lore-export.json` 成功。磁盘文件与配置逐项核对，截图 `%TEMP%\p20-*.png`。
+
+P24/P25 真实桌面验收（2026-11-30）：项目 `hbot-p24-ui` 中通过系统「从电脑选择…」导入外部 `PNG角色.png`（948 B）→ `imports/import-368930717eb4.png` → `cards/png验收角色.png`，配置 `character` 指向该卡；角色扮演驾驶舱识别出 PNG 内嵌世界书。世界书页点「另存为…」，保存对话框默认目录为项目 `exports/`，保存后得到 `exports/lore.json`（675 B），staging 已清理；JSON 中 `extensions.keep = "unknown"` 等未知字段保留，截图 `%TEMP%\p24-imported.png`、`%TEMP%\p24-native-dialog.png`。
 
 ---
 
@@ -539,11 +565,12 @@ P4 把驾驶舱从只读改成可编辑。写入仍遵守“一个 Bot = 一个�
 
 ## 12. 验证
 
-- 全 workspace：`cargo test --workspace --lib --tests` 129 suites / 2442 passed / 0 failed / 23 ignored，`hbot-rpc` 514 passed。P4 首轮曾暴露 `custom_bots::create_start_and_stop_use_the_same_runtime_as_bot_start` 在 Windows + Node 22 下失败：`std::fs::canonicalize` 的 `\\?\` 前缀被 `node --check` 误读成 `C:`。已在 `check_node_syntax` 传给 Node 前去掉该前缀（UNC 还原为 `\\server\share\...`），并补了 Windows 路径单测，复跑通过；
-- `cargo test -p hbot-roleplay`：67 个单测（卡片 JSON/PNG、卡内正则、宏与 `{{roll}}`、变量宏与变量存储、加减/数组/key 宏、编译期变量写入、长期记忆去重/召回/截断/注入、世界书、正则键、`scanDepth`、`AtDepth`、`depth_prompt`、作者注、递归、`min_activations`、`sticky`/`cooldown`/`delay`、inclusion group、`prompt_order`、story string、context template、tokenizer、预算、区块顺序）；
-- `cargo test -p hbot-rpc --lib roleplay`：33 个测试（角色扮演 28 + 编辑 4 + 工具参数 1）。编辑 4 条覆盖：角色卡未知字段保留与恢复、旧哈希冲突不覆盖、变量 / 记忆往返与跨项目隔离、读模型暴露完整设置与文件哈希；
-- `cargo test -p hbot-rpc --lib bot_chat`：4 个测试（消息边界 + 深度注入位置 + 上下文消息角色/变量快照）；
-- 工程闸门：`cargo fmt --all --check`、`cargo clippy -p hbot-rpc -p hbot-contract -p hbot-roleplay --all-targets -- -D warnings`、`xtask gen --check`（137 个生成文件 + 3 个示例 `hbot.d.ts`）、`apps/web npm run check`（91 个文件 / 1025 passed；首屏 JS 395491 B / 预算 400000 B，gzip 126307 B / 预算 130000 B，CSS 59241 B / 60000 B）；
+- 全 workspace：`cargo test --workspace --all-targets -j 2` 137 个测试目标 / 2485 passed / 0 failed / 23 ignored。P4 首轮曾暴露 `custom_bots::create_start_and_stop_use_the_same_runtime_as_bot_start` 在 Windows + Node 22 下失败：`std::fs::canonicalize` 的 `\\?\` 前缀被 `node --check` 误读成 `C:`。已在 `check_node_syntax` 传给 Node 前去掉该前缀（UNC 还原为 `\\server\share\...`），并补了 Windows 路径单测，复跑通过；
+- `cargo test -p hbot-roleplay`：72 个单测（卡片 JSON/PNG、卡内正则、宏与 `{{roll}}`、变量宏与变量存储、加减/数组/key 宏、编译期变量写入、长期记忆去重/召回/截断/注入、世界书、正则键、`scanDepth`、`AtDepth`、`depth_prompt`、作者注、递归、`min_activations`、`sticky`/`cooldown`/`delay`、inclusion group、`prompt_order`、story string、context template、tokenizer、预算、区块顺序）。P25 新增 `reads_png_raw_value_without_dropping_book_fields`，`card::tests` 8 passed；
+- `cargo test -p hbot-rpc --lib roleplay::tests`：37 个测试（角色扮演运行时、编辑、工具参数、P20 导入导出、P25 PNG 内嵌世界书导出）。P25 新增 `exports_a_png_embedded_worldbook_to_json_without_losing_unknown_fields`；
+- `cargo test -p hbot-desktop --lib`：60 passed / 1 ignored；含 P23 远程凭据 loopback 回归与 P24 四条宿主暂存/路径守卫测试；
+- `cargo test -p hbot-rpc --lib bot_chat`：6 个测试（消息边界 + 深度注入位置 + 上下文消息角色/变量快照 + 工具 opt-in 策略 + 工具结果角色）；
+- 工程闸门：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`xtask gen --check`（151 个生成文件 + 3 个示例 `hbot.d.ts`）、`apps/web npm run check`（93 个文件 / 1048 passed；首屏 JS 390212 B / 预算 400000 B，gzip 124887 B / 预算 130000 B，CSS 59279 B / 60000 B）；
 - 真实 runtime + 浏览器 UI 验收（2026-11-30）：临时项目经 WebSocket 直连 `hbot serve`，`accept.mjs` 10 项全 PASS（读卡、保存、旧哈希冲突、备份列表、非法 backupId、恢复、变量、编译设置、记忆增删改、运行中恢复拒绝）；浏览器用 `window.__HBOT__` 桥接真实 WebSocket，UI 保存角色卡、外部改文件冲突、二次确认恢复、变量保存、编译设置保存、记忆新增/删除共 7 组全 PASS，磁盘内容逐步核对。截图在 `%TEMP%\hbot-p4-accept-...\hbot-p4-ui-*.png`；
 - 真实桌面 WebView 验收（2026-11-30）：`target/debug/hbot-desktop.exe` 经 WebView2 加载 `apps/web/dist`，页面检查 `window.__TAURI_INTERNALS__=true`、`window.__HBOT__=false`；在同一临时项目上 UI 保存角色卡、外部改文件后用旧哈希冲突、二次确认恢复、变量 `chat.hp=14`、温度 `0.4→0.6`、记忆新增/删除共 7 组 PASS。备份 0→1（角色卡保存）→2（恢复前快照），最终 4 份；磁盘卡片回到“桌面验收初始”、`memory=0`。截图在 `%TEMP%\hbot-p4-accept-...\hbot-p4-desktop-*.png`。首次启动曾命中 11/28 的旧 `hbot.exe`，出现 `bot_roleplay` unknown variant / “未创建”；重建 `cargo build -p hbot-cli --bin hbot` 并重启后复验通过；
 - 真实网关冒烟（Dispatcher → `bot_chat`）：同一张卡，空 `messages` 返回“灯还亮着。”，`source=first_mes`、`model=roleplay:first_mes`、tokens 0；带一句“雾这么大，灯还点得着吗？”返回“点着了。雾大，才要点。”，`source=model`、`auto/deepseek-v4.1-flash`、usage 119 / 9。

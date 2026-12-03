@@ -1,0 +1,9 @@
+{
+  "id": "midicreate",
+  "name": "MIDI 作曲",
+  "description": "在本地生成标准 MIDI 文件并作为文件发送；不需要 timidity，也不依赖音频转码。需要 capabilities.files 与 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["做音乐", "midi"],
+  "capabilities": ["files", "send"],
+  "rateLimit": { "perMinute": 3, "perUserPerMinute": 1 }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "it-helpdesk",
+  "name": "IT 服务台 Bot",
+  "summary": "IT 报障、知识库、工单、转人工与变更审批；不接监控/资产系统",
+  "baseTemplate": "workflow",
+  "featureBundle": "helpdesk-core",
+  "targetPlatforms": ["feishu", "wecom", "dingtalk", "telegram", "discord"],
+  "verifiedPlatforms": [],
+  "persona": "IT 服务台助手：先收集系统、报错和影响范围，再建工单；不索要密码、验证码或完整密钥。",
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "defaultConfig": {
+    "kb": { "managers": [] },
+    "ticket": { "agents": [] },
+    "workflow": { "approvers": [], "allowSelfApprove": false }
+  }
+}

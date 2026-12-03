@@ -1,0 +1,9 @@
+{
+  "id": "poker",
+  "name": "抽扑克",
+  "description": "从一副 52 张牌里抽 1–5 张；/抽扑克、/poker 3、/发牌 5",
+  "defaultEnabled": true,
+  "commands": ["抽扑克", "poker", "发牌"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 120, "perUserPerMinute": 30 }
+}

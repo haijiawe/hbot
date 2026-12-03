@@ -17,6 +17,7 @@ import type { BotPersona } from "./BotPersona";
 import type { BotProfileConfig } from "./BotProfileConfig";
 import type { BotRoleplayCardDraft } from "./BotRoleplayCardDraft";
 import type { BotRoleplaySection } from "./BotRoleplaySection";
+import type { BotRoleplayTransferKind } from "./BotRoleplayTransferKind";
 import type { BotSessionId } from "./BotSessionId";
 import type { ConversationId } from "./ConversationId";
 import type { DebugBreakpoint } from "./DebugBreakpoint";
@@ -51,7 +52,13 @@ name: string,
  *
  * 未知 id 回 `-32002`，不会静默退回默认模板。
  */
-template?: string | null, } | { "type": "project_connect_remote", 
+template?: string | null, 
+/**
+ * Bot 类型 preset id（`community-admin` / `support-kb` 等）；与 `template` 互斥。
+ *
+ * preset 是基础模板 + 功能包 bundle + 能力声明 + 人设的组合层；未知 id 回 `-32002`。
+ */
+preset?: string | null, } | { "type": "project_connect_remote", 
 /**
  * `ws://` / `wss://` 地址；也接受 `http(s)://` 并自动换成 `ws(s)://`。
  */
@@ -279,7 +286,39 @@ draft: BotRoleplayCardDraft,
 /**
  * 期望的配置文件内容哈希；配置文件尚不存在时为 `None`。
  */
-baseHash: string | null, } | { "type": "bot_create", 
+baseHash: string | null, } | { "type": "bot_roleplay_import", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 导入对象。
+ */
+kind: BotRoleplayTransferKind, 
+/**
+ * 项目内相对路径。
+ */
+path: string, 
+/**
+ * 期望的配置文件内容哈希；配置文件尚不存在时为 `None`。
+ */
+baseHash: string | null, } | { "type": "bot_roleplay_export", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 导出对象。
+ */
+kind: BotRoleplayTransferKind, 
+/**
+ * 项目内相对路径。
+ */
+path: string, 
+/**
+ * 是否允许覆盖已存在的目标文件。
+ */
+overwrite: boolean, } | { "type": "bot_create", 
 /**
  * 展示名；不能为空。
  */
@@ -596,7 +635,87 @@ baseHash: string | null, } | { "type": "bot_conversations",
 /**
  * Bot ID。
  */
-botId: BotId, } | { "type": "bot_jobs", 
+botId: BotId, } | { "type": "project_features" } | { "type": "bot_features", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 会话 ID（`bot_conversations` 返回的那个）。
+ */
+conversationId: ConversationId, } | { "type": "bot_feature_set", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 会话 ID。
+ */
+conversationId: ConversationId, 
+/**
+ * 功能包 id。
+ */
+featureId: string, 
+/**
+ * 新的开关。
+ */
+enabled: boolean, 
+/**
+ * 新配置；`null` = 保留原配置。
+ */
+config: Record<string, unknown> | null, } | { "type": "bot_feature_reset", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 会话 ID。
+ */
+conversationId: ConversationId, 
+/**
+ * 功能包 id。
+ */
+featureId: string, } | { "type": "bot_feature_defaults", 
+/**
+ * Bot ID。
+ */
+botId: BotId, } | { "type": "bot_feature_default_set", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 功能包 id。
+ */
+featureId: string, 
+/**
+ * 新的默认开关。
+ */
+enabled: boolean, 
+/**
+ * 新配置；`null` = 保留原配置。
+ */
+config: Record<string, unknown> | null, } | { "type": "bot_feature_default_reset", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 功能包 id。
+ */
+featureId: string, } | { "type": "bot_history", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 会话 ID（`bot_conversations` 返回的那个）。
+ */
+conversationId: ConversationId, 
+/**
+ * 最多返回多少条；超上限按上限算，不报错。
+ */
+limit: number, } | { "type": "bot_jobs", 
 /**
  * Bot ID。
  */
@@ -617,6 +736,18 @@ limit: number, } | { "type": "bot_tickets",
  * Bot ID。
  */
 botId: BotId, 
+/**
+ * 最多返回多少条。
+ */
+limit: number, } | { "type": "bot_kv_list", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * key 的字面前缀（例如 `rpg:profile:`）。
+ */
+prefix: string, 
 /**
  * 最多返回多少条。
  */

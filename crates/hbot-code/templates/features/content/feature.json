@@ -1,0 +1,9 @@
+{
+  "id": "content",
+  "name": "内容创作与排期",
+  "description": "选题、写稿、排期、内容日历、发布清单、发布标记与数据复盘；只做本地内容台账，不自动发帖",
+  "defaultEnabled": true,
+  "commands": ["选题", "选题列表", "写稿", "排期", "内容日历", "发布清单", "标记发布", "内容复盘", "内容统计", "删除内容"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 10 }
+}

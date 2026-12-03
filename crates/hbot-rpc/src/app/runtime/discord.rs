@@ -6,9 +6,9 @@ use crate::app::runtime::AdapterFactory;
 use crate::app::runtime::chat_bridge;
 use crate::app::runtime::config::BotConfig;
 use async_trait::async_trait;
-use hbot_adapters::platforms::discord::{DiscordClient, DiscordConfig};
+use hbot_adapters::platforms::discord::{DiscordClient, DiscordConfig, MAX_DISCORD_MUTE_SECONDS};
 use hbot_bot::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
-use hbot_core::HbotError;
+use hbot_core::{GroupActionError, GroupActionKind, GroupActionRequest, HbotError};
 use hbot_store::Bot;
 
 /// 平台标识。
@@ -102,6 +102,95 @@ impl BotAdapter for DiscordAdapter {
             )
             .await
             .map_err(HbotError::from)
+    }
+
+    async fn group_action(&self, request: &GroupActionRequest) -> Result<(), GroupActionError> {
+        let client = self
+            .client
+            .lock()
+            .expect("discord client lock")
+            .clone()
+            .ok_or_else(|| GroupActionError::Unavailable {
+                reason: "discord 适配器尚未订阅，群管出口没有绑定".to_owned(),
+            })?;
+        match request.action {
+            GroupActionKind::Mute => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "mute 需要 user（Discord 成员 ID）".to_owned(),
+                    })?;
+                let seconds =
+                    request
+                        .duration_seconds
+                        .ok_or_else(|| GroupActionError::Invalid {
+                            message: "mute 需要 duration_seconds".to_owned(),
+                        })?;
+                if seconds == 0 || seconds > MAX_DISCORD_MUTE_SECONDS {
+                    return Err(GroupActionError::Invalid {
+                        message: format!(
+                            "Discord 的 mute 时长必须在 1..={MAX_DISCORD_MUTE_SECONDS} 秒"
+                        ),
+                    });
+                }
+                client
+                    .timeout_member(&request.conversation, user, seconds)
+                    .await
+                    .map_err(discord_failed)
+            }
+            GroupActionKind::Unmute => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "unmute 需要 user（Discord 成员 ID）".to_owned(),
+                    })?;
+                client
+                    .clear_timeout(&request.conversation, user)
+                    .await
+                    .map_err(discord_failed)
+            }
+            GroupActionKind::Kick => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "kick 需要 user（Discord 成员 ID）".to_owned(),
+                    })?;
+                client
+                    .kick_member(&request.conversation, user)
+                    .await
+                    .map_err(discord_failed)
+            }
+            GroupActionKind::Recall => {
+                let message_id =
+                    request
+                        .message_id
+                        .as_deref()
+                        .ok_or_else(|| GroupActionError::Invalid {
+                            message: "recall 需要 message_id（Discord 消息 ID）".to_owned(),
+                        })?;
+                client
+                    .delete_message(&request.conversation, message_id)
+                    .await
+                    .map_err(discord_failed)
+            }
+            GroupActionKind::SetCard
+            | GroupActionKind::SetAdmin
+            | GroupActionKind::SetWholeBan
+            | GroupActionKind::SetTitle => Err(GroupActionError::Unsupported {
+                action: request.action,
+                reason: "Discord 适配器没有映射该群管动作（名片/管理员/全员禁言/头衔）".to_owned(),
+            }),
+        }
+    }
+}
+
+/// 把适配器错误收成群管错误；不把 token 或完整响应带进用户可见消息。
+fn discord_failed(error: hbot_adapters::AdapterError) -> GroupActionError {
+    GroupActionError::Failed {
+        message: error.to_string(),
     }
 }
 

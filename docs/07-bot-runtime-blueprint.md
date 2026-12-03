@@ -62,9 +62,9 @@ Agent 写代码；宿主只提供能力与约束；平台差异全部收在适�
 
 ---
 
-## 3. 能力模型：把"任意 bot"拆成 6 组能力
+## 3. 能力模型：把"任意 bot"拆成 7 组能力
 
-不限制形态的做法不是"留个万能口子"，而是**把 bot 需要的东西穷举成 6 组能力，每组独立开关**。
+不限制形态的做法不是"留个万能口子"，而是**把 bot 需要的东西穷举成 7 组能力，每组独立开关**。
 
 | 组 | 能力 | 给什么 | 状态 |
 |---|---|---|---|
@@ -86,6 +86,8 @@ Agent 写代码；宿主只提供能力与约束；平台差异全部收在适�
 | | `wasm` | WASM 扩展（重计算/第三方算法） | `未做` |
 | **C5 智能** | `ai` | `ctx.ai.complete()`：用应用已配好的模型，key 不出核心 | `已实现`（2026-11-18，见 §3.3） |
 | **C6 设备** | `screen` / `ocr` / `input` / `window` / `clipboard` | 截图、OCR、键鼠注入、切窗口、剪贴板 | `已实现`（窄版：Windows、单机，2026-11-17；2026-11-20 补按窗口截图像素 `screen({ window })`；完整版与平台矩阵见 §9 / `docs/09`） |
+| **C7 平台动作** | `group` | `ctx.group.perform(...)`：禁言 / 解禁 / 踢人 / 撤回 / 改名 / 设管理员 / 全员禁言 / 头衔 | `已实现`（2026-12-01：OneBot 11 全 8 个，QQ 官方 4 个，Telegram 6 个，Discord 4 个，飞书 4 个；其它组合明确 `HBOT_GROUP_UNSUPPORTED`，见 §3.7） |
+| **C8 功能包** | `feature` | `ctx.feature` 快照 + `ctx.command` 路由 + 宿主级 `rateLimit`；清单在 `src/features/<id>/feature.json` | `已实现`（2026-12-01，见 `docs/10` §5.2 / `docs/27` §17.8） |
 
 ### 3.1 四类 bot = 能力组合
 
@@ -208,15 +210,19 @@ export default defineBot({
 
 **实测**（`hbot-rpc` 的 `tests/send_capability.rs`，7 条，全走 `Dispatcher` 真派发 + 真库）：没声明 → `NOT_DECLARED`；声明后正文真的经 `replies` → `outbound` → `local` 适配器落成 `[reply] …` 日志行；库里查得到的会话不必给 `kind`；查不到又没给 `kind` → `NO_TARGET` 且**不留会话行**；显式 `kind: 'group'` 会补建 `conversations` 行且类型照调用点（不许猜成私聊）；只声明 `send` 时 `notify` 仍报 `NOT_DECLARED`；声明了 `notify` 目标后正文发到清单那个会话。存储层另有 1 条钉住幂等补建（第二次返回 `false` 且不覆盖已有行）。
 
-**还没做**：`ctx.send` 的返回值只到「交给出站队列」，平台侧回执由 sender 的重试与 `mark_outbound_sent` 记录、不回传 handler；`notify` 只有单一目标（管理员与工单分档未做）；附件只覆盖 OneBot（QQ 官方接口没有媒体上传，要另开一条路，见 §3.4.1 末尾）。
+**还没做**：`ctx.send` 的返回值只到「交给出站队列」，平台侧回执由 sender 的重试与 `mark_outbound_sent` 记录、不回传 handler；`notify` 只有单一目标（管理员与工单分档未做）；附件已覆盖 Discord / 飞书 / OneBot / Telegram / 企微 / 钉钉 / webhook，QQ 官方接口没有媒体上传，要另开一条路（见 §3.4.1 末尾）。
 
-### 3.4.1 已落地：附件出站（`ctx.sendImage` / `ctx.sendFile`，2026-11-20）
+### 3.4.1 已落地：附件出站（`ctx.sendImage` / `ctx.sendAudio` / `ctx.sendFile`，2026-11-20；音频 2026-12-02）
 
 ```ts
 export default defineBot({
   async onMessage(ctx) {
     // 路径相对项目根；宿主核验「根内 + 存在 + 普通文件 + ≤ 5 MiB」后才入队
     await ctx.sendImage("group:987654", "assets/logo.png");
+    // 也可以给公开图片 URL：先过 permissions.http，再下载到宿主临时文件
+    await ctx.sendImage("group:987654", "https://example.com/logo.png");
+    // 音频走同一条出站路径；远程 URL 的响应必须是 audio/*
+    await ctx.sendAudio("group:987654", "assets/voice.mp3");
     // 附件可以单独发（正文为空是合法的：用户只说「把这个发给张三」）
     await ctx.sendFile("group:987654", "reports/day.csv");
   },
@@ -228,31 +234,54 @@ export default defineBot({
 | 层 | 判据 | 位置 | 没过的症状 |
 |---|---|---|---|
 | 声明层 | 清单 `capabilities.send`（附件**不另开**开关） | `hbot-code` 的 `SendSlot::send_attachment` | `HBOT_SEND_NOT_DECLARED` |
-| 参数层 | 会话非空 ≤ 128 字节；路径非空 ≤ 512 字节、无 NUL、不是绝对路径、无 `..` 段；`kind` 只认 `image` / `file` | `hbot-core` 的 `validate_attachment`（唯一一份） | `HBOT_SEND_INVALID` |
-| 宿主层 | `canonicalize()` 之后仍在项目根内、存在、是普通文件、≤ `MAX_OUTBOUND_ATTACHMENT_BYTES`（5 MiB） | `hbot-rpc` 的 `StoreSendQueue::resolve_attachment` | `HBOT_SEND_FAILED`（文案说是不存在 / 越界 / 超限） |
+| 参数层 | 会话非空 ≤ 128 字节；本地路径非空 ≤ 512 字节、无 NUL、不是绝对路径、无 `..` 段；远程 URL 只认 `http(s)://`、≤ 4096 字节、无空白/控制字符；`kind` 只认 `image` / `audio` / `file` | `hbot-core` 的 `validate_attachment`（唯一一份） | `HBOT_SEND_INVALID` |
+| 宿主层 | 本地路径：`canonicalize()` 之后仍在项目根内、存在、是普通文件、≤ `MAX_OUTBOUND_ATTACHMENT_BYTES`（5 MiB）。远程 URL：先过 `hbot.json` 的 `permissions.http`，再由 `hbot-adapters::http_fetch_full` 做 SSRF / 3xx / 超时 / 5 MiB 限制，最后写成宿主临时文件 | `hbot-rpc` 的 `StoreSendQueue::resolve_attachment` | `HBOT_SEND_FAILED`（文案说是不存在 / 越界 / 超限 / 域名未授权） |
 | 装配层 | 宿主有没有 `set_egress` | `SendSlot::is_assembled` | `HBOT_SEND_UNAVAILABLE` |
 | 通道层 | supervisor 的 `replies` 通道；落 `outbound` 行时 `kind = attachment` + `attachment_json` | `StoreSendQueue::send_attachment` → `Outbox::enqueue` | `HBOT_SEND_FAILED` |
-| 平台层 | 适配器读文件 → `base64://…` 段（`image` 段 / `file` 段 + `name`） | `hbot-adapters` 的 `attachment_segment`；`OneBotAdapter::send` 在 `spawn_blocking` 里编码 | sender 重试 → 死信（**不降级成只发正文**） |
+| 平台层 | 适配器读文件 → `base64://…` 段（`image` 段 / `record` 段 / `file` 段 + `name`）；Telegram 走原生 `sendAudio` | `hbot-adapters` 的 `attachment_segment`；`OneBotAdapter::send` 在 `spawn_blocking` 里编码 | sender 重试 → 死信（**不降级成只发正文**） |
+
+远程 URL 只在功能包显式把 `http(s)://…` 交给 `ctx.sendImage` / `ctx.sendAudio` / `ctx.sendFile` 时启用；本地路径的「项目根内」语义不变。URL 不参与项目根解析，下载后落 `std::env::temp_dir()` 的 `hbot-outbound-*` 临时文件，`AttachmentRef` 仍只存绝对路径，所以出站表、续发与各平台适配器不需要认识 URL。`sendImage` 与 `sendAudio` 分别要求响应 `Content-Type` 是 `image/*` / `audio/*`，避免把 HTML 错误页当图片或音频发出去；重定向不跟随（由 `http_fetch_full` 的硬约束保证），需要跳转的图床会直接失败而不是绕过域名白名单。临时文件每次下载前清理 24 小时前的同类文件，发送成功与否都不写入项目目录。
 
 **七条设计决定与理由**：
 
-1. **请求与引用是两个类型**：`AttachmentRequest` 是用户给了什么（相对项目的路径），`AttachmentRef` 是宿主核验后是什么（绝对路径 + 类型）。合成一个类型就得在参数闸里假装路径已可信，或者在适配器里重新解析用户输入 —— 后者会让「读哪些文件」的判据散成两处。
-2. **只分 `image` / `file`，不猜 MIME**：按扩展名推断音视频/表情分类，是本项目反复拒绝的猜测（与 `MAX_JOB_*`、`ConversationKind` 同一条纪律）。平台要更细的分类时由适配器自己按 `kind` 选段类型。
+1. **请求与引用是两个类型**：`AttachmentRequest` 是用户给了什么（相对项目的路径或 http(s) URL），`AttachmentRef` 是宿主核验后是什么（绝对路径 + 类型）。合成一个类型就得在参数闸里假装路径已可信，或者在适配器里重新解析用户输入 —— 后者会让「读哪些文件」的判据散成两处。远程 URL 也在 `resolve_attachment` 里先落成绝对路径，适配器仍然只认文件。
+2. **只分 `image` / `audio` / `file`，不按扩展名猜**：音频是显式 API（`ctx.sendAudio`）带来的显式分类，不是从 `.mp3` 推断出来的；没有 `video` / 表情 / 任意 MIME 猜测。平台要更细的语音格式（飞书只收 `opus`）时，适配器按自己的能力决定原生发送还是按文件降级，猜错的表现是对方收到打不开的文件，而不是宿主假装成功。
 3. **`outbound.attachment_json` 存绝对路径**：续发（sender 重试、进程重启后的 `recover`）时项目根可能已经变了，存相对路径会把「发这个文件」变成「发另一个文件」或「文件不存在」。
 4. **参数闸只判形状，根内校验必须在宿主**：`hbot-code` 的沙箱拿不到项目根，也没有 `fs`；只靠参数闸会漏符号链接（`assets/link -> C:\Windows`）。所以「根内 + 存在 + 大小」在入队前做一次，失败当场报错 —— 否则 handler 返回成功后平台侧才失败，用户只看到「发了但对方没收到」。
 5. **`OutboundRequest` 带 `attachment: Option<AttachmentRef>`，而不是给 `enqueue` 加第二个参数**：出站请求要穿过 `mpsc<OutboundRequest>`（`SandboxHandler.replies`）才到 supervisor，旁路参数在这个通道里没有位置。曾被否过一次（想少改字面量），实测走不通后改回来了。
 6. **附件走同一条 `send` 闸，不另开 `capabilities.attachments`**：附件是「发消息」的一种，开关分成两个就会出现「声明了 send 没声明 attachments」时错误码指错文件的情况。
-7. **`kind` 列只有 `text` / `attachment`**：image 与 file 的区别已经写在 `attachment_json` 里，两处都写会漂移；出站表不关心平台段类型。
+7. **`kind` 列只有 `text` / `attachment`**：image / audio / file 的区别已经写在 `attachment_json` 里，两处都写会漂移；出站表不关心平台段类型。
 
-**实测**（`hbot-rpc` 的 `tests/send_capability.rs` 12 条 + `hbot-adapters` 的 4 条单测 + `hbot-store` 1 条往返）：
+**实测**（`hbot-rpc` 的 `tests/send_capability.rs` 13 条常规 + 1 条网络冒烟 + `hbot-adapters` 的 5 条单测 + `hbot-store` 1 条往返）：
 
-- 端到端 5 条新增：`assets/logo.png` 真的走到适配器（`local` 平台落 `[attachment] image logo.png` 行）；`C:/Windows/win.ini` → `HBOT_SEND_INVALID` 且没有附件行；`assets/../../outside.txt` → `HBOT_SEND_INVALID`；`assets/missing.png` → 文案含「不存在」；超 5 MiB → 文案含「上限」。**每一条都断言「被拒时附件没走到适配器」**。
-- 适配器 4 条：`image` 段带 `base64://iVBORw==`；空正文只出附件段且 `file` 段带 `name`；文件不存在是错误而不是降级成纯文本；超限报上限。错误文案只带文件名，**不带目录**（坑 47）。
+- 端到端新增 2 条：`assets/logo.png` 真的走到适配器（`local` 平台落 `[attachment] image logo.png` 行）；`assets/voice.mp3` 落 `[attachment] audio voice.mp3`，确认 `Audio` 没被降级成 `File` 或 `Image`。`C:/Windows/win.ini` → `HBOT_SEND_INVALID` 且没有附件行；`assets/../../outside.txt` → `HBOT_SEND_INVALID`；`assets/missing.png` → 文案含「不存在」；超 5 MiB → 文案含「上限」。**每一条被拒用例都断言「附件没走到适配器」**。
+- 适配器 5 条：`image` 段带 `base64://iVBORw==`；`audio` 段是 `{"type":"record","data":{"file":"base64://SUQz"}}`；空正文只出附件段且 `file` 段带 `name`；文件不存在是错误而不是降级成纯文本；超限报上限。错误文案只带文件名，**不带目录**（坑 47）。
 - 存储 1 条：`kind = attachment` 与 `attachment_json` 在 `list_pending_outbound` 里原样往返，同批的纯文本行仍是 `kind = text` 且 `attachment_json` 为 `NULL`。
 
-**还没做**：QQ 官方接口（`platforms/qq`）没有媒体上传能力，附件在那里仍只能发正文 —— 要落地得先确认它的上传接口与频率限制；多个附件、语音/视频/表情分类都不做（按 §3.4 决定 2 的理由）。
+**还没做**：QQ 官方接口（`platforms/qq`）没有媒体上传能力，附件在那里会明确报错而不是只发正文 —— 要落地得先确认它的上传接口与频率限制；多个附件、视频/表情分类不做（按 §3.4 决定 2 的理由）。飞书 `audio` 消息只接受 `opus`，宿主没有转码器，因此音频按文件发；企业微信/钉钉同样没有通用语音消息，按文件降级。这些降级都写在适配器注释里，能力面板不应把它们宣传成“原生语音”。
 
+### 3.4.2 已落地：入站附件（`ctx.attachments`，2026-12-02）
 
+```ts
+export default defineBot({
+  async onMessage(ctx) {
+    for (const item of ctx.attachments) {
+      // kind: 'image' | 'audio' | 'file'
+      ctx.log(`${item.kind} ${item.fileName ?? item.fileId ?? ''}`);
+    }
+  },
+})
+```
+
+**分三层**：
+
+| 层 | 做了什么 | 位置 |
+|---|---|---|
+| 平台归一化 | OneBot 从 `image` / `record` / `file` 段取 `file_id`、`file_name`、`url`、`file_size`、宽高；Telegram 的 `photo` 取最大档、`document` 取文件名与大小（没有 URL） | `hbot-adapters` 的 `OneBotEvent::attachments()` / `inbound_attachments()` |
+| 事件拼装 | `event_json` 把 `source.payload.attachments` 摊到事件顶层；缺省 `[]` | `hbot-bot` 的 `event_json` |
+| 类型契约 | `InboundAttachment` 与 `MessageCtx.attachments`；`event_shape_dts` 拿真实事件 JSON 与 d.ts 对拍 | `hbot-code/src/dts.rs` |
+
+**边界**：宿主**不下载字节**、不猜 MIME。`url` 可能过期；Telegram 只有 `file_id`，要字节得走平台 `getFile`。目前只有 OneBot 与 Telegram 两条归一化路径会填 `attachments`，其余平台是空数组而不是伪造元数据。
 
 ### 3.5 已落地：入站 webhook（`C1.webhook`，2026-11-19）
 
@@ -385,6 +414,72 @@ export default defineBot({
 **配额那一段的实测（2026-11-20）**：`hbot-core` 新增 5 条（0 = 不限、判据看写完之后的总量、覆盖写只算差值、`HBOT_FILE_QUOTA` 与 `HBOT_FILE_TOO_LARGE` 是两个码、MB→字节饱和）；`hbot-code` 新增 1 条（缺省 0、显式 0 通过、16 MB 换算正确）；`hbot-store` 新增 9 条（无行 = 0、原子预留、超限一行不改、减到 0 删行、跨 bot 不串账、`set` 对账）；`hbot-rpc` 后端新增 8 条（超限不落盘、覆盖变短退账、删文件退账、删目录按整棵树退账、失败的按行写不吃额度、按行写按真实大小对账、0 配额不限但仍记账、另一个 bot 不共享账本）。
 
 **还没做**（2026-11-20 更新）：把文件当附件发出去（`ctx.send` 仍只推文本；要动 `OutboundRequest`/`outbound` 表 + 三个适配器的媒体上传，属于独立设计）。每 bot 的磁盘配额已于同日晚落地（见上表「配额层」与决定 9），不再是缺口。
+
+### 3.7 已落地：群管平台动作（`C7.group`，2026-12-01）
+
+```jsonc
+// hbot.json —— 逐项声明，不是 capabilities.group: true
+{
+  "capabilities": {
+    "group": ["mute", "unmute", "kick", "recall", "set_card", "set_admin", "set_whole_ban", "set_title"]
+  }
+}
+```
+
+```ts
+export default defineBot({
+  async onMessage(ctx) {
+    // 目标群号必须显式给：ctx.conversationExternalId 是平台群号，
+    // ctx.conversationId 是库里的 UUID，不能拿去调平台。
+    await ctx.group.perform('mute', {
+      conversationId: ctx.conversationExternalId,
+      user: '20001',
+      durationSeconds: 600,
+    });
+
+    // 撤回、踢人、改名片走同一个入口；参数按动作校验，多给字段直接拒。
+    await ctx.group.perform('recall', {
+      conversationId: ctx.conversationExternalId,
+      messageId: ctx.externalId, // 平台消息 id；ctx.messageId 是库里的行主键
+    });
+  },
+});
+```
+
+| 层 | 判据 | 失败码 |
+|---|---|---|
+| 声明层 | 清单 `capabilities.group` 是否非空、是否列出该动作；**每个新 isolate 现读一次** | `HBOT_GROUP_NOT_DECLARED` / `HBOT_GROUP_DENIED` |
+| 参数层 | 目标群号必填；用户 / 消息 ID 非空且 ≤ 64 / 128 字节；文本总上限 128 字节（名片 64、头衔 30）；禁言 1..2592000 秒；多字段、缺字段、未知动作都拒 | `HBOT_GROUP_INVALID` |
+| 装配层 | 宿主有没有 `GroupActionSink`（启动流程未绑定 supervisor、或测试入口） | `HBOT_GROUP_UNAVAILABLE` |
+| 平台层 | 适配器是否实现 `group_action`；OneBot / Telegram 还要求数字 ID 能解析，QQ 要求 openid 字符串，Discord 用频道反查 guild 后操作成员 | `HBOT_GROUP_UNSUPPORTED` / `HBOT_GROUP_INVALID` / `HBOT_GROUP_FAILED` |
+
+**平台矩阵（2026-12-01）**：
+
+| 适配器 | `mute` / `unmute` | `kick` | `recall` | `set_whole_ban` | `set_title` | `set_card` / `set_admin` |
+|---|---|---|---|---|---|---|
+| OneBot 11 | `set_group_ban`（0 秒解禁） | `set_group_kick` | `delete_msg` | `set_group_whole_ban` | `set_group_special_title` | 已实现 |
+| QQ 官方 | `restrict_chat_setting`（成员级，`op=add/del`） | `batch_remove_members` | `DELETE /v2/groups/{group}/messages/{id}` | 平台无此接口 | 平台无此接口 | 平台无此接口 |
+| Telegram | `restrictChatMember` | `banChatMember` + `unbanChatMember` | `deleteMessage` | `setChatPermissions`（默认发送权限） | `setChatAdministratorCustomTitle`（≤16 字符，仅管理员） | 平台无等价能力 |
+| Discord | `PATCH /guilds/{guild}/members/{user}` 的 `communication_disabled_until`（`null` 解禁；先由频道反查 `guild_id`） | `DELETE /guilds/{guild}/members/{user}` | `DELETE /channels/{channel}/messages/{id}` | 平台无此接口 | 平台无此接口 | 未接：`set_card` 可用 `nick` 改昵称，本轮未映射；`set_admin` 无通用等价接口 |
+| 飞书 | 平台无成员级禁言接口（只能全员禁言） | `DELETE /open-apis/im/v1/chats/{chat}/members`（`member_id_type=open_id`） | `DELETE /open-apis/im/v1/messages/{id}` | `PUT /open-apis/im/v1/chats/{chat}/moderation`（`only_owner` / `all_members`） | 平台无此接口 | `set_admin`：`POST /open-apis/im/v1/chats/{chat}/managers/add_managers` 或 `delete_managers`；`set_card` 未映射 |
+| 钉钉 / 企微 / webhook / local / custom | 未映射，默认 `Unsupported` | 同左 | 同左 | 同左 | 同左 | 同左 |
+
+“平台无此接口”和“适配器未映射”是两种不同状态，但运行时的外部表现都是 `HBOT_GROUP_UNSUPPORTED`，不会静默成功。QQ 的群号与成员 ID 是 `group_openid` / `member_openid` 字符串，不是 OneBot 数字群号；Telegram 的群 ID、用户 ID、消息 ID 必须是数字。
+
+**能力面板的显示口径（2026-12-01）**：`receive` / `send` 属于所有 native 平台共享的传输能力，只在「通用能力」区出现一次；命令路由、功能包、会话状态、AI、HTTP、定时与群管契约也属于宿主共享面。各平台行只列自己的专属标签（`health`、`attachment`、`ws-gateway`、`challenge` 等）和 `group:<action>` 群管动作，不再重复通用标签。`platform_catalog` 没有 `group:` 标签的平台显示「群管：不支持」，与运行时 `HBOT_GROUP_UNSUPPORTED` 对齐。目录仍是能力来源，UI 不自行猜测没有返回的能力。
+
+**六条设计决定**：
+
+1. **不抄 ZeroBot 的 Go/OneBot 插件运行时**。Go 插件直接调 OneBot action，等于把平台后台交给任意项目代码；HBot 把「平台动作」做成宿主能力：清单逐项授权、参数在宿主侧校验、适配器只负责映射。功能包只写业务，不碰协议。
+2. **白名单是数组，不是布尔**。禁言、踢人、撤回、改管理员的风险不同；一个 `group: true` 会让「我只想撤回广告」变成「我能把全群踢光」。
+3. **目标必须显式给，不继承当前消息会话**。`options.conversationId` 是平台群号，不填就报错。这条同时防住「handler 被复用到另一个群」时把动作打错地方。
+4. **晚绑定端口解决装配顺序**。`SandboxHandler` 必须先于 `Supervisor` 构造（它要当 handler），而群管只能由 supervisor 的适配器执行。`LateGroupSink` 在 supervisor 建好后、`onStart` 之前绑定；没绑定前调用明确报 `HBOT_GROUP_UNAVAILABLE`。
+5. **每个适配器自己映射，契约不认平台字段**。OneBot：`mute`/`unmute` → `set_group_ban`（0 秒解禁）、`kick` → `set_group_kick`、`recall` → `delete_msg`、`set_card` → `set_group_card`、`set_admin` → `set_group_admin`、`set_whole_ban` → `set_group_whole_ban`、`set_title` → `set_group_special_title`。QQ 官方：`mute`/`unmute` → `restrict_chat_setting`（`op=add/del`）、`kick` → `batch_remove_members`、`recall` → `DELETE /v2/groups/{group}/messages/{id}`；其余动作平台没有对应接口。Telegram：`mute`/`unmute` → `restrictChatMember`、`kick` → `banChatMember` + `unbanChatMember`、`recall` → `deleteMessage`、`set_whole_ban` → `setChatPermissions`、`set_title` → `setChatAdministratorCustomTitle`；`set_card`/`set_admin` 没有等价能力。Discord：`mute`/`unmute` → `PATCH` 成员 `communication_disabled_until`（`null` 解禁）、`kick` → `DELETE` 成员、`recall` → `DELETE` 消息；`set_card`/`set_admin`/`set_whole_ban`/`set_title` 没有直接等价接口。飞书：`kick` → `DELETE chats/{chat}/members`、`recall` → `DELETE messages/{id}`、`set_admin` → `POST chats/{chat}/managers/add_managers|delete_managers`、`set_whole_ban` → `PUT chats/{chat}/moderation`（`only_owner`/`all_members`）；`mute`/`unmute`/`set_card`/`set_title` 没有成员级等价接口。平台错误统一 `HBOT_GROUP_FAILED`，不把平台原文当契约。
+6. **群管只挂 `onMessage` 的 ctx**。定时器 / 作业 / webhook 没有「当前群」语义，强行继承会制造隐式目标；要定时禁言，等后续把这些钩子的会话显式传进来再开。
+
+**实测（2026-12-01）**：`hbot-core` 5 条（动作解析、参数形状、禁言范围、错误码前缀）；`hbot-code` 251 条（`GroupSlot` 声明闸 / 白名单 / 参数 / 装配闸顺序、JS 桥未知字段拒绝、d.ts 漂移）；`hbot-adapters` 的 `onebot_client` 集成测试新增 1 条，用真实 WebSocket 断言 8 个请求的 `action` 与 `params` 键名；`qq_send` 新增 1 条，用进程内假 QQ 平台断言 `restrict_chat_setting` / `batch_remove_members` / `DELETE` 三条真实请求形状；`platforms_http` 新增 Telegram、Discord、飞书各 1 条，用假 Bot API 断言 7 个 Telegram 请求体、Discord 的频道反查 / timeout / kick / delete message，以及飞书的踢人 / 撤回 / 管理员 / 全员禁言；`hbot-rpc` 晚绑定端口 1 条、QQ 群管映射 1 条、Discord 与飞书能力目录各 4 个标签；真实 `hbot serve` + 假 OneBot 服务端 E2E：入站 `/mute 20001 600` → `ctx.group.perform('mute')` → 线上 `set_group_ban { group_id: 30001, user_id: 20001, duration: 600 }` → 回复 `mute:ok` 以 `state=sent` 出站。
+
+**边界**：真实 NapCat / LLOneBot 账号验收尚未做（本轮用协议层假服务端，覆盖请求形状与回包路径，不覆盖平台权限与风控）。QQ 官方群管没有真实账号验收；平台要求机器人在 Web 管理端打开“移除群成员”等开关，管理员身份不足时由平台错误码体现。Discord 也没有真实机器人凭据，`MODERATE_MEMBERS` 权限与频道反查失败由平台/适配器错误体现；Discord 的 timeout 上限是 28 天，超过会被适配器拒绝。飞书同样没有真实应用凭据；踢人需要群主/管理员或群创建者权限，`set_admin` 与 `set_whole_ban` 只有群主能操作，机器人通常做不到，平台错误由适配器原样收成 `HBOT_GROUP_FAILED`。真实群管 smoke 入口已加在 `platforms_real.rs`，默认 `#[ignore]` 且需要 `HBOT_REAL_GROUP_SMOKE=1`；没有填凭据时只打印跳过。Telegram 的 `kick` 是 `ban` + `unban` 两步，第二步失败会返回 `HBOT_GROUP_FAILED`，不会把“成员仍被封禁”说成成功；`set_title` 只对管理员生效且上限 16 字符，适配器在本地先拒绝超长文本。
 
 ---
 
@@ -533,7 +628,8 @@ export default defineBot({
     ctx.reply('已提交结算');
   },
   async onJob(ctx, name) {
-    // 只有 reply / log / sleep / ai + name / payload / idempotencyKey
+    // reply / log / sleep / ai / http / kv + name / payload / idempotencyKey
+    // kv 按 bot 隔离（没有会话），http 仍按项目 permissions.http 授权
     ctx.log(`settle:${ctx.payload.warId} key=${ctx.idempotencyKey}`);
     ctx.reply(`${name} 结算完成`);
   },
@@ -548,6 +644,7 @@ export default defineBot({
 | 容量层 | `StoreJobQueue` 里 `count_active_jobs_for_bot` ≥ 清单 `limits.maxPendingJobs`（缺省 256，硬上限 1024） | `HBOT_JOBS_FULL`，不无限攒行；文案点名上限来自 `limits.maxPendingJobs` |
 | 预算层 | 行里冻结的 `budget_ms`（入队时按类型抄一份），再被宿主上限收紧一次（`hbot_core::effective_job_budget_ms`）；超预算被内核打断 | `HBOT_JOBS_TIMEOUT` → 按 `retries` 决定重试还是落 `failed` |
 | 目标层 | `build_job_event` 的 `reply` 闭包 | 没写 `options.conversation` → `HBOT_JOBS_NO_TARGET` |
+| 能力面 | `build_job_event` 只挂 `http` / `kv`；`kv` 的 bot 身份来自 `dispatch_job_collecting` 透传的 `BotId` | `kv` 没有 bot 身份 → `HBOT_STATE_INVALID`；`http` 域名未授权 → `HBOT_HTTP_DENIED` |
 | 会话层 | `deliver_job_replies` 按 `(bot_id, external_id)` 查 `conversations` | 查不到 → error 行「这个会话从没收到过消息」，不猜群/私聊 |
 
 **八条设计决定与理由**：
@@ -556,7 +653,7 @@ export default defineBot({
 2. **预算按行冻结，重试次数按清单现读**。预算跟着**行**走：改清单不该让已经排队的那条作业换预算（换语义是最难排障的一类问题）。`retries` 反过来按清单现读 —— 它是"这个类型失败几次后放弃"的策略，不是这一次执行的快照。
 3. **认领是一步 SQL，不拆成"先查后改"**。`claim_due_for_bot` 用 `UPDATE … RETURNING` 同时完成"挑到期 + 改 `running` + `attempts + 1`"。拆开就有双派发窗口（tick 与重启恢复各拿一行），而且进程在两条语句之间被杀会留下 `attempts` 没加的 `pending` 行 —— 重试次数就封不了顶。
 4. **认领必须按 bot 过滤**。每个 bot 有自己的 tick；全局 `claim_due_jobs` 会让 A 把 B 的作业抢走并在 A 的 isolate 里跑 —— 跨 bot 隔离当场破，日志里还看不出异常（名字对、载荷对，只有上下文错）。
-5. **作业的 `ctx` 比消息 `ctx` 窄，且不挂 `ctx.jobs`**。只有 `reply` / `log` / `sleep` / `ai` + `name` / `payload` / `idempotencyKey`；`kv` / `history` / `device` 都不挂（作业没有入站身份，挂上去就是让它读上一条消息的会话），`ctx.jobs` 也不挂（作业不能无限套作业）。
+5. **作业的 `ctx` 比消息 `ctx` 窄：有 `http` / `kv`，没有 `history` / `device` / `jobs`**。`kv` 在作业里按 **bot** 隔离（`state.set_current_bot(Some(bot_id), None)`），所以它能存跨会话的抓取游标、上次推送时间；`history` 需要 conversation，作业没有入站身份，挂上去就是让它读上一条消息的会话。`http` 与消息事件共用项目 `permissions.http`。`ctx.jobs` 也不挂（作业不能无限套作业），`feature` 同理。
 6. **tick 先编译、后认领**。反过来的话，编译失败那一刻行已经被改成 `running` 且 `attempts` 已加一，下一拍又因为 `state != pending` 拿不到它 —— 这条作业就卡在 `running`，只能等下次进程启动的 `resume_interrupted_jobs` 救。
 7. **作业不能用定时器那条 tick**。`SandboxHandler::tick` 第一句就是"没有计划就 return"；复用给作业会让"只声明 jobs、没声明 timer"的项目永远派发不到，而且看起来像"作业不跑"而不像配置问题。所以独立成 `tick_jobs`，ticker 每拍先后调两个。
 8. **作业池上限写在清单里，硬上限在宿主**（2026-11-20）。`limits.maxPendingJobs` 缺省 256（= `hbot_core::MAX_JOBS_PER_BOT`，老项目行为不变），可调小到 1、调到 1024 封顶 —— 越界**报错不夹取**，因为"我写了 5000 却按 1024 跑"会让用户以为积压能攒到 5000。上限读的是**清单当前值**而不是行上的快照（与预算相反，见决定 2）：它是"这个 bot 能攒多少"的策略，改了就该立刻生效。容量闸与预算查询共用**同一次** `manifest::load`，不读两遍（读两遍会让两次读之间的一次保存产生两份不一致的判据）。
@@ -566,7 +663,7 @@ export default defineBot({
 
 **恢复与取消**：进程启动时 `AppState::open` 调 `resume_interrupted_jobs(now)` 把残留的 `running` 退回 `pending`（"它可能跑过一半"，由作业体自己的幂等兜住重复执行）；`bot_stop` 调 `cancel_jobs_for_bot` 把 `pending` / `running` 落成 `cancelled`，终态（`done` / `failed` / `cancelled`）不动 —— 把成功记录改写成"取消"会抹掉真实结果。
 
-**实测**：`hbot-rpc` 的 `tests/jobs_capability.rs` 9 条，全走 `Dispatcher` 真派发 + 真 tick + 真库：没声明 → `NOT_DECLARED` 且**不落库**；声明后入队 → 落库 → 下一拍认领 → `onJob` 真跑 → `done` → 回复进 outbox；同幂等键入队两次只留一行、只跑一次；缺 `onJob` 时每次派发记一行点名钩子的 error；`bot_stop` 之后 `pending` 落 `cancelled` 且不再派发；作业体抛异常时 `retries: 0` 直接落 `failed` 并写 `last_error` + error 日志；**宿主上限 1000 毫秒能掐断清单里 60000 毫秒、要忙等 3 秒的作业**（落 `failed`、结束行不出现、error 点名作业），**默认上限下 1.5 秒的作业跑满并落 `done`**（对照组：防止把默认值误写小）。存储层另有 12 条（含 per-bot claim 不越界、`resume` 退回 `pending`、级联删除）；`hbot-core` 另有 `effective_job_budget_ms` 的边界单测（默认值=核心上限、0=不限、只收紧、越界入参仍落在合法区间）。
+**实测**：`hbot-rpc` 的 `tests/jobs_capability.rs` 10 条，全走 `Dispatcher` 真派发 + 真 tick + 真库：没声明 → `NOT_DECLARED` 且**不落库**；声明后入队 → 落库 → 下一拍认领 → `onJob` 真跑 → `done` → 回复进 outbox；同幂等键入队两次只留一行、只跑一次；缺 `onJob` 时每次派发记一行点名钩子的 error；`bot_stop` 之后 `pending` 落 `cancelled` 且不再派发；作业体抛异常时 `retries: 0` 直接落 `failed` 并写 `last_error` + error 日志；**宿主上限 1000 毫秒能掐断清单里 60000 毫秒、要忙等 3 秒的作业**（落 `failed`、结束行不出现、error 点名作业），**默认上限下 1.5 秒的作业跑满并落 `done`**（对照组：防止把默认值误写小）；**作业上下文里 `ctx.kv` 写读成功、`ctx.http.get` 在空 `permissions.http` 下报 `HBOT_HTTP_DENIED`**（证明两个面都真挂上了，而不是空对象）。存储层另有 12 条（含 per-bot claim 不越界、`resume` 退回 `pending`、级联删除）；`hbot-core` 另有 `effective_job_budget_ms` 的边界单测（默认值=核心上限、0=不限、只收紧、越界入参仍落在合法区间）。
 
 **还没做**：作业池的"上限可配"（现在恒为 256 行 + 每拍认领 `MAX_ISOLATES` 条）；手机宿主上真正的平台取值（`docs/08` 里那个"后台窗口几十秒"的数字）还没有第二个宿主演生出来 —— 判据与注入口已经就位，缺的是手机端本体。
 

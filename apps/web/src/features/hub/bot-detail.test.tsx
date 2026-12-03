@@ -149,7 +149,15 @@ describe('BotDetail', () => {
     fireEvent.change(screen.getByPlaceholderText('https://api.example.com/v1'), {
       target: { value: ' https://bot.example.com/v1/ ' },
     })
-    fireEvent.change(screen.getByPlaceholderText('空 = 跟随宿主，例如 doubao'), { target: { value: 'bot-model' } })
+    const modelInput = screen.getByLabelText('Bot 模型')
+    expect(modelInput.getAttribute('list')).toBe('bot-model-options-demo-bot')
+    const modelOptions = Array.from(
+      document.querySelectorAll<HTMLOptionElement>('#bot-model-options-demo-bot option'),
+    ).map((option) => option.value)
+    expect(modelOptions).toEqual(
+      expect.arrayContaining(['gpt-4.1-mini', 'deepseek-chat', 'doubao-seed-1.6']),
+    )
+    fireEvent.change(modelInput, { target: { value: 'bot-model' } })
     screen.getByRole('button', { name: '保存配置' }).click()
     expect(await screen.findByText('已写入 bots.json')).toBeTruthy()
 
@@ -165,7 +173,7 @@ describe('BotDetail', () => {
 
     screen.getByRole('button', { name: '清除' }).click()
     expect(await screen.findByText(/已清除这个 Bot 的 API key/)).toBeTruthy()
-    expect(screen.getByText('跟随项目配置')).toBeTruthy()
+    expect(screen.getByText('端点 / Key 跟随宿主')).toBeTruthy()
   })
 
   it('配置页签回填账号 / 端口 / 分组，并能切换自动启动', async () => {

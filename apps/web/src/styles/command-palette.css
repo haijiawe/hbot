@@ -235,6 +235,7 @@ button.directory-browser__entry:hover {
   display: flex;
   justify-content: flex-end;
 }
+
 .project-dialog__error {
   margin: 0;
   color: var(--danger-text);

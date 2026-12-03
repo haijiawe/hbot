@@ -58,7 +58,9 @@ use hbot_adapters::platforms::onebot::{
 };
 use hbot_bot::supervisor::ADAPTER_EVENT_CAPACITY;
 use hbot_bot::{AdapterSubscription, BotAdapter, ConversationRef, OutboundEnvelope, PlatformEvent};
-use hbot_core::{ConversationKind, HbotError};
+use hbot_core::{
+    ConversationKind, GroupActionError, GroupActionKind, GroupActionRequest, HbotError,
+};
 use hbot_store::Bot;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -289,6 +291,91 @@ impl BotAdapter for OneBotAdapter {
             }
         }
     }
+
+    async fn group_action(&self, request: &GroupActionRequest) -> Result<(), GroupActionError> {
+        let actions = lock(&self.actions)
+            .clone()
+            .ok_or_else(|| GroupActionError::Unavailable {
+                reason: "onebot 适配器尚未订阅：群管动作必须在 bot 运行中执行".into(),
+            })?;
+        let group_id = parse_group_id(&request.conversation)?;
+        let result = match request.action {
+            GroupActionKind::Mute => {
+                let user_id = parse_group_user(request.user.as_deref())?;
+                let seconds =
+                    request
+                        .duration_seconds
+                        .ok_or_else(|| GroupActionError::Invalid {
+                            message: "mute 缺少 duration_seconds".into(),
+                        })?;
+                actions.set_group_ban(group_id, user_id, seconds).await
+            }
+            GroupActionKind::Unmute => {
+                let user_id = parse_group_user(request.user.as_deref())?;
+                actions.set_group_ban(group_id, user_id, 0).await
+            }
+            GroupActionKind::Kick => {
+                let user_id = parse_group_user(request.user.as_deref())?;
+                actions.set_group_kick(group_id, user_id, false).await
+            }
+            GroupActionKind::Recall => {
+                let message_id = parse_message_id(request.message_id.as_deref())?;
+                actions.delete_msg(message_id).await
+            }
+            GroupActionKind::SetCard => {
+                let user_id = parse_group_user(request.user.as_deref())?;
+                let card = request
+                    .text
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "set_card 缺少 text".into(),
+                    })?;
+                actions.set_group_card(group_id, user_id, card).await
+            }
+            GroupActionKind::SetAdmin => {
+                let user_id = parse_group_user(request.user.as_deref())?;
+                let enabled = request.enabled.ok_or_else(|| GroupActionError::Invalid {
+                    message: "set_admin 缺少 enabled".into(),
+                })?;
+                actions.set_group_admin(group_id, user_id, enabled).await
+            }
+            GroupActionKind::SetWholeBan => {
+                let enabled = request.enabled.ok_or_else(|| GroupActionError::Invalid {
+                    message: "set_whole_ban 缺少 enabled".into(),
+                })?;
+                actions.set_group_whole_ban(group_id, enabled).await
+            }
+            GroupActionKind::SetTitle => {
+                let user_id = parse_group_user(request.user.as_deref())?;
+                let title = request
+                    .text
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "set_title 缺少 text".into(),
+                    })?;
+                actions
+                    .set_group_special_title(group_id, user_id, title)
+                    .await
+            }
+        };
+        match result {
+            Ok(_) => {
+                *lock(&self.last_activity) = Some(Instant::now());
+                Ok(())
+            }
+            Err(error) => {
+                tracing::warn!(
+                    action = request.action.as_str(),
+                    conversation = %request.conversation,
+                    error = %error,
+                    "onebot 群管动作失败"
+                );
+                Err(GroupActionError::Failed {
+                    message: error.to_string(),
+                })
+            }
+        }
+    }
 }
 
 /// 通过 `bots.json` 里的地址造真 OneBot 适配器（生产路径）。
@@ -472,6 +559,41 @@ fn bad_address(external_id: &str, what: &str) -> HbotError {
     HbotError::invalid(format!(
         "onebot 会话地址 `{external_id}` 不是整数{what}：无法据此发送"
     ))
+}
+
+/// 群管动作的群号：OneBot 11 的 `group_id` 是整数，不接受任意字符串。
+fn parse_group_id(conversation: &str) -> Result<i64, GroupActionError> {
+    conversation
+        .trim()
+        .parse::<i64>()
+        .map_err(|_| GroupActionError::Invalid {
+            message: format!("OneBot 群管动作需要整数群号，收到 {conversation:?}"),
+        })
+}
+
+/// 群管动作的目标用户：缺字段在契约层已经拒绝，这里只处理“不是整数”。
+fn parse_group_user(user: Option<&str>) -> Result<i64, GroupActionError> {
+    let user = user.ok_or_else(|| GroupActionError::Invalid {
+        message: "群管动作缺少 user".into(),
+    })?;
+    user.trim()
+        .parse::<i64>()
+        .map_err(|_| GroupActionError::Invalid {
+            message: format!("OneBot 群管动作需要整数 user_id，收到 {user:?}"),
+        })
+}
+
+/// 撤回目标：OneBot 11 的 `message_id` 是整数。
+fn parse_message_id(message_id: Option<&str>) -> Result<i64, GroupActionError> {
+    let message_id = message_id.ok_or_else(|| GroupActionError::Invalid {
+        message: "recall 缺少 message_id".into(),
+    })?;
+    message_id
+        .trim()
+        .parse::<i64>()
+        .map_err(|_| GroupActionError::Invalid {
+            message: format!("OneBot 撤回需要整数 message_id，收到 {message_id:?}"),
+        })
 }
 
 /// 唯一的事件读者：独占 `OneBotClient` 的可变所有权，把归一化事件转成 [`PlatformEvent`]。

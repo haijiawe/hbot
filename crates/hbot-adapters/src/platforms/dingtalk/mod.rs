@@ -224,7 +224,9 @@ impl DingTalkClient {
         .await
     }
 
-    /// 发图片或文件：先 `media/upload` 换 `media_id`，再用对应模板发送。
+    /// 发图片、音频或文件：先 `media/upload` 换 `media_id`，再用对应模板发送。
+    /// 钉钉没有通用语音消息模板，音频按 `sampleFile` 文件消息发出；`media/upload`
+    /// 对文件扩展名有白名单，音频只放行常见格式，不猜容器。
     pub async fn send_attachment(
         &self,
         conversation_external_id: &str,
@@ -244,13 +246,27 @@ impl DingTalkClient {
                 }
                 "image"
             }
-            AttachmentKind::File => {
+            AttachmentKind::Audio | AttachmentKind::File => {
                 if !matches!(
                     extension.as_str(),
-                    "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "zip" | "pdf" | "rar"
+                    "doc"
+                        | "docx"
+                        | "xls"
+                        | "xlsx"
+                        | "ppt"
+                        | "pptx"
+                        | "zip"
+                        | "pdf"
+                        | "rar"
+                        | "mp3"
+                        | "wav"
+                        | "ogg"
+                        | "m4a"
+                        | "aac"
+                        | "amr"
                 ) {
                     return Err(AdapterError::unsupported(format!(
-                        "钉钉文件只支持 doc/docx/xls/xlsx/ppt/pptx/zip/pdf/rar，收到 .{extension}"
+                        "钉钉文件只支持 doc/docx/xls/xlsx/ppt/pptx/zip/pdf/rar/mp3/wav/ogg/m4a/aac/amr，收到 .{extension}"
                     )));
                 }
                 "file"
@@ -263,7 +279,7 @@ impl DingTalkClient {
                 "sampleImageMsg",
                 json!({ "photoURL": media_id }).to_string(),
             ),
-            AttachmentKind::File => (
+            AttachmentKind::Audio | AttachmentKind::File => (
                 "sampleFile",
                 json!({
                     "mediaId": media_id,

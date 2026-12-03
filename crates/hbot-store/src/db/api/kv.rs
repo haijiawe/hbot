@@ -79,6 +79,28 @@ impl Store {
         })
     }
 
+    /// 按 `key` 升序列出未过期的完整 KV 行，最多 `limit` 条；`prefix` 是字面量前缀。
+    ///
+    /// 与 [`Store::list_kv`] 同一套前缀转义和过期语义，只是把值一起带回来。给只读
+    /// 读模型（运营面板、玩家数据）用；不要拿它轮询高频热路径。
+    pub fn list_kv_rows(
+        &self,
+        bot_id: &BotId,
+        prefix: Option<&str>,
+        limit: u32,
+        now: i64,
+    ) -> Result<Vec<KvRow>> {
+        let bot_id = *bot_id;
+        let prefix = prefix.map(str::to_owned);
+        self.submit(|reply| StoreOp::ListKvRows {
+            bot_id,
+            prefix,
+            limit,
+            now,
+            reply,
+        })
+    }
+
     /// 一次事务里批量 upsert；任何一条失败整批回滚（**不会**留下写了一半的状态）。
     ///
     /// 同批出现重复键时后者覆盖前者。空切片是合法的（不写、不报错）。`now` 是整批的

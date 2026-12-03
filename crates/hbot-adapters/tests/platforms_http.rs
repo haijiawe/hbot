@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use hbot_adapters::platforms::dingtalk::{DingTalkClient, DingTalkConfig};
-use hbot_adapters::platforms::discord::{DiscordClient, DiscordConfig};
+use hbot_adapters::platforms::discord::{DiscordClient, DiscordConfig, MAX_DISCORD_MUTE_SECONDS};
 use hbot_adapters::platforms::feishu::{FeishuClient, FeishuConfig};
 use hbot_adapters::platforms::signing::{
     aes256_cbc_encrypt, decode_aes_key, hmac_sha256_hex, sha256_hex, sha256_key, wecom_signature,
@@ -270,6 +270,12 @@ fn telegram_server() -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
             } else if path.contains("/sendMessage")
                 || path.contains("/sendPhoto")
                 || path.contains("/sendDocument")
+                || path.contains("/restrictChatMember")
+                || path.contains("/banChatMember")
+                || path.contains("/unbanChatMember")
+                || path.contains("/deleteMessage")
+                || path.contains("/setChatPermissions")
+                || path.contains("/setChatAdministratorCustomTitle")
             {
                 capture.lock().expect("telegram capture").push(body.clone());
                 let payload = r#"{"ok":true,"result":{"message_id":99}}"#;
@@ -412,6 +418,10 @@ async fn telegram_long_polls_an_update_and_posts_a_reply() {
     assert_eq!(event.text, "在吗");
     assert_eq!(event.conversation_external_id, "-1001");
     assert_eq!(event.kind, ConversationKind::Group);
+    assert_eq!(
+        event.sender_id, "7",
+        "Telegram 发送者必须取 from.id，不是 chat.id"
+    );
 
     client
         .send_message("-1001", "收到", Some("42"))
@@ -423,6 +433,79 @@ async fn telegram_long_polls_an_update_and_posts_a_reply() {
     assert_eq!(body["chat_id"], -1001);
     assert_eq!(body["text"], "收到");
     assert_eq!(body["reply_to_message_id"], 42);
+}
+
+#[tokio::test]
+async fn telegram_group_actions_post_documented_bodies() {
+    let (api_addr, sent) = telegram_server();
+    let mut config = TelegramConfig::new("123:abc");
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = TelegramClient::start(config).await.expect("start telegram");
+
+    client
+        .restrict_chat_member("-1001", 7, false, Some(1_800_000_000))
+        .await
+        .expect("mute");
+    client
+        .restrict_chat_member("-1001", 7, true, None)
+        .await
+        .expect("unmute");
+    client
+        .ban_chat_member("-1001", 7)
+        .await
+        .expect("kick第一步");
+    client
+        .unban_chat_member("-1001", 7)
+        .await
+        .expect("kick第二步");
+    client.delete_message("-1001", 42).await.expect("recall");
+    client
+        .set_chat_permissions("-1001", false)
+        .await
+        .expect("whole ban");
+    client
+        .set_chat_administrator_custom_title("-1001", 7, "值班")
+        .await
+        .expect("title");
+
+    let bodies = sent.lock().expect("telegram capture").clone();
+    assert_eq!(bodies.len(), 7);
+    let bodies: Vec<serde_json::Value> = bodies
+        .iter()
+        .map(|body| serde_json::from_str(body).expect("group action JSON"))
+        .collect();
+
+    assert_eq!(bodies[0]["chat_id"], -1001);
+    assert_eq!(bodies[0]["user_id"], 7);
+    assert_eq!(bodies[0]["permissions"]["can_send_messages"], false);
+    assert_eq!(bodies[0]["until_date"], 1_800_000_000u64);
+
+    assert_eq!(bodies[1]["permissions"]["can_send_messages"], true);
+    assert!(
+        bodies[1].get("until_date").is_none(),
+        "unmute must not carry until_date"
+    );
+
+    assert_eq!(bodies[2]["user_id"], 7);
+    assert_eq!(bodies[2]["revoke_messages"], false);
+
+    assert_eq!(bodies[3]["user_id"], 7);
+    assert_eq!(bodies[3]["only_if_banned"], true);
+
+    assert_eq!(bodies[4]["message_id"], 42);
+
+    assert_eq!(bodies[5]["permissions"]["can_send_messages"], false);
+
+    assert_eq!(bodies[6]["custom_title"], "值班");
+
+    let error = client
+        .set_chat_administrator_custom_title("-1001", 7, "12345678901234567")
+        .await
+        .expect_err("17 字符头衔必须被本地拒绝");
+    assert!(matches!(
+        error,
+        hbot_adapters::AdapterError::Protocol { .. }
+    ));
 }
 
 #[tokio::test]
@@ -751,6 +834,96 @@ async fn dingtalk_stream_opens_a_socket_and_acks_a_callback() {
 }
 
 #[tokio::test]
+async fn feishu_group_actions_kick_recall_admin_and_moderation() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path.contains("/tenant_access_token/internal") {
+            r#"{"code":0,"tenant_access_token":"tok","expire":7200}"#.to_owned()
+        } else {
+            r#"{"code":0,"data":{}}"#.to_owned()
+        }
+    });
+    let mut config = FeishuConfig::new("cli_test", "secret", "verification-token", 0);
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = FeishuClient::start(config).await.expect("start feishu");
+
+    client
+        .kick_member("oc_chat", "ou_user")
+        .await
+        .expect("kick");
+    client.recall_message("om_msg").await.expect("recall");
+    client
+        .set_admin("oc_chat", "ou_user", true)
+        .await
+        .expect("add admin");
+    client
+        .set_admin("oc_chat", "ou_user", false)
+        .await
+        .expect("remove admin");
+    client
+        .set_whole_ban("oc_chat", true)
+        .await
+        .expect("whole ban");
+    client.set_whole_ban("oc_chat", false).await.expect("unban");
+
+    let requests = captured.lock().expect("feishu capture").clone();
+    let find = |method: &str, path: &str| {
+        requests
+            .iter()
+            .find(|request| {
+                request
+                    .headers
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line == format!("{method} {path} HTTP/1.1"))
+            })
+            .unwrap_or_else(|| panic!("缺少 {method} {path}"))
+    };
+
+    let kick = find(
+        "DELETE",
+        "/open-apis/im/v1/chats/oc_chat/members?member_id_type=open_id",
+    );
+    let body: serde_json::Value = serde_json::from_str(&kick.body).expect("kick JSON");
+    assert_eq!(body["id_list"], serde_json::json!(["ou_user"]));
+
+    find("DELETE", "/open-apis/im/v1/messages/om_msg");
+
+    let add = find(
+        "POST",
+        "/open-apis/im/v1/chats/oc_chat/managers/add_managers?member_id_type=open_id",
+    );
+    let body: serde_json::Value = serde_json::from_str(&add.body).expect("add manager JSON");
+    assert_eq!(body["manager_ids"], serde_json::json!(["ou_user"]));
+
+    find(
+        "POST",
+        "/open-apis/im/v1/chats/oc_chat/managers/delete_managers?member_id_type=open_id",
+    );
+
+    let ban = find(
+        "PUT",
+        "/open-apis/im/v1/chats/oc_chat/moderation?user_id_type=open_id",
+    );
+    let requests: Vec<_> = requests
+        .iter()
+        .filter(|request| {
+            request
+                .headers
+                .lines()
+                .next()
+                .is_some_and(|line| {
+                    line == "PUT /open-apis/im/v1/chats/oc_chat/moderation?user_id_type=open_id HTTP/1.1"
+                })
+        })
+        .collect();
+    assert_eq!(requests.len(), 2, "必须分别写入禁言和恢复");
+    let first: serde_json::Value = serde_json::from_str(&ban.body).expect("ban JSON");
+    assert_eq!(first["moderation_setting"], "only_owner");
+    let last: serde_json::Value = serde_json::from_str(&requests[1].body).expect("unban JSON");
+    assert_eq!(last["moderation_setting"], "all_members");
+}
+
+#[tokio::test]
 async fn feishu_uploads_an_image_key_then_sends_an_image_message() {
     let (api_addr, captured) = api_server(|path, _body| {
         if path.contains("/tenant_access_token/internal") {
@@ -981,6 +1154,10 @@ async fn dingtalk_single_chat_uses_sender_staff_id_and_session_webhook_reply() {
         .expect("收到钉钉单聊事件前超时")
         .expect("钉钉通道未关闭");
     assert_eq!(event.kind, ConversationKind::Private);
+    assert_eq!(
+        event.sender_id, "staff-1",
+        "钉钉单聊必须落 senderStaffId，不能拿会话 ID 冒充"
+    );
 
     client
         .send_message("cid-dm-1", ConversationKind::Private, "主动", None, None)
@@ -1178,6 +1355,89 @@ async fn discord_uploads_a_file_with_payload_json_and_message_reference() {
     assert!(send.body.contains("文件说明"));
     assert!(send.body.contains("discord-file-bytes"));
     let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn discord_group_actions_lookup_guild_then_timeout_kick_and_delete() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path == "/channels/chan-1" {
+            r#"{"guild_id":"guild-1"}"#.to_owned()
+        } else {
+            "{}".to_owned()
+        }
+    });
+    let mut config = DiscordConfig::new("bot-token", "app-id");
+    config.api_base = format!("http://{api_addr}");
+    // 不让 start 去解析真实网关；本用例只验证 REST 群管请求。
+    config.gateway_url = Some("ws://127.0.0.1:9".to_owned());
+    let (client, _events) = DiscordClient::start(config).await.expect("start discord");
+
+    client
+        .timeout_member("chan-1", "user-1", 60)
+        .await
+        .expect("mute");
+    client
+        .clear_timeout("chan-1", "user-1")
+        .await
+        .expect("unmute");
+    client.kick_member("chan-1", "user-1").await.expect("kick");
+    client
+        .delete_message("chan-1", "msg-1")
+        .await
+        .expect("recall");
+
+    let requests = captured.lock().expect("discord capture").clone();
+    let find = |method: &str, path: &str| {
+        requests
+            .iter()
+            .find(|request| {
+                request
+                    .headers
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line == format!("{method} {path} HTTP/1.1"))
+            })
+            .unwrap_or_else(|| panic!("缺少 {method} {path}"))
+    };
+
+    find("GET", "/channels/chan-1");
+    let mute = find("PATCH", "/guilds/guild-1/members/user-1");
+    let mute_body: serde_json::Value = serde_json::from_str(&mute.body).expect("mute JSON");
+    let until = mute_body["communication_disabled_until"]
+        .as_str()
+        .expect("mute 必须有 communication_disabled_until");
+    assert!(
+        until.ends_with("+00:00"),
+        "mute 时间必须是 RFC3339：{until}"
+    );
+    assert!(until.contains('T'));
+
+    let unmute_requests: Vec<_> = requests
+        .iter()
+        .filter(|request| {
+            request
+                .headers
+                .lines()
+                .next()
+                .is_some_and(|line| line == "PATCH /guilds/guild-1/members/user-1 HTTP/1.1")
+        })
+        .collect();
+    assert_eq!(unmute_requests.len(), 2, "先 mute 再 unmute");
+    let unmute_body: serde_json::Value =
+        serde_json::from_str(&unmute_requests[1].body).expect("unmute JSON");
+    assert!(unmute_body["communication_disabled_until"].is_null());
+
+    find("DELETE", "/guilds/guild-1/members/user-1");
+    find("DELETE", "/channels/chan-1/messages/msg-1");
+
+    let error = client
+        .timeout_member("chan-1", "user-1", MAX_DISCORD_MUTE_SECONDS + 1)
+        .await
+        .expect_err("超过 28 天的 timeout 必须被本地拒绝");
+    assert!(matches!(
+        error,
+        hbot_adapters::AdapterError::Protocol { .. }
+    ));
 }
 
 #[tokio::test]

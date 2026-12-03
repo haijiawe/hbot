@@ -1,0 +1,9 @@
+{
+  "id": "jptingroom",
+  "name": "日语朗读",
+  "description": "把 /日语 <文本> 用 Google Translate 的公开 TTS 念成日语；需要 permissions.http 允许 translate.google.com，发语音需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["日语", "jptingroom"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 6, "perUserPerMinute": 2 }
+}

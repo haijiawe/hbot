@@ -1,0 +1,9 @@
+{
+  "id": "thesaurus",
+  "name": "多回复词库",
+  "description": "按关键词从多条候选回复里随机选一条；默认关闭，配置 entries 后生效",
+  "defaultEnabled": false,
+  "commands": [],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

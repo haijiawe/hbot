@@ -28,11 +28,12 @@ use hbot_adapters::AdapterError;
 use hbot_adapters::SystemClock;
 use hbot_adapters::qq::QqConfig;
 use hbot_bot::{BotAdapter, ConversationRef, OutboundEnvelope};
+use hbot_core::bot_action::{GroupActionKind, GroupActionRequest};
 use hbot_core::{BotId, ConversationId, ConversationKind, HbotError, OutboundId, ProjectId};
 use hbot_rpc::AppState;
 use hbot_rpc::UuidIds;
 use hbot_rpc::test_support::runtime::config::{BotConfig, read_bot_config};
-use hbot_rpc::test_support::runtime::qq::{self, PassiveReply, QqAdapter};
+use hbot_rpc::test_support::runtime::qq::{self, GroupAdmin, PassiveReply, QqAdapter};
 use hbot_rpc::test_support::runtime::{AdapterFactory, onebot};
 
 const BOT_UUID: &str = "22222222-2222-4222-8222-222222222222";
@@ -360,6 +361,9 @@ struct FakeReply {
     /// `(openid, msg_id, content)`。
     group: Mutex<Vec<(String, String, String)>>,
     c2c: Mutex<Vec<(String, String, String)>>,
+    /// 带键盘的调用单独记，证明键盘没有被默认实现吞掉。
+    group_keyboards: Mutex<Vec<Option<hbot_core::MessageKeyboard>>>,
+    c2c_keyboards: Mutex<Vec<Option<hbot_core::MessageKeyboard>>>,
 }
 
 impl FakeReply {
@@ -369,6 +373,14 @@ impl FakeReply {
 
     fn c2c(&self) -> Vec<(String, String, String)> {
         self.c2c.lock().expect("单聊回复记录锁").clone()
+    }
+
+    fn group_keyboards(&self) -> Vec<Option<hbot_core::MessageKeyboard>> {
+        self.group_keyboards.lock().expect("群键盘记录锁").clone()
+    }
+
+    fn c2c_keyboards(&self) -> Vec<Option<hbot_core::MessageKeyboard>> {
+        self.c2c_keyboards.lock().expect("单聊键盘记录锁").clone()
     }
 }
 
@@ -409,6 +421,44 @@ impl PassiveReply for FakeReply {
         ));
         Ok(receipt(msg_id))
     }
+
+    async fn send_group_keyboard(
+        &self,
+        group_openid: &str,
+        msg_id: &str,
+        content: &str,
+        keyboard: Option<&hbot_core::MessageKeyboard>,
+    ) -> Result<hbot_adapters::qq::SendReceipt, AdapterError> {
+        self.group.lock().expect("群回复记录锁").push((
+            group_openid.to_owned(),
+            msg_id.to_owned(),
+            content.to_owned(),
+        ));
+        self.group_keyboards
+            .lock()
+            .expect("群键盘记录锁")
+            .push(keyboard.cloned());
+        Ok(receipt(msg_id))
+    }
+
+    async fn send_c2c_keyboard(
+        &self,
+        user_openid: &str,
+        msg_id: &str,
+        content: &str,
+        keyboard: Option<&hbot_core::MessageKeyboard>,
+    ) -> Result<hbot_adapters::qq::SendReceipt, AdapterError> {
+        self.c2c.lock().expect("单聊回复记录锁").push((
+            user_openid.to_owned(),
+            msg_id.to_owned(),
+            content.to_owned(),
+        ));
+        self.c2c_keyboards
+            .lock()
+            .expect("单聊键盘记录锁")
+            .push(keyboard.cloned());
+        Ok(receipt(msg_id))
+    }
 }
 
 fn envelope(kind: ConversationKind, external_id: &str, reply_to: Option<&str>) -> OutboundEnvelope {
@@ -424,6 +474,7 @@ fn envelope(kind: ConversationKind, external_id: &str, reply_to: Option<&str>) -
         text: "pong".to_owned(),
         reply_to: reply_to.map(str::to_owned),
         attachment: None,
+        keyboard: None,
         attempts: 1,
     }
 }
@@ -479,6 +530,50 @@ async fn passive_reply_carries_the_inbound_message_id() {
         "单聊必须走 send_c2c_passive，且带上 d.id"
     );
     assert_eq!(fake.group().len(), 1, "单聊不该走群端点");
+}
+
+#[tokio::test]
+async fn passive_reply_passes_the_inline_keyboard_to_the_platform_port() {
+    let fake = Arc::new(FakeReply::default());
+    let adapter = fake_adapter(&fake);
+
+    let keyboard = hbot_core::MessageKeyboard {
+        rows: vec![vec![hbot_core::KeyboardButton {
+            label: "帮助".to_owned(),
+            command: "/帮助".to_owned(),
+            enter: true,
+            reply: false,
+        }]],
+    };
+    let mut group_outbound = envelope(ConversationKind::Group, "group-openid-1", Some("msg-123"));
+    group_outbound.keyboard = Some(keyboard.clone());
+    adapter.send(group_outbound).await.expect("带按钮的群回复");
+
+    assert_eq!(
+        fake.group_keyboards(),
+        vec![Some(keyboard)],
+        "键盘必须原样交给 QqSender，不能在 dispatch 层被丢掉"
+    );
+
+    let mut private_outbound =
+        envelope(ConversationKind::Private, "user-openid-1", Some("msg-456"));
+    private_outbound.keyboard = Some(hbot_core::MessageKeyboard {
+        rows: vec![vec![hbot_core::KeyboardButton {
+            label: "签到".to_owned(),
+            command: "/签到".to_owned(),
+            enter: true,
+            reply: false,
+        }]],
+    });
+    adapter
+        .send(private_outbound)
+        .await
+        .expect("带按钮的单聊回复");
+    assert_eq!(fake.c2c_keyboards().len(), 1, "单聊键盘走 c2c 端口");
+    assert_eq!(
+        fake.c2c_keyboards()[0].as_ref().expect("keyboard").rows[0][0].label,
+        "签到"
+    );
 }
 
 #[tokio::test]
@@ -543,4 +638,142 @@ async fn passive_reply_without_reply_to_is_an_error() {
         text_of(&error).contains("subscribe"),
         "要说清是还没订阅：{error}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 9. 群管：契约动作 → QQ 的四个端点；不支持的动作不假装成功
+// ---------------------------------------------------------------------------
+
+/// 记录群管调用的假端口。
+#[derive(Default)]
+struct FakeGroup {
+    calls: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl GroupAdmin for FakeGroup {
+    async fn mute_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+        seconds: u32,
+    ) -> Result<(), AdapterError> {
+        self.calls
+            .lock()
+            .expect("群管记录锁")
+            .push(format!("mute:{group_openid}:{member_openid}:{seconds}"));
+        Ok(())
+    }
+
+    async fn unmute_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        self.calls
+            .lock()
+            .expect("群管记录锁")
+            .push(format!("unmute:{group_openid}:{member_openid}"));
+        Ok(())
+    }
+
+    async fn remove_group_member(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        self.calls
+            .lock()
+            .expect("群管记录锁")
+            .push(format!("kick:{group_openid}:{member_openid}"));
+        Ok(())
+    }
+
+    async fn recall_group_message(
+        &self,
+        group_openid: &str,
+        message_id: &str,
+    ) -> Result<(), AdapterError> {
+        self.calls
+            .lock()
+            .expect("群管记录锁")
+            .push(format!("recall:{group_openid}:{message_id}"));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
+    let fake = Arc::new(FakeGroup::default());
+    let adapter = QqAdapter::with_group_port(
+        QqConfig::new("10001", FAKE_SECRET),
+        Arc::clone(&fake) as Arc<dyn GroupAdmin>,
+    )
+    .expect("凭据合法就能建适配器");
+
+    adapter
+        .group_action(
+            &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::Mute)
+                .with_user("MEMBER-OPENID")
+                .with_duration_seconds(600),
+        )
+        .await
+        .expect("mute 应该映射成功");
+    adapter
+        .group_action(
+            &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::Unmute)
+                .with_user("MEMBER-OPENID"),
+        )
+        .await
+        .expect("unmute 应该映射成功");
+    adapter
+        .group_action(
+            &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::Kick)
+                .with_user("MEMBER-OPENID"),
+        )
+        .await
+        .expect("kick 应该映射成功");
+    adapter
+        .group_action(
+            &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::Recall)
+                .with_message_id("MSG-1"),
+        )
+        .await
+        .expect("recall 应该映射成功");
+
+    assert_eq!(
+        fake.calls.lock().expect("群管记录锁").clone(),
+        vec![
+            "mute:GROUP-OPENID:MEMBER-OPENID:600".to_owned(),
+            "unmute:GROUP-OPENID:MEMBER-OPENID".to_owned(),
+            "kick:GROUP-OPENID:MEMBER-OPENID".to_owned(),
+            "recall:GROUP-OPENID:MSG-1".to_owned(),
+        ]
+    );
+
+    // QQ 没有这些动作对应的官方接口：必须是 Unsupported，不是 Failed/成功。
+    for kind in [
+        GroupActionKind::SetCard,
+        GroupActionKind::SetAdmin,
+        GroupActionKind::SetWholeBan,
+        GroupActionKind::SetTitle,
+    ] {
+        let error = adapter
+            .group_action(&GroupActionRequest::new("GROUP-OPENID", kind))
+            .await
+            .expect_err("QQ 不支持的动作必须报错");
+        assert_eq!(error.code(), "HBOT_GROUP_UNSUPPORTED", "{error}");
+    }
+
+    // 未订阅（没有群管端口）时是 Unavailable，不是 Unsupported。
+    let unsubscribed = QqAdapter::new(QqConfig::new("10001", FAKE_SECRET)).expect("合法凭据");
+    let error = unsubscribed
+        .group_action(
+            &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::Mute)
+                .with_user("MEMBER-OPENID")
+                .with_duration_seconds(60),
+        )
+        .await
+        .expect_err("没有群管端口时必须报错");
+    assert_eq!(error.code(), "HBOT_GROUP_UNAVAILABLE", "{error}");
 }

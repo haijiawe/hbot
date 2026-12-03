@@ -199,6 +199,16 @@ pub struct Sandbox {
     /// 不需要事件身份（文件属于项目而不是某个会话），所以只在 worker 侧装一次，
     /// `build_event` 只把宿主对象挂上去。
     files: Arc<FileSlot>,
+    /// 群管槽：声明白名单 + 平台动作端口。
+    ///
+    /// 与 `files` 同一理由：群管动作只认目标群，不需要“当前事件”身份；调用方
+    /// 显式给出 `conversationId`。
+    group: Arc<crate::group::GroupSlot>,
+    /// 功能包槽：本事件的功能开关与配置快照。
+    ///
+    /// 每事件由 `build_event` 从事件 JSON 的 `features` 字段覆盖；`ctx.feature.*`
+    /// 只读它，不碰数据库。
+    feature: Arc<crate::feature::FeatureSlot>,
 }
 
 /// Mutable debug state shared with the worker thread.
@@ -301,6 +311,10 @@ impl Sandbox {
         let worker_sql = Arc::clone(&sql);
         let files = Arc::new(FileSlot::new());
         let worker_files = Arc::clone(&files);
+        let group = Arc::new(crate::group::GroupSlot::new(Vec::new(), None));
+        let worker_group = Arc::clone(&group);
+        let feature = Arc::new(crate::feature::FeatureSlot::new());
+        let worker_feature = Arc::clone(&feature);
         let worker_cpu = Arc::clone(&cpu);
         let worker_debug = Arc::clone(&debug);
         let worker_control = Arc::clone(&control);
@@ -326,6 +340,8 @@ impl Sandbox {
                     worker_send,
                     worker_sql,
                     worker_files,
+                    worker_group,
+                    worker_feature,
                     worker_cpu,
                     &started_tx,
                     &finished_tx,
@@ -352,6 +368,8 @@ impl Sandbox {
             send,
             sql,
             files,
+            group,
+            feature,
         };
 
         // Wait for the entry module to finish evaluating before handing out a
@@ -601,6 +619,28 @@ impl Sandbox {
         self.files.set_backend(store);
     }
 
+    /// 装（或替换）群管能力的动作白名单与平台动作端口。
+    ///
+    /// 白名单与端口**一起**装：只装端口会让「声明了才准踢人」变成「装配了就能踢」。
+    /// 传空 `declared` 且 `sink = None` 表示这个项目没有群管能力。
+    pub fn set_group(
+        &self,
+        declared: Vec<hbot_core::GroupActionKind>,
+        sink: Option<Arc<dyn hbot_core::GroupActionSink>>,
+    ) {
+        self.group.set(declared, sink);
+    }
+
+    /// 替换本事件的功能包快照。
+    ///
+    /// 快照由宿主（`hbot-rpc`）在派发前合成，已含「会话开关 + 配置」；这里只
+    /// 落槽。事件 JSON 里也会带同一份 `features`，但 `build_event` 仍以本方法
+    /// 写入的为准 —— 这样以后给 `onTimer` / `onResume` 加功能面时，不必再改
+    /// 事件字段就能复用同一个槽。
+    pub fn set_features(&self, states: Vec<crate::feature::FeatureState>) {
+        self.feature.set(states);
+    }
+
     /// 装（或替换）会话等待的声明开关与端口。
     ///
     /// 声明与端口**一起**装：只装端口会让「声明了才准开等待」变成「装配了就能开」。
@@ -658,9 +698,11 @@ impl Sandbox {
     ///
     /// [`EventFailure`]：项目的默认导出没有 `onJob` 时报 [`CodeError::JsException`]
     /// 并点名缺的钩子与作业名 —— 与缺 `onTimer` 同一处理，不静默成功。
+    #[allow(clippy::too_many_arguments)]
     pub fn dispatch_job_collecting(
         &self,
         job_id: hbot_core::JobId,
+        bot_id: hbot_core::BotId,
         budget_ms: u64,
         name: &str,
         payload: serde_json::Value,
@@ -670,6 +712,7 @@ impl Sandbox {
         let (reply, result) = std::sync::mpsc::channel();
         self.send(Command::Job {
             job_id,
+            bot_id,
             budget_ms,
             name: name.to_owned(),
             payload,

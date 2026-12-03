@@ -14,6 +14,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { EDITOR_MIN_WIDTH } from '../../lib/layout'
+import { confirmLeaveGuard } from '../../lib/navigation-guard'
 import { THEME_PREFERENCE_STORAGE_KEY, systemTheme } from '../../lib/theme'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { SettingsView } from './settings-view'
@@ -168,6 +169,28 @@ describe('模型与沙箱设置', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('baseUrl 必须是 http(s) 地址')
+  })
+
+  it('有未保存修改时显示提醒，离开守卫会询问；保存后解除', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<SettingsView />)
+
+    const model = await screen.findByLabelText('模型')
+    fireEvent.change(model, { target: { value: 'gpt-dirty' } })
+
+    await screen.findByText(/宿主设置还有未保存的修改/)
+    await waitFor(() => {
+      expect(confirmLeaveGuard()).toBe(false)
+    })
+    expect(confirm).toHaveBeenCalledWith('宿主设置还有未保存的修改，确定离开这一页？')
+
+    fireEvent.click(screen.getByRole('button', { name: '保存模型与沙箱设置' }))
+    await waitFor(() => {
+      expect(screen.queryByText(/宿主设置还有未保存的修改/)).toBeNull()
+    })
+    await waitFor(() => {
+      expect(confirmLeaveGuard()).toBe(true)
+    })
   })
 })
 

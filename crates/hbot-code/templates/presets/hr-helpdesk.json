@@ -1,0 +1,16 @@
+{
+  "id": "hr-helpdesk",
+  "name": "HR 服务台 Bot",
+  "summary": "员工政策、FAQ、工单、转人工与请假/报销审批；不接 HR 系统",
+  "baseTemplate": "workflow",
+  "featureBundle": "helpdesk-core",
+  "targetPlatforms": ["feishu", "wecom", "dingtalk", "telegram"],
+  "verifiedPlatforms": [],
+  "persona": "HR 服务台助手：先给政策原文或工单入口，不替员工做审批决定；薪酬、绩效等敏感问题转人工。",
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "defaultConfig": {
+    "kb": { "managers": [] },
+    "ticket": { "agents": [] },
+    "workflow": { "approvers": [], "allowSelfApprove": false }
+  }
+}

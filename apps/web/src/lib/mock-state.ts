@@ -1,7 +1,7 @@
 /**
  * 浏览器 mock 的内存状态、演示数据与读模型。
  *
- * 命令分发和 97 条 handler 在 `ipc-mock.ts`；这里不 import 任何 handler，避免状态
+ * 命令分发和 111 条 handler 在 `ipc-mock.ts`；这里不 import 任何 handler，避免状态
  * 与命令实现互相牵扯。行为口径仍与真实核心对齐：路径守卫（项目内、不写 `hbot.d.ts`、
  * 不写 `.hbot/`）、版本号单调递增、搜索（`search_start` 回 `data: null`、命中走
  * `file.search` 事件、`column` 恒 1、`text` 是整行）、`bot.list` / `agent.send` 的
@@ -20,6 +20,7 @@
 
 import type {
   BotConnectionView,
+  BotHistoryMessage,
   BotModelTestView,
   BotPersona,
   BotProcessView,
@@ -33,6 +34,8 @@ import type {
   DeviceStatus,
   DirEntry,
   DirListing,
+  FeatureDefaultView,
+  FeatureView,
   FixtureRunReport,
   HostProcessView,
   HostSettingsView,
@@ -47,6 +50,7 @@ import type {
   PluginCatalogEntryView,
   PluginInvokeResult,
   PluginView,
+  ProjectFeatureView,
   ReleaseView,
   ReplayEntry,
   ReplayReport,
@@ -221,7 +225,7 @@ export const initialPersona: BotPersona = {
 /**
  * 内存后端的全部可变状态。
  *
- * 放在一个对象里，是为了让 `ipc-mock.ts` 的 97 条 handler 只依赖一个稳定入口：
+ * 放在一个对象里，是为了让 `ipc-mock.ts` 的 111 条 handler 只依赖一个稳定入口：
  * 状态字段增删时不用在多个模块之间传一堆 getter/setter；测试也能直接读同一份。
  */
 export const mockState = {
@@ -402,14 +406,22 @@ export function projectNameOf(path: string): string {
 export const HBOT_JSON = `{
   "name": "hbot-demo",
   "entry": "src/main.ts",
-  "platform": "onebot11",
+  "platform": {
+    "kind": "onebot11",
+    "ws": "ws://127.0.0.1:3001"
+  },
   "permissions": {
-    "http": ["api.example.com"],
-    "kv": true
+    "http": ["api.example.com"]
   },
   "limits": {
-    "steps": 12,
-    "memoryMb": 32
+    "handlerMs": 2000,
+    "heapMb": 32
+  },
+  "capabilities": {
+    "state": {
+      "kv": true,
+      "history": true
+    }
   }
 }
 `
@@ -707,7 +719,20 @@ export function mockPlatformCatalog() {
       status: 'native',
       adapter: 'OneBot 11 正向 WebSocket',
       connectionFields: ['url'],
-      capabilities: ['receive', 'send', 'health', 'ws-ping'],
+      capabilities: [
+        'receive',
+        'send',
+        'health',
+        'ws-ping',
+        'group:mute',
+        'group:unmute',
+        'group:kick',
+        'group:recall',
+        'group:set_card',
+        'group:set_admin',
+        'group:set_whole_ban',
+        'group:set_title',
+      ],
       note: '演示适配器：正向 WS 收发，被动回复绑定 reply_to。',
     },
     {
@@ -716,7 +741,16 @@ export function mockPlatformCatalog() {
       status: 'native',
       adapter: 'QQ 开放平台机器人',
       connectionFields: ['appId', 'clientSecret'],
-      capabilities: ['receive', 'send', 'health', 'op-ack'],
+      capabilities: [
+        'receive',
+        'send',
+        'health',
+        'op-ack',
+        'group:mute',
+        'group:unmute',
+        'group:kick',
+        'group:recall',
+      ],
       note: '演示适配器：openid 与 OneBot 的群号是两套命名空间。',
     },
     {
@@ -743,7 +777,19 @@ export function mockPlatformCatalog() {
       status: 'native',
       adapter: 'Telegram Bot API long-poll',
       connectionFields: ['token', 'apiBase'],
-      capabilities: ['receive', 'send', 'health', 'long-poll', 'attachment'],
+      capabilities: [
+        'receive',
+        'send',
+        'health',
+        'long-poll',
+        'attachment',
+        'group:mute',
+        'group:unmute',
+        'group:kick',
+        'group:recall',
+        'group:set_whole_ban',
+        'group:set_title',
+      ],
       note: '演示适配器：文本与图片/文件出站；long-poll 指数退避；入站媒体结构化 file_id。',
     },
     {
@@ -752,8 +798,18 @@ export function mockPlatformCatalog() {
       status: 'native',
       adapter: '飞书事件订阅 v1',
       connectionFields: ['appId', 'clientSecret', 'token', 'encryptKey', 'port', 'apiBase'],
-      capabilities: ['receive', 'send', 'health', 'challenge', 'attachment'],
-      note: '演示适配器：文本与图片/文件出站；支持 Encrypt Key 加密回调；支持消息回复端点。',
+      capabilities: [
+        'receive',
+        'send',
+        'health',
+        'challenge',
+        'attachment',
+        'group:kick',
+        'group:recall',
+        'group:set_admin',
+        'group:set_whole_ban',
+      ],
+      note: '演示适配器：文本与图片/文件出站；支持 Encrypt Key 加密回调；群管支持踢人、撤回、管理员和全员禁言。',
     },
     {
       id: 'wecom',
@@ -779,8 +835,19 @@ export function mockPlatformCatalog() {
       status: 'native',
       adapter: 'Discord Gateway v10',
       connectionFields: ['appId', 'token', 'apiBase'],
-      capabilities: ['receive', 'send', 'health', 'ws-gateway', 'heartbeat', 'attachment'],
-      note: '演示适配器：文本与图片/文件出站；支持 message_reference 引用。',
+      capabilities: [
+        'receive',
+        'send',
+        'health',
+        'ws-gateway',
+        'heartbeat',
+        'attachment',
+        'group:mute',
+        'group:unmute',
+        'group:kick',
+        'group:recall',
+      ],
+      note: '演示适配器：文本与图片/文件出站；支持 message_reference 引用；群管支持 timeout / kick / 撤回。',
     },
     {
       id: 'custom',
@@ -1088,7 +1155,7 @@ export function mockBotRoleplay(): BotRoleplayView {
     botId: BOT_ID,
     active: false,
     configured: false,
-    reason: 'mock 项目没有 `.hbot/roleplay` 配置；打开真实项目后按文件读取。',
+    reason: 'mock 项目没有 .hbot/roleplay 配置；打开真实项目后按文件读取。',
     origin: null,
     configPath: `.hbot/roleplay/${BOT_ID}.json`,
     variablesPath: `.hbot/roleplay/${BOT_ID}.vars.json`,
@@ -1314,6 +1381,191 @@ export const MOCK_CONVERSATION: ConversationSummary = {
   externalId: 'local:default',
   kind: 'private',
 }
+
+/**
+ * 演示功能包：与 `community` 模板里的 `src/features/*` 同形。
+ *
+ * mock 不编译 TypeScript，也没有 isolate，所以这里只是**状态读模型**：用来在浏览器里
+ * 把「Bot 默认 + 会话覆盖」的两层面板画出来，不代表功能包真的在跑。
+ */
+type MockFeatureDefinition = {
+  id: string
+  name: string
+  description: string
+  defaultEnabled: boolean
+  commands: string[]
+  capabilities: string[]
+}
+
+const MOCK_FEATURE_DEFS: MockFeatureDefinition[] = [
+  {
+    id: 'system',
+    name: '系统菜单',
+    description: '帮助与已启用功能列表',
+    defaultEnabled: true,
+    commands: ['帮助', 'help', '功能'],
+    capabilities: ['state.kv'],
+  },
+  {
+    id: 'checkin',
+    name: '每日签到',
+    description: '每天签到领积分，查看自己的积分',
+    defaultEnabled: true,
+    commands: ['签到', 'checkin', '我的', 'me'],
+    capabilities: ['state.kv'],
+  },
+]
+
+/** Bot 默认：`featureId -> { enabled, config }`；当前 mock 只有一个 bot。 */
+const mockBotFeatureDefaults = new Map<
+  string,
+  { enabled: boolean; config: Record<string, unknown>; updatedAt: number }
+>()
+
+/** 会话覆盖：`conversationId -> featureId -> { enabled, config }`。 */
+const mockFeatureOverrides = new Map<
+  string,
+  Map<string, { enabled: boolean; config: Record<string, unknown>; updatedAt: number }>
+>()
+
+/** `project_features` 的 mock：只读项目目录，不带任何状态。 */
+export function mockListProjectFeatures(): ProjectFeatureView[] {
+  return MOCK_FEATURE_DEFS.map((definition) => ({
+    ...definition,
+    manifestPath: `src/features/${definition.id}/feature.json`,
+    sourcePath: `src/features/${definition.id}/index.ts`,
+  }))
+}
+
+/** `bot_feature_defaults` 的 mock：Bot 默认 > 清单默认。 */
+export function mockListFeatureDefaults(botId: string): FeatureDefaultView[] {
+  if (botId !== BOT_ID) throw new Error(`bot_feature_defaults: 未知 bot（${botId}）`)
+  return MOCK_FEATURE_DEFS.map((definition) => {
+    const current = mockBotFeatureDefaults.get(definition.id)
+    return {
+      ...definition,
+      enabled: current?.enabled ?? definition.defaultEnabled,
+      config: current?.config ?? {},
+      updatedAt: current?.updatedAt ?? null,
+    }
+  })
+}
+
+/** `bot_features` 的 mock：本会话覆盖 > Bot 默认 > 清单默认。 */
+export function mockListFeatures(botId: string, conversationId: string): FeatureView[] {
+  if (botId !== BOT_ID) throw new Error(`bot_features: 未知 bot（${botId}）`)
+  if (conversationId !== MOCK_CONVERSATION.conversationId) {
+    throw new Error(`bot_features: 会话不存在（${conversationId}）`)
+  }
+  const overrides = mockFeatureOverrides.get(conversationId)
+  return MOCK_FEATURE_DEFS.map((definition) => {
+    const override = overrides?.get(definition.id)
+    const currentDefault = mockBotFeatureDefaults.get(definition.id)
+    const botEnabled = currentDefault?.enabled ?? definition.defaultEnabled
+    return {
+      ...definition,
+      botEnabled,
+      botUpdatedAt: currentDefault?.updatedAt ?? null,
+      enabled: override?.enabled ?? botEnabled,
+      config: override?.config ?? currentDefault?.config ?? {},
+      updatedAt: override?.updatedAt ?? null,
+    }
+  })
+}
+
+/** `bot_feature_default_set` 的 mock：写 Bot 默认后返回完整列表。 */
+export function mockSetFeatureDefault(
+  botId: string,
+  featureId: string,
+  enabled: boolean,
+  config: Record<string, unknown> | null,
+): FeatureDefaultView[] {
+  const current = mockListFeatureDefaults(botId)
+  const target = current.find((feature) => feature.id === featureId)
+  if (!target) throw new Error(`bot_feature_default_set: 功能包不存在（${featureId}）`)
+  mockBotFeatureDefaults.set(featureId, {
+    enabled,
+    config: config ?? target.config,
+    updatedAt: Date.now(),
+  })
+  return mockListFeatureDefaults(botId)
+}
+
+/** `bot_feature_default_reset` 的 mock：删除 Bot 默认；不存在也成功。 */
+export function mockResetFeatureDefault(
+  botId: string,
+  featureId: string,
+): FeatureDefaultView[] {
+  const current = mockListFeatureDefaults(botId)
+  if (!current.some((feature) => feature.id === featureId)) {
+    throw new Error(`bot_feature_default_reset: 功能包不存在（${featureId}）`)
+  }
+  mockBotFeatureDefaults.delete(featureId)
+  return mockListFeatureDefaults(botId)
+}
+
+/** `bot_feature_set` 的 mock：写覆盖后返回完整列表。 */
+export function mockSetFeature(
+  botId: string,
+  conversationId: string,
+  featureId: string,
+  enabled: boolean,
+  config: Record<string, unknown> | null,
+): FeatureView[] {
+  const current = mockListFeatures(botId, conversationId)
+  const target = current.find((feature) => feature.id === featureId)
+  if (!target) throw new Error(`bot_feature_set: 功能包不存在（${featureId}）`)
+  let overrides = mockFeatureOverrides.get(conversationId)
+  if (!overrides) {
+    overrides = new Map()
+    mockFeatureOverrides.set(conversationId, overrides)
+  }
+  overrides.set(featureId, {
+    enabled,
+    config: config ?? target.config,
+    updatedAt: Date.now(),
+  })
+  return mockListFeatures(botId, conversationId)
+}
+
+/** `bot_feature_reset` 的 mock：删除覆盖后返回完整列表；覆盖不存在也成功。 */
+export function mockResetFeature(
+  botId: string,
+  conversationId: string,
+  featureId: string,
+): FeatureView[] {
+  const current = mockListFeatures(botId, conversationId)
+  if (!current.some((feature) => feature.id === featureId)) {
+    throw new Error(`bot_feature_reset: 功能包不存在（${featureId}）`)
+  }
+  mockFeatureOverrides.get(conversationId)?.delete(featureId)
+  return mockListFeatures(botId, conversationId)
+}
+
+/**
+ * `bot_history` 的演示账本：一进一出，时间升序。
+ *
+ * `outbound` 的 `state` 是逐条送达状态（`pending` / `sent` / `failed`）；入站恒为空串。
+ * mock 把出站标成 `pending`，不伪造成“平台已送达”。
+ */
+export const MOCK_BOT_HISTORY: BotHistoryMessage[] = [
+  {
+    direction: 'inbound',
+    messageId: 'mock-in-1',
+    text: '你好',
+    senderId: 'mock-user',
+    at: 1_700_000_000_000,
+    state: '',
+  },
+  {
+    direction: 'outbound',
+    messageId: 'mock-out-1',
+    text: '你好，我是演示 bot。',
+    senderId: '',
+    at: 1_700_000_001_000,
+    state: 'pending',
+  },
+]
 
 /**
  * 回复前缀的真源是 `crates/hbot-adapters/src/platforms/local/mod.rs` 的 `REPLY_PREFIX`。

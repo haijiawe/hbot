@@ -1,0 +1,9 @@
+{
+  "id": "wallet",
+  "name": "钱包",
+  "description": "查看签到积分与钓鱼鱼币；/钱包",
+  "defaultEnabled": true,
+  "commands": ["钱包", "余额", "wallet"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

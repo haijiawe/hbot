@@ -1,0 +1,6 @@
+{
+  "id": "support-core",
+  "name": "客服与知识库",
+  "features": ["support", "kb", "ticket"],
+  "always": ["support"]
+}

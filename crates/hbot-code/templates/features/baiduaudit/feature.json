@@ -1,0 +1,9 @@
+{
+  "id": "baiduaudit",
+  "name": "文本审核",
+  "description": "调用百度内容审核平台检查一段文本；需要在功能配置 baiduaudit 里填 apiKey 与 secretKey，并让 permissions.http 允许 aip.baidubce.com",
+  "defaultEnabled": false,
+  "commands": ["审核", "baiduaudit"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 6, "perUserPerMinute": 2 }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "game-community-core",
+  "name": "游戏社区",
+  "features": [
+    "system",
+    "team",
+    "steam",
+    "warframeapi",
+    "minecraftobserver",
+    "ygocdb",
+    "ygotrade",
+    "hs",
+    "kokomi",
+    "poker",
+    "dice"
+  ],
+  "always": []
+}

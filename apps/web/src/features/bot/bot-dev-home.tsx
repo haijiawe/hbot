@@ -84,7 +84,6 @@ function DevCard({
       className="bd-dev-card"
       onClick={onClick}
       disabled={disabled}
-      aria-label={title}
     >
       <span className="bd-dev-card__icon">
         <BotDeckIcon name={icon} size={18} />
@@ -154,7 +153,7 @@ export function BotDevHome({
   const selectBot = useRunStore((state) => state.selectBot)
   const start = useRunStore((state) => state.start)
   const stop = useRunStore((state) => state.stop)
-  const { health, manifest } = useBotHealth()
+  const { health, manifest, entrySource } = useBotHealth()
   const currentBot = bots.find((bot) => bot.botId === botId) ?? bots[0] ?? null
   const roleplayAvailability = useRoleplayAvailability(currentBot?.botId ?? null)
 
@@ -165,6 +164,8 @@ export function BotDevHome({
   const running = isRunning(currentStatus)
   const projectFolder = projectName('', projectRoot)
   const paths = new Set(flattenFiles(files).map((file) => file.path))
+  const entryPath = manifest?.entry ?? ''
+  const entryExists = entryPath.length > 0 && (entrySource !== null || paths.has(entryPath))
   const roleplayBase = currentBot ? `.hbot/roleplay/${currentBot.botId}` : ''
   const roleplayFiles = currentBot
     ? [
@@ -267,15 +268,15 @@ export function BotDevHome({
                 <h2 id="bd-dev-content">内容</h2>
                 <p>这个 Bot 是谁、记得什么、怎么说话。</p>
               </div>
-              <span className="bd-dev-group__count">4 个工作面</span>
+              <span className="bd-dev-group__count">5 个工作面</span>
             </header>
             <div className="bd-dev-grid">
               <DevCard
-                icon="docs"
-                title="人格与提示词"
-                detail="profile、systemPrompt、开场白与蓝图"
-                meta="写入 hbot.json / bots.json"
-                onClick={() => onSurface('blueprint')}
+                icon="bot"
+                title="Bot 本体"
+                detail="入口代码、人设、系统提示、模型与工具策略"
+                meta="src/main.ts · 写入 bots.json"
+                onClick={() => onSurface('settings')}
               />
               <DevCard
                 icon="spark"
@@ -323,11 +324,11 @@ export function BotDevHome({
                 onClick={() => onSurface('channels')}
               />
               <DevCard
-                icon="settings"
-                title="Bot 设置"
-                detail="人设、模型与密钥、知识源、工具策略"
-                meta="每 Bot 配置写到 bots.json"
-                onClick={() => onSurface('settings')}
+                icon="users"
+                title="玩家数据"
+                detail="RPG 玩家档案、排行榜与当前对局"
+                meta="只读 · 来自当前项目的 bot_kv"
+                onClick={() => onSurface('players')}
               />
               <DevCard
                 icon="board"
@@ -391,6 +392,24 @@ export function BotDevHome({
             </header>
             {currentBot ? (
               <ul className="bd-dev-file-list">
+                {entryPath.length > 0 ? (
+                  <li>
+                    <button
+                      type="button"
+                      className="bd-dev-file-row"
+                      disabled={!entryExists}
+                      title={entryExists ? `打开 ${entryPath}` : `${entryPath} 还没有创建`}
+                      onClick={() => onOpenCode(entryPath)}
+                    >
+                      <BotDeckIcon name={entryExists ? 'code' : 'x'} size={14} />
+                      <span>
+                        <b>入口代码</b>
+                        <small>{entryPath}</small>
+                      </span>
+                      <em>{entryExists ? '打开' : '未创建'}</em>
+                    </button>
+                  </li>
+                ) : null}
                 {roleplayFiles.map((file) => {
                   const exists = roleplayFileExists(file.path)
                   return (

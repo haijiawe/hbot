@@ -49,7 +49,9 @@ pub mod device;
 mod dispatch;
 pub mod dts;
 pub mod error;
+pub mod feature;
 pub mod file;
+pub mod group;
 pub mod http;
 mod instrument;
 pub mod jobs;
@@ -76,15 +78,23 @@ pub use device::{
 };
 pub use dispatch::EventFailure;
 pub use error::{CodeError, ErrorLocation, SourcePos};
+pub use feature::{
+    FEATURE_FILE, FEATURES_DIR, FeatureCommand, FeatureManifest, FeatureRateLimit,
+    FeatureRateLimiter, FeatureRegistry, FeatureSlot, FeatureState, RateDecision,
+    UNKNOWN_CODE as FEATURE_UNKNOWN_CODE, route_command,
+};
+pub use group::GroupSlot;
 pub use hbot_core::debug::{
     Breakpoints, DebugAction, DebugFrame, DebugScope, DebugSink, LoggedAt, PausedAt,
 };
-pub use http::{HttpConfig, HttpRequest, HttpResponse, HttpTransport, TransportError};
+pub use http::{
+    HttpConfig, HttpPostRequest, HttpRequest, HttpResponse, HttpTransport, TransportError,
+};
 pub use jobs::MAX_DECLARED_JOBS;
 pub use limits::{DEFAULT_HANDLER_TIMEOUT, DEFAULT_MEMORY_BYTES, Limits};
 pub use manifest::{
-    DevicePermissions, Manifest, ManifestLimits, Permissions, Persona, PlatformSpec,
-    ScaffoldReport, TEMPLATE_IDS, scaffold, scaffold_template, validate_persona,
+    DevicePermissions, Manifest, ManifestLimits, PRESET_IDS, Permissions, Persona, PlatformSpec,
+    ScaffoldReport, TEMPLATE_IDS, scaffold, scaffold_preset, scaffold_template, validate_persona,
 };
 pub use permissions::{PermissionError, authorize};
 pub use runtime::{EventOutcome, HostOutput, MemoryReport, Sandbox};

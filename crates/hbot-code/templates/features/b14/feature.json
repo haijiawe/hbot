@@ -1,0 +1,9 @@
+{
+  "id": "b14",
+  "name": "b14 编码",
+  "description": "14 位字表可逆编解码；/b14加密 文本、/b14解密 密文",
+  "defaultEnabled": true,
+  "commands": ["b14加密", "b14解密", "b14"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

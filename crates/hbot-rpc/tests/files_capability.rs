@@ -126,6 +126,12 @@ export default defineBot({
         reply('bytes:' + blob.base64 + ':' + blob.bytes + ':' + blob.truncated);
         return;
       }
+      if (what === 'writebytes') {
+        const entry = await ctx.files.writeBytes('notes/a.mid', 'TVRoZA==');
+        const blob = await ctx.files.readBytes('notes/a.mid');
+        reply('writebytes:' + entry.size + ':' + blob.base64);
+        return;
+      }
       if (what === 'linewrite') {
         await ctx.files.write('notes/log.txt', 'l1\nl2\nl3\n');
         await ctx.files.write('notes/log.txt', 'X2', { startLine: 2, endLine: 2 });
@@ -438,6 +444,18 @@ async fn read_bytes_returns_the_raw_bytes_as_base64() {
     // [0xff, 0xfe, 0x00, 0x01] 的 base64 是 "//4AAQ=="；文本读会因不是 UTF-8 报错，
     // 二进制读必须原样给出。
     assert_eq!(harness.say("bytes").await, "bytes://4AAQ==:4:false");
+}
+
+#[tokio::test]
+async fn write_bytes_lands_binary_bytes_without_nul_truncation() {
+    let harness = Harness::new("writebytes", Some((true, true)), false).await;
+    assert_ok(&harness.start().await, "bot_start");
+    // "MThd" = MIDI 文件头；writeBytes 之后 readBytes 必须原样读回。
+    assert_eq!(harness.say("writebytes").await, "writebytes:4:TVRoZA==");
+    assert_eq!(
+        std::fs::read(harness.project.join("notes").join("a.mid")).expect("读回 a.mid"),
+        b"MThd"
+    );
 }
 
 #[tokio::test]

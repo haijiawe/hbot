@@ -1,0 +1,9 @@
+{
+  "id": "kb",
+  "name": "知识库",
+  "description": "会话级 FAQ 知识库：内置 5 条示例，支持管理员增删和关键词查询",
+  "defaultEnabled": true,
+  "commands": ["知识库", "问知识", "添加知识", "删除知识"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 6 }
+}

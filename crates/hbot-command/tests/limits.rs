@@ -119,8 +119,10 @@ fn cpu_time_is_reported_in_usage_even_without_a_limit() {
         },
         "helper 应当正常收尾"
     );
+    // 只证明“平台测到了非零 CPU 时间”，不拿 200ms 烧机的墙钟当精确值：
+    // 并行跑全量测试时，Windows 采样可能只报几十毫秒；0 才是“没测”。
     assert!(
-        output.usage.cpu_ms >= 100,
+        output.usage.cpu_ms >= 20,
         "usage.cpu_ms 必须真的测到用量（0 只表示平台没测），实测 {} ms",
         output.usage.cpu_ms
     );

@@ -58,6 +58,9 @@ pub(super) enum Command {
     /// 拿它做自己的幂等判断，因为**宿主保证的是至少一次**，不是恰好一次。
     Job {
         job_id: hbot_core::JobId,
+        /// 这条作业属于哪个 bot：`ctx.kv` 的键空间按 bot 隔离，作业没有入站会话，
+        /// 但仍必须知道自己的 bot，否则状态能力只能一律清空。
+        bot_id: hbot_core::BotId,
         /// 该作业类型的预算（毫秒），来自入队时那一行的 `budget_ms`。
         ///
         /// 跟着行走而不是跟着清单走：改清单不该让已经排队的那条作业换一个预算。
@@ -159,13 +162,15 @@ pub(super) fn worker(
     send: Arc<SendSlot>,
     sql: Arc<crate::sql::SqlSlot>,
     files: Arc<FileSlot>,
+    group: Arc<crate::group::GroupSlot>,
+    feature: Arc<crate::feature::FeatureSlot>,
     cpu: Arc<AtomicU64>,
     started: &Sender<Result<(), CodeError>>,
     finished: &Sender<()>,
 ) {
     if let Err(error) = serve(
         inbox, project, limits, debug, control, http, device, state, ai, jobs, session, send, sql,
-        files, cpu, started,
+        files, group, feature, cpu, started,
     ) {
         tracing::error!(
             code = error.code(),
@@ -255,6 +260,8 @@ fn serve(
     send: Arc<SendSlot>,
     sql: Arc<crate::sql::SqlSlot>,
     files: Arc<FileSlot>,
+    group: Arc<crate::group::GroupSlot>,
+    feature: Arc<crate::feature::FeatureSlot>,
     cpu: Arc<AtomicU64>,
     started: &Sender<Result<(), CodeError>>,
 ) -> Result<(), CodeError> {
@@ -305,6 +312,7 @@ fn serve(
     trace("async context ready");
 
     let entry = format!("{ENTRY_SPECIFIER_PREFIX}{}", project.entry());
+    let boot_feature = Arc::clone(&feature);
     let boot = {
         let context = &context;
         let output = &output;
@@ -324,8 +332,25 @@ fn serve(
             context
                 .async_with(async |ctx| {
                     bootstrap(
-                        &ctx, &entry, output, deadline, project, debug, control, http, device,
-                        state, ai, jobs, session, send, sql, &files, limits,
+                        &ctx,
+                        &entry,
+                        output,
+                        deadline,
+                        project,
+                        debug,
+                        control,
+                        http,
+                        device,
+                        state,
+                        ai,
+                        jobs,
+                        session,
+                        send,
+                        sql,
+                        &files,
+                        &group,
+                        &boot_feature,
+                        limits,
                     )
                     .await
                 })
@@ -357,6 +382,7 @@ fn serve(
                 reply,
                 debug: instrumented,
             } => {
+                let event_feature = Arc::clone(&feature);
                 let raw = {
                     let context = &context;
                     let handler = &handler;
@@ -387,6 +413,7 @@ fn serve(
                                     jobs,
                                     session,
                                     sql,
+                                    &event_feature,
                                     instrumented,
                                     limits,
                                 )
@@ -441,6 +468,7 @@ fn serve(
             }
             Command::Job {
                 job_id,
+                bot_id,
                 budget_ms,
                 name,
                 payload,
@@ -469,6 +497,7 @@ fn serve(
                                 run_job(
                                     &ctx,
                                     job_id,
+                                    bot_id,
                                     &name,
                                     payload,
                                     idempotency_key,

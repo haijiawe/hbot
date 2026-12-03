@@ -1,13 +1,15 @@
-/** 编辑器标签栏：多文件切换、脏标记、关闭。 */
+/** 编辑器标签栏：多文件切换、脏标记、关闭与撤销关闭。 */
 
+import { closeTabWithConfirm } from '../../lib/close-tab'
 import { basename } from '../../lib/paths'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 
 export function EditorTabs() {
   const tabs = useWorkspaceStore((state) => state.tabs)
   const activePath = useWorkspaceStore((state) => state.activePath)
+  const closedTabs = useWorkspaceStore((state) => state.closedTabs)
   const activateTab = useWorkspaceStore((state) => state.activateTab)
-  const closeTab = useWorkspaceStore((state) => state.closeTab)
+  const reopenClosedTab = useWorkspaceStore((state) => state.reopenClosedTab)
 
   if (tabs.length === 0) return null
 
@@ -40,13 +42,24 @@ export function EditorTabs() {
               className="tab__close"
               aria-label={`关闭 ${name}`}
               title={`关闭 ${name}`}
-              onClick={() => closeTab(tab.path)}
+              onClick={() => closeTabWithConfirm(tab.path)}
             >
               ×
             </button>
           </div>
         )
       })}
+      {closedTabs.length > 0 ? (
+        <button
+          type="button"
+          className="tabs__reopen"
+          title="重新打开关闭的标签（Ctrl+Shift+T）"
+          aria-label="重新打开关闭的标签"
+          onClick={() => void reopenClosedTab()}
+        >
+          ↺
+        </button>
+      ) : null}
     </div>
   )
 }

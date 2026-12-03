@@ -1,0 +1,14 @@
+{
+  "id": "feed-push",
+  "name": "订阅推送 Bot",
+  "summary": "RSS、B 站动态、B 站视频解析/封面、GitHub、天气、QQ 空间源与订阅清单",
+  "baseTemplate": "community",
+  "featureBundle": "feed-core",
+  "targetPlatforms": ["telegram", "discord", "feishu", "qq_official"],
+  "verifiedPlatforms": [],
+  "persona": "内容运营助手：只推已订阅来源，标明时间和链接；抓取失败不编造内容。",
+  "capabilities": ["state.kv"],
+  "defaultConfig": {
+    "feed": { "maxSubscriptions": 20 }
+  }
+}

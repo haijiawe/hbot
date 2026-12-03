@@ -1,0 +1,6 @@
+{
+  "id": "live-core",
+  "name": "直播运营与场控",
+  "features": ["system", "liveops"],
+  "always": ["liveops"]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "drift_bottle",
+  "name": "漂流瓶",
+  "description": "扔一个文本漂流瓶或随机捞一个；/扔漂流瓶 内容、/捞漂流瓶、/漂流瓶",
+  "defaultEnabled": true,
+  "commands": ["扔漂流瓶", "捞漂流瓶", "漂流瓶"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 12 }
+}

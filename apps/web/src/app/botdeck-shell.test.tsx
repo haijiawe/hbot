@@ -8,6 +8,7 @@
 
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BotDeckShell } from './botdeck-shell'
 import { DEFAULT_LAYOUT } from '../lib/layout'
@@ -85,7 +86,8 @@ describe('BotDeckShell：启动 / 开发', () => {
     const dev = screen.getByRole('tab', { name: /开发/ })
     expect(start.getAttribute('aria-selected')).toBe('true')
     expect(dev.getAttribute('aria-selected')).toBe('false')
-    const empty = await screen.findByLabelText('还没有打开项目')
+    // 启动台是 lazy chunk；覆盖率插桩下首次 import 会明显慢于普通跑测，给足 3s。
+    const empty = await screen.findByLabelText('还没有打开项目', {}, { timeout: 3000 })
     expect(empty.getAttribute('role')).toBe('status')
     expect(document.querySelector('.editor-area')).toBeNull()
   })
@@ -116,11 +118,11 @@ describe('BotDeckShell：启动 / 开发', () => {
     await user.click(screen.getByRole('tab', { name: /开发/ }))
     const sidebar = screen.getByLabelText('BotDeck 导航')
     await user.click(within(sidebar).getByRole('button', { name: /模板库/ }))
-    expect(await screen.findByText('11 个模板 · 可创建')).toBeTruthy()
+    expect(await screen.findByText('11 个模板 · 可创建', {}, { timeout: 5000 })).toBeTruthy()
     expect(screen.getAllByText('从模板创建').length).toBeGreaterThan(0)
 
     await user.click(within(sidebar).getByRole('button', { name: /角色库/ }))
-    expect(await screen.findByText('6 个角色 · 可写回人设')).toBeTruthy()
+    expect(await screen.findByText('6 个角色 · 可写回人设', {}, { timeout: 5000 })).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '填入 Agent 草稿' }).length).toBeGreaterThan(0)
     expect(document.querySelector('.editor-area')).toBeNull()
   })
@@ -224,5 +226,19 @@ describe('BotDeckShell：启动 / 开发', () => {
     await waitFor(() => expect(openProjectMock).toHaveBeenCalledTimes(1))
     expect(openProjectMock).toHaveBeenCalledWith('C:/work/last')
     expect(useWorkspaceStore.getState().projectRoot).toBe('C:/work/last')
+  })
+
+  it('启动台没有 axe 严重 / 致命可访问性问题', async () => {
+    render(<BotDeckShell />)
+    await screen.findByLabelText('还没有打开项目', {}, { timeout: 3000 })
+
+    // jsdom 没有布局，color-contrast 无法计算；颜色对比由 Playwright 视觉基线覆盖。
+    const report = await axe.run(document.body, {
+      rules: { 'color-contrast': { enabled: false } },
+    })
+    const blocking = report.violations.filter(
+      (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+    )
+    expect(blocking).toEqual([])
   })
 })

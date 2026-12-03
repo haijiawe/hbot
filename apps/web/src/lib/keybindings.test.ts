@@ -85,6 +85,45 @@ describe('格式化（Shift+Alt+F，只登记不拦截）', () => {
   })
 })
 
+describe('标签快捷键', () => {
+  it('Ctrl+W 关闭当前标签，Ctrl+Shift+T 重开', () => {
+    expect(
+      keybindingFromEvent(
+        { key: 'w', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false },
+        false,
+      )?.id,
+    ).toBe('close-tab')
+    expect(
+      keybindingFromEvent(
+        { key: 't', ctrlKey: true, metaKey: false, shiftKey: true, altKey: false },
+        false,
+      )?.id,
+    ).toBe('reopen-tab')
+  })
+
+  it('Ctrl+Tab / Ctrl+Shift+Tab 切换标签；在 mac 上也是 Control 而不是 Cmd', () => {
+    expect(
+      keybindingFromEvent(
+        { key: 'Tab', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false },
+        true,
+      )?.id,
+    ).toBe('next-tab')
+    expect(
+      keybindingFromEvent(
+        { key: 'Tab', ctrlKey: true, metaKey: false, shiftKey: true, altKey: false },
+        true,
+      )?.id,
+    ).toBe('previous-tab')
+    // Cmd+Tab 是系统切应用，不能被网页抢走。
+    expect(
+      keybindingFromEvent(
+        { key: 'Tab', ctrlKey: false, metaKey: true, shiftKey: false, altKey: false },
+        true,
+      ),
+    ).toBeUndefined()
+  })
+})
+
 describe('键位表的整体不变量', () => {
   it('id 不重复（新增一项不能靠覆盖旧项生效）', () => {
     const ids = KEYBINDINGS.map((binding) => binding.id)

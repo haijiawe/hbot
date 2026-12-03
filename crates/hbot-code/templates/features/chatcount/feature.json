@@ -1,0 +1,9 @@
+{
+  "id": "chatcount",
+  "name": "发言统计",
+  "description": "统计本会话最近 50 条消息里的发言数、参与人数与活跃跨度；/发言统计",
+  "defaultEnabled": true,
+  "commands": ["发言统计", "chatcount"],
+  "capabilities": ["state.history"],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 6 }
+}

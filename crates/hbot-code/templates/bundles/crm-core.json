@@ -1,0 +1,6 @@
+{
+  "id": "crm-core",
+  "name": "CRM 与销售",
+  "features": ["system", "crm", "support"],
+  "always": ["support"]
+}

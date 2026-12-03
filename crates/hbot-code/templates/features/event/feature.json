@@ -1,0 +1,9 @@
+{
+  "id": "event",
+  "name": "事件提醒",
+  "description": "在会话里记录日期事件（生日、纪念日、截止日）并列出剩余天数；按会话存 ctx.kv，纯本地，不依赖平台入群事件",
+  "defaultEnabled": false,
+  "commands": ["事件", "event"],
+  "capabilities": ["state.kv"],
+  "rateLimit": { "perMinute": 20, "perUserPerMinute": 5 }
+}

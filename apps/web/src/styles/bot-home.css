@@ -57,7 +57,7 @@
 
 .bd-bot-home__pending {
   padding: 2px 6px;
-  border-radius: var(--bd-radius-pill, 999px);
+  border-radius: var(--radius-pill, 999px);
   background: var(--bd-warn-soft);
   color: var(--bd-warn);
   font-size: 9px;
@@ -90,7 +90,7 @@
 }
 
 .bd-bot-home__path--button:hover span {
-  color: var(--bd-accent);
+  color: var(--bd-brand);
   text-decoration: underline;
 }
 
@@ -516,6 +516,11 @@
   color: var(--bd-ink-3);
   font-family: var(--font-mono);
   font-size: 9px;
+}
+
+.bd-bot-background__muted {
+  font-family: inherit !important;
+  white-space: normal !important;
 }
 
 .bd-bot-background__actions {
@@ -991,7 +996,7 @@
   border: 1px solid color-mix(in srgb, var(--bd-danger, #d33) 35%, transparent);
   border-radius: 8px;
   background: color-mix(in srgb, var(--bd-danger, #d33) 7%, transparent);
-  color: var(--bd-text, #1f2328);
+  color: var(--bd-ink);
   font-size: 12px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -1016,8 +1021,8 @@
 .bd-bot-runtime-events span {
   padding: 1px 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--bd-text, #1f2328) 7%, transparent);
-  color: var(--bd-muted, #6b7280);
+  background: color-mix(in srgb, var(--bd-ink) 7%, transparent);
+  color: var(--bd-ink-3);
   font-size: 10px;
   white-space: nowrap;
 }
@@ -1032,7 +1037,7 @@
 }
 
 .bd-bot-runtime-events small {
-  color: var(--bd-muted, #6b7280);
+  color: var(--bd-ink-3);
   font-size: 10px;
   white-space: nowrap;
 }

@@ -38,8 +38,10 @@
 use std::path::Path;
 
 use hbot_adapters::error::AdapterError;
-use hbot_adapters::http::{FetchOptions, FullResponse, http_fetch_full_with};
-use hbot_code::{HttpConfig, HttpRequest, HttpResponse, HttpTransport, TransportError};
+use hbot_adapters::http::{FetchOptions, FullResponse, http_request_full_with};
+use hbot_code::{
+    HttpConfig, HttpPostRequest, HttpRequest, HttpResponse, HttpTransport, TransportError,
+};
 use hbot_core::SandboxMode;
 
 /// bot 代码的沙箱档位。
@@ -90,12 +92,17 @@ impl AdaptersHttpTransport {
         }
     }
 
-    fn fetch(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
-        let url = request.url.clone();
-        let timeout = request.timeout;
-        let max_bytes = request.max_bytes;
+    fn fetch(
+        &self,
+        url: String,
+        headers: Vec<(String, String)>,
+        body: Option<Vec<u8>>,
+        content_type: Option<String>,
+        timeout: std::time::Duration,
+        max_bytes: usize,
+    ) -> Result<HttpResponse, TransportError> {
         let options = FetchOptions {
-            headers: request.headers.clone(),
+            headers,
             allowed_hosts: self.allowed_hosts.clone(),
             allow_private: self.allow_private,
             ..FetchOptions::default()
@@ -111,7 +118,16 @@ impl AdaptersHttpTransport {
                     .map_err(|error| {
                         AdapterError::transport(format!("http runtime 建立失败：{error}"))
                     })?;
-                runtime.block_on(http_fetch_full_with(&url, timeout, max_bytes, &options))
+                let method = if body.is_some() { "POST" } else { "GET" };
+                runtime.block_on(http_request_full_with(
+                    &url,
+                    method,
+                    body.as_deref(),
+                    content_type.as_deref(),
+                    timeout,
+                    max_bytes,
+                    &options,
+                ))
             })
             .map_err(|error| TransportError::Failed(format!("http 线程建立失败：{error}")))?;
 
@@ -135,7 +151,25 @@ impl AdaptersHttpTransport {
 
 impl HttpTransport for AdaptersHttpTransport {
     fn get(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
-        self.fetch(request)
+        self.fetch(
+            request.url.clone(),
+            request.headers.clone(),
+            None,
+            None,
+            request.timeout,
+            request.max_bytes,
+        )
+    }
+
+    fn post(&self, request: &HttpPostRequest) -> Result<HttpResponse, TransportError> {
+        self.fetch(
+            request.url.clone(),
+            request.headers.clone(),
+            Some(request.body.clone()),
+            request.content_type.clone(),
+            request.timeout,
+            request.max_bytes,
+        )
     }
 }
 

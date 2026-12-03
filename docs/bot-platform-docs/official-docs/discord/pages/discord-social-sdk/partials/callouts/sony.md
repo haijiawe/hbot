@@ -1,0 +1,13 @@
+---
+source: https://docs.discord.com/discord-social-sdk/partials/callouts/sony
+title: "discord-social-sdk/partials/callouts/sony.mdx"
+---
+
+<Warning>
+<u>Exception: Prohibited Off-Platform Interactions by Sony</u><br/>
+For integrations experienced on Sony Platforms (e.g. PlayStation 5)…
+<br/><br/>1. **Do not allow access to Account Linking** entry points.
+<br/>2. **Do not allow access to Linked Channels**.
+<br/>3. **Limit messaging and Invites to other players currently playing** the game.
+<br/>4. **Do not display off-platform presence and logos** (including Discord).
+</Warning>

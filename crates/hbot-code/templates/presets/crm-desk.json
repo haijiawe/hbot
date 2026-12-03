@@ -1,0 +1,14 @@
+{
+  "id": "crm-desk",
+  "name": "CRM 与销售 Bot",
+  "summary": "客户/线索、阶段推进、跟进记录、负责人分配、预计/成交金额与销售漏斗；不接外部 CRM",
+  "baseTemplate": "workflow",
+  "featureBundle": "crm-core",
+  "targetPlatforms": ["feishu", "wecom", "dingtalk", "telegram", "webhook"],
+  "verifiedPlatforms": [],
+  "persona": "销售助理：只记录和汇总会话内客户信息，不编造外部 CRM 状态，不承诺成交。",
+  "capabilities": ["state.kv", "state.history", "ai"],
+  "defaultConfig": {
+    "crm": { "managers": [] }
+  }
+}

@@ -8,21 +8,21 @@
  * - 会话走 `bot_conversations`，日志走同一个 `RunLog`。
  */
 
-import { useCallback, useEffect, useState } from 'react'
-import type { BotProfileConfig, BotProfileView, ConversationSummary, KnowledgeSearchResult, PluginCatalogEntryView, PluginInvokeResult, PluginView } from '../../lib/ipc'
+import { useEffect, useState } from 'react'
+import type { BotProfileConfig, BotProfileView, KnowledgeSearchResult } from '../../lib/ipc'
 import type { BotSummary } from '../../lib/ipc'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, isRunning, primaryAction, statusDotClass } from '../../lib/bot-action'
 import { errorMessage } from '../../lib/format'
-import { deleteBot, getBotProfile, getPlatformCatalog, invokePluginTool, installPlugin, listPluginCatalog, listPlugins, searchKnowledge, setBotAutostart, setBotSecret, setPluginEnabled, testBotModel, uninstallPlugin, updateBot } from '../../lib/hub-api'
+import { deleteBot, getBotProfile, getPlatformCatalog, searchKnowledge, setBotAutostart, setBotSecret, testBotModel, updateBot } from '../../lib/hub-api'
 import { formatDuration, formatTime, platformLabel, statusTone } from '../../lib/project-facts'
 import { CONNECTION_FIELD_META, FALLBACK_PLATFORM_FIELDS } from '../../lib/platform-fields'
-import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
 import { BotChatPanel } from '../bot/bot-chat-panel'
 import { CapabilitiesView } from '../workbench/capabilities-view'
 import { JobsBoardView } from '../workbench/jobs-board-view'
 import { RunLog } from '../run/run-log'
+import { BotConversations, PluginsPanel } from './bot-detail-sections'
 
 type DetailTab = 'overview' | 'config' | 'chat' | 'plugins' | 'capabilities' | 'board' | 'conversations' | 'logs'
 
@@ -46,6 +46,16 @@ const EMPTY_PROFILE: BotProfileConfig = {
   permissions: { allow: [], deny: [] },
 }
 
+/** 模型输入框的常用建议；仍允许直接输入任意模型 ID。 */
+const BOT_MODEL_SUGGESTIONS = [
+  'gpt-4.1-mini',
+  'gpt-4.1',
+  'claude-sonnet-4-5',
+  'claude-haiku-4-5',
+  'deepseek-chat',
+  'doubao-seed-1.6',
+] as const
+
 function metric(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : String(value)
 }
@@ -56,288 +66,6 @@ function formatBytesOrDash(bytes: number | null | undefined): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
-}
-
-function BotConversations({ botId }: { botId: string }) {
-  const [rows, setRows] = useState<ConversationSummary[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const load = useCallback(async () => {
-    try {
-      const next = await dispatch({ type: 'bot_conversations', botId })
-      setRows(next)
-      setError(null)
-    } catch (cause) {
-      setError('读取会话失败：' + errorMessage(cause))
-    }
-  }, [botId])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  if (error !== null) {
-    return (
-      <div className="bd-card bd-card--center">
-        <p>{error}</p>
-        <button type="button" className="bd-btn bd-btn--sm" onClick={() => void load()}>
-          重试
-        </button>
-      </div>
-    )
-  }
-  if (rows === null) {
-    return <div className="bd-card bd-card--center">正在读取会话…</div>
-  }
-  if (rows.length === 0) {
-    return (
-      <div className="bd-card bd-card--center">
-        <p>这个 Bot 还没有登记会话。</p>
-        <span>收到第一条消息后，`bot_conversations` 才会返回它。</span>
-      </div>
-    )
-  }
-
-  return (
-    <section className="bd-card">
-      <header className="bd-card__head">
-        <div>
-          <h2>已登记会话</h2>
-          <p>来自 `bot_conversations`；会话 ID 就是试跑注入的目标。</p>
-        </div>
-        <button type="button" className="bd-btn bd-btn--sm" onClick={() => void load()}>
-          刷新
-        </button>
-      </header>
-      <ul className="bd-conversation-list">
-        {rows.map((row) => (
-          <li key={row.conversationId}>
-            <b>{row.kind}</b>
-            <code>{row.externalId}</code>
-            <small>{row.conversationId}</small>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-/** 项目级运行时插件：安装目录、启停与显式试跑；不是每 Bot 独立安装。 */
-function PluginsPanel() {
-  const [plugins, setPlugins] = useState<PluginView[] | null>(null)
-  const [catalog, setCatalog] = useState<PluginCatalogEntryView[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [argsText, setArgsText] = useState('{\n  "question": "怎么退货？"\n}')
-  const [result, setResult] = useState<PluginInvokeResult | null>(null)
-  const [runningKey, setRunningKey] = useState<string | null>(null)
-
-  const reload = useCallback(async () => {
-    try {
-      const [nextPlugins, nextCatalog] = await Promise.all([listPlugins(), listPluginCatalog()])
-      setPlugins(nextPlugins)
-      setCatalog(nextCatalog)
-      setError(null)
-    } catch (cause) {
-      setError('读取插件失败：' + errorMessage(cause))
-    }
-  }, [])
-
-  useEffect(() => {
-    void reload()
-  }, [reload])
-
-  const mutate = useCallback(
-    async (action: () => Promise<unknown>) => {
-      setBusy(true)
-      try {
-        await action()
-        await reload()
-        setError(null)
-      } catch (cause) {
-        setError(errorMessage(cause))
-      } finally {
-        setBusy(false)
-      }
-    },
-    [reload],
-  )
-
-  const invoke = useCallback(async (pluginId: string, toolId: string) => {
-    let args: Record<string, unknown>
-    try {
-      const parsed: unknown = JSON.parse(argsText)
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('参数必须是 JSON 对象')
-      }
-      args = parsed as Record<string, unknown>
-    } catch (cause) {
-      setError('参数不是合法 JSON 对象：' + errorMessage(cause))
-      return
-    }
-    setRunningKey(`${pluginId}.${toolId}`)
-    try {
-      setResult(await invokePluginTool(pluginId, toolId, args))
-      setError(null)
-    } catch (cause) {
-      setResult(null)
-      setError('试跑失败：' + errorMessage(cause))
-    } finally {
-      setRunningKey(null)
-    }
-  }, [argsText])
-
-  if (error !== null && plugins === null) {
-    return (
-      <div className="bd-card bd-card--center">
-        <p>{error}</p>
-        <button type="button" className="bd-btn bd-btn--sm" onClick={() => void reload()}>
-          重试
-        </button>
-      </div>
-    )
-  }
-  if (plugins === null) {
-    return <div className="bd-card bd-card--center">正在读取插件…</div>
-  }
-
-  return (
-    <div className="bd-detail-overview">
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div>
-            <h2>已安装插件</h2>
-            <p>项目级 `.hbot/plugins`；启用后工具会以 `plugin__&lt;插件&gt;__&lt;工具&gt;` 进 Agent 工具表，仍走审批与审计。</p>
-            <p>`command` / `http` 插件不需要 Node；`node` 传输是可选兼容层，要求在项目 `.hbot/agent.json` 里设置 `pluginNode`（例如 `"node"`）或设置环境变量 `HBOT_PLUGIN_NODE`，且它不是 QuickJS 沙箱。`pluginNode` 只给插件用，不会让 `run_command` 直接跑 `node -e`。</p>
-          </div>
-          <button type="button" className="bd-btn bd-btn--sm" disabled={busy} onClick={() => void reload()}>
-            刷新
-          </button>
-        </header>
-        {error !== null ? <p className="inline-error" role="alert">{error}</p> : null}
-        {plugins.length === 0 ? (
-          <p className="bd-inline-empty">项目里还没有安装插件。下面的目录可以安装声明式插件。</p>
-        ) : (
-          <ul className="bd-plugin-list">
-            {plugins.map((plugin) => (
-              <li key={plugin.id} className="bd-plugin">
-                <div className="bd-plugin__head">
-                  <div>
-                    <b>{plugin.name || plugin.id}</b>
-                    <code>{plugin.id} · v{plugin.version || '—'}</code>
-                    <p>{plugin.description || '没有填写说明。'}</p>
-                  </div>
-                  <div className="bd-plugin__actions">
-                    <span className={'bd-chip ' + (plugin.valid ? 'bd-chip--ok' : 'bd-chip--bad')}>
-                      {plugin.valid ? (plugin.enabled ? '已启用' : '已停用') : '清单无效'}
-                    </span>
-                    {plugin.valid ? (
-                      <button
-                        type="button"
-                        className="bd-btn bd-btn--sm"
-                        disabled={busy}
-                        onClick={() => void mutate(() => setPluginEnabled(plugin.id, !plugin.enabled))}
-                      >
-                        {plugin.enabled ? '停用' : '启用'}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="bd-btn bd-btn--sm bd-btn--danger"
-                      disabled={busy}
-                      onClick={() => void mutate(() => uninstallPlugin(plugin.id))}
-                    >
-                      卸载
-                    </button>
-                  </div>
-                </div>
-                {plugin.error !== null ? <p className="inline-error">{plugin.error}</p> : null}
-                {plugin.valid && plugin.tools.length > 0 ? (
-                  <table className="bd-plugin-tools">
-                    <thead>
-                      <tr><th>工具</th><th>风险</th><th>传输</th><th>超时</th><th /></tr>
-                    </thead>
-                    <tbody>
-                      {plugin.tools.map((tool) => (
-                        <tr key={tool.id}>
-                          <td><b>{tool.label || tool.id}</b><small>{tool.id}</small></td>
-                          <td>{tool.risk}</td>
-                          <td>{tool.transport}</td>
-                          <td>{tool.timeoutMs} ms</td>
-                          <td>
-                            <button
-                              type="button"
-                              className="bd-btn bd-btn--sm"
-                              disabled={runningKey !== null}
-                              onClick={() => void invoke(plugin.id, tool.id)}
-                            >
-                              {runningKey === `${plugin.id}.${tool.id}` ? '试跑中…' : '试跑'}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : plugin.valid ? (
-                  <p className="bd-note">清单没有工具；只声明权限不会做任何事。</p>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-        <label className="bd-field">
-          <span>试跑参数（JSON 对象）</span>
-          <textarea value={argsText} rows={4} onChange={(event) => setArgsText(event.target.value)} />
-        </label>
-        {result !== null ? (
-          <div className="bd-plugin-result">
-            <p>
-              <b>{result.pluginId}.{result.toolId}</b> · {result.ok ? '成功' : '失败'} · {result.durationMs} ms
-            </p>
-            <pre>{result.output}</pre>
-          </div>
-        ) : null}
-      </section>
-
-      <section className="bd-card">
-        <header className="bd-card__head">
-          <div>
-            <h2>可安装目录</h2>
-            <p>来自项目内 `.hbot/plugin-catalog`；安装只拷常规文件，不跟随符号链接，不加载任意 JS。</p>
-          </div>
-        </header>
-        {catalog.length === 0 ? (
-          <p className="bd-inline-empty">目录里没有插件。把插件目录放进 `.hbot/plugin-catalog/&lt;id&gt;/` 后刷新。</p>
-        ) : (
-          <ul className="bd-plugin-list">
-            {catalog.map((entry) => (
-              <li key={entry.id} className="bd-plugin">
-                <div className="bd-plugin__head">
-                  <div>
-                    <b>{entry.name || entry.id}</b>
-                    <code>{entry.id} · v{entry.version || '—'}</code>
-                    <p>{entry.description || '没有填写说明。'}</p>
-                  </div>
-                  {entry.installed ? (
-                    <span className="bd-chip bd-chip--ok">已安装</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="bd-btn bd-btn--sm bd-btn--primary"
-                      disabled={busy || entry.error !== null}
-                      onClick={() => void mutate(() => installPlugin(entry.id))}
-                    >
-                      安装
-                    </button>
-                  )}
-                </div>
-                {entry.error !== null ? <p className="inline-error">{entry.error}</p> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
-  )
 }
 
 function linesOf(values: string[]): string {
@@ -356,12 +84,15 @@ export function BotConfig({
   profile,
   onSaved,
   onDeleted,
+  onOpenCode,
   embedded = false,
 }: {
   profile: BotProfileView
   onSaved: (view: BotProfileView) => void
   onDeleted?: () => void
-  /** 嵌进工坊“设置”面：不重复渠道连接区，也不在这里删除 Bot。 */
+  /** 嵌进工坊「Bot 本体」面时，给入口代码一个直接出口。 */
+  onOpenCode?: (path?: string) => void
+  /** 嵌进工坊“Bot 本体”面：不重复渠道连接区，也不在这里删除 Bot。 */
   embedded?: boolean
 }) {
   const refresh = useRunStore((state) => state.refresh)
@@ -373,6 +104,10 @@ export function BotConfig({
   const [systemPrompt, setSystemPrompt] = useState(initial.systemPrompt)
   const [provider, setProvider] = useState(initial.model.provider ?? '')
   const [model, setModel] = useState(initial.model.model ?? '')
+  const modelListId = `bot-model-options-${profile.botId}`
+  const modelOptions = Array.from(
+    new Set([model.trim(), ...BOT_MODEL_SUGGESTIONS].filter((value) => value !== '')),
+  )
   const [baseUrl, setBaseUrl] = useState(initial.model.baseUrl ?? '')
   const [account, setAccount] = useState(profile.connection?.account ?? '')
   const [port, setPort] = useState(
@@ -605,7 +340,7 @@ export function BotConfig({
       onSaved(view)
       setSecretNote(
         clear
-          ? '已清除这个 Bot 的 API key；现在会回落项目 agent.json。'
+          ? '已清除这个 Bot 的 API key；现在会回落宿主 agent.json。'
           : status.present
             ? `已保存 API key（存储：${status.storage === 'dpapi' ? 'Windows DPAPI' : '本机文件'}）。正文不会再回显。`
             : '没有保存：输入为空。',
@@ -624,7 +359,7 @@ export function BotConfig({
     try {
       const result = await testBotModel(profile.botId)
       setProbe(
-        `连通：${result.model} · ${result.source === 'bot' ? 'Bot 独立端点' : '项目 agent.json'} · ${result.latencyMs} ms · 回复「${result.reply}」`,
+        `连通：${result.model} · ${result.source === 'bot' ? 'Bot 独立端点' : '宿主 agent.json'} · ${result.latencyMs} ms · 回复「${result.reply}」`,
       )
     } catch (cause) {
       setError(errorMessage(cause))
@@ -643,15 +378,39 @@ export function BotConfig({
     <section className="bd-card">
       <header className="bd-card__head">
         <div>
-          <h2>{embedded ? 'Bot 设置' : '每 Bot 配置'}</h2>
+          <h2>{embedded ? 'Bot 本体' : '每 Bot 配置'}</h2>
           <p>
             {embedded
-              ? '人设、系统提示、模型、知识源与工具策略；渠道连接在「渠道」面单独编辑。'
+              ? '入口代码、人设、系统提示、模型、知识源与工具策略；渠道连接在「渠道」面单独编辑。'
               : '写在项目 bots.json 的 profile 块；不写 hbot.json，也不把密钥回显到界面。'}
           </p>
         </div>
-        {profile.profileError ? <span className="bd-chip bd-chip--bad">配置读不了</span> : null}
+        <div className="bd-config-head-tags">
+          {embedded && profile.projectName && profile.projectName !== profile.name ? (
+            <span className="bd-chip">项目 · {profile.projectName}</span>
+          ) : null}
+          {profile.profileError ? <span className="bd-chip bd-chip--bad">配置读不了</span> : null}
+        </div>
       </header>
+      {embedded ? (
+        <div className="bd-config-entry">
+          <div>
+            <small>入口代码 · 行为本体</small>
+            <code>{profile.entry ?? '未声明'}</code>
+            <span className="bd-config-entry__hint">
+              Bot 收到消息后执行什么，由这个文件决定；人设和系统提示是模型调用前的前缀。
+            </span>
+          </div>
+          <button
+            type="button"
+            className="bd-btn bd-btn--sm"
+            disabled={profile.entry === null || onOpenCode === undefined}
+            onClick={() => onOpenCode?.(profile.entry ?? undefined)}
+          >
+            打开入口代码
+          </button>
+        </div>
+      ) : null}
       {profile.profileError ? <p className="inline-error">{profile.profileError}</p> : null}
       {embedded ? (
         <div className="bd-config-autostart">
@@ -691,8 +450,20 @@ export function BotConfig({
           <input value={provider} onChange={(event) => setProvider(event.target.value)} placeholder="openai / anthropic / …" />
         </label>
         <label>
-          <span>模型（空 = 跟随宿主）</span>
-          <input value={model} onChange={(event) => setModel(event.target.value)} placeholder="空 = 跟随宿主，例如 doubao" />
+          <span>模型（可下拉选择；空 = 跟随宿主）</span>
+          <input
+            list={modelListId}
+            value={model}
+            onChange={(event) => setModel(event.target.value)}
+            placeholder="空 = 跟随宿主，例如 doubao"
+            aria-label="Bot 模型"
+            title="留空 = 跟随宿主；填了就用这个 Bot 自己的模型"
+          />
+          <datalist id={modelListId}>
+            {modelOptions.map((item) => (
+              <option key={item} value={item} />
+            ))}
+          </datalist>
         </label>
         <label>
           <span>Base URL（空 = 跟随宿主）</span>
@@ -707,6 +478,10 @@ export function BotConfig({
           <input value={temperature} onChange={(event) => setTemperature(event.target.value)} />
         </label>
       </div>
+      <p className="bd-note">
+        从下拉建议选择或直接输入模型 ID；填了就是 Bot 自己的模型，留空才跟随宿主。
+        只填模型时，端点与 Key 仍用宿主的；要完全独立，再填 Base URL 和这个 Bot 自己的 Key。
+      </p>
       <div className="bd-secret-box">
         <div className="bd-secret-box__head">
           <div>
@@ -715,12 +490,12 @@ export function BotConfig({
               当前：{secretLabel}。只写不读：保存后界面只显示状态，正文不会回显。
             </small>
           </div>
-          <span className="bd-chip">{baseUrl.trim() && profile.apiKeyPresent ? '独立端点生效' : '跟随项目配置'}</span>
+          <span className="bd-chip">{baseUrl.trim() && profile.apiKeyPresent ? '独立端点生效' : '端点 / Key 跟随宿主'}</span>
         </div>
         {baseUrl.trim() && !profile.apiKeyPresent ? (
           <p className="bd-note">
-            只有端点、没有这个 Bot 自己的 key：运行时会回落项目 <code>agent.json</code>，
-            不会把项目 key 发到这个端点。
+            只有端点、没有这个 Bot 自己的 key：运行时会回落到宿主 <code>agent.json</code>，
+            不会把宿主 key 发到这个端点。
           </p>
         ) : null}
         <div className="bd-secret-box__row">
@@ -901,6 +676,11 @@ export function BotConfig({
           <span>工具（每行一个）</span>
           <textarea rows={2} value={tools} onChange={(event) => setTools(event.target.value)} />
         </label>
+        <p className="bd-note">
+          角色扮演内置工具：<code>roleplay_recall_memory</code>、<code>roleplay_save_memory</code>、
+          <code>roleplay_get_variable</code>、<code>roleplay_set_variable</code>。只有写进上面的「工具」才会启用；
+          它们只读写这个 Bot 的记忆/变量，不碰项目文件。
+        </p>
         <label>
           <span>允许工具（每行一个；空 = 不额外限制）</span>
           <textarea rows={2} value={allow} onChange={(event) => setAllow(event.target.value)} />

@@ -20,6 +20,7 @@ beforeEach(() => {
   dispatchMock.mockReset()
   useRunStore.setState({
     botId: '',
+    logBotId: '',
     status: 'stopped',
     logs: [],
     busy: false,
@@ -57,8 +58,8 @@ describe('runStore.loadLogs', () => {
     ])
   })
 
-  it('选中 bot 时按 bot 过滤，bot 行的 source 显示 bot id', async () => {
-    useRunStore.setState({ botId: 'bot-1' })
+  it('选中日志范围时按 bot 过滤，bot 行的 source 显示 bot id', async () => {
+    useRunStore.setState({ logBotId: 'bot-1' })
     dispatchMock.mockResolvedValue([
       { at: 1_700_000_000_001, level: 'warn', line: '断线重连中', source: 'bot' },
     ])
@@ -95,6 +96,7 @@ describe('runStore.selectBot', () => {
     useRunStore.setState({
       bots: BOTS,
       botId: 'bot-1',
+      logBotId: 'bot-1',
       logs: [{ level: 'info', source: 'bot-1', message: 'A 的行', at: 1 }],
     })
     dispatchMock.mockResolvedValue([
@@ -113,6 +115,7 @@ describe('runStore.selectBot', () => {
     })
     const state = useRunStore.getState()
     expect(state.botId).toBe('bot-2')
+    expect(state.logBotId).toBe('bot-2')
     expect(state.status).toBe('running')
     expect(state.logs.map((line) => line.message)).toEqual(['B 的历史行'])
     expect(state.logs[0]?.source).toBe('bot-2')
@@ -131,19 +134,30 @@ describe('runStore.selectBot', () => {
     expect(useRunStore.getState().logs.map((line) => line.message)).toEqual(['正在看的行'])
   })
 
-  it('读盘期间又换了 bot：上一台的响应不落地', async () => {
+  it('读盘期间又换了日志范围：上一台的响应不落地', async () => {
     let release: ((rows: unknown) => void) | undefined
     dispatchMock.mockImplementationOnce(
       () => new Promise((resolve) => { release = resolve }),
     )
-    useRunStore.setState({ botId: 'bot-1' })
+    useRunStore.setState({ logBotId: 'bot-1' })
 
     const pending = useRunStore.getState().loadLogs()
     // 模拟用户在这次读盘还没回来时切到了 bot-2。
-    useRunStore.setState({ botId: 'bot-2' })
+    useRunStore.setState({ logBotId: 'bot-2' })
     release?.([{ at: 2, level: 'info', line: 'A 的旧行', source: 'bot' }])
     await pending
 
     expect(useRunStore.getState().logs).toEqual([])
+  })
+
+  it('只换日志范围不动当前 Bot：日志页的“全部 Bot”不会清掉首页选择', async () => {
+    useRunStore.setState({ botId: 'bot-1', logBotId: 'bot-1', logs: [] })
+    dispatchMock.mockResolvedValue([])
+
+    useRunStore.getState().selectLogBot('')
+
+    const state = useRunStore.getState()
+    expect(state.botId).toBe('bot-1')
+    expect(state.logBotId).toBe('')
   })
 })

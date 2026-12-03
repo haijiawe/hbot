@@ -113,7 +113,7 @@ describe('JobsBoardView 三态（docs/pitfalls.md 153）', () => {
     expect(screen.queryByText(/还没有作业/)).toBeNull()
 
     g.release([])
-    expect(await screen.findByText('0 条 · 0 在途 · 0 等待')).toBeTruthy()
+    expect(await screen.findByText('0 个作业 · 0 排队 / 0 运行 / 0 结束 · 0 个等待')).toBeTruthy()
   })
 
   it('读失败给出错与重试，而不是「还没有作业」', async () => {

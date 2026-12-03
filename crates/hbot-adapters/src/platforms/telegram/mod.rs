@@ -186,7 +186,7 @@ impl TelegramClient {
         Ok(())
     }
 
-    /// 发图片或文件；`caption` 可空，`reply_to` 是 Telegram 数字消息 ID 的字符串形态。
+    /// 发图片、音频或文件；`caption` 可空，`reply_to` 是 Telegram 数字消息 ID 的字符串形态。
     pub async fn send_attachment(
         &self,
         chat_id: &str,
@@ -214,6 +214,7 @@ impl TelegramClient {
         }
         let (method, field) = match file.kind {
             AttachmentKind::Image => ("sendPhoto", "photo"),
+            AttachmentKind::Audio => ("sendAudio", "audio"),
             AttachmentKind::File => ("sendDocument", "document"),
         };
         form.file(field, &file.filename, &file.bytes);
@@ -232,6 +233,148 @@ impl TelegramClient {
         touch(&self.health);
         Ok(())
     }
+
+    /// 群管：禁言 / 解除禁言一个成员。
+    ///
+    /// `restrictChatMember` 的 `permissions` 里每个字段都是独立开关；只传
+    /// `can_send_messages` 时，未列的字段会按平台默认值处理，容易把“解除禁言”做成
+    /// “恢复一部分发送能力”。这里显式把全部发送类开关写成同一个值。
+    pub async fn restrict_chat_member(
+        &self,
+        chat_id: &str,
+        user_id: i64,
+        can_send: bool,
+        until_date: Option<i64>,
+    ) -> Result<(), AdapterError> {
+        let mut body = json!({
+            "chat_id": chat_id_value(chat_id),
+            "user_id": user_id,
+            "permissions": send_permissions(can_send),
+        });
+        if let Some(until_date) = until_date.filter(|value| *value > 0) {
+            body["until_date"] = json!(until_date);
+        }
+        self.call_api("restrictChatMember", &body).await?;
+        Ok(())
+    }
+
+    /// 群管：把成员移出群（Telegram 的 `banChatMember` 同时是“移除 + 禁止再加入”）。
+    pub async fn ban_chat_member(&self, chat_id: &str, user_id: i64) -> Result<(), AdapterError> {
+        let body = json!({
+            "chat_id": chat_id_value(chat_id),
+            "user_id": user_id,
+            "revoke_messages": false,
+        });
+        self.call_api("banChatMember", &body).await?;
+        Ok(())
+    }
+
+    /// 群管：解除封禁（`kick` 的第二步：先 ban 再 unban，成员才会被移出但能重新加入）。
+    pub async fn unban_chat_member(&self, chat_id: &str, user_id: i64) -> Result<(), AdapterError> {
+        let body = json!({
+            "chat_id": chat_id_value(chat_id),
+            "user_id": user_id,
+            "only_if_banned": true,
+        });
+        self.call_api("unbanChatMember", &body).await?;
+        Ok(())
+    }
+
+    /// 群管：撤回一条消息。
+    pub async fn delete_message(&self, chat_id: &str, message_id: i64) -> Result<(), AdapterError> {
+        let body = json!({
+            "chat_id": chat_id_value(chat_id),
+            "message_id": message_id,
+        });
+        self.call_api("deleteMessage", &body).await?;
+        Ok(())
+    }
+
+    /// 群管：设置群默认发送权限（Telegram 没有 OneBot 式的“全员禁言开关”，这是
+    /// 语义最接近的 `setChatPermissions`）。
+    pub async fn set_chat_permissions(
+        &self,
+        chat_id: &str,
+        can_send: bool,
+    ) -> Result<(), AdapterError> {
+        let body = json!({
+            "chat_id": chat_id_value(chat_id),
+            "permissions": send_permissions(can_send),
+        });
+        self.call_api("setChatPermissions", &body).await?;
+        Ok(())
+    }
+
+    /// 群管：设置管理员的自定义头衔。
+    ///
+    /// Telegram 只允许给**管理员**设置自定义头衔，长度上限 16 字符；普通成员会由平台
+    /// 返回错误。适配器不替调用方判断成员身份，也不截断文本 —— 截断会让调用方以为
+    /// 设置成功的是完整头衔。
+    pub async fn set_chat_administrator_custom_title(
+        &self,
+        chat_id: &str,
+        user_id: i64,
+        title: &str,
+    ) -> Result<(), AdapterError> {
+        if title.chars().count() > 16 {
+            return Err(AdapterError::protocol(
+                "telegram custom title supports at most 16 characters",
+            ));
+        }
+        let body = json!({
+            "chat_id": chat_id_value(chat_id),
+            "user_id": user_id,
+            "custom_title": title,
+        });
+        self.call_api("setChatAdministratorCustomTitle", &body)
+            .await?;
+        Ok(())
+    }
+
+    /// 调一个 Bot API 方法，并检查 Telegram 的 `ok` 字段。
+    async fn call_api(&self, method: &str, body: &Value) -> Result<Value, AdapterError> {
+        let url = format!(
+            "{}/bot{}/{method}",
+            self.api_base,
+            percent_encode(&self.bot_token)
+        );
+        let response = post_json(&url, body, Vec::new(), self.timeout, 1024 * 1024).await?;
+        let value = parse_json(&response)?;
+        if value.get("ok").and_then(Value::as_bool) != Some(true) {
+            let description = value
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("Telegram 返回 ok=false");
+            return Err(AdapterError::protocol(format!(
+                "telegram {method} failed: {description}"
+            )));
+        }
+        touch(&self.health);
+        Ok(value.get("result").cloned().unwrap_or(Value::Null))
+    }
+}
+
+/// `restrictChatMember` / `setChatPermissions` 的权限对象。
+///
+/// 只列发送类开关，管理类开关保持关闭：群管契约里的禁言只应当影响“能不能发言”，
+/// 不应该顺手改掉置顶、邀请、管理话题等权限。
+fn send_permissions(can_send: bool) -> Value {
+    json!({
+        "can_send_messages": can_send,
+        "can_send_audios": can_send,
+        "can_send_documents": can_send,
+        "can_send_photos": can_send,
+        "can_send_videos": can_send,
+        "can_send_video_notes": can_send,
+        "can_send_voice_notes": can_send,
+        "can_send_polls": can_send,
+        "can_send_other_messages": can_send,
+        "can_add_web_page_previews": can_send,
+        "can_change_info": false,
+        "can_invite_users": false,
+        "can_pin_messages": false,
+        "can_manage_topics": false,
+    })
 }
 
 async fn poll_once(
@@ -340,6 +483,7 @@ fn inbound_attachments(message: &Value) -> Vec<InboundAttachment> {
             kind: AttachmentKind::Image,
             file_id: Some(file_id.to_owned()),
             file_name: None,
+            url: None,
             file_size: photo.get("file_size").and_then(Value::as_u64),
             width: photo.get("width").and_then(Value::as_u64),
             height: photo.get("height").and_then(Value::as_u64),
@@ -355,6 +499,7 @@ fn inbound_attachments(message: &Value) -> Vec<InboundAttachment> {
                 .get("file_name")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            url: None,
             file_size: document.get("file_size").and_then(Value::as_u64),
             width: None,
             height: None,

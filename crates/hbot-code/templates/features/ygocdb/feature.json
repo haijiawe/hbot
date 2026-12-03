@@ -1,0 +1,9 @@
+{
+  "id": "ygocdb",
+  "name": "游戏王卡查",
+  "description": "按卡名查询游戏王公开卡库并返回类型、属性、ATK/DEF 和描述；默认关闭，需要 permissions.http 允许 db.ygoprodeck.com",
+  "defaultEnabled": false,
+  "commands": ["查卡", "ygocdb"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 12, "perUserPerMinute": 2 }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "workflow-approval",
+  "name": "企业审批 Bot",
+  "summary": "发起审批、待办列表、通过/驳回、我的审批与事件提醒；不接飞书/企微审批 API",
+  "baseTemplate": "workflow",
+  "featureBundle": "workflow-core",
+  "targetPlatforms": ["feishu", "wecom", "dingtalk", "telegram", "discord"],
+  "verifiedPlatforms": [],
+  "persona": "流程助理：只处理登记过的审批，不替人做决定；审批人必须显式配置。",
+  "capabilities": ["state.kv", "state.history"],
+  "defaultConfig": {
+    "workflow": { "approvers": [], "allowSelfApprove": false }
+  }
+}

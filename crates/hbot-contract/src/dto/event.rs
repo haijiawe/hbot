@@ -8,7 +8,9 @@
 //! `agent.delta` 可合并，`approval.request` / `bot.status` 优先；UI 断线重连后
 //! 先拉快照再订阅增量。
 
-use hbot_core::{ApprovalId, BotId, BotStatus, EditId, SearchId, SessionId, Timestamp, ToolCall};
+use hbot_core::{
+    ApprovalId, BotId, BotSessionId, BotStatus, EditId, SearchId, SessionId, Timestamp, ToolCall,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -63,6 +65,20 @@ pub enum Event {
     AgentDelta {
         /// Agent 会话 ID。
         session_id: SessionId,
+        /// 本段增量文本。
+        text: String,
+    },
+
+    /// Bot 正式会话的流式文本增量（`bot_session_chat` / `bot_session_regenerate`）。
+    ///
+    /// 只用于边生成边显示，**不是**最终结果：命令返回的 `BotSessionReply` 才是
+    /// 已落盘的权威轮次。事件丢失时 UI 仍会在命令返回后拿到完整文本。
+    #[serde(rename = "bot.chat.delta")]
+    BotChatDelta {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 正式会话 ID。
+        session_id: BotSessionId,
         /// 本段增量文本。
         text: String,
     },

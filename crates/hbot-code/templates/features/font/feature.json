@@ -1,0 +1,9 @@
+{
+  "id": "font",
+  "name": "文字转图片",
+  "description": "把 /文字图 <文本> 渲染成一张 PNG 占位图并发出去；需要 permissions.http 允许 placehold.co，发图需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["文字图", "font"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 10, "perUserPerMinute": 3 }
+}

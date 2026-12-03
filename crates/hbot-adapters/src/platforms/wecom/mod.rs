@@ -233,7 +233,8 @@ impl WecomClient {
         Ok(())
     }
 
-    /// 发图片或文件：先 `media/upload` 换 `media_id`，再按 `msgtype=image/file` 发送。
+    /// 发图片、音频或文件：先 `media/upload` 换 `media_id`，再按 `msgtype=image/file` 发送。
+    /// 企业微信没有通用音频消息，音频按 `file` 媒体上传并作为文件消息发出。
     pub async fn send_attachment(
         &self,
         conversation_external_id: &str,
@@ -245,7 +246,7 @@ impl WecomClient {
         let token = self.access_token().await?;
         let msgtype = match file.kind {
             AttachmentKind::Image => "image",
-            AttachmentKind::File => "file",
+            AttachmentKind::Audio | AttachmentKind::File => "file",
         };
         let upload_url = format!(
             "{}/cgi-bin/media/upload?access_token={}&type={msgtype}",

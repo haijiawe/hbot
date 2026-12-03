@@ -7,6 +7,9 @@
 //! （企业微信原生引用、钉钉引用卡片）。
 //!
 //! 目录是静态数据，不联网、不读项目；新增适配器时同时改这里和 `bots_doc` 的平台白名单。
+//!
+//! `capabilities` 里的 `group:<action>` 只登记适配器真的覆写了 `group_action` 的动作；
+//! 没登记的平台/动作，宿主统一回 `HBOT_GROUP_UNSUPPORTED`。
 
 use crate::dto::PlatformCatalogEntry;
 
@@ -18,7 +21,20 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
             "OneBot 11",
             "OneBot 11 正向 WebSocket",
             vec!["url"],
-            vec!["receive", "send", "health", "ws-ping"],
+            vec![
+                "receive",
+                "send",
+                "health",
+                "ws-ping",
+                "group:mute",
+                "group:unmute",
+                "group:kick",
+                "group:recall",
+                "group:set_card",
+                "group:set_admin",
+                "group:set_whole_ban",
+                "group:set_title",
+            ],
             "uvicorn / Lagrange / NapCat 等 OneBot 11 实现，经正向 WS 收发；支持被动回复绑定 reply_to。",
         ),
         native(
@@ -26,7 +42,16 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
             "QQ 官方机器人",
             "QQ 开放平台机器人",
             vec!["appId", "clientSecret"],
-            vec!["receive", "send", "health", "op-ack"],
+            vec![
+                "receive",
+                "send",
+                "health",
+                "op-ack",
+                "group:mute",
+                "group:unmute",
+                "group:kick",
+                "group:recall",
+            ],
             "QQ 官方机器人 WS 网关；openid 与 OneBot 的群号/QQ 号是两套命名空间，不能互相认。",
         ),
         native(
@@ -64,8 +89,18 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
                 "port",
                 "apiBase",
             ],
-            vec!["receive", "send", "health", "challenge", "attachment"],
-            "文本与图片/文件出站；明文或 Encrypt Key 加密回调（AES-256-CBC）；上传 image_key/file_key 后发送；支持消息回复端点。",
+            vec![
+                "receive",
+                "send",
+                "health",
+                "challenge",
+                "attachment",
+                "group:kick",
+                "group:recall",
+                "group:set_admin",
+                "group:set_whole_ban",
+            ],
+            "文本与图片/文件出站；明文或 Encrypt Key 加密回调（AES-256-CBC）；上传 image_key/file_key 后发送；支持消息回复端点；群管支持踢人、撤回、管理员和全员禁言。",
         ),
         native(
             "dingtalk",
@@ -80,7 +115,19 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
             "Telegram",
             "Telegram Bot API long-poll",
             vec!["token", "apiBase"],
-            vec!["receive", "send", "health", "long-poll", "attachment"],
+            vec![
+                "receive",
+                "send",
+                "health",
+                "long-poll",
+                "attachment",
+                "group:mute",
+                "group:unmute",
+                "group:kick",
+                "group:recall",
+                "group:set_whole_ban",
+                "group:set_title",
+            ],
             "文本与图片/文件出站；long-poll 失败按 1/2/4…30s 退避；入站图片/文件结构化 file_id 元数据。",
         ),
         native(
@@ -95,8 +142,12 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
                 "ws-gateway",
                 "heartbeat",
                 "attachment",
+                "group:mute",
+                "group:unmute",
+                "group:kick",
+                "group:recall",
             ],
-            "文本与图片/文件出站；Gateway Identify + 心跳；文本支持 message_reference 引用；附件用 payload_json + files[0]。",
+            "文本与图片/文件出站；Gateway Identify + 心跳；群管用频道反查 guild 后 timeout / kick / delete message；文本支持 message_reference 引用；附件用 payload_json + files[0]。",
         ),
         native(
             "webhook",
@@ -187,5 +238,27 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), 10, "平台 id 不许重复");
+    }
+
+    #[test]
+    fn group_capability_tags_match_the_adapter_matrix() {
+        let count = |id: &str| {
+            catalog()
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .unwrap_or_else(|| panic!("缺平台 {id}"))
+                .capabilities
+                .iter()
+                .filter(|capability| capability.starts_with("group:"))
+                .count()
+        };
+        assert_eq!(count("onebot11"), 8, "OneBot 应登记 8 个群管动作");
+        assert_eq!(count("qq_official"), 4, "QQ 官方应登记 4 个群管动作");
+        assert_eq!(count("telegram"), 6, "Telegram 应登记 6 个群管动作");
+        assert_eq!(count("discord"), 4, "Discord 应登记 4 个群管动作");
+        assert_eq!(count("feishu"), 4, "飞书应登记 4 个群管动作");
+        for id in ["local", "webhook", "wecom", "dingtalk", "custom"] {
+            assert_eq!(count(id), 0, "{id} 不能假装支持群管");
+        }
     }
 }

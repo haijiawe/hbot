@@ -213,7 +213,16 @@ export function JobsBoardView() {
             botId,
             ready,
             error,
-            jobs.length + ' 条 · ' + inFlightCount(jobs) + ' 在途 · ' + waits.length + ' 等待',
+            jobs.length +
+              ' 个作业 · ' +
+              group.queued.length +
+              ' 排队 / ' +
+              group.running.length +
+              ' 运行 / ' +
+              group.finished.length +
+              ' 结束 · ' +
+              waits.length +
+              ' 个等待',
           )}
         </span>
         <div className="wb-actions">

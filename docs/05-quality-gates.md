@@ -1,7 +1,7 @@
 # 05 质量闸门与性能预算
 
 - 状态：Draft（与 [ADR-0002](adr/0002-agent-in-rust.md) 对齐）
-- 日期：2026-11-16
+- 日期：2026-12-03
 - 原则：**一条命令能跑完；闸门是棘轮，只准变严；数字只有一个出处。**
 
 ---
@@ -23,9 +23,9 @@ cargo xtask deps                 # 依赖方向
 cargo xtask gen --check          # 生成物是否最新
 cargo nextest run --workspace    # 单元 + crate 内集成
 pnpm -C apps/web check           # tsc --noEmit + no-any + vitest + build + budget
-pnpm -C apps/web test            # vitest
-pnpm -C apps/web build           # 产物能构建
 ```
+
+CI 的 web job 另跑 `pnpm -C apps/web coverage` 和 `pnpm -C apps/web e2e:smoke`；像素基线仍在本机 Windows Chrome 上跑。
 
 - 目标：`check.sh` < 90s（热缓存），干净机器 < 5 min。
 - 不在本地跑全量性能；性能是 nightly。
@@ -44,7 +44,7 @@ pnpm -C apps/web build           # 产物能构建
 | G5 | 生成物 | `xtask gen --check` 无 diff | 跑 `cargo xtask gen` 并提交 |
 | G6 | 迁移 | 空库可跑到最新；已有库可增量；`user_version` 单调 | 改迁移；**不改已发布迁移** |
 | G7 | 密钥扫描 | gitleaks 无命中 | 移除并轮换；历史提交也要处理 |
-| G8 | UI 类型/格式 | `tsc --noEmit` + Biome 无错误 | 修；不用 `any`/`@ts-ignore` 逃 |
+| G8 | UI 类型/格式 | `tsc --noEmit` 通过；`check-ipc-no-any` 无 `any`；ESLint 与 Stylelint 无 error；构建与首屏预算通过 | 修；不用 `any`/`@ts-ignore` 逃。ESLint 使用 Babel TS 解析器（typescript-eslint 8 不支持 TS 7），类型仍以 `tsc` 为准；新文件用 Prettier 格式化 |
 | G9 | UI 测试 | vitest 全绿；关键组件有测试 | 补测试，不删断言 |
 | G10 | 结构 | 文件软 400/硬 800；函数软 60/硬 120；`todo!`/`unimplemented!` 不进库代码 | 拆；或写分类与理由 |
 | G11 | 安全边界 | 每个 `unsafe` 有 `// SAFETY:`；命令/路径/网络/密钥各有拒绝路径测试 | 补测试；不能只靠 review |
@@ -52,7 +52,7 @@ pnpm -C apps/web build           # 产物能构建
 | G13 | 文档 | 命令可复制执行；内部链接存在；数字引用单一出处；文档有状态与日期 | 修文档；过期就改或删 |
 | G14 | 打包 smoke | 三平台产物能装、能启动、`AppInfo` 正常 | 阻断发布，不阻断日常 PR |
 | G15 | 性能 | 预算内；回归 >10% 阻断 | 定位；不许改基准 fixture 来“变绿” |
-| G16 | IDE 交互 E2E | Playwright：建项目 → 编辑保存 → Agent Diff 接受/拒绝 → 全局搜索 → 问题跳转 → 运行 mock → 日志跳源码 → 断点/步进 | 补/修；不允许“只测后端” |
+| G16 | IDE 交互 E2E | 当前 19 条 Playwright：6 条真实 axe（启动台浅色 / 深色 / 390、Bot 工坊、工坊项目、代码编辑器，serious / critical 为 0）、四视图冷启动、唯一 `h1`、查询串恢复、390 无横向滚动，以及 1920/1440/深色/390 共 7 张视觉基线；CI 的 `web-visual` 在 Windows runner 用系统 Chrome 跑同一组像素基线，失败上传 diff；完整“建项目 → 编辑保存 → Diff → 搜索 → 问题 → 运行 → 日志 → 断点”仍待补 | 补/修；不允许“只测后端” |
 | G17 | IDE 性能 | 按键 p95 <16ms、1MB 文件 <150ms、10k 文件搜索首屏 <1s、20 标签 UI <300MB | 优化或按 06 §9 降级 |
 
 `G10` 的“硬”是 review 阻断线，不是脚本自动失败线；脚本只报警，人决定分类（数据表/装配/单事务/真债）。
@@ -93,8 +93,8 @@ pnpm -C apps/web build           # 产物能构建
 | 桌面到 IPC 首次可用 | < 1500 ms | `scripts/startup-probe.ps1`：进程启动 → web 第一次 `dispatch`（实测 1049 ms 中位 / 1425 p95）。**不要用桌面「核心可用」套 800 ms**：其中 915 ms 在 Tauri/WebView2 进入 `setup` 之前，核心只占 33 ms |
 | UI 首屏 | < 1 s | 本地构建，中端机 |
 | 初始 JS（gzip） | < 1.5 MB | 构建报告 |
-| 首屏 JS（入口 + 首屏依赖） | ≤ 400 kB raw / ≤ 130 kB gzip / 入口单块 ≤ 350 kB | `node apps/web/scripts/check-budget.mjs`（2026-12-03 实测 389,775 B / 124,298 B / 139,213 B，四条口径均达到 R-06 目标；Vite 8.4 显式保留 `react` / `jsx-runtime` 分块；自动回灌提示拆成 `auto-repair` 懒加载 chunk；跳转定义只进 editor lazy chunk）。浏览器 mock 改为首次 `dispatch` 时动态加载，桌面端不进入首屏 |
-| 首屏 CSS | ≤ 60 kB | 同上（2026-12-03 实测 59,279 B，达到 R-06 目标）。页面样式按功能段拆到 `hub-pages.css` / `settings.css` / `debug.css` / `tryrun.css` / `replay.css` / `command-palette.css`，随懒加载入口加载 |
+| 首屏 JS（入口 + 首屏依赖） | ≤ 400 kB raw / ≤ 130 kB gzip / 入口单块 ≤ 350 kB | `node apps/web/scripts/check-budget.mjs`（2026-12-03 实测 389,156 B / 124,051 B / 143,974 B，四条口径均达到 R-06 目标；Vite 8.4 显式保留 `react` / `jsx-runtime` 分块；自动回灌提示拆成 `auto-repair` 懒加载 chunk；跳转定义只进 editor lazy chunk）。浏览器 mock 改为首次 `dispatch` 时动态加载，桌面端不进入首屏 |
+| 首屏 CSS | ≤ 94,000 B（`index` + 首屏 `hub-pages`） | 同上（2026-12-03 实测 92,340 B：index 60,090 + hub-pages 32,250）。`hub-pages` 是 `lazy()`，预算脚本显式把 `index-*.css` 与 `hub-pages-*.css` 相加；代码工作区样式已拆到懒加载的 `code-workspace.css` |
 | 入站 → 入队 p95 | < 10 ms | 注入 10k 条 |
 | handler p95（本地无网络） | < 20 ms | 固定脚本 |
 | 本地回复 p95 | < 50 ms | 端到端（mock 平台） |
@@ -150,10 +150,10 @@ pnpm -C apps/web build           # 产物能构建
 | 检查 | 状态 | 证据 |
 |---|---|---|
 | Windows 全量 `fmt`/`clippy`/`test --workspace` | ✅ 本地实跑通过 | `130 suites / 2574 passed / 0 failed / 31 ignored`（`rustc 1.100.1`，2026-12-03） |
-| `apps/web` 的 `check`/`test` | ✅ 本地实跑通过 | `97 文件 / 1064 用例`（2026-12-03，Node 26.14.0 / pnpm 12.25.1 / Vite 8.4.1 / Vitest 5.1.2）；首屏 389,775 B ≤ 400,000 B、gzip 124,298 B ≤ 130,000 B |
-| Playwright 视觉回归 | ✅ 本地实跑通过 | 四视图 1920 + 首页 390，5 passed（阈值 2%；Playwright 1.65.2，2026-12-03）；负向探针/换基线两次按预期红，见 `audit/evidence/E-02-visual-regression.md` |
+| `apps/web` 的 `check`/`test` | ✅ 本地实跑通过 | `105 文件 / 1094 用例`（2026-12-03，Node 26.14.0 / pnpm 12.25.1 / Vite 8.4.1 / Vitest 5.1.2）；首屏 389,156 B ≤ 400,000 B、gzip 124,051 B ≤ 130,000 B、入口 143,974 B ≤ 350,000 B、CSS 92,340 B ≤ 94,000 B |
+| Playwright 视觉/可访问性回归 | ✅ 本地实跑通过 | 6 条真实 axe + 四视图 1920 + 首页 390 + 1440 浅色/深色 + 4 条冷启动 smoke + 查询串恢复 + 390 无横向滚动，19 passed（阈值 2%；Playwright 1.65.2，2026-12-03）；负向探针/换基线两次按预期红，见 `audit/evidence/E-02-visual-regression.md` |
 | gitleaks 密钥扫描 | ✅ 本地实跑通过 | 全仓 26.83 MB `no leaks found`；合成 Stripe key 负向对照命中 `stripe-access-token`，删除后复扫 0 |
-| Rust/Web 覆盖率基线 | ✅ 本地实跑通过 | Rust regions 81.54% / functions 83.13% / lines 83.10%；Web stmts 72.03% / branch 66.25% / funcs 70.48% / lines 73.66% |
+| Rust/Web 覆盖率基线 | ✅ 本地实跑通过 | Rust regions 81.54% / functions 83.13% / lines 83.10%；Web stmts 69.14% / branch 64.05% / funcs 66.18% / lines 71.35% |
 | `xtask deps` / `gen --check` | ✅ 本地实跑通过 | `0 violation(s)`、生成物一致 |
 | CI `gates` / `web` / `bundle (windows, nsis)` | ✅ runner 上通过 | run `44730056833` / `44735231807` / `44738414777` / `44747851031` / `44756454957` / `44771911890`(attempt 2) 的对应 job success；`bundle-linux` 在 2026-11-29 改成真打 deb+AppImage 后**尚未远端跑过**，本地实打记录见 `audit/evidence/G-01-linux-bundle.md` |
 | CI `rust` 的 `fmt` / `clippy` 两平台 | ✅ runner 上通过 | run `44730056833`：`rust (ubuntu-latest)` 的 `fmt` 与 `clippy`、`rust (windows-latest)` 的 `clippy` 都是 success。此前红过的两处（`clippy::result_large_err`、Linux-only `unused import`）已修，见 `docs/pitfalls.md` 坑 115 |

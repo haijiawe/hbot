@@ -162,7 +162,6 @@ export default function BottomPanel() {
                 type="button"
                 role="tab"
                 id={TAB_ID[item]}
-                aria-label={TAB_LABEL[item]}
                 aria-selected={tab === item}
                 aria-controls="bottom-panel-body"
                 className={`panel-tab${tab === item ? ' panel-tab--active' : ''}`}

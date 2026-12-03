@@ -1,0 +1,9 @@
+{
+  "id": "book_review",
+  "name": "书评",
+  "description": "10 条公版书摘与一句短评；/书评 论语",
+  "defaultEnabled": true,
+  "commands": ["书评", "书摘", "book_review"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

@@ -1,0 +1,6 @@
+{
+  "id": "voice-core",
+  "name": "语音客服与回拨",
+  "features": ["system", "voice", "ticket", "kb"],
+  "always": ["voice"]
+}

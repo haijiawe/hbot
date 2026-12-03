@@ -1,0 +1,8 @@
+{
+  "id": "guard",
+  "name": "风控提醒",
+  "description": "普通消息里的刷屏提醒与风控词记录；可用配置 words 覆盖默认词表",
+  "defaultEnabled": true,
+  "commands": [],
+  "capabilities": ["state.kv"]
+}

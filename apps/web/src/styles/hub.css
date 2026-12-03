@@ -17,7 +17,7 @@
   --bd-line-strong: #cfd5de;
   --bd-ink: #111827;
   --bd-ink-2: #4b5563;
-  --bd-ink-3: #7b8494;
+  --bd-ink-3: #5f6b7a;
   --bd-brand: #2563eb;
   --bd-brand-strong: #1d4ed8;
   --bd-brand-soft: #edf3ff;
@@ -54,6 +54,7 @@
   --warn: var(--bd-warn);
   --danger: var(--bd-danger);
   --ok-text: #0b7653;
+  --warn-text: #7a4e00;
   --danger-text: #b91c1c;
   --focus: var(--bd-brand);
   --shadow-card: var(--bd-shadow);
@@ -110,6 +111,7 @@ html[data-theme='dark'] .bd-shell {
   --accent-soft: var(--bd-brand-soft);
   --accent-on-soft: var(--bd-brand-strong);
   --ok-text: var(--bd-ok);
+  --warn-text: var(--bd-warn);
   --danger-text: var(--bd-danger);
   --focus: var(--bd-brand);
   --shadow-card: var(--bd-shadow);
@@ -182,20 +184,22 @@ html[data-theme='dark'] .bd-shell {
   color: var(--bd-ink-2);
 }
 
-.bd-header h1 {
-  margin: 1px 0 0;
-  font-size: 18px;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
+.bd-header p {
+  margin: 2px 0 0;
+  color: var(--bd-ink-3);
+  font-size: 11px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.bd-header p {
-  margin: 2px 0 0;
-  color: var(--bd-ink-3);
-  font-size: 11px;
+.bd-header__title {
+  margin: 1px 0 0;
+  color: var(--bd-ink);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -750,6 +754,30 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
   color: #0d1117;
 }
 
+/* 「停止」这类主操作仍用实底，但语义转为危险：填充改红，避免和品牌蓝混在一起。
+ * 普通危险按钮默认是描边样式，深色下必须换更亮的红字，否则 #b54545 在深底上不够读。 */
+.bd-btn--primary.bd-btn--danger {
+  border-color: var(--bd-danger);
+  background: var(--bd-danger);
+  color: #fff;
+}
+
+.bd-btn--primary.bd-btn--danger:hover:not(:disabled) {
+  border-color: var(--bd-danger);
+  background: var(--bd-danger);
+  color: #fff;
+}
+
+html[data-theme='dark'] .bd-btn--primary.bd-btn--danger,
+html[data-theme='dark'] .bd-btn--primary.bd-btn--danger:hover:not(:disabled) {
+  color: #0d1117;
+}
+
+html[data-theme='dark'] .bd-btn--danger:not(.bd-btn--primary) {
+  color: var(--bd-danger);
+  border-color: color-mix(in srgb, var(--bd-danger) 45%, var(--bd-line));
+}
+
 .bd-btn--sm {
   height: 26px;
   padding: 0 8px;
@@ -866,8 +894,18 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
   margin: 6px 0 0;
   max-width: 760px;
   color: var(--bd-ink-3);
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.bd-sub code,
+.bd-note code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--bd-surface-strong);
+  color: var(--bd-ink-2);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
 }
 
 .bd-card {
@@ -941,8 +979,8 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
 .bd-note {
   margin: 9px 0 0;
   color: var(--bd-ink-3);
-  font-size: 10px;
-  line-height: 1.55;
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .bd-chip {
@@ -961,17 +999,17 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
 
 .bd-chip--ok {
   background: var(--bd-ok-soft);
-  color: var(--bd-ok);
+  color: var(--ok-text);
 }
 
 .bd-chip--warn {
   background: var(--bd-warn-soft);
-  color: var(--bd-warn);
+  color: var(--warn-text);
 }
 
 .bd-chip--danger {
   background: var(--bd-danger-soft);
-  color: var(--bd-danger);
+  color: var(--danger-text);
 }
 
 .bd-dot-sep {
@@ -1139,7 +1177,7 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
   background: linear-gradient(
     90deg,
     var(--bd-line) 0%,
-    var(--bd-line-2, var(--bd-line)) 50%,
+    var(--bd-line) 50%,
     var(--bd-line) 100%
   );
   background-size: 200% 100%;
@@ -1158,6 +1196,7 @@ html[data-theme='dark'] .bd-btn--primary:hover:not(:disabled) {
   0% {
     background-position: 200% 0;
   }
+
   100% {
     background-position: -200% 0;
   }
@@ -1325,7 +1364,7 @@ html[data-theme='dark'] .bd-drawer-backdrop {
   white-space: nowrap;
 }
 
-.bd-shell[data-compact='on'] .bd-header p {
+.bd-shell[data-compact='on'] .bd-header__sub {
   display: none;
 }
 
@@ -1429,64 +1468,66 @@ html[data-theme='dark'] .bd-drawer-backdrop {
   display: grid;
   gap: 10px;
 }
+
 .bd-platform-list li {
-  border: 1px solid var(--bd-border, #2a2f3a);
+  border: 1px solid var(--bd-line);
   border-radius: 10px;
   padding: 10px 12px;
 }
 .bd-platform-list li[data-status='catalog'] { opacity: 0.72; }
 .bd-platform-list li > div { display: flex; align-items: center; gap: 8px; }
-.bd-platform-list li p { margin: 6px 0 0; font-size: 12px; color: var(--bd-muted, #8c93a3); }
-.bd-platform-list li small { display: block; margin-top: 4px; color: var(--bd-muted, #8c93a3); }
+.bd-platform-list li p { margin: 6px 0 0; font-size: 12px; color: var(--bd-ink-3); }
+.bd-platform-list li small { display: block; margin-top: 4px; color: var(--bd-ink-3); }
 
 /* Agent 运行账本。 */
 .bd-ledger-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.bd-ledger-list li { display: grid; gap: 3px; border-bottom: 1px solid var(--bd-border, #2a2f3a); padding-bottom: 8px; }
-.bd-ledger-list li > span { font-size: 12px; color: var(--bd-muted, #8c93a3); }
-.bd-ledger-list li code { font-size: 11px; color: #ff9f9f; }
+.bd-ledger-list li { display: grid; gap: 3px; border-bottom: 1px solid var(--bd-line); padding-bottom: 8px; }
+.bd-ledger-list li > span { font-size: 12px; color: var(--bd-ink-3); }
+.bd-ledger-list li code { font-size: 11px; color: var(--bd-danger); }
 
 /* 人工工单：只读列表，状态只做视觉分级。 */
 .bd-ticket-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .bd-ticket-list > li { border-left: 3px solid var(--bd-warn, #e0a43a); padding-left: 10px; display: grid; gap: 4px; }
+
 .bd-ticket-list > li[data-status='closed'],
-.bd-ticket-list > li[data-status='cancelled'] { border-left-color: var(--bd-border, #2a2f3a); opacity: 0.78; }
+.bd-ticket-list > li[data-status='cancelled'] { border-left-color: var(--bd-line); opacity: 0.78; }
 .bd-ticket-list__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .bd-ticket-list__head b { font-size: 12px; }
-.bd-ticket-list__head small { margin-left: auto; color: var(--bd-muted, #8c93a3); }
+.bd-ticket-list__head small { margin-left: auto; color: var(--bd-ink-3); }
 .bd-ticket-list p { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-line; }
-.bd-ticket-list small { color: var(--bd-muted, #8c93a3); font-size: 11px; }
+.bd-ticket-list small { color: var(--bd-ink-3); font-size: 11px; }
 
 /* 知识评测。 */
 .bd-eval-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.bd-eval-list > li { border-left: 3px solid #ff9f9f; padding-left: 10px; }
-.bd-eval-list > li[data-passed='true'] { border-left-color: #5ad18a; }
-.bd-eval-list small { display: block; color: var(--bd-muted, #8c93a3); }
-.bd-eval-list code { display: block; font-size: 11px; color: #ff9f9f; margin-top: 3px; }
+.bd-eval-list > li { border-left: 3px solid var(--bd-danger); padding-left: 10px; }
+.bd-eval-list > li[data-passed='true'] { border-left-color: var(--bd-ok); }
+.bd-eval-list small { display: block; color: var(--bd-ink-3); }
+.bd-eval-list code { display: block; font-size: 11px; color: var(--bd-danger); margin-top: 3px; }
 .bd-eval-list ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
 .bd-eval-list ul li { font-size: 12px; }
-.bd-eval-list ul li span { display: block; color: var(--bd-muted, #8c93a3); }
+.bd-eval-list ul li span { display: block; color: var(--bd-ink-3); }
 
 /* Bot 配置里的知识试检索。 */
 .bd-knowledge-test { display: grid; gap: 6px; }
 .bd-knowledge-test__row { display: flex; gap: 8px; }
 .bd-knowledge-test__row input { flex: 1; }
 .bd-knowledge-test__result ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
-.bd-knowledge-test__result li { border-left: 2px solid var(--bd-border, #2a2f3a); padding-left: 8px; font-size: 12px; }
-.bd-knowledge-test__result li span { display: block; color: var(--bd-muted, #8c93a3); }
+.bd-knowledge-test__result li { border-left: 2px solid var(--bd-line); padding-left: 8px; font-size: 12px; }
+.bd-knowledge-test__result li span { display: block; color: var(--bd-ink-3); }
 
 /* Bot 详情 → 插件：项目级安装目录、启停与显式试跑。 */
 .bd-plugin-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
-.bd-plugin { border: 1px solid var(--bd-border, #2a2f3a); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
+.bd-plugin { border: 1px solid var(--bd-line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
 .bd-plugin__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.bd-plugin__head code { display: block; font-size: 11px; color: var(--bd-muted, #8c93a3); margin-top: 2px; }
-.bd-plugin__head p { margin: 4px 0 0; font-size: 12px; color: var(--bd-muted, #8c93a3); }
+.bd-plugin__head code { display: block; font-size: 11px; color: var(--bd-ink-3); margin-top: 2px; }
+.bd-plugin__head p { margin: 4px 0 0; font-size: 12px; color: var(--bd-ink-3); }
 .bd-plugin__actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .bd-plugin-tools { width: 100%; border-collapse: collapse; font-size: 12px; }
-.bd-plugin-tools th, .bd-plugin-tools td { text-align: left; padding: 5px 6px; border-top: 1px solid var(--bd-border, #2a2f3a); }
-.bd-plugin-tools td small { display: block; color: var(--bd-muted, #8c93a3); }
+.bd-plugin-tools th, .bd-plugin-tools td { text-align: left; padding: 5px 6px; border-top: 1px solid var(--bd-line); }
+.bd-plugin-tools td small { display: block; color: var(--bd-ink-3); }
 .bd-field { display: grid; gap: 4px; margin-top: 10px; font-size: 12px; }
 .bd-field textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
-.bd-plugin-result { margin-top: 8px; border-left: 2px solid var(--bd-border, #2a2f3a); padding-left: 8px; }
+.bd-plugin-result { margin-top: 8px; border-left: 2px solid var(--bd-line); padding-left: 8px; }
 .bd-plugin-result p { margin: 0 0 4px; font-size: 12px; }
 .bd-plugin-result pre { margin: 0; max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 
@@ -1495,6 +1536,6 @@ html[data-theme='dark'] .bd-drawer-backdrop {
 /* 发布面 → 远端部署目标。 */
 .bd-deploy-field { display: grid; gap: 6px; margin-top: 10px; font-size: 12px; }
 .bd-deploy-field input { width: 100%; max-width: 520px; }
-.bd-deploy-field small { color: var(--bd-muted, #8c93a3); }
+.bd-deploy-field small { color: var(--bd-ink-3); }
 
 

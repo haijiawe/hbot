@@ -35,6 +35,99 @@ pub const MAX_NOTIFY_TEXT_BYTES: usize = 8192;
 /// Telegram chat id 是整数），128 是留余量后的闸。
 pub const MAX_CONVERSATION_ID_BYTES: usize = 128;
 
+/// 内嵌键盘最多几行。QQ 官方文档没有在字段表里写死，但平台错误码
+/// `40034029`（内联键盘行/列超限）说明有硬上限；5×5 是官方 SDK 示例里的常见上限。
+pub const MAX_KEYBOARD_ROWS: usize = 5;
+/// 一行最多几个按钮。
+pub const MAX_KEYBOARD_BUTTONS_PER_ROW: usize = 5;
+/// 一个按钮文字最多几个字符（按 Unicode 字符数，不按 UTF-8 字节）。
+pub const MAX_KEYBOARD_LABEL_CHARS: usize = 10;
+/// 一个指令按钮携带的指令最大字节数（UTF-8）。
+pub const MAX_KEYBOARD_COMMAND_BYTES: usize = 256;
+
+/// 一个指令按钮：点一下会把 `command` 填进输入框，或（`enter`）直接发送。
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KeyboardButton {
+    /// 按钮文字；QQ 限制 10 个字符（一个中文汉字算 2 个字符，调用方自己控制）。
+    pub label: String,
+    /// 点击后填入/发送的指令，例如 `/今日签` 或 `/画图 `。
+    pub command: String,
+    /// 是否点击后立即发送；默认只填入输入框。
+    #[serde(default)]
+    pub enter: bool,
+    /// 指令是否带引用回复本条消息。
+    #[serde(default)]
+    pub reply: bool,
+}
+
+/// 一条消息附带的内嵌键盘。
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MessageKeyboard {
+    /// 按行排列的按钮。
+    pub rows: Vec<Vec<KeyboardButton>>,
+}
+
+impl MessageKeyboard {
+    /// 校验行数、列数、文字长度与指令长度；返回人话错误。
+    pub fn validate(&self) -> Result<(), String> {
+        if self.rows.is_empty() {
+            return Err("键盘至少要有一行按钮".to_owned());
+        }
+        if self.rows.len() > MAX_KEYBOARD_ROWS {
+            return Err(format!(
+                "键盘最多 {MAX_KEYBOARD_ROWS} 行，实际 {} 行",
+                self.rows.len()
+            ));
+        }
+        for (row_index, row) in self.rows.iter().enumerate() {
+            if row.is_empty() {
+                return Err(format!("键盘第 {} 行没有按钮", row_index + 1));
+            }
+            if row.len() > MAX_KEYBOARD_BUTTONS_PER_ROW {
+                return Err(format!(
+                    "键盘第 {} 行最多 {MAX_KEYBOARD_BUTTONS_PER_ROW} 个按钮，实际 {} 个",
+                    row_index + 1,
+                    row.len()
+                ));
+            }
+            for (button_index, button) in row.iter().enumerate() {
+                let label_chars = button.label.chars().count();
+                if label_chars == 0 || label_chars > MAX_KEYBOARD_LABEL_CHARS {
+                    return Err(format!(
+                        "键盘第 {} 行第 {} 个按钮的文字必须为 1..={MAX_KEYBOARD_LABEL_CHARS} 个字符",
+                        row_index + 1,
+                        button_index + 1
+                    ));
+                }
+                if button.command.trim().is_empty() {
+                    return Err(format!(
+                        "键盘第 {} 行第 {} 个按钮的指令不能为空",
+                        row_index + 1,
+                        button_index + 1
+                    ));
+                }
+                if button.command.len() > MAX_KEYBOARD_COMMAND_BYTES {
+                    return Err(format!(
+                        "键盘第 {} 行第 {} 个按钮的指令超过 {MAX_KEYBOARD_COMMAND_BYTES} 字节",
+                        row_index + 1,
+                        button_index + 1
+                    ));
+                }
+                if button.command.contains('\n') || button.command.contains('\r') {
+                    return Err(format!(
+                        "键盘第 {} 行第 {} 个按钮的指令不能包含换行",
+                        row_index + 1,
+                        button_index + 1
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// 一条主动发送请求。
 ///
 /// 由生成代码的 `ctx.send(...)` 构造，交给宿主的出站队列；`reply_to` 恒为
@@ -513,18 +606,29 @@ mod tests {
 /// 路径是**项目内相对路径**（`asserts/logo.png` 这种），不是绝对路径：绝对路径等于把
 /// 宿主机器的目录结构写进项目，换一台机器就发不出去；更要紧的是它绕过了「项目根内」
 /// 这条边界（与 `C3.file` 的路径闸同一个理由）。
+///
+/// 远程 URL 用单独的上限（[`MAX_ATTACHMENT_URL_BYTES`]）：URL 本来就比路径长，
+/// 但也不该无限长。
 pub const MAX_ATTACHMENT_PATH_BYTES: usize = 512;
+
+/// 远程附件 URL 的字节上限（UTF-8）。
+///
+/// 只对 `http://` / `https://` 开头的附件路径生效。URL 不参与项目根的文件系统
+/// 解析，宿主会先走 `permissions.http` 域名授权，再下载成核验过的本地临时文件。
+pub const MAX_ATTACHMENT_URL_BYTES: usize = 4096;
 
 /// 一个附件在发送时的**平台无关**分类。
 ///
-/// 只有两种，因为平台侧真正不同的处理也只有两种：图片按图片段发（可内联预览），
-/// 其它一律按文件发。刻意**不做**音频/视频/表情分类：「按扩展名猜 MIME」是本项目
-/// 反复拒绝的那类猜测，猜错的表现是对方收到一个打不开的文件，而不是一个报错。
+/// 三种分类：图片、音频、普通文件。音频是显式分类，不是按扩展名猜出来的：
+/// `ctx.sendAudio` 只接受音频文件/URL，平台侧能原生发音频就发音频，不能就按文件发，
+/// 但不会把未知类型静默降级成图片或音频。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AttachmentKind {
     /// 图片（`ctx.sendImage`）。
     Image,
+    /// 音频（`ctx.sendAudio`）。
+    Audio,
     /// 任意文件（`ctx.sendFile`）。
     File,
 }
@@ -535,6 +639,7 @@ impl AttachmentKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Image => "image",
+            Self::Audio => "audio",
             Self::File => "file",
         }
     }
@@ -544,6 +649,7 @@ impl AttachmentKind {
     pub fn parse(raw: &str) -> Option<Self> {
         match raw {
             "image" => Some(Self::Image),
+            "audio" => Some(Self::Audio),
             "file" => Some(Self::File),
             _ => None,
         }
@@ -565,7 +671,10 @@ pub struct AttachmentRequest {
     pub kind: Option<ConversationKind>,
     /// 附件分类。
     pub attachment: AttachmentKind,
-    /// 项目根内的相对路径（POSIX 风格或平台原生都接受，但必须是相对的）。
+    /// 项目根内的相对路径，或 `http(s)://` 远程 URL。
+    ///
+    /// 相对路径由宿主解析到项目根内；URL 由宿主先按 `permissions.http` 授权，
+    /// 再下载成核验过的本地临时文件，二者不会混用。
     pub path: String,
 }
 
@@ -604,7 +713,7 @@ impl AttachmentRequest {
 
 /// 落库形态的附件引用：**已经解析好**的绝对路径 + 分类。
 ///
-/// 与 [`AttachmentRequest`] 的区别：那是「用户代码给了什么」（相对路径、可能越界），
+/// 与 [`AttachmentRequest`] 的区别：那是「用户代码给了什么」（相对路径或远程 URL、可能越界），
 /// 这是「宿主核验并冻结之后是什么」（绝对路径、一定在项目根内且文件存在）。
 /// 出站行里存的就是它，重启续发时不需要重新解析路径。
 ///
@@ -653,9 +762,11 @@ impl AttachmentRef {
 
 /// 校验一条附件请求的**纯参数**部分（不碰磁盘）。
 ///
-/// 这里只做「形状」判断：路径必须是相对的、不许有 `..` 段、不许有 NUL、长度不超限。
+/// 这里只做「形状」判断：本地路径必须是相对的、不许有 `..` 段、不许有 NUL、长度不超限；
+/// 远程 URL 必须是 `http://` / `https://` 开头、不含空白与控制字符、长度不超限。
 /// 真正「解析到项目根内 + 文件存在 + 大小不超限」由宿主侧在**入队前**做一次
 /// （那里才知道项目根与真实文件大小），而且必须做 —— 只靠这里会漏掉符号链接。
+/// 远程 URL 还要在宿主侧过 `permissions.http` 域名授权与实际下载。
 ///
 /// # Errors
 ///
@@ -682,6 +793,28 @@ pub fn validate_attachment(request: &AttachmentRequest) -> Result<(), SendError>
             message: format!("{} 的路径不能为空", function_name(request.attachment)),
         });
     }
+    if path.contains('\0') {
+        return Err(SendError::Invalid {
+            message: "附件路径里不能有 NUL 字节".to_owned(),
+        });
+    }
+    if is_http_url(path) {
+        if path.len() > MAX_ATTACHMENT_URL_BYTES {
+            return Err(SendError::Invalid {
+                message: format!(
+                    "远程附件 URL 超过 {} 字节上限（实际 {}）",
+                    MAX_ATTACHMENT_URL_BYTES,
+                    path.len()
+                ),
+            });
+        }
+        if path.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+            return Err(SendError::Invalid {
+                message: "远程附件 URL 不能包含空白或控制字符".to_owned(),
+            });
+        }
+        return Ok(());
+    }
     if path.len() > MAX_ATTACHMENT_PATH_BYTES {
         return Err(SendError::Invalid {
             message: format!(
@@ -689,11 +822,6 @@ pub fn validate_attachment(request: &AttachmentRequest) -> Result<(), SendError>
                 MAX_ATTACHMENT_PATH_BYTES,
                 path.len()
             ),
-        });
-    }
-    if path.contains('\0') {
-        return Err(SendError::Invalid {
-            message: "附件路径里不能有 NUL 字节".to_owned(),
         });
     }
     if is_absolute_like(path) {
@@ -706,13 +834,39 @@ pub fn validate_attachment(request: &AttachmentRequest) -> Result<(), SendError>
             message: format!("附件路径里不能有 .. 段（会逃出项目根）：{path:?}"),
         });
     }
+    if has_uri_scheme(path) {
+        return Err(SendError::Invalid {
+            message: format!("附件只支持 http(s) URL 或项目内相对路径，收到的是：{path:?}"),
+        });
+    }
     Ok(())
+}
+
+/// `http://` 或 `https://` 开头（大小写不敏感，但不再接受别的 scheme）。
+fn is_http_url(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+/// 形如 `scheme:` 的前缀（`ftp:` / `file:` / `data:` / `C:` 之外的盘符已先被
+/// [`is_absolute_like`] 挡住）。这不是完整的 RFC 解析，只用来把「其它 URL scheme」
+/// 从相对路径里分出来，避免 `file:///etc/passwd` 被当成项目内文件名一路走到宿主。
+fn has_uri_scheme(path: &str) -> bool {
+    let Some((scheme, _)) = path.split_once(':') else {
+        return false;
+    };
+    !scheme.is_empty()
+        && scheme.len() <= 32
+        && scheme
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'))
 }
 
 /// 这个附件是哪个 API 发出来的（错误文案要用），不参与判定。
 fn function_name(kind: AttachmentKind) -> &'static str {
     match kind {
         AttachmentKind::Image => "sendImage",
+        AttachmentKind::Audio => "sendAudio",
         AttachmentKind::File => "sendFile",
     }
 }
@@ -740,7 +894,11 @@ mod attachment_tests {
 
     #[test]
     fn attachment_kind_round_trips_and_refuses_unknown_values() {
-        for kind in [AttachmentKind::Image, AttachmentKind::File] {
+        for kind in [
+            AttachmentKind::Image,
+            AttachmentKind::Audio,
+            AttachmentKind::File,
+        ] {
             assert_eq!(AttachmentKind::parse(kind.as_str()), Some(kind));
         }
         // 不认识的值必须是 None：猜成 File 会让一张图静默发成文件。
@@ -756,6 +914,47 @@ mod attachment_tests {
         // Windows 风格的分隔符也接受：项目在不同平台上写的路径习惯不同。
         let req = request("123456", AttachmentKind::File, "assets\\img\\logo.png");
         assert_eq!(validate_attachment(&req), Ok(()));
+    }
+
+    #[test]
+    fn http_and_https_attachment_urls_are_accepted() {
+        for url in [
+            "http://i1.hdslb.com/bfs/archive/a.jpg",
+            "https://example.com/assets/a%20b.png?x=1&y=2",
+            "HTTPS://EXAMPLE.COM/A.PNG",
+        ] {
+            let req = request("1", AttachmentKind::Image, url);
+            assert_eq!(validate_attachment(&req), Ok(()), "{url}");
+        }
+        // 其它 scheme 不能借 URL 的名义绕过文件路径闸。
+        for url in [
+            "ftp://example.com/a.png",
+            "file:///C:/a.png",
+            "data:image/png;base64,AA",
+        ] {
+            let req = request("1", AttachmentKind::Image, url);
+            let error = validate_attachment(&req).expect_err("非 http(s) 必须被拒");
+            assert_eq!(error.code(), "HBOT_SEND_INVALID");
+        }
+    }
+
+    #[test]
+    fn http_url_with_whitespace_or_over_limit_is_rejected() {
+        let error = validate_attachment(&request(
+            "1",
+            AttachmentKind::Image,
+            "https://example.com/a b.png",
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("空白"), "{error}");
+
+        let long_url = format!(
+            "https://example.com/{}",
+            "a".repeat(MAX_ATTACHMENT_URL_BYTES)
+        );
+        let error =
+            validate_attachment(&request("1", AttachmentKind::Image, &long_url)).unwrap_err();
+        assert!(error.to_string().contains("上限"), "{error}");
     }
 
     #[test]

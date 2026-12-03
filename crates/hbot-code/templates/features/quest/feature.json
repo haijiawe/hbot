@@ -1,0 +1,9 @@
+{
+  "id": "quest",
+  "name": "每日任务",
+  "description": "汇总签到、发言、钓鱼三个已有状态，全部完成后领取积分；不新开账本",
+  "defaultEnabled": true,
+  "commands": ["每日任务", "领取任务"],
+  "capabilities": ["state.kv", "state.history"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 10 }
+}

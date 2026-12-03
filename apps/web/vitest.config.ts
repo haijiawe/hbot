@@ -22,5 +22,21 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    // 本机逻辑核数高时 Vitest 会按核数起近百个 jsdom worker；并发挤占 CPU 后，
+    // 组件测试里 1s 的 findBy* 默认等待会随机超时（不同文件轮流失败）。
+    // 限到 4 个 worker，整套单测仍在 1 分钟内跑完，闸门结果稳定。
+    maxWorkers: 4,
+    coverage: {
+      provider: 'v8',
+      // 只统计真正被测试加载的源码；阈值是下限，不是“追求数字”的装饰。
+      // 老基线约 69% statements / 64% branches / 66% functions / 71% lines，
+      // 这里留出合理回退空间，但阻止覆盖率继续往下掉。
+      thresholds: {
+        statements: 65,
+        branches: 55,
+        functions: 60,
+        lines: 65,
+      },
+    },
   },
 })

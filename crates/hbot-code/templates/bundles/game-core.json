@@ -1,0 +1,25 @@
+{
+  "id": "game-core",
+  "name": "游戏与经济",
+  "features": [
+    "checkin",
+    "wallet",
+    "rank",
+    "mcfish",
+    "draw",
+    "dice",
+    "guess",
+    "wordle",
+    "poker",
+    "tarot",
+    "shop",
+    "quest",
+    "drawlots",
+    "fortune",
+    "omikuji",
+    "wtf",
+    "guessmusic",
+    "handou"
+  ],
+  "always": []
+}

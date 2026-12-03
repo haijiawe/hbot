@@ -1,0 +1,9 @@
+{
+  "id": "danbooru",
+  "name": "二次元安全图",
+  "description": "从 nekos.best 的 SFW 猫娘图 API 随机发一张图；不接 NSFW 分类。需要 permissions.http 允许 nekos.best，发图需要 capabilities.send",
+  "defaultEnabled": false,
+  "commands": ["来张图", "danbooru"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 6, "perUserPerMinute": 2 }
+}

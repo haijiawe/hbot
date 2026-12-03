@@ -83,7 +83,7 @@ export interface CommandSpec<K extends CommandType> {
 }
 
 /**
- * 97 条 UI 命令的 wire 表。
+ * 111 条 UI 命令的 wire 表。
  *
  * 顺序按 `CommandInputs` 的命令表来，便于对照；新增命令时先在这里登记，
  * 类型检查会指出 `ipc-tauri.ts` / `ipc-mock.ts` 还缺哪一边。
@@ -110,6 +110,15 @@ export const COMMAND_SPECS = {
     mode: 'data',
     nullable: ['baseHash'],
   },
+  'bot.roleplay-import': {
+    wire: 'bot_roleplay_import',
+    mode: 'data',
+    nullable: ['baseHash'],
+  },
+  'bot.roleplay-export': {
+    wire: 'bot_roleplay_export',
+    mode: 'data',
+  },
   'bot.chat': { wire: 'bot_chat', mode: 'data' },
   'bot.session-list': { wire: 'bot_session_list', mode: 'data' },
   'bot.session-create': { wire: 'bot_session_create', mode: 'data', nullable: ['title'] },
@@ -134,10 +143,19 @@ export const COMMAND_SPECS = {
   'bot.start': { wire: 'bot_start', mode: 'void' },
   'bot.stop': { wire: 'bot_stop', mode: 'void' },
   bot_conversations: { wire: 'bot_conversations', mode: 'data' },
+  project_features: { wire: 'project_features', mode: 'data' },
+  bot_features: { wire: 'bot_features', mode: 'data' },
+  bot_feature_set: { wire: 'bot_feature_set', mode: 'data' },
+  bot_feature_reset: { wire: 'bot_feature_reset', mode: 'data' },
+  bot_feature_defaults: { wire: 'bot_feature_defaults', mode: 'data' },
+  bot_feature_default_set: { wire: 'bot_feature_default_set', mode: 'data' },
+  bot_feature_default_reset: { wire: 'bot_feature_default_reset', mode: 'data' },
+  bot_history: { wire: 'bot_history', mode: 'data' },
   bot_inject: { wire: 'bot_inject', mode: 'void' },
   bot_jobs: { wire: 'bot_jobs', mode: 'data' },
   bot_waits: { wire: 'bot_waits', mode: 'data' },
   bot_tickets: { wire: 'bot_tickets', mode: 'data' },
+  bot_kv_list: { wire: 'bot_kv_list', mode: 'data' },
   inspection_snapshot: { wire: 'inspection_snapshot', mode: 'data' },
   studio_project: { wire: 'studio_project', mode: 'data' },
   studio_surface_set: { wire: 'studio_surface_set', mode: 'data', nullable: ['baseHash'] },

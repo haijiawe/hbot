@@ -1,0 +1,110 @@
+[
+  {
+    "title": "客服接入概述",
+    "url": "https://developer.work.weixin.qq.com/document/path/94831",
+    "local": "pages/overview.md",
+    "status": "ok"
+  },
+  {
+    "title": "发送消息",
+    "url": "https://developer.work.weixin.qq.com/document/path/94744",
+    "local": "pages/send-message.md",
+    "status": "ok"
+  },
+  {
+    "title": "接收消息和事件",
+    "url": "https://developer.work.weixin.qq.com/document/path/94745",
+    "local": "pages/receive-message-event.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取客服账号列表",
+    "url": "https://developer.work.weixin.qq.com/document/path/94885",
+    "local": "pages/account-list.md",
+    "status": "ok"
+  },
+  {
+    "title": "添加客服账号",
+    "url": "https://developer.work.weixin.qq.com/document/path/94747",
+    "local": "pages/account-add.md",
+    "status": "ok"
+  },
+  {
+    "title": "删除客服账号",
+    "url": "https://developer.work.weixin.qq.com/document/path/94749",
+    "local": "pages/account-delete.md",
+    "status": "ok"
+  },
+  {
+    "title": "修改客服账号",
+    "url": "https://developer.work.weixin.qq.com/document/path/94884",
+    "local": "pages/account-update.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取客服账号链接",
+    "url": "https://developer.work.weixin.qq.com/document/path/94752",
+    "local": "pages/account-link.md",
+    "status": "ok"
+  },
+  {
+    "title": "发送客服欢迎语",
+    "url": "https://developer.work.weixin.qq.com/document/path/95399",
+    "local": "pages/welcome-message.md",
+    "status": "ok"
+  },
+  {
+    "title": "撤回消息",
+    "url": "https://developer.work.weixin.qq.com/document/path/96020",
+    "local": "pages/recall-message.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取客户基础信息",
+    "url": "https://developer.work.weixin.qq.com/document/path/95170",
+    "local": "pages/customer-info.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取企业状态信息",
+    "url": "https://developer.work.weixin.qq.com/document/path/95168",
+    "local": "pages/corp-status.md",
+    "status": "ok"
+  },
+  {
+    "title": "App跳转微信客服",
+    "url": "https://developer.work.weixin.qq.com/document/path/94771",
+    "local": "pages/app-jump.md",
+    "status": "ok"
+  },
+  {
+    "title": "微信小程序打开微信客服",
+    "url": "https://developer.work.weixin.qq.com/document/path/94772",
+    "local": "pages/miniprogram-open.md",
+    "status": "ok"
+  },
+  {
+    "title": "素材管理",
+    "url": "https://developer.work.weixin.qq.com/document/path/93349",
+    "local": "pages/material.md",
+    "status": "ok"
+  },
+  {
+    "title": "全局错误码",
+    "url": "https://developer.work.weixin.qq.com/document/path/94291",
+    "local": "pages/error-codes.md",
+    "status": "ok"
+  },
+  {
+    "title": "获取access_token",
+    "url": "https://developer.work.weixin.qq.com/document/path/91039",
+    "local": "pages/access-token.md",
+    "status": "ok"
+  },
+  {
+    "title": "回调配置",
+    "url": "https://developer.work.weixin.qq.com/document/path/90930",
+    "local": "pages/callback-config.md",
+    "status": "ok"
+  }
+]

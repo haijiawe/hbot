@@ -115,6 +115,74 @@ jobs:
           fi
           pnpm install --frozen-lockfile
           pnpm run check
+      # 覆盖率阈值写在 vitest.config.ts；老基线约 69/64/66/71，低于下限直接红。
+      - name: coverage thresholds
+        working-directory: apps/web
+        run: pnpm run coverage
+
+  web-e2e:
+    name: web e2e smoke (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+      - name: install deps + chromium
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      # 非像素冒烟：四个视图冷启动、URL 子页恢复、390 无横向溢出。
+      # 像素基线是 win32 命名，跨平台比较会假红，留给本机/Windows 视觉任务。
+      - name: smoke
+        working-directory: apps/web
+        run: pnpm run e2e:smoke
+
+  # Windows 像素基线：和本机生成快照的环境一致，使用系统 Chrome。
+  # 只跑 screens（7 条视觉），不重复 Ubuntu 的 smoke；PR / 手动触发，避免每次 push 都
+  # 额外起一台 Windows runner。若 runner 的 Chrome 大版本变化导致系统性像素差异，先在本机
+  # `pnpm e2e:update` 重生成快照，不要放宽阈值。
+  web-visual:
+    name: web visual baselines (windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    env:
+      HBOT_PLAYWRIGHT_CHANNEL: chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+      - name: install deps + chrome
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install chrome
+      - name: build + visual baseline
+        working-directory: apps/web
+        run: |
+          pnpm run build
+          pnpm exec playwright test -c playwright.config.ts e2e/screens.spec.ts
+      - name: upload diff on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-visual-failure
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
 
   gates:
     name: gates

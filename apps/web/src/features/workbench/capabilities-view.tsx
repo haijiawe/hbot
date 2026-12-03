@@ -29,10 +29,12 @@ const LazyCapabilitiesCatalog = lazy(async () => ({
   default: (await import('./capabilities-catalog')).CapabilitiesCatalog,
 }))
 
-type CatalogTab = 'declared' | 'plugins' | 'platforms' | 'tools'
+type CatalogTab = 'declared' | 'features' | 'defaults' | 'plugins' | 'platforms' | 'tools'
 
 const TAB_LABELS: Record<CatalogTab, string> = {
   declared: '声明 / 授权',
+  features: '项目功能包',
+  defaults: 'Bot 默认',
   plugins: '运行时插件',
   platforms: '平台目录',
   tools: 'Agent 工具',
@@ -134,10 +136,8 @@ export function CapabilitiesView() {
         : declared.length + ' / ' + manifest.capabilities.length + ' 已声明'
 
   return (
-    <div className="wb-page">
-      <header className="wb-head">
-        <div className="wb-eyebrow">MANIFEST</div>
-        <h2 className="wb-title">能力</h2>
+    <div className="wb-capabilities">
+      <div className="wb-capabilities__toolbar">
         <span className="wb-pill">{tab === 'declared' ? pill : TAB_LABELS[tab]}</span>
         <div className="wb-actions">
           {tab === 'declared' ? (
@@ -164,7 +164,7 @@ export function CapabilitiesView() {
             </>
           ) : null}
         </div>
-      </header>
+      </div>
       {editError !== null ? (
         <p className="wb-error" role="alert">
           {editError}
@@ -179,8 +179,17 @@ export function CapabilitiesView() {
             className={item === tab ? 'wb-tab wb-tab--active' : 'wb-tab'}
             aria-pressed={item === tab}
             onClick={() => setTab(item)}
-            disabled={projectRoot === null && item !== 'declared'}
-            title={projectRoot === null && item !== 'declared' ? '先打开项目再读目录' : undefined}
+            disabled={
+              (projectRoot === null && item !== 'declared') ||
+              (item === 'defaults' && botId === '')
+            }
+            title={
+              projectRoot === null && item !== 'declared'
+                ? '先打开项目再读目录'
+                : item === 'defaults' && botId === ''
+                  ? '当前项目还没有可用的 Bot'
+                  : undefined
+            }
           >
             {TAB_LABELS[item]}
           </button>
@@ -203,7 +212,7 @@ export function CapabilitiesView() {
             </p>
           }
         >
-          <LazyCapabilitiesCatalog tab={tab} />
+          <LazyCapabilitiesCatalog tab={tab} botId={botId} />
         </Suspense>
       ) : manifest === null && manifestError !== null ? (
         // 核心对坏清单是整体拒绝加载（deny_unknown_fields / 超限），这里必须报原因而不是显示"未声明"。
@@ -212,8 +221,8 @@ export function CapabilitiesView() {
             {manifestError}
           </p>
           <div className="wb-actions">
-            <button className="wb-btn" type="button" onClick={() => void refreshManifest()}>
-              重试
+            <button className="wb-btn" type="button" onClick={() => void openFile('hbot.json')}>
+              打开 hbot.json
             </button>
           </div>
         </>

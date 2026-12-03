@@ -347,6 +347,118 @@ impl ActionHandle {
         )
         .await
     }
+
+    /// 禁言/解除禁言一个群成员；`duration_seconds = 0` 表示解除。
+    pub async fn set_group_ban(
+        &self,
+        group_id: i64,
+        user_id: i64,
+        duration_seconds: u32,
+    ) -> Result<Value, AdapterError> {
+        self.send(
+            "set_group_ban",
+            json!({
+                "group_id": group_id,
+                "user_id": user_id,
+                "duration": duration_seconds,
+            }),
+        )
+        .await
+    }
+
+    /// 踢出群成员。`reject_add_request` 为真时同时拒绝其再次加群。
+    pub async fn set_group_kick(
+        &self,
+        group_id: i64,
+        user_id: i64,
+        reject_add_request: bool,
+    ) -> Result<Value, AdapterError> {
+        self.send(
+            "set_group_kick",
+            json!({
+                "group_id": group_id,
+                "user_id": user_id,
+                "reject_add_request": reject_add_request,
+            }),
+        )
+        .await
+    }
+
+    /// 撤回一条消息。
+    pub async fn delete_msg(&self, message_id: i64) -> Result<Value, AdapterError> {
+        self.send("delete_msg", json!({ "message_id": message_id }))
+            .await
+    }
+
+    /// 设置群名片；空串表示清除。
+    pub async fn set_group_card(
+        &self,
+        group_id: i64,
+        user_id: i64,
+        card: &str,
+    ) -> Result<Value, AdapterError> {
+        self.send(
+            "set_group_card",
+            json!({
+                "group_id": group_id,
+                "user_id": user_id,
+                "card": card,
+            }),
+        )
+        .await
+    }
+
+    /// 设置/取消群管理员。
+    pub async fn set_group_admin(
+        &self,
+        group_id: i64,
+        user_id: i64,
+        enable: bool,
+    ) -> Result<Value, AdapterError> {
+        self.send(
+            "set_group_admin",
+            json!({
+                "group_id": group_id,
+                "user_id": user_id,
+                "enable": enable,
+            }),
+        )
+        .await
+    }
+
+    /// 全员禁言开关。
+    pub async fn set_group_whole_ban(
+        &self,
+        group_id: i64,
+        enable: bool,
+    ) -> Result<Value, AdapterError> {
+        self.send(
+            "set_group_whole_ban",
+            json!({
+                "group_id": group_id,
+                "enable": enable,
+            }),
+        )
+        .await
+    }
+
+    /// 设置群头衔。
+    pub async fn set_group_special_title(
+        &self,
+        group_id: i64,
+        user_id: i64,
+        title: &str,
+    ) -> Result<Value, AdapterError> {
+        self.send(
+            "set_group_special_title",
+            json!({
+                "group_id": group_id,
+                "user_id": user_id,
+                "special_title": title,
+            }),
+        )
+        .await
+    }
 }
 
 impl ActionSender for ActionHandle {

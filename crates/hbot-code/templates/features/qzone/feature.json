@@ -1,0 +1,9 @@
+{
+  "id": "qzone",
+  "name": "空间动态",
+  "description": "读取功能配置 qzone.feedUrl 指向的 QQ 空间动态 JSON/RSS 镜像；可选 qzone.cookie。需要 permissions.http 允许该域名。不内置私有 Qzone 接口",
+  "defaultEnabled": false,
+  "commands": ["空间动态", "qzone"],
+  "capabilities": ["http"],
+  "rateLimit": { "perMinute": 6, "perUserPerMinute": 2 }
+}

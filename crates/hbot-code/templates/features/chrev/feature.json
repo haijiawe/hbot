@@ -1,0 +1,9 @@
+{
+  "id": "chrev",
+  "name": "文字反转",
+  "description": "把一段文字按字符反转；/反转 文字",
+  "defaultEnabled": true,
+  "commands": ["反转", "翻转", "chrev"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 60, "perUserPerMinute": 10 }
+}

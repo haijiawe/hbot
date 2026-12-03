@@ -42,6 +42,8 @@ pub mod code {
     pub const MANIFEST_INVALID: &str = "HBOT_MANIFEST_INVALID";
     /// `scaffold` refused to overwrite existing files, or could not create them.
     pub const SCAFFOLD: &str = "HBOT_SCAFFOLD";
+    /// `feature.json` is missing or invalid.
+    pub const FEATURE_INVALID: &str = "HBOT_FEATURE_INVALID";
 }
 
 /// A position in the *TypeScript* source (1-based line/column).
@@ -223,6 +225,15 @@ pub enum CodeError {
         message: String,
     },
 
+    /// `feature.json` is missing or violates the feature-package contract.
+    #[error("HBOT_FEATURE_INVALID: {path}: {message}")]
+    FeatureInvalid {
+        /// Feature manifest (or feature directory), project-relative.
+        path: String,
+        /// What is wrong, in the author's terms.
+        message: String,
+    },
+
     /// `scaffold` refused to overwrite a file, or could not write the skeleton.
     #[error("HBOT_SCAFFOLD: {path}: {message}")]
     Scaffold {
@@ -281,6 +292,7 @@ impl CodeError {
             Self::MemoryLimit { .. } => code::MEMORY_LIMIT,
             Self::ManifestMissing { .. } => code::MANIFEST_MISSING,
             Self::ManifestSyntax { .. } | Self::ManifestInvalid { .. } => code::MANIFEST_INVALID,
+            Self::FeatureInvalid { .. } => code::FEATURE_INVALID,
             Self::Scaffold { .. } => code::SCAFFOLD,
         }
     }

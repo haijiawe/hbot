@@ -247,6 +247,73 @@ fn memory_limit_is_enforced() {
 }
 
 // ---------------------------------------------------------------------------
+// 4b. Inline keyboards are captured next to the reply they belong to.
+// ---------------------------------------------------------------------------
+
+const KEYBOARD_TS: &str = r#"import { defineBot } from 'hbot';
+
+export default defineBot({
+  onMessage(ctx) {
+    ctx.reply('plain');
+    ctx.replyKeyboard('with buttons', [
+      [
+        { label: '帮助', command: '/帮助', enter: true },
+        { label: '签到', command: '/签到' },
+      ],
+    ]);
+  },
+});
+"#;
+
+#[test]
+fn reply_keyboard_is_captured_alongside_replies() {
+    let root = project("keyboard", &[("src/main.ts", KEYBOARD_TS)]);
+    let compiled = compile_project(root.path()).expect("project compiles");
+    let sandbox = Sandbox::spawn(compiled, Limits::default()).expect("isolate boots");
+    let outcome = sandbox.dispatch(&json!({})).expect("handler runs");
+
+    assert_eq!(
+        outcome.replies,
+        vec!["plain".to_owned(), "with buttons".to_owned()]
+    );
+    assert_eq!(outcome.keyboards.len(), 2);
+    assert!(
+        outcome.keyboards[0].is_none(),
+        "plain reply has no keyboard"
+    );
+    let keyboard = outcome.keyboards[1]
+        .as_ref()
+        .expect("second reply carries the keyboard");
+    assert_eq!(keyboard.rows.len(), 1);
+    assert_eq!(keyboard.rows[0][0].label, "帮助");
+    assert_eq!(keyboard.rows[0][0].command, "/帮助");
+    assert!(keyboard.rows[0][0].enter);
+    assert!(!keyboard.rows[0][1].enter);
+}
+
+#[test]
+fn reply_keyboard_rejects_unknown_button_fields() {
+    let source = r#"import { defineBot } from 'hbot';
+
+export default defineBot({
+  onMessage(ctx) {
+    ctx.replyKeyboard('bad', [[{ lable: '帮助', command: '/帮助' }]]);
+  },
+});
+"#;
+    let root = project("keyboard-bad", &[("src/main.ts", source)]);
+    let compiled = compile_project(root.path()).expect("project compiles");
+    let sandbox = Sandbox::spawn(compiled, Limits::default()).expect("isolate boots");
+    let error = sandbox
+        .dispatch(&json!({}))
+        .expect_err("a typo in a button must not silently produce an empty label");
+    assert!(
+        error.to_string().contains("label"),
+        "error should name the missing field: {error}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // 5. A thrown error maps back to the TypeScript line.
 // ---------------------------------------------------------------------------
 

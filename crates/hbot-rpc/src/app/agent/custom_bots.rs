@@ -399,6 +399,7 @@ impl CustomBotControl for StateCustomBotControl {
             text: text.clone(),
             reply_to: None,
             attachment: None,
+            keyboard: None,
             attempts: 1,
         };
         if let Err(error) = adapter.send(envelope).await {

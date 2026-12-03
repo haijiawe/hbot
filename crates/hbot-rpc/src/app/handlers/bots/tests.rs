@@ -2,6 +2,8 @@
 //!
 //! 从 `bots.rs` 拆出，`super::*` 仍是 `bots` 模块，可以直接用私有 helper。
 
+use std::fs;
+
 use super::*;
 use hbot_core::ProjectId;
 use hbot_store::{BOT_STATUS_DEGRADED, BOT_STATUS_RUNNING, NewAgentLog};
@@ -406,4 +408,362 @@ async fn bot_create_without_a_usable_connection_is_32002() {
         !state.project_root().expect("项目").join(BOTS_FILE).exists(),
         "校验失败不能留下半条配置"
     );
+}
+
+/// 插一条会话，返回会话 ID。
+async fn insert_conversation(
+    state: &AppState,
+    bot_id: BotId,
+    external_id: &str,
+    kind: &str,
+) -> ConversationId {
+    let conversation = hbot_store::Conversation {
+        id: state.ids().conversation_id(),
+        bot_id,
+        external_id: external_id.to_owned(),
+        kind: kind.to_owned(),
+        created_at: AT,
+    };
+    let conversation_id = conversation.id;
+    let store = Arc::clone(state.store());
+    state
+        .blocking(move || {
+            store
+                .insert_conversation(&conversation)
+                .map_err(store_failed)
+        })
+        .await
+        .expect("insert_conversation");
+    conversation_id
+}
+
+#[tokio::test]
+async fn bot_history_returns_real_inbound_and_outbound_in_time_order() {
+    let (_dir, state, _root) = async_temp_state_with_project().await;
+    let root = state.project_root().expect("已打开项目");
+    let project = insert_project(&state, &root).await;
+    let bot_id = insert_bot(&state, project.id, "账本 bot").await;
+    let conversation_id = insert_conversation(&state, bot_id, "qq:user-1", "private").await;
+
+    let inbound = hbot_store::NewInbound {
+        id: state.ids().inbound_id(),
+        bot_id,
+        external_id: "qq-msg-1".to_owned(),
+        conversation_id,
+        payload_json: json!({ "text": "你好" }).to_string(),
+        received_at: AT,
+    };
+    let inbound_id = inbound.id;
+    let outbound = hbot_store::NewOutbound {
+        id: state.ids().outbound_id(),
+        bot_id,
+        conversation_id,
+        text: "你好，我是账本 bot。".to_owned(),
+        created_at: AT + 1_000,
+    };
+    let store = Arc::clone(state.store());
+    state
+        .blocking(move || {
+            store
+                .insert_inbound_with_sender(inbound, "user-1".to_owned())
+                .map_err(store_failed)?;
+            store.enqueue_outbound(outbound).map_err(store_failed)?;
+            Ok::<_, hbot_core::HbotError>(())
+        })
+        .await
+        .expect("写入账本");
+
+    let rows = data_of(bot_history(&state, bot_id, conversation_id, 50).await);
+    let rows = rows.as_array().expect("bot_history data 必须是数组");
+    assert_eq!(rows.len(), 2, "入站与出站都必须进账本：{rows:?}");
+    assert_eq!(rows[0]["direction"], json!("inbound"));
+    assert_eq!(rows[0]["messageId"], json!(inbound_id.to_string()));
+    assert_eq!(rows[0]["text"], json!("你好"));
+    assert_eq!(rows[0]["senderId"], json!("user-1"));
+    assert_eq!(rows[0]["at"], json!(AT));
+    assert_eq!(rows[0]["state"], json!(""));
+    assert_eq!(rows[1]["direction"], json!("outbound"));
+    assert_eq!(rows[1]["text"], json!("你好，我是账本 bot。"));
+    assert_eq!(rows[1]["senderId"], json!(""));
+    assert_eq!(rows[1]["at"], json!(AT + 1_000));
+    assert_eq!(rows[1]["state"], json!("pending"));
+}
+
+#[tokio::test]
+async fn bot_history_does_not_lend_another_bots_conversation() {
+    let (_dir, state, _root) = async_temp_state_with_project().await;
+    let root = state.project_root().expect("已打开项目");
+    let project = insert_project(&state, &root).await;
+    let bot_id = insert_bot(&state, project.id, "当前 bot").await;
+    let other_id = insert_bot(&state, project.id, "别的 bot").await;
+    let other_conversation = insert_conversation(&state, other_id, "qq:user-2", "private").await;
+
+    match bot_history(&state, bot_id, other_conversation, 50)
+        .await
+        .into_result()
+    {
+        Ok(_) => panic!("别的 bot 的会话必须按 not_found 拒绝"),
+        Err(error) => assert_eq!(error.code, -32001, "{error:?}"),
+    }
+}
+
+/// 在项目根写一个最小功能包清单。
+fn write_feature(root: &Path, id: &str, default_enabled: bool, commands: &[&str]) {
+    let dir = root.join("src").join("features").join(id);
+    fs::create_dir_all(&dir).expect("建功能包目录");
+    let manifest = json!({
+        "id": id,
+        "name": id,
+        "defaultEnabled": default_enabled,
+        "commands": commands,
+        "capabilities": [],
+        "rateLimit": { "perMinute": 60, "perUserPerMinute": 6 }
+    });
+    fs::write(dir.join("feature.json"), manifest.to_string()).expect("写 feature.json");
+}
+
+#[tokio::test]
+async fn project_features_are_read_without_a_conversation() {
+    let (_dir, state, _root) = async_temp_state_with_project().await;
+    let root = state.project_root().expect("已打开项目");
+    write_feature(&root, "checkin", true, &["签到"]);
+    write_feature(&root, "rules", false, &["规则"]);
+
+    let rows = data_of(project_features(&state).await);
+    let rows = rows.as_array().expect("project_features data 必须是数组");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["id"], json!("checkin"));
+    assert_eq!(rows[0]["defaultEnabled"], json!(true));
+    assert_eq!(
+        rows[0]["manifestPath"],
+        json!("src/features/checkin/feature.json")
+    );
+    assert_eq!(
+        rows[0]["sourcePath"],
+        json!("src/features/checkin/index.ts")
+    );
+    assert_eq!(rows[1]["id"], json!("rules"));
+    assert_eq!(rows[1]["defaultEnabled"], json!(false));
+}
+
+#[tokio::test]
+async fn bot_features_merge_manifest_defaults_with_conversation_overrides() {
+    let (_dir, state, _root) = async_temp_state_with_project().await;
+    let root = state.project_root().expect("已打开项目");
+    write_feature(&root, "checkin", true, &["签到"]);
+    write_feature(&root, "rules", false, &["规则"]);
+
+    let project = insert_project(&state, &root).await;
+    let bot_id = insert_bot(&state, project.id, "功能包 bot").await;
+    let conversation_id = insert_conversation(&state, bot_id, "qq:user-1", "private").await;
+
+    let rows = data_of(bot_features(&state, bot_id, conversation_id).await);
+    let rows = rows.as_array().expect("bot_features data 必须是数组");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["id"], json!("checkin"));
+    assert_eq!(rows[0]["enabled"], json!(true));
+    assert_eq!(rows[0]["config"], json!({}));
+    assert_eq!(rows[0]["updatedAt"], json!(null));
+    assert_eq!(rows[1]["id"], json!("rules"));
+    assert_eq!(rows[1]["enabled"], json!(false));
+
+    let rows = data_of(
+        bot_feature_set(
+            &state,
+            bot_id,
+            conversation_id,
+            "checkin".to_owned(),
+            false,
+            Some(json!({ "pointsPerDay": 5 })),
+        )
+        .await,
+    );
+    let rows = rows.as_array().expect("bot_feature_set data 必须是数组");
+    assert_eq!(rows[0]["enabled"], json!(false));
+    assert_eq!(rows[0]["config"], json!({ "pointsPerDay": 5 }));
+    assert!(rows[0]["updatedAt"].as_i64().is_some());
+
+    // config=null 保留原配置，只改开关。
+    let rows = data_of(
+        bot_feature_set(
+            &state,
+            bot_id,
+            conversation_id,
+            "checkin".to_owned(),
+            true,
+            None,
+        )
+        .await,
+    );
+    assert_eq!(rows[0]["enabled"], json!(true));
+    assert_eq!(rows[0]["config"], json!({ "pointsPerDay": 5 }));
+
+    // 删掉覆盖后回到清单默认值：enabled=true、config={}、updatedAt=null。
+    let rows =
+        data_of(bot_feature_reset(&state, bot_id, conversation_id, "checkin".to_owned()).await);
+    let rows = rows.as_array().expect("bot_feature_reset data 必须是数组");
+    assert_eq!(rows[0]["enabled"], json!(true));
+    assert_eq!(rows[0]["config"], json!({}));
+    assert_eq!(rows[0]["updatedAt"], json!(null));
+}
+
+#[tokio::test]
+async fn bot_feature_defaults_are_shared_and_session_overrides_fall_back() {
+    let (_dir, state, _root) = async_temp_state_with_project().await;
+    let root = state.project_root().expect("已打开项目");
+    write_feature(&root, "checkin", true, &["签到"]);
+    write_feature(&root, "rules", false, &["规则"]);
+
+    let project = insert_project(&state, &root).await;
+    let bot_id = insert_bot(&state, project.id, "功能包默认 bot").await;
+    let conversation_id = insert_conversation(&state, bot_id, "qq:user-1", "private").await;
+
+    // 没有 Bot 默认行：默认层跟随清单。
+    let rows = data_of(bot_feature_defaults(&state, bot_id).await);
+    let rows = rows
+        .as_array()
+        .expect("bot_feature_defaults data 必须是数组");
+    assert_eq!(rows[0]["id"], json!("checkin"));
+    assert_eq!(rows[0]["enabled"], json!(true));
+    assert_eq!(rows[0]["config"], json!({}));
+    assert_eq!(rows[0]["updatedAt"], json!(null));
+
+    // 写 Bot 默认：所有会话共享；会话视图能看见中间层。
+    let rows = data_of(
+        bot_feature_default_set(
+            &state,
+            bot_id,
+            "checkin".to_owned(),
+            false,
+            Some(json!({ "pointsPerDay": 7 })),
+        )
+        .await,
+    );
+    let rows = rows
+        .as_array()
+        .expect("bot_feature_default_set data 必须是数组");
+    assert_eq!(rows[0]["enabled"], json!(false));
+    assert_eq!(rows[0]["config"], json!({ "pointsPerDay": 7 }));
+    assert!(rows[0]["updatedAt"].as_i64().is_some());
+
+    let rows = data_of(bot_features(&state, bot_id, conversation_id).await);
+    let rows = rows.as_array().expect("bot_features data 必须是数组");
+    assert_eq!(rows[0]["defaultEnabled"], json!(true));
+    assert_eq!(rows[0]["botEnabled"], json!(false));
+    assert!(rows[0]["botUpdatedAt"].as_i64().is_some());
+    assert_eq!(rows[0]["enabled"], json!(false));
+    assert_eq!(rows[0]["config"], json!({ "pointsPerDay": 7 }));
+    assert_eq!(rows[0]["updatedAt"], json!(null));
+    assert_eq!(rows[1]["botEnabled"], json!(false));
+    assert_eq!(rows[1]["enabled"], json!(false));
+    assert_eq!(rows[1]["updatedAt"], json!(null));
+
+    // 会话只切开关、config=null：没有会话行时从 Bot 默认配置播种。
+    let rows = data_of(
+        bot_feature_set(
+            &state,
+            bot_id,
+            conversation_id,
+            "checkin".to_owned(),
+            true,
+            None,
+        )
+        .await,
+    );
+    let rows = rows.as_array().expect("bot_feature_set data 必须是数组");
+    assert_eq!(rows[0]["enabled"], json!(true));
+    assert_eq!(rows[0]["config"], json!({ "pointsPerDay": 7 }));
+    assert!(rows[0]["updatedAt"].as_i64().is_some());
+
+    // 删会话覆盖：回到 Bot 默认，而不是清单默认。
+    let rows =
+        data_of(bot_feature_reset(&state, bot_id, conversation_id, "checkin".to_owned()).await);
+    let rows = rows.as_array().expect("bot_feature_reset data 必须是数组");
+    assert_eq!(rows[0]["enabled"], json!(false));
+    assert_eq!(rows[0]["config"], json!({ "pointsPerDay": 7 }));
+    assert_eq!(rows[0]["updatedAt"], json!(null));
+    assert_eq!(rows[0]["botEnabled"], json!(false));
+
+    // 删 Bot 默认：回到清单默认；幂等。
+    let rows = data_of(bot_feature_default_reset(&state, bot_id, "checkin".to_owned()).await);
+    let rows = rows
+        .as_array()
+        .expect("bot_feature_default_reset data 必须是数组");
+    assert_eq!(rows[0]["enabled"], json!(true));
+    assert_eq!(rows[0]["config"], json!({}));
+    assert_eq!(rows[0]["updatedAt"], json!(null));
+    let rows = data_of(bot_feature_default_reset(&state, bot_id, "checkin".to_owned()).await);
+    assert_eq!(rows.as_array().expect("幂等 reset data").len(), 2);
+}
+
+#[tokio::test]
+async fn bot_feature_default_set_rejects_unknown_features_and_non_object_config() {
+    let (_dir, state, _root) = async_temp_state_with_project().await;
+    let root = state.project_root().expect("已打开项目");
+    write_feature(&root, "checkin", true, &["签到"]);
+    let project = insert_project(&state, &root).await;
+    let bot_id = insert_bot(&state, project.id, "功能包默认 bot").await;
+
+    match bot_feature_default_set(&state, bot_id, "missing".to_owned(), true, None)
+        .await
+        .into_result()
+    {
+        Ok(_) => panic!("清单里没有的功能包必须拒绝"),
+        Err(error) => assert_eq!(error.code, -32002, "{error:?}"),
+    }
+
+    match bot_feature_default_set(
+        &state,
+        bot_id,
+        "checkin".to_owned(),
+        true,
+        Some(json!(["不是对象"])),
+    )
+    .await
+    .into_result()
+    {
+        Ok(_) => panic!("config 是数组时必须拒绝"),
+        Err(error) => assert_eq!(error.code, -32002, "{error:?}"),
+    }
+}
+
+#[tokio::test]
+async fn bot_feature_set_rejects_unknown_features_and_non_object_config() {
+    let (_dir, state, _root) = async_temp_state_with_project().await;
+    let root = state.project_root().expect("已打开项目");
+    write_feature(&root, "checkin", true, &["签到"]);
+
+    let project = insert_project(&state, &root).await;
+    let bot_id = insert_bot(&state, project.id, "功能包 bot").await;
+    let conversation_id = insert_conversation(&state, bot_id, "qq:user-1", "private").await;
+
+    match bot_feature_set(
+        &state,
+        bot_id,
+        conversation_id,
+        "missing".to_owned(),
+        true,
+        None,
+    )
+    .await
+    .into_result()
+    {
+        Ok(_) => panic!("清单里没有的功能包必须拒绝"),
+        Err(error) => assert_eq!(error.code, -32002, "{error:?}"),
+    }
+
+    match bot_feature_set(
+        &state,
+        bot_id,
+        conversation_id,
+        "checkin".to_owned(),
+        true,
+        Some(json!(["不是对象"])),
+    )
+    .await
+    .into_result()
+    {
+        Ok(_) => panic!("config 是数组时必须拒绝"),
+        Err(error) => assert_eq!(error.code, -32002, "{error:?}"),
+    }
 }

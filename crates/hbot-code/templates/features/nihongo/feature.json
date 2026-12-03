@@ -1,0 +1,9 @@
+{
+  "id": "nihongo",
+  "name": "日语语法",
+  "description": "查一条基础日语语法；/日语语法 は",
+  "defaultEnabled": true,
+  "commands": ["日语语法", "nihongo"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 5 }
+}

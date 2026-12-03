@@ -1,0 +1,8 @@
+---
+source: https://docs.discord.com/discord-social-sdk/partials/callouts/public-client
+title: "discord-social-sdk/partials/callouts/public-client.mdx"
+---
+
+<Warning>
+This method requires enabling **Public Client** for your app. Most games will not want to ship with this enabled. [Learn more](/developers/discord-social-sdk/core-concepts/oauth2-scopes#oauth2-client-types)
+</Warning>

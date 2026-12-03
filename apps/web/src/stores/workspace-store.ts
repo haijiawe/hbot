@@ -23,6 +23,7 @@ import type { ManifestView } from '../lib/bot-manifest'
 import { parseManifest } from '../lib/bot-manifest'
 import type { SessionSnapshot } from '../lib/session-journal'
 import type { Theme } from '../lib/theme'
+import { closeTabPatch, cycleTabPath, renameTabPatch, reopenTabPatch } from './workspace-tab-ops'
 
 /** 从项目根取显示名；同时接受 Windows 的 `\`、POSIX 的 `/` 与 `\\?\` 前缀。 */
 function lastPathSegment(root: string): string {
@@ -73,6 +74,23 @@ export interface EditorTab {
   version: number
 }
 
+/**
+ * 刚关闭的标签现场。
+ *
+ * 不落盘：这是“撤销关闭”的短期栈，不是会话恢复。超过 `MAX_CLOSED_TABS` 就丢最旧的。
+ * 缓冲区存的是引用；干净标签与 `contents`/`saved` 共享同一个字符串，不额外复制字节。
+ */
+export interface ClosedTab {
+  path: string
+  content: string | undefined
+  saved: string | undefined
+  cursor: CursorPosition | undefined
+  version: number
+  /** 关闭前在标签栏里的位置，重开时插回原处（越界就夹到末尾）。 */
+  index: number
+  dirty: boolean
+}
+
 /** 项目对话框的两种模式：「打开项目…」/「新建项目…」。 */
 export type ProjectDialogMode = 'open' | 'create' | 'remote'
 
@@ -104,6 +122,8 @@ export interface WorkspaceState {
   saved: Record<string, string>
   tabs: EditorTab[]
   activePath: string | null
+  /** 最近关闭的标签，供「重新打开关闭的标签」使用；切项目时清空。 */
+  closedTabs: ClosedTab[]
   /** 每个打开文件的光标位置（编辑器上报，恢复会话时写回）。 */
   cursors: Record<string, CursorPosition>
   layout: LayoutState
@@ -200,6 +220,10 @@ export interface WorkspaceState {
   /** 核心推来 `diagnostics` 事件时并入当前列表。 */
   ingestEvent: (event: CoreEvent) => void
   closeTab: (path: string) => void
+  /** 重开最近关闭的一个标签；脏缓冲区按关闭前内容恢复，干净标签重新读盘。 */
+  reopenClosedTab: () => Promise<void>
+  /** Ctrl+Tab / Ctrl+Shift+Tab：在打开的标签之间循环（没有活动标签时从首/尾开始）。 */
+  cycleTab: (direction: 1 | -1) => void
   /** 文件重命名/移动成功后同步标签、缓冲区和光标（不重新读盘）。 */
   renameTab: (from: string, to: string) => void
   activateTab: (path: string) => void
@@ -385,6 +409,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   saved: {},
   tabs: [],
   activePath: null,
+  closedTabs: [],
   cursors: {},
   layout: initialPrefs.layout,
   theme: initialPrefs.theme,
@@ -436,7 +461,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
 
   resetSession() {
     // 快照跟着现场一起丢：切项目后拿旧项目的"应用前文本"去"撤销"会把别人的文件写脏。
-    set({ tabs: [], contents: {}, saved: {}, cursors: {}, activePath: null, lastApply: null })
+    set({ tabs: [], contents: {}, saved: {}, cursors: {}, activePath: null, closedTabs: [], lastApply: null })
   },
 
   async openFile(path) {
@@ -537,61 +562,47 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   },
 
   closeTab(path) {
-    set((state) => {
-      const index = state.tabs.findIndex((tab) => tab.path === path)
-      if (index === -1) return state
-      const tabs = state.tabs.filter((tab) => tab.path !== path)
-      const contents = { ...state.contents }
-      delete contents[path]
-      const saved = { ...state.saved }
-      delete saved[path]
-      const cursors = { ...state.cursors }
-      delete cursors[path]
-      let activePath = state.activePath
-      if (activePath === path) {
-        const neighbour = tabs[index] ?? tabs[index - 1] ?? null
-        activePath = neighbour ? neighbour.path : null
+    set((state) => closeTabPatch(state, path) ?? state)
+  },
+
+  async reopenClosedTab() {
+    const closed = get().closedTabs.at(-1)
+    if (closed === undefined) return
+    const existing = get().tabs.find((tab) => tab.path === closed.path)
+    if (existing !== undefined) {
+      set({ activePath: closed.path, closedTabs: get().closedTabs.slice(0, -1) })
+      return
+    }
+
+    // 干净标签以磁盘为准；脏标签保留用户没保存的缓冲区，但把 saved/version 更新到
+    // 当前磁盘，避免重开后第一次保存用过期版本静默覆盖外部改动。
+    let diskContent = closed.saved
+    let version = closed.version
+    try {
+      const result = await dispatch({ type: 'fs.read', path: closed.path })
+      diskContent = result.content
+      version = result.version
+    } catch (error) {
+      if (closed.content === undefined) {
+        set({ error: `重新打开 ${closed.path} 失败：${errorMessage(error)}` })
+        return
       }
-      const docPath = state.docPath === path ? (activePath ?? '') : state.docPath
-      return { ...state, tabs, contents, saved, cursors, activePath, docPath }
-    })
+      // 文件已被删掉：仍然把缓冲区还给用户，至少还能另存/复制；
+      // 但明确告诉用户磁盘上已经没有了，不要让“重开成功”变成静默错觉。
+      set({ error: `重新打开 ${closed.path}：磁盘上的文件已不存在，已恢复未保存的缓冲区。` })
+    }
+
+    const content = closed.dirty ? (closed.content ?? diskContent) : diskContent
+    set((state) => reopenTabPatch(state, closed, content, diskContent, version))
+  },
+
+  cycleTab(direction) {
+    const target = cycleTabPath(get().tabs, get().activePath, direction)
+    if (target !== null) set({ activePath: target })
   },
 
   renameTab(from, to) {
-    if (from === to) return
-    set((state) => {
-      const tab = state.tabs.find((item) => item.path === from)
-      if (tab === undefined) return state
-      // 目标已经被别的标签占着：调用方应先关掉/拒绝，不在这里静默覆盖用户的缓冲区。
-      if (state.tabs.some((item) => item.path === to && item.path !== from)) return state
-
-      const contents = { ...state.contents }
-      const saved = { ...state.saved }
-      const cursors = { ...state.cursors }
-      const content = contents[from]
-      const savedContent = saved[from]
-      const cursor = cursors[from]
-      if (content !== undefined) {
-        contents[to] = content
-        delete contents[from]
-      }
-      if (savedContent !== undefined) {
-        saved[to] = savedContent
-        delete saved[from]
-      }
-      if (cursor !== undefined) {
-        cursors[to] = cursor
-        delete cursors[from]
-      }
-      return {
-        tabs: state.tabs.map((item) => (item.path === from ? { ...item, path: to } : item)),
-        contents,
-        saved,
-        cursors,
-        activePath: state.activePath === from ? to : state.activePath,
-        docPath: state.docPath === from ? to : state.docPath,
-      }
-    })
+    set((state) => renameTabPatch(state, from, to) ?? state)
   },
 
   activateTab(path) {
@@ -737,6 +748,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
       saved,
       cursors,
       activePath,
+      closedTabs: [],
       // 恢复出来的现场里没有"刚才那次应用"：快照必须一起清空（否则撤销会退到别人的文本）。
       lastApply: null,
       error: failures.length > 0 ? failures.join('；') : null,

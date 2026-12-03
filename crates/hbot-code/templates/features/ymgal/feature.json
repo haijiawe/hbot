@@ -1,0 +1,9 @@
+{
+  "id": "ymgal",
+  "name": "月幕 Galgame 资料",
+  "description": "查询月幕 Galgame 公开档案并显示条目信息；默认关闭，需要 hbot.json 的 capabilities.send（只给非限制级条目发封面），并让 permissions.http 允许 www.ymgal.games 与 cdn.ymgal.games；OAuth 凭据从功能配置读取，不写进项目代码",
+  "defaultEnabled": false,
+  "commands": ["galgame", "ymgal"],
+  "capabilities": ["http", "send"],
+  "rateLimit": { "perMinute": 4, "perUserPerMinute": 1 }
+}

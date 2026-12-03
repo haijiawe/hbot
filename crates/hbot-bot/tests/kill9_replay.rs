@@ -110,6 +110,7 @@ impl hbot_bot::PendingOutboxSource for StorePendingOutbox {
                 attempts: row.attempts,
                 reply_to: row.reply_to,
                 attachment: None,
+                keyboard: None,
             });
         }
         Ok(pending)

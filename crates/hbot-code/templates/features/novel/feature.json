@@ -1,0 +1,9 @@
+{
+  "id": "novel",
+  "name": "随机小说片段",
+  "description": "从内置的中国古典公版小说开头里随机抽一段；纯本地，不联网，不抓站点",
+  "defaultEnabled": false,
+  "commands": ["小说", "novel"],
+  "capabilities": [],
+  "rateLimit": { "perMinute": 20, "perUserPerMinute": 5 }
+}

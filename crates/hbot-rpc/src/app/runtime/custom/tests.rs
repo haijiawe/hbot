@@ -96,6 +96,7 @@ async fn node_child_can_emit_inbound_and_ack_outbound() {
         text: "收到".to_owned(),
         reply_to: None,
         attachment: None,
+        keyboard: None,
         attempts: 1,
     };
     adapter.send(envelope).await.unwrap();
@@ -142,6 +143,7 @@ fn outbound_line_matches_the_documented_shape() {
         text: "hello".to_owned(),
         reply_to: Some("m-1".to_owned()),
         attachment: None,
+        keyboard: None,
         attempts: 2,
     };
     let line = protocol::outbound_line(&envelope);

@@ -42,6 +42,8 @@ use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 
+use crate::remote_store::RemoteCredentialStore;
+
 /// 子进程写出的就绪行类型。
 pub(crate) const READY_JSON: &str = "ready";
 
@@ -59,6 +61,8 @@ type PendingReplies = Arc<std::sync::Mutex<HashMap<u64, oneshot::Sender<Result<V
 pub(crate) struct ProjectSupervisor {
     /// 应用级数据目录；只放 `project-create/` 这类宿主临时状态，不放项目业务库。
     data_dir: PathBuf,
+    /// 远程连接凭据；token 加密落盘，用于应用重启后重连。
+    remote_credentials: RemoteCredentialStore,
     /// 当前在跑的项目 runtime；key 是规范化后的项目根。
     projects: Mutex<HashMap<PathBuf, Arc<ProjectRuntime>>>,
     /// 所有项目的事件汇聚。事件带项目根，桌面按 active 过滤后再推给窗口。
@@ -76,8 +80,10 @@ impl ProjectSupervisor {
     /// 用应用级数据目录构造；不打开任何数据库。
     pub(crate) fn new(data_dir: PathBuf) -> Self {
         let (events, _) = broadcast::channel(2048);
+        let remote_credentials = RemoteCredentialStore::load(&data_dir);
         Self {
             data_dir,
+            remote_credentials,
             projects: Mutex::new(HashMap::new()),
             events,
             runtime_bin: runtime_binary(),
@@ -90,8 +96,10 @@ impl ProjectSupervisor {
     #[cfg(test)]
     pub(crate) fn with_runtime_bin(data_dir: PathBuf, runtime_bin: PathBuf) -> Self {
         let (events, _) = broadcast::channel(2048);
+        let remote_credentials = RemoteCredentialStore::load(&data_dir);
         Self {
             data_dir,
+            remote_credentials,
             projects: Mutex::new(HashMap::new()),
             events,
             runtime_bin,
@@ -187,6 +195,26 @@ impl ProjectSupervisor {
             projects.values().map(|runtime| runtime.info()).collect()
         };
 
+        // 已保存但当前没有连接的远程项目也要出现在 UI 里，否则桌面重启后用户只能
+        // 从“最近项目”碰运气；这里把它们标成 saved，打开时走 reconnect_remote。
+        for url in self.remote_credentials.urls() {
+            let key = remote_key(&url);
+            if infos.iter().any(|info| info.root == key) {
+                continue;
+            }
+            infos.push(ProjectRuntimeInfo {
+                root: key,
+                pid: 0,
+                addr: SocketAddr::from(([0, 0, 0, 0], 0)),
+                alive: false,
+                last_error: Some("已保存远程连接；打开时自动重连".to_owned()),
+                cpu_percent: 0.0,
+                memory_bytes: 0,
+                remote_url: Some(url),
+                saved: true,
+            });
+        }
+
         // 采样失败不影响“项目在跑”这个事实：CPU/内存回 0，UI 显示 — 而不是隐藏行。
         match self.metrics.lock() {
             Ok(mut system) => {
@@ -220,6 +248,7 @@ impl ProjectSupervisor {
         path: &str,
         name: &str,
         template: Option<String>,
+        preset: Option<String>,
     ) -> Result<hbot_rpc::ProjectSummary, HbotError> {
         let temp_dir = self
             .data_dir
@@ -245,6 +274,7 @@ impl ProjectSupervisor {
                 path: path.to_owned(),
                 name: name.to_owned(),
                 template,
+                preset,
             })
             .await;
 
@@ -276,12 +306,23 @@ impl ProjectSupervisor {
             })?
         };
         let runtime = self.projects.lock().await.remove(&root);
+        // 用户显式停止远程项目 = 断开并忘记凭据，避免下次点最近项目又悄悄连回去。
+        let forgot = match remote_url_of_key(&root) {
+            Some(url) => match self.remote_credentials.forget(&url) {
+                Ok(forgot) => forgot,
+                Err(error) => {
+                    warn!(remote = %url, %error, "断开远程项目时清除凭据失败");
+                    false
+                }
+            },
+            None => false,
+        };
         match runtime {
             Some(runtime) => {
                 runtime.shutdown().await;
                 Ok(true)
             }
-            None => Ok(false),
+            None => Ok(forgot),
         }
     }
 
@@ -308,11 +349,15 @@ impl ProjectSupervisor {
             projects.remove(&key);
         }
         let runtime = Arc::new(
-            ProjectRuntime::connect_remote(url, token.to_owned(), self.events.clone())
+            ProjectRuntime::connect_remote(url.clone(), token.to_owned(), self.events.clone())
                 .await
                 .map_err(|error| HbotError::internal(error.to_string()))?,
         );
         projects.insert(key, Arc::clone(&runtime));
+        // 连接成功才保存；加密/写盘失败不影响本次连接，只少一次重启后的自动恢复。
+        if let Err(error) = self.remote_credentials.remember(&url, token) {
+            warn!(remote = %url, %error, "远程连接成功，但凭据保存失败");
+        }
         Ok(runtime)
     }
 
@@ -323,6 +368,34 @@ impl ProjectSupervisor {
             .get(key)
             .filter(|runtime| runtime.is_alive())
             .cloned()
+    }
+
+    /// 远程断线重连（同一进程内）与桌面重启后的首次重连。
+    ///
+    /// 进程内优先复用 `ProjectRuntime` 里的 URL/token；如果项目表里没有这条连接
+    /// （应用刚重启），再从加密凭据文件按 `remote://` key 取回。并发调用由
+    /// `connect_remote` 的 projects 锁串行化：第一个成功插入后，后到的调用直接复用。
+    pub(crate) async fn reconnect_remote(&self, key: &Path) -> Option<Arc<ProjectRuntime>> {
+        let (url, token) = {
+            let projects = self.projects.lock().await;
+            if let Some(runtime) = projects.get(key) {
+                (runtime.remote_url.clone()?, runtime.remote_token.clone()?)
+            } else {
+                let url = remote_url_of_key(key)?;
+                let token = self.remote_credentials.token(&url)?;
+                (url, token)
+            }
+        };
+        match self.connect_remote(&url, &token).await {
+            Ok(runtime) => {
+                info!(remote = %url, "远程项目断线后已自动重连");
+                Some(runtime)
+            }
+            Err(error) => {
+                warn!(remote = %url, %error, "远程项目自动重连失败");
+                None
+            }
+        }
     }
 
     /// 停掉所有项目 runtime（应用退出路径；正常 Tauri 退出时 `Drop` 也会兜底）。
@@ -368,6 +441,8 @@ pub(crate) struct ProjectRuntimeInfo {
     pub memory_bytes: u64,
     /// 非空 = 这是一个远程 runtime，值是操作者填的 `ws(s)://` 地址。
     pub remote_url: Option<String>,
+    /// `true` = 只有保存的凭据，当前没有活的进程/连接；打开时会自动重连。
+    pub saved: bool,
 }
 
 /// 一个正在跑的项目 runtime。
@@ -385,6 +460,8 @@ pub(crate) struct ProjectRuntime {
     stop_file: Option<PathBuf>,
     /// 非空 = 远程 runtime 的地址；本地子进程为 `None`。
     remote_url: Option<String>,
+    /// 远程 runtime 的认证 token；只在当前进程内保存，不落盘。
+    remote_token: Option<String>,
 }
 
 impl ProjectRuntime {
@@ -561,6 +638,7 @@ impl ProjectRuntime {
             exit_reason,
             stop_file: Some(stop_file),
             remote_url: None,
+            remote_token: None,
         })
     }
 
@@ -583,6 +661,7 @@ impl ProjectRuntime {
             exit_reason: Arc::new(std::sync::Mutex::new(None)),
             stop_file: None,
             remote_url: Some(url),
+            remote_token: Some(token),
         })
     }
 
@@ -617,6 +696,7 @@ impl ProjectRuntime {
             cpu_percent: 0.0,
             memory_bytes: 0,
             remote_url: self.remote_url.clone(),
+            saved: false,
         }
     }
 
@@ -706,6 +786,9 @@ impl Drop for ProjectRuntime {
 /// 等项目 runtime 优雅退出的上限。
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// 远程 WS 建连上限；避免服务端不可达时命令一直挂着。
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// 读 `hbot serve` 的 ready 行。
 async fn read_ready(stdout: tokio::process::ChildStdout) -> anyhow::Result<(SocketAddr, u32)> {
     let mut lines = BufReader::new(stdout).lines();
@@ -773,9 +856,11 @@ impl WsClient {
         event_root: PathBuf,
         events: broadcast::Sender<(PathBuf, Event)>,
     ) -> anyhow::Result<Self> {
-        let (mut socket, _response) = tokio_tungstenite::connect_async(url)
-            .await
-            .map_err(|error| anyhow::anyhow!("连接 {url} 失败：{error}"))?;
+        let (mut socket, _response) =
+            tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url))
+                .await
+                .map_err(|_| anyhow::anyhow!("连接 {url} 超时（{}s）", CONNECT_TIMEOUT.as_secs()))?
+                .map_err(|error| anyhow::anyhow!("连接 {url} 失败：{error}"))?;
 
         let auth = json!({
             "jsonrpc": "2.0",

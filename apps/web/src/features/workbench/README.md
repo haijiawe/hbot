@@ -16,7 +16,7 @@
 | 面（`SidebarView`） | 文件 | 读什么 |
 |---|---|---|
 | `home`（整页面） | `home-view.tsx` | `lib/use-bot-health.ts`（六项体检）+ `run-store.bots` + `bot_jobs`/`bot_waits` 计数 + `runStore.logs` 尾 6 行；启停按钮调 `run-store` 的 start/stop |
-| `capabilities` | `capabilities-view.tsx` | `workspace-store.manifest`，12 行固定顺序 |
+| `capabilities` | `capabilities-view.tsx` | `workspace-store.manifest` 的 12 行声明 + `project_features` / `bot_feature_defaults` / `bot_features` 等目录与覆盖视图 |
 | `channels` | `channels-view.tsx` | `workspace-store.botsFile` 的原文，解析在 `lib/bots-file.ts` |
 | `conversations` | `conversations-view.tsx` | `bot_conversations` 命令 |
 | `board`（整页面） | `jobs-board-view.tsx` | `bot_jobs` 只读快照（`BOARD_LIMIT=60`）+ `bot_waits`（`WAIT_LIMIT=64`），分列逻辑在 `lib/job-board.ts` |
@@ -29,8 +29,9 @@
 ## 数据来源
 
 - **只经 `lib/ipc.ts` 的 `dispatch`**：不直接 `fetch` / WebSocket。
-- **不新增命令**：清单与渠道都读项目文件（`fs.read`），因为核心没有「返回清单」的命令；
-  加命令要动 `dto` → `xtask gen` → 生成物三处，而这里只需要只读展示。
+- **能力面的目录与覆盖走命令**：项目功能包、Bot 默认、会话覆盖分别由 `project_features`、
+  `bot_feature_defaults`、`bot_features` 系列读写；清单与渠道仍读项目文件（`fs.read`），
+  因为核心没有「返回清单」的命令，而这三层状态本来就在宿主库里。
 - **`workspace-store` 存原文 / 视图，`run-store` 存运行态**：两个 store 各管一段，面板只读。
 - **健康结论只有一份**：首页与 Agent 的建议 chips 都调 `lib/use-bot-health.ts`，不许各写一份判断。
 
@@ -44,6 +45,10 @@
 4. **读不到 ≠ 不合格**。健康项在文件读失败时是 `warn`（「还读不到入口」），不是 `todo`。
 5. **一个动作只留两个入口**。启停只有首页大按钮 + 状态栏药丸，侧栏列表只负责「选」。
 6. **样式只加 `.wb*` / `.cap__*`**，复用令牌；面本身不引卡片套卡片的装饰。
+7. **通用能力与平台专属分开画**。`receive` / `send` 和宿主的命令、功能包、状态、
+   AI、HTTP、定时只在「通用能力」出现一次；平台行只列 `health`、`attachment`、`ws-gateway`、
+   `group:<action>` 之类的专属标签。分类逻辑只在 `lib/platform-capabilities.ts`，两个平台目录
+   视图共用，界面不自己猜群管能力。
 
 ## 测试
 

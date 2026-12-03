@@ -1,18 +1,36 @@
 // @vitest-environment jsdom
 /**
- * 运行时联调只碰 `bot_inject`，不把本地试聊的 `.hbot/bot_sessions` 混进来：
+ * 渠道会话只读真实账本：
  * - Bot 没跑时只提示，不发命令；
- * - 已跑时读 `bot_conversations`，注入走真实 runtime；
- * - 回复只从 `run-store` 的 `[reply] ` 日志投影出来。
+ * - 已跑时自动读 `bot_conversations`，随后轮询 `bot_history`；
+ * - 注入仍只走 `bot_inject`，不把本地试聊文件混进来；
+ * - 平台返回的入站/出站按时间顺序显示，不再从 `[reply]` 日志猜。
  */
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Command } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
 import { BotLiveTrial } from './bot-live-trial'
 
 const INITIAL_RUN_STORE = useRunStore.getState()
+
+const INBOUND = {
+  direction: 'inbound',
+  messageId: 'in-1',
+  text: '你好',
+  senderId: 'user-1',
+  at: 1,
+  state: '',
+}
+const OUTBOUND = {
+  direction: 'outbound',
+  messageId: 'out-1',
+  text: '收到',
+  senderId: '',
+  at: 2,
+  state: 'pending',
+}
 
 function bot(status: 'stopped' | 'running') {
   return {
@@ -47,37 +65,56 @@ afterEach(() => {
   delete window.__HBOT__
 })
 
+function mockConversationAndHistory(
+  conversations = [{ conversationId: 'conv-1', externalId: 'local:default', kind: 'private' }],
+  history = [INBOUND, OUTBOUND],
+): void {
+  dispatchMock.mockImplementation(async (command: Command) => {
+    if (command.type === 'bot_conversations') return conversations
+    if (command.type === 'bot_history') return history
+    if (command.type === 'bot.runtime') return null
+    if (command.type === 'bot_inject') return null
+    throw new Error(`unexpected command: ${command.type}`)
+  })
+}
+
 describe('BotLiveTrial', () => {
   it('Bot 没跑时不发命令，只提示先启动', () => {
     useRunStore.setState({ bots: [bot('stopped')], status: 'stopped' })
     render(<BotLiveTrial botId="bot-1" />)
 
-    fireEvent.click(screen.getByRole('button', { name: '开始联调' }))
+    fireEvent.click(screen.getByRole('button', { name: '读取会话' }))
 
     expect(screen.getByRole('alert').textContent).toContain('先在页头启动 Bot')
     expect(dispatchMock).not.toHaveBeenCalled()
   })
 
-  it('读会话后注入模拟入站消息，并从运行日志显示回复', async () => {
-    act(() => {
-      useRunStore.setState({
-        logs: [{ level: 'info', source: 'bot-1', message: '[reply] 上次的回复', at: 1 }],
-      })
-    })
-    dispatchMock.mockImplementation(async (command: Command) => {
-      if (command.type === 'bot_conversations') {
-        return [{ conversationId: 'conv-1', externalId: 'local:default', kind: 'private' }]
-      }
-      if (command.type === 'bot_inject') return null
-      throw new Error(`unexpected command: ${command.type}`)
-    })
+  it('自动读取真实账本，按顺序显示入站和出站', async () => {
+    mockConversationAndHistory()
     render(<BotLiveTrial botId="bot-1" />)
 
-    fireEvent.click(screen.getByRole('button', { name: '开始联调' }))
     expect(await screen.findByText(/local:default/)).toBeTruthy()
+    expect(await screen.findByText('你好')).toBeTruthy()
+    expect(await screen.findByText('收到')).toBeTruthy()
+    expect(screen.getAllByText(/玩家 user-1/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/只包含发给/)).toBeTruthy()
+    expect(screen.getByText(/不是登录账号/)).toBeTruthy()
+    expect(screen.getByText(/待发送/)).toBeTruthy()
     expect(screen.queryByText('上次的回复')).toBeNull()
+    expect(dispatchMock).toHaveBeenCalledWith({
+      type: 'bot_history',
+      botId: 'bot-1',
+      conversationId: 'conv-1',
+      limit: 50,
+    })
+  })
 
-    fireEvent.change(screen.getByLabelText('模拟入站消息'), { target: { value: '你好' } })
+  it('注入模拟入站消息后，等待真实账本刷新', async () => {
+    mockConversationAndHistory()
+    render(<BotLiveTrial botId="bot-1" />)
+
+    await screen.findByText(/local:default/)
+    fireEvent.change(screen.getByLabelText('模拟入站消息'), { target: { value: '再问一句' } })
     fireEvent.click(screen.getByRole('button', { name: '注入消息' }))
 
     await waitFor(() =>
@@ -85,49 +122,55 @@ describe('BotLiveTrial', () => {
         type: 'bot_inject',
         botId: 'bot-1',
         conversationId: 'conv-1',
-        text: '你好',
+        text: '再问一句',
       }),
     )
-
-    act(() => {
-      useRunStore.setState({
-        logs: [
-          { level: 'info', source: 'bot-1', message: '[reply] 上次的回复', at: 1 },
-          { level: 'info', source: 'bot-1', message: '[reply] 收到', at: 2 },
-        ],
-      })
-    })
-    expect(await screen.findByText('收到')).toBeTruthy()
-    expect(screen.queryByText('上次的回复')).toBeNull()
+    expect(screen.getByRole('status').textContent).toContain('等待 runtime 写入回复')
   })
 
-  it('多个会话时可以选择注入目标', async () => {
-    dispatchMock.mockImplementation(async (command: Command) => {
-      if (command.type === 'bot_conversations') {
-        return [
-          { conversationId: 'conv-1', externalId: 'local:default', kind: 'private' },
-          { conversationId: 'conv-2', externalId: 'feishu:group-1', kind: 'group' },
-        ]
-      }
-      if (command.type === 'bot_inject') return null
-      throw new Error(`unexpected command: ${command.type}`)
-    })
+  it('多个会话时可以选择目标', async () => {
+    mockConversationAndHistory([
+      { conversationId: 'conv-1', externalId: 'local:default', kind: 'private' },
+      { conversationId: 'conv-2', externalId: 'feishu:group-1', kind: 'group' },
+    ])
     render(<BotLiveTrial botId="bot-1" />)
 
-    fireEvent.click(screen.getByRole('button', { name: '开始联调' }))
     const select = await screen.findByRole('combobox', { name: '联调会话' })
     fireEvent.change(select, { target: { value: 'conv-2' } })
-    fireEvent.change(screen.getByLabelText('模拟入站消息'), { target: { value: '在吗' } })
-    fireEvent.click(screen.getByRole('button', { name: '注入消息' }))
+    expect(screen.getAllByText(/feishu:group-1/).length).toBeGreaterThan(0)
+    expect((select as HTMLSelectElement).value).toBe('conv-2')
+  })
 
-    await waitFor(() =>
-      expect(dispatchMock).toHaveBeenLastCalledWith({
-        type: 'bot_inject',
-        botId: 'bot-1',
-        conversationId: 'conv-2',
-        text: '在吗',
-      }),
+  it('私聊会话 ID 与玩家 ID 不同时（飞书 p2p）不把 chat_id 当玩家', async () => {
+    mockConversationAndHistory(
+      [{ conversationId: 'conv-1', externalId: 'oc-chat-1', kind: 'private' }],
+      [
+        { ...INBOUND, messageId: 'in-feishu', senderId: 'ou-user-1', text: '飞书消息' },
+        OUTBOUND,
+      ],
     )
+    render(<BotLiveTrial botId="bot-1" />)
+
+    expect(await screen.findByText('飞书消息')).toBeTruthy()
+    expect(screen.getByText(/会话：私聊 · oc-chat-1/)).toBeTruthy()
+    expect(screen.getAllByText(/玩家 ou-user-1/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/玩家 oc-chat-1/)).toBeNull()
+  })
+
+  it('群聊里多个发送者只报人数，不伪造单一玩家', async () => {
+    mockConversationAndHistory(
+      [{ conversationId: 'conv-1', externalId: 'group-1', kind: 'group' }],
+      [
+        { ...INBOUND, messageId: 'in-1', senderId: 'user-1', text: '甲' },
+        { ...INBOUND, messageId: 'in-2', senderId: 'user-2', text: '乙' },
+      ],
+    )
+    render(<BotLiveTrial botId="bot-1" />)
+
+    expect(await screen.findByText('甲')).toBeTruthy()
+    const header = screen.getByText(/发送者 2 人/).closest('p')
+    expect(header).not.toBeNull()
+    expect(header?.textContent).not.toContain('玩家')
   })
 
   it('注入失败时保留输入，不显示假回复', async () => {
@@ -135,11 +178,12 @@ describe('BotLiveTrial', () => {
       if (command.type === 'bot_conversations') {
         return [{ conversationId: 'conv-1', externalId: 'local:default', kind: 'private' }]
       }
+      if (command.type === 'bot_history') return []
+      if (command.type === 'bot.runtime') return null
       throw new Error('runtime 没接住')
     })
     render(<BotLiveTrial botId="bot-1" />)
 
-    fireEvent.click(screen.getByRole('button', { name: '开始联调' }))
     await screen.findByText(/local:default/)
     const input = screen.getByLabelText('模拟入站消息') as HTMLTextAreaElement
     fireEvent.change(input, { target: { value: '再试一次' } })

@@ -1,0 +1,9 @@
+{
+  "id": "voice",
+  "name": "语音客服与回拨",
+  "description": "语音菜单、语音工单、回拨队列、坐席认领、话术与音频回复；不做电话外呼，也不内置 ASR",
+  "defaultEnabled": true,
+  "commands": ["语音菜单", "语音工单", "语音回复", "回拨", "回拨队列", "认领回拨", "完成回拨", "语音话术", "语音状态", "删除回拨"],
+  "capabilities": ["state.kv", "send"],
+  "rateLimit": { "perMinute": 30, "perUserPerMinute": 10 }
+}

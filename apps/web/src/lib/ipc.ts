@@ -27,6 +27,7 @@ import type {
   BotChatContextMessageView as BotChatContextMessageViewDto,
   BotChatContextView as BotChatContextViewDto,
   BotConnectionInput as BotConnectionInputDto,
+  BotHistoryMessage as BotHistoryMessageDto,
   BotModelTestView as BotModelTestViewDto,
   BotManifestSaveResult as BotManifestSaveResultDto,
   BotPersona as BotPersonaDto,
@@ -38,6 +39,8 @@ import type {
   BotRoleplayBackupList as BotRoleplayBackupListDto,
   BotRoleplayBackupView as BotRoleplayBackupViewDto,
   BotRoleplaySection as BotRoleplaySectionDto,
+  BotRoleplayTransferKind as BotRoleplayTransferKindDto,
+  BotRoleplayTransferResult as BotRoleplayTransferResultDto,
   BotSecretStatusView as BotSecretStatusViewDto,
   BotSessionDeleteResult as BotSessionDeleteResultDto,
   BotSessionReply as BotSessionReplyDto,
@@ -56,6 +59,8 @@ import type {
   DirListing as DirListingDto,
   Event as CoreEventDto,
   FixtureRunReport as FixtureRunReportDto,
+  FeatureDefaultView as FeatureDefaultViewDto,
+  FeatureView as FeatureViewDto,
   HostProcessView as HostProcessViewDto,
   HostSettingsPatch as HostSettingsPatchDto,
   HostSettingsView as HostSettingsViewDto,
@@ -83,6 +88,7 @@ import type {
   PluginCatalogEntryView as PluginCatalogEntryViewDto,
   PluginInvokeResult as PluginInvokeResultDto,
   PluginView as PluginViewDto,
+  ProjectFeatureView as ProjectFeatureViewDto,
   AgentRunLedger as AgentRunLedgerDto,
   AgentToolList as AgentToolListDto,
   AgentToolView as AgentToolViewDto,
@@ -93,6 +99,7 @@ import type {
   StudioArtifactItem as StudioArtifactItemDto,
   StudioCheckItem as StudioCheckItemDto,
   TicketView as TicketViewDto,
+  BotKvSnapshotView as BotKvSnapshotViewDto,
   WaitView as WaitViewDto,
 } from '../generated'
 import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tauri'
@@ -102,8 +109,12 @@ import { subscribeMockEvents } from './mock-events'
 export { IpcError, isUnimplementedError } from './ipc-tauri'
 export {
   type ProjectRuntimeView,
+  type RoleplaySavedExport,
+  type RoleplayStagedImport,
   listProjectRuntimes,
+  pickRoleplayImport,
   revealProjectFolder,
+  saveRoleplayExport,
   stopProjectRuntime,
 } from './ipc-tauri'
 
@@ -190,6 +201,12 @@ export type BotRoleplayBackupView = BotRoleplayBackupViewDto
 
 /** 当前 Bot 的备份清单。 */
 export type BotRoleplayBackupList = BotRoleplayBackupListDto
+
+/** 角色卡 / 世界书导入导出的对象类型。 */
+export type BotRoleplayTransferKind = BotRoleplayTransferKindDto
+
+/** 一次导入导出的结果（含新视图、目标路径与写入哈希）。 */
+export type BotRoleplayTransferResult = BotRoleplayTransferResultDto
 
 /** 每 Bot key 的只写状态（`bot_secret_set` / `bot_secret_status` 的 `data`）；不含正文。 */
 export type BotSecretStatusView = BotSecretStatusViewDto
@@ -338,6 +355,38 @@ export type InspectionRecoveryView = InspectionRecoveryViewDto
 export type ConversationSummary = ConversationSummaryDto
 
 /**
+ * 一个功能包在某个会话里的状态（`bot_features` 的 `data` 元素；生成物，勿手改）。
+ *
+ * `enabled` 是**生效值**（本会话覆盖 > Bot 默认 > 清单默认），`defaultEnabled` 是清单
+ * 兜底值，`botEnabled` / `botUpdatedAt` 描述当前 Bot 默认层；`updatedAt` 为 `null`
+ * 表示这个会话从未改过它。`config` 是原样 JSON 对象。
+ */
+export type FeatureView = FeatureViewDto
+
+/**
+ * 一个功能包在当前 Bot 默认层里的状态（`bot_feature_defaults` 的 `data` 元素；生成物，勿手改）。
+ *
+ * `updatedAt === null` 表示没有 Bot 默认、仍跟随项目清单的 `defaultEnabled`。
+ */
+export type FeatureDefaultView = FeatureDefaultViewDto
+
+/**
+ * 一个项目功能包的只读目录项（`project_features` 的 `data` 元素；生成物，勿手改）。
+ *
+ * 这层不依赖会话：`defaultEnabled` 只是新会话默认值，不代表某个会话的实际开关。
+ * 某个会话的状态仍看 `FeatureView`；目录里的 `manifestPath` / `sourcePath` 是项目相对路径。
+ */
+export type ProjectFeatureView = ProjectFeatureViewDto
+
+/**
+ * 一个会话的一条真实收发记录（`bot_history` 的 `data` 元素；生成物，勿手改）。
+ *
+ * `direction` 是 `inbound` / `outbound`；`outbound` 行带 `state`（`pending` / `sent` / `failed`），
+ * `pending` 只代表已入队，`sent` 才是平台接受了这次发送。时间按升序返回，UI 直接按聊天顺序渲染。
+ */
+export type BotHistoryMessage = BotHistoryMessageDto
+
+/**
  * 一条后台作业的只读快照（`bot_jobs` 的 `data` 元素；生成物，勿手改）。
  *
  * `state` 是**开放字符串**（`pending` / `running` / `done` / `failed` / `cancelled`）：
@@ -359,6 +408,14 @@ export type WaitView = WaitViewDto
  * `status` 是开放字符串，面板遇到不认识的值按原样显示。
  */
 export type TicketView = TicketViewDto
+
+/**
+ * 按前缀读到的原始 KV 快照（`bot_kv_list` 的 `data`；生成物，勿手改）。
+ *
+ * `valueJson` 不在核心解析：项目自己的读模型（例如 RPG 玩家档案）在 feature 层
+ * 解析并跳过坏行。`truncated` 只表示被上限截断，不是错误。
+ */
+export type BotKvSnapshotView = BotKvSnapshotViewDto
 
 /**
  * 一条诊断（问题面板的一行）。
@@ -479,6 +536,20 @@ export interface CommandInputs {
     draft: BotRoleplayCardDraftDto
     baseHash?: string | null
   }
+  /** 从项目内文件导入角色卡/世界书（wire `bot_roleplay_import`）。 */
+  'bot.roleplay-import': {
+    botId: string
+    kind: BotRoleplayTransferKindDto
+    path: string
+    baseHash?: string | null
+  }
+  /** 把当前角色卡/世界书导出到项目内文件（wire `bot_roleplay_export`）。 */
+  'bot.roleplay-export': {
+    botId: string
+    kind: BotRoleplayTransferKindDto
+    path: string
+    overwrite: boolean
+  }
   /** 写这个 Bot 的 API key（wire `bot_secret_set`）；空串清除，只回 present/storage。 */
   'bot.secret-set': { botId: string; apiKey: string }
   /** 读这个 Bot 的 key 状态（wire `bot_secret_status`）；正文永不返回。 */
@@ -555,6 +626,66 @@ export interface CommandInputs {
    */
   bot_conversations: { botId: string }
   /**
+   * 列当前项目的全部功能包（wire `project_features`）。
+   *
+   * 只读项目清单，不依赖 bot / conversation；`defaultEnabled` 只是新会话默认值。
+   */
+  project_features: Record<never, never>
+  /**
+   * 列出某个会话里全部功能包及本会话状态（wire `bot_features`）。
+   *
+   * 项目没有 `src/features/` 时返回空数组；坏清单在编译/加载时报错，不会被静默跳过。
+   */
+  bot_features: { botId: string; conversationId: string }
+  /**
+   * 打开/关闭一个功能包，或改它的配置（wire `bot_feature_set`）。
+   *
+   * `config: null` = 保留原配置；传对象则整体覆盖。返回写入后的完整列表。
+   */
+  bot_feature_set: {
+    botId: string
+    conversationId: string
+    featureId: string
+    enabled: boolean
+    config: Record<string, unknown> | null
+  }
+  /**
+   * 删除本会话的功能包覆盖（wire `bot_feature_reset`）。
+   *
+   * 覆盖不存在时也成功；返回删除后的完整列表。功能包 id 仍须存在于项目清单。
+   */
+  bot_feature_reset: { botId: string; conversationId: string; featureId: string }
+  /**
+   * 列当前 Bot 的功能包默认开关与配置（wire `bot_feature_defaults`）。
+   *
+   * 跨会话共享；`updatedAt === null` 表示仍跟随项目清单的 `defaultEnabled`。
+   */
+  bot_feature_defaults: { botId: string }
+  /**
+   * 改当前 Bot 的功能包默认开关或配置（wire `bot_feature_default_set`）。
+   *
+   * `config: null` = 保留原默认配置；传对象则整体覆盖。返回默认层完整列表。
+   */
+  bot_feature_default_set: {
+    botId: string
+    featureId: string
+    enabled: boolean
+    config: Record<string, unknown> | null
+  }
+  /**
+   * 删除当前 Bot 的一条功能包默认，恢复清单 `defaultEnabled`（wire `bot_feature_default_reset`）。
+   *
+   * 默认不存在时也成功；返回删除后的完整列表。
+   */
+  bot_feature_default_reset: { botId: string; featureId: string }
+  /**
+   * 读一个会话的真实收发历史（wire `bot_history`）。
+   *
+   * 这是平台账本（`inbound` + `outbound`），不是本地试聊文件；时间升序，空数组是合法结果。
+   * `outbound.state` 是逐条送达状态；聚合计数仍看 `bot_runtime`。
+   */
+  bot_history: { botId: string; conversationId: string; limit: number }
+  /**
    * 往某个会话注入一条模拟消息（wire `bot_inject`）。
    *
    * 本地平台（`platform: "local"`）不联网、`subscribe()` 永不发事件：bot 代码的
@@ -582,6 +713,13 @@ export interface CommandInputs {
    * `limit` 由核心夹到 200；坏 JSON 会被跳过，空数组是合法结果。
    */
   bot_tickets: { botId: string; limit: number }
+  /**
+   * 按前缀读当前 Bot 的原始 KV 快照（wire `bot_kv_list`）。
+   *
+   * 只读，不解析值、不写库；`prefix` 必须非空，`limit` 由核心夹到 20000。
+   * 项目自己的读模型（RPG 玩家数据）在 feature 层做归一化。
+   */
+  bot_kv_list: { botId: string; prefix: string; limit: number }
   /**
    * 读巡检快照（wire `inspection_snapshot`）。
    *
@@ -759,7 +897,7 @@ export interface CommandInputs {
    * 目录不存在就连父目录一起建、空目录直接用；非空目录或同路径已登记 → `-32003`；
    * `name` / `path` 为空、目标是文件 → `-32002`。
    */
-  'project.create': { path: string; name: string; template?: string | null }
+  'project.create': { path: string; name: string; template?: string | null; preset?: string | null }
   /**
    * 连接一个已在运行的远程 runtime（wire `project_connect_remote`）。
    *
@@ -873,6 +1011,8 @@ export interface CommandOutputs {
   'bot.roleplay-backups': BotRoleplayBackupListDto
   'bot.roleplay-restore': BotRoleplaySaveResultDto
   'bot.roleplay-card-create': BotRoleplaySaveResultDto
+  'bot.roleplay-import': BotRoleplayTransferResultDto
+  'bot.roleplay-export': BotRoleplayTransferResultDto
   'bot.secret-set': BotSecretStatusViewDto
   'bot.secret-status': BotSecretStatusViewDto
   'bot.model-test': BotModelTestViewDto
@@ -898,6 +1038,22 @@ export interface CommandOutputs {
   'bot.stop': null
   /** 会话列表；**空数组是合法结果**（还没登记过会话），不能当成"没有数据"的错误。 */
   bot_conversations: ConversationSummary[]
+  /** 项目功能包只读目录；**空数组是合法结果**（项目没有 `src/features/`）。 */
+  project_features: ProjectFeatureViewDto[]
+  /** 功能包列表；**空数组是合法结果**（项目还没写 `src/features/`）。 */
+  bot_features: FeatureView[]
+  /** 写入后的完整功能包列表。 */
+  bot_feature_set: FeatureView[]
+  /** 删除覆盖后的完整功能包列表。 */
+  bot_feature_reset: FeatureView[]
+  /** 当前 Bot 的功能包默认层；**空数组是合法结果**（项目没有 `src/features/`）。 */
+  bot_feature_defaults: FeatureDefaultView[]
+  /** 写入后的完整 Bot 默认层列表。 */
+  bot_feature_default_set: FeatureDefaultView[]
+  /** 删除 Bot 默认后的完整列表。 */
+  bot_feature_default_reset: FeatureDefaultView[]
+  /** 真实收发历史（时间升序）；**空数组是合法结果**。outbound 不代表已送达。 */
+  bot_history: BotHistoryMessageDto[]
   /** 注入只回"命令已接受"（`data: null`）；bot 的回复走 `run.log` 事件。 */
   bot_inject: null
   /** 作业快照（新→旧）；**空数组是合法结果**。 */
@@ -906,6 +1062,8 @@ export interface CommandOutputs {
   bot_waits: WaitViewDto[]
   /** 人工工单快照（新→旧）；来自 KV，不是核心表；空数组合法。 */
   bot_tickets: TicketViewDto[]
+  /** 按前缀的原始 KV 快照；坏行由 feature 层跳过，截断看 `truncated`。 */
+  bot_kv_list: BotKvSnapshotViewDto
   /** 巡检快照（只读聚合）；`bots: []` 是合法结果（项目里还没有 bot）。 */
   inspection_snapshot: InspectionSnapshotDto
   /** 告警处置只回"命令已接受"（`data: null`）；状态看下一次 `inspection_snapshot`。 */
