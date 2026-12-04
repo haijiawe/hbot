@@ -97,6 +97,14 @@ impl BotHandle {
             .await
     }
 
+    /// 执行一条入群自动审批策略命令。
+    pub async fn join_approval_strategy(
+        &self,
+        command: &hbot_core::JoinApprovalStrategyCommand,
+    ) -> Result<hbot_core::JoinApprovalStrategyOutcome, hbot_core::GroupQueryError> {
+        self.supervisor.join_approval_strategy(command).await
+    }
+
     /// 取回底层 supervisor（需要直接调高级 API 时用）。
     pub fn supervisor(&self) -> &Arc<Supervisor> {
         &self.supervisor

@@ -155,6 +155,9 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
         // 生命周期钩子里也能执行群管动作。
         group: Some(Arc::clone(&group_sink) as Arc<dyn hbot_core::GroupActionSink>),
         group_requests: Some(Arc::clone(&group_sink) as Arc<dyn hbot_core::GroupQuerySink>),
+        group_approval: Some(
+            Arc::clone(&group_sink) as Arc<dyn hbot_core::GroupApprovalStrategySink>
+        ),
         // 设备能力：闸是 `AppState` 那一份（唯一判据），后端是当前平台的那一个。
         // 生产装配只有这一处 —— 别的路径（测试/bench）不装，`ctx.device.*` 会明确报
         // `HBOT_DEVICE_UNAVAILABLE`，不会静默成功。

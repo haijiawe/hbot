@@ -1091,7 +1091,10 @@ export const files = {
 
 /**
  * 群管（C6）。`group.perform(action, options)` / `group.listJoinRequests(options)` /
- * `group.listBlacklist(options)`。
+ * `group.listBlacklist(options)`，以及机器人级入群自动审批策略
+ * `group.listJoinApprovalStrategies` / `createJoinApprovalStrategy` /
+ * `updateJoinApprovalStrategy` / `deleteJoinApprovalStrategy` /
+ * `executeJoinApprovalStrategy` / `updateJoinApprovalWhitelist`。
  *
  * 目标必须显式给 `options.conversationId`（平台侧群号）：群管不会继承当前消息的
  * 会话，避免一段 handler “顺手”把动作打到别的群。每个动作还要在
@@ -1109,6 +1112,24 @@ export const group = {
   },
   listBlacklist(options) {
     return host.group.listBlacklist(options);
+  },
+  listJoinApprovalStrategies(options) {
+    return host.group.listJoinApprovalStrategies(options);
+  },
+  createJoinApprovalStrategy(options) {
+    return host.group.createJoinApprovalStrategy(options);
+  },
+  updateJoinApprovalStrategy(options) {
+    return host.group.updateJoinApprovalStrategy(options);
+  },
+  deleteJoinApprovalStrategy(options) {
+    return host.group.deleteJoinApprovalStrategy(options);
+  },
+  executeJoinApprovalStrategy(options) {
+    return host.group.executeJoinApprovalStrategy(options);
+  },
+  updateJoinApprovalWhitelist(options) {
+    return host.group.updateJoinApprovalWhitelist(options);
   },
 };
 

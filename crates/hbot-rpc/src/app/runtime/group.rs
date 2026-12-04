@@ -10,8 +10,9 @@ use std::sync::{Mutex, PoisonError};
 
 use hbot_bot::BotHandle;
 use hbot_core::{
-    GroupActionError, GroupActionFuture, GroupActionRequest, GroupActionSink, GroupBlacklistFuture,
-    GroupJoinRequestFuture, GroupQueryError, GroupQuerySink,
+    GroupActionError, GroupActionFuture, GroupActionRequest, GroupActionSink,
+    GroupApprovalStrategySink, GroupBlacklistFuture, GroupJoinRequestFuture, GroupQueryError,
+    GroupQuerySink, JoinApprovalStrategyCommand, JoinApprovalStrategyFuture,
 };
 
 /// 晚绑定的群管端口。
@@ -92,6 +93,27 @@ impl GroupQuerySink for LateGroupSink {
                         .into(),
                 })?;
             handle.list_blacklist(conversation, cursor, limit).await
+        })
+    }
+}
+
+impl GroupApprovalStrategySink for LateGroupSink {
+    fn execute<'a>(
+        &'a self,
+        command: &'a JoinApprovalStrategyCommand,
+    ) -> JoinApprovalStrategyFuture<'a> {
+        Box::pin(async move {
+            let handle = self
+                .handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+                .ok_or_else(|| GroupQueryError::Unavailable {
+                    reason:
+                        "入群自动审批策略端口尚未绑定到运行中的 Bot（启动流程还没走到 supervisor）"
+                            .into(),
+                })?;
+            handle.join_approval_strategy(command).await
         })
     }
 }

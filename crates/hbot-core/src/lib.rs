@@ -43,6 +43,7 @@ pub mod device;
 pub mod domain;
 pub mod errors;
 pub mod ids;
+pub mod join_approval;
 pub mod paths;
 pub mod ports;
 pub mod redact;
@@ -138,6 +139,20 @@ pub use errors::HbotError;
 pub use ids::{
     ApprovalId, BotId, BotSessionId, ConversationId, EditId, InboundId, JobId, MessageId,
     OutboundId, ProjectId, SearchId, SessionId, WaitId,
+};
+pub use join_approval::{
+    CreateJoinApprovalStrategy, DEFAULT_JOIN_APPROVAL_STRATEGY_LIMIT, GroupApprovalStrategySink,
+    JoinApprovalGroupAction, JoinApprovalGroupOp, JoinApprovalStrategy,
+    JoinApprovalStrategyCommand, JoinApprovalStrategyCreated, JoinApprovalStrategyFuture,
+    JoinApprovalStrategyOutcome, JoinApprovalStrategyPage, JoinApprovalStrategyUpdated,
+    JoinApprovalWhitelistResult, MAX_JOIN_APPROVAL_GROUP_ID_BYTES, MAX_JOIN_APPROVAL_GROUPS,
+    MAX_JOIN_APPROVAL_REMARK_CHARS, MAX_JOIN_APPROVAL_STRATEGY_CURSOR_BYTES,
+    MAX_JOIN_APPROVAL_STRATEGY_ID_BYTES, MAX_JOIN_APPROVAL_STRATEGY_LIMIT,
+    MAX_JOIN_APPROVAL_WHITELIST_USER_BYTES, MAX_JOIN_APPROVAL_WHITELIST_USERS,
+    UpdateJoinApprovalStrategy, UpdateJoinApprovalWhitelist,
+    validate_create_join_approval_strategy, validate_join_approval_strategy_id,
+    validate_join_approval_strategy_query, validate_join_approval_whitelist,
+    validate_update_join_approval_strategy,
 };
 pub use paths::{APP_DIR, data_dir, data_dir_for};
 pub use ports::{Clock, CommandRunner, EventSink, IdGenerator, SystemClock};

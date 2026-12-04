@@ -63,10 +63,14 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use hbot_core::MessageKeyboard;
 use hbot_core::domain::ConversationKind;
 use hbot_core::{
-    AttachmentKind, AttachmentRef, GroupBlacklistPage, GroupBlacklistUser, GroupJoinRequest,
-    GroupJoinRequestPage, GroupJoinReviewQa,
+    AttachmentKind, AttachmentRef, CreateJoinApprovalStrategy, GroupBlacklistPage,
+    GroupBlacklistUser, JoinApprovalStrategy, JoinApprovalStrategyCommand,
+    JoinApprovalStrategyCreated, JoinApprovalStrategyOutcome, JoinApprovalStrategyPage,
+    JoinApprovalStrategyUpdated, JoinApprovalWhitelistResult, UpdateJoinApprovalStrategy,
+    UpdateJoinApprovalWhitelist,
 };
-use serde_json::Value;
+use hbot_core::{GroupJoinRequest, GroupJoinRequestPage, GroupJoinReviewQa};
+use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
 use crate::error::AdapterError;
@@ -555,6 +559,82 @@ impl QqSender {
         }
         let response = self.api.get_api_json(&path).await?;
         parse_blacklist_page(&response)
+    }
+
+    /// 机器人级入群自动审批策略：列表 / 创建 / 修改 / 删除 / 执行 / 白名单。
+    ///
+    /// 六个端点都在 `/v2/groups/join_approval_strategy` 下，策略是机器人级的，
+    /// 不挂单个群。平台限制 20 条策略、单策略最多 100 个群、白名单单次最多
+    /// 10000 个号码；适配器只做单次请求，不自动翻页或重试。
+    pub async fn join_approval_strategy(
+        &self,
+        command: &JoinApprovalStrategyCommand,
+    ) -> Result<JoinApprovalStrategyOutcome, AdapterError> {
+        match command {
+            JoinApprovalStrategyCommand::List { cursor, limit } => {
+                let mut path = format!("/v2/groups/join_approval_strategy?limit={limit}");
+                if let Some(cursor) = cursor.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                    path.push_str("&cursor=");
+                    path.push_str(&percent_encode(cursor));
+                }
+                let response = self.api.get_api_json(&path).await?;
+                Ok(JoinApprovalStrategyOutcome::Page(parse_strategy_page(
+                    &response,
+                )?))
+            }
+            JoinApprovalStrategyCommand::Create(request) => {
+                let body = create_strategy_body(request)?;
+                let response = self
+                    .api
+                    .post_json("/v2/groups/join_approval_strategy", &body)
+                    .await?;
+                Ok(JoinApprovalStrategyOutcome::Created(
+                    parse_strategy_created(&response)?,
+                ))
+            }
+            JoinApprovalStrategyCommand::Update(request) => {
+                let strategy_id = checked_strategy_id(&request.strategy_id)?;
+                let body = update_strategy_body(request)?;
+                let path = format!(
+                    "/v2/groups/join_approval_strategy/{}",
+                    percent_encode(strategy_id)
+                );
+                let response = self.api.patch_json(&path, &body).await?;
+                Ok(JoinApprovalStrategyOutcome::Updated(
+                    parse_strategy_updated(&response)?,
+                ))
+            }
+            JoinApprovalStrategyCommand::Delete { strategy_id } => {
+                let strategy_id = checked_strategy_id(strategy_id)?;
+                let path = format!(
+                    "/v2/groups/join_approval_strategy/{}",
+                    percent_encode(strategy_id)
+                );
+                self.api.delete_json(&path).await?;
+                Ok(JoinApprovalStrategyOutcome::Deleted)
+            }
+            JoinApprovalStrategyCommand::Execute { strategy_id } => {
+                let strategy_id = checked_strategy_id(strategy_id)?;
+                let path = format!(
+                    "/v2/groups/join_approval_strategy/{}/execute",
+                    percent_encode(strategy_id)
+                );
+                self.api.post_empty(&path).await?;
+                Ok(JoinApprovalStrategyOutcome::Executed)
+            }
+            JoinApprovalStrategyCommand::UpdateWhitelist(request) => {
+                let body = whitelist_body(request)?;
+                let strategy_id = checked_strategy_id(&request.strategy_id)?;
+                let path = format!(
+                    "/v2/groups/join_approval_strategy/{}/whitelist_users",
+                    percent_encode(strategy_id)
+                );
+                let response = self.api.post_json(&path, &body).await?;
+                Ok(JoinApprovalStrategyOutcome::Whitelist(
+                    parse_whitelist_result(&response)?,
+                ))
+            }
+        }
     }
 
     /// 群管：通过一条入群申请。
@@ -1081,6 +1161,239 @@ fn parse_join_request(item: &Value) -> Result<GroupJoinRequest, AdapterError> {
 }
 
 /// 解析群黑名单响应；缺 `users` 数组或用户 ID 时明确报协议错误。
+fn checked_strategy_id(strategy_id: &str) -> Result<&str, AdapterError> {
+    let strategy_id = strategy_id.trim();
+    if strategy_id.is_empty() {
+        return Err(AdapterError::protocol(
+            "qq join approval strategy requires a strategy_id",
+        ));
+    }
+    Ok(strategy_id)
+}
+
+fn create_strategy_body(request: &CreateJoinApprovalStrategy) -> Result<Value, AdapterError> {
+    let mut body = Map::new();
+    insert_group_selector(&mut body, &request.group_openids, &request.group_ids)?;
+    body.insert("is_enable".into(), json!(on_off(request.is_enable)));
+    if let Some(expire_at) = request.expire_at.as_deref().map(str::trim) {
+        body.insert("expire_at".into(), json!(expire_at));
+    }
+    if let Some(remark) = request.remark.as_deref() {
+        body.insert("remark".into(), json!(remark));
+    }
+    Ok(Value::Object(body))
+}
+
+fn update_strategy_body(request: &UpdateJoinApprovalStrategy) -> Result<Value, AdapterError> {
+    let mut body = Map::new();
+    if let Some(is_enable) = request.is_enable {
+        body.insert("is_enable".into(), json!(on_off(is_enable)));
+    }
+    if let Some(expire_at) = request.expire_at.as_deref().map(str::trim) {
+        body.insert("expire_at".into(), json!(expire_at));
+    }
+    if let Some(remark) = request.remark.as_deref() {
+        body.insert("remark".into(), json!(remark));
+    }
+    if let Some(action) = &request.group_action {
+        let op = action
+            .op
+            .ok_or_else(|| AdapterError::protocol("qq strategy group_action is missing op"))?;
+        let mut group_action = Map::new();
+        group_action.insert("op".into(), json!(op.as_str()));
+        insert_group_selector(&mut group_action, &action.group_openids, &action.group_ids)?;
+        body.insert("group_action".into(), Value::Object(group_action));
+    }
+    if body.is_empty() {
+        return Err(AdapterError::protocol(
+            "qq strategy update has no fields to send",
+        ));
+    }
+    Ok(Value::Object(body))
+}
+
+fn whitelist_body(request: &UpdateJoinApprovalWhitelist) -> Result<Value, AdapterError> {
+    if request.whitelist_users.is_empty() {
+        return Err(AdapterError::protocol(
+            "qq strategy whitelist update requires at least one user",
+        ));
+    }
+    Ok(json!({
+        "op": request.op.as_str(),
+        "whitelist_users": request.whitelist_users,
+    }))
+}
+
+fn insert_group_selector(
+    body: &mut Map<String, Value>,
+    group_openids: &[String],
+    group_ids: &[String],
+) -> Result<(), AdapterError> {
+    match (group_openids.is_empty(), group_ids.is_empty()) {
+        (true, true) => Err(AdapterError::protocol(
+            "qq strategy requires group_openids or group_ids",
+        )),
+        (false, false) => Err(AdapterError::protocol(
+            "qq strategy group_openids and group_ids are mutually exclusive",
+        )),
+        (false, true) => {
+            body.insert("group_openids".into(), json!(group_openids));
+            Ok(())
+        }
+        (true, false) => {
+            let values = group_ids
+                .iter()
+                .map(|group_id| {
+                    group_id.parse::<u64>().map(Value::from).map_err(|_| {
+                        AdapterError::protocol(format!(
+                            "qq strategy group id {group_id:?} is not a decimal u64"
+                        ))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            body.insert("group_ids".into(), Value::Array(values));
+            Ok(())
+        }
+    }
+}
+
+fn on_off(value: bool) -> &'static str {
+    if value { "on" } else { "off" }
+}
+
+fn parse_strategy_page(response: &Value) -> Result<JoinApprovalStrategyPage, AdapterError> {
+    let strategies = response
+        .get("strategies")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            AdapterError::protocol("qq strategy list response is missing `strategies`")
+        })?;
+    let strategies = strategies
+        .iter()
+        .map(parse_strategy)
+        .collect::<Result<Vec<_>, _>>()?;
+    let next_cursor = response
+        .get("next_cursor")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Ok(JoinApprovalStrategyPage {
+        strategies,
+        next_cursor,
+    })
+}
+
+fn parse_strategy(item: &Value) -> Result<JoinApprovalStrategy, AdapterError> {
+    Ok(JoinApprovalStrategy {
+        strategy_id: required_str(item, "strategy_id")?,
+        group_openids: string_list(item, "group_openids")?,
+        group_ids: numeric_string_list(item, "group_ids")?,
+        whitelist_user_count: item
+            .get("whitelist_user_count")
+            .and_then(Value::as_u64)
+            .unwrap_or_default(),
+        is_enable: parse_enable(item, "is_enable")?,
+        expire_at: optional_str(item, "expire_at").unwrap_or_default(),
+        created_at: optional_str(item, "created_at").unwrap_or_default(),
+        updated_at: optional_str(item, "updated_at").unwrap_or_default(),
+        remark: optional_str(item, "remark").unwrap_or_default(),
+    })
+}
+
+fn parse_strategy_created(response: &Value) -> Result<JoinApprovalStrategyCreated, AdapterError> {
+    Ok(JoinApprovalStrategyCreated {
+        strategy_id: required_str(response, "strategy_id")?,
+        is_enable: parse_enable(response, "is_enable")?,
+        expire_at: optional_str(response, "expire_at").unwrap_or_default(),
+    })
+}
+
+fn parse_strategy_updated(response: &Value) -> Result<JoinApprovalStrategyUpdated, AdapterError> {
+    Ok(JoinApprovalStrategyUpdated {
+        is_enable: parse_enable(response, "is_enable")?,
+        expire_at: optional_str(response, "expire_at").unwrap_or_default(),
+    })
+}
+
+fn parse_whitelist_result(response: &Value) -> Result<JoinApprovalWhitelistResult, AdapterError> {
+    Ok(JoinApprovalWhitelistResult {
+        strategy_id: required_str(response, "strategy_id")?,
+        whitelist_user_count: response
+            .get("whitelist_user_count")
+            .and_then(Value::as_u64)
+            .unwrap_or_default(),
+        updated_at: optional_str(response, "updated_at").unwrap_or_default(),
+    })
+}
+
+fn required_str(item: &Value, key: &str) -> Result<String, AdapterError> {
+    optional_str(item, key)
+        .ok_or_else(|| AdapterError::protocol(format!("qq strategy response is missing `{key}`")))
+}
+
+fn optional_str(item: &Value, key: &str) -> Option<String> {
+    item.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn parse_enable(item: &Value, key: &str) -> Result<bool, AdapterError> {
+    match optional_str(item, key).as_deref() {
+        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        Some(other) => Err(AdapterError::protocol(format!(
+            "qq strategy `{key}` must be on/off, got {other:?}"
+        ))),
+        None => Err(AdapterError::protocol(format!(
+            "qq strategy response is missing `{key}`"
+        ))),
+    }
+}
+
+fn string_list(item: &Value, key: &str) -> Result<Vec<String>, AdapterError> {
+    let Some(values) = item.get(key) else {
+        return Ok(Vec::new());
+    };
+    let values = values
+        .as_array()
+        .ok_or_else(|| AdapterError::protocol(format!("qq strategy `{key}` must be an array")))?;
+    values
+        .iter()
+        .map(|value| {
+            value.as_str().map(str::to_owned).ok_or_else(|| {
+                AdapterError::protocol(format!("qq strategy `{key}` contains a non-string"))
+            })
+        })
+        .collect()
+}
+
+fn numeric_string_list(item: &Value, key: &str) -> Result<Vec<String>, AdapterError> {
+    let Some(values) = item.get(key) else {
+        return Ok(Vec::new());
+    };
+    let values = values
+        .as_array()
+        .ok_or_else(|| AdapterError::protocol(format!("qq strategy `{key}` must be an array")))?;
+    values
+        .iter()
+        .map(|value| {
+            if let Some(value) = value.as_str() {
+                return Ok(value.to_owned());
+            }
+            value
+                .as_u64()
+                .map(|value| value.to_string())
+                .ok_or_else(|| {
+                    AdapterError::protocol(format!(
+                        "qq strategy `{key}` contains a non-numeric value"
+                    ))
+                })
+        })
+        .collect()
+}
+
 fn parse_blacklist_page(response: &Value) -> Result<GroupBlacklistPage, AdapterError> {
     let users = response
         .get("users")

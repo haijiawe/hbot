@@ -853,6 +853,126 @@ declare module 'hbot' {
     limit?: number;
   }
 
+  /** 一条入群自动审批策略（机器人级）。 */
+  export interface JoinApprovalStrategy {
+    /** 平台生成的策略 ID。 */
+    readonly strategyId: string;
+    /** 关联群的 `group_openid`；用 `groupIds` 创建时为空数组。 */
+    readonly groupOpenids: ReadonlyArray<string>;
+    /** 关联的 QQ 群号；统一用字符串，避免 JS number 精度问题。 */
+    readonly groupIds: ReadonlyArray<string>;
+    /** 白名单号码数量（平台估算值）。 */
+    readonly whitelistUserCount: number;
+    /** 是否启用。 */
+    readonly isEnable: boolean;
+    /** 过期时间（RFC3339 原文）。 */
+    readonly expireAt: string;
+    /** 创建时间（RFC3339 原文）。 */
+    readonly createdAt: string;
+    /** 最近更新时间（RFC3339 原文）。 */
+    readonly updatedAt: string;
+    /** 策略备注。 */
+    readonly remark: string;
+  }
+
+  /** 入群自动审批策略列表的一页。 */
+  export interface JoinApprovalStrategyPage {
+    /** 本页策略。 */
+    readonly strategies: ReadonlyArray<JoinApprovalStrategy>;
+    /** 下一页游标；空串表示末页。 */
+    readonly nextCursor: string;
+  }
+
+  /** `ctx.group.listJoinApprovalStrategies` 的参数。 */
+  export interface JoinApprovalStrategyQuery {
+    /** 分页游标；首页省略。 */
+    cursor?: string;
+    /** 单页数量，1..50，默认 20。 */
+    limit?: number;
+  }
+
+  /** `ctx.group.createJoinApprovalStrategy` 的参数。 */
+  export interface CreateJoinApprovalStrategyOptions {
+    /** 关联群的 `group_openid`；与 `groupIds` 二选一。 */
+    groupOpenids?: ReadonlyArray<string>;
+    /** 关联的 QQ 群号；与 `groupOpenids` 二选一。 */
+    groupIds?: ReadonlyArray<string | number>;
+    /** 是否启用，默认 `true`。 */
+    isEnable?: boolean;
+    /** 过期时间（RFC3339）；不传由平台默认一年。 */
+    expireAt?: string;
+    /** 策略备注，最多 255 个字符。 */
+    remark?: string;
+  }
+
+  /** 关联群增删操作。 */
+  export interface JoinApprovalGroupAction {
+    /** `add` 新增 / `del` 删除。 */
+    op: 'add' | 'del';
+    /** 待操作的群 openid；与 `groupIds` 二选一。 */
+    groupOpenids?: ReadonlyArray<string>;
+    /** 待操作的 QQ 群号；与 `groupOpenids` 二选一。 */
+    groupIds?: ReadonlyArray<string | number>;
+  }
+
+  /** `ctx.group.updateJoinApprovalStrategy` 的参数。 */
+  export interface UpdateJoinApprovalStrategyOptions {
+    /** 目标策略 ID，**必填**。 */
+    strategyId: string;
+    /** 新的启用状态。 */
+    isEnable?: boolean;
+    /** 新的过期时间（RFC3339）。 */
+    expireAt?: string;
+    /** 关联群增删操作。 */
+    groupAction?: JoinApprovalGroupAction;
+    /** 新的备注，最多 255 个字符。 */
+    remark?: string;
+  }
+
+  /** 创建策略的结果。 */
+  export interface JoinApprovalStrategyCreated {
+    /** 服务端生成的策略 ID。 */
+    readonly strategyId: string;
+    /** 是否启用。 */
+    readonly isEnable: boolean;
+    /** 过期时间（RFC3339 原文）。 */
+    readonly expireAt: string;
+  }
+
+  /** 修改策略后的生效状态。 */
+  export interface JoinApprovalStrategyUpdated {
+    /** 是否启用。 */
+    readonly isEnable: boolean;
+    /** 过期时间（RFC3339 原文）。 */
+    readonly expireAt: string;
+  }
+
+  /** 只带策略 ID 的参数（删除 / 执行）。 */
+  export interface JoinApprovalStrategyIdOptions {
+    /** 目标策略 ID，**必填**。 */
+    strategyId: string;
+  }
+
+  /** `ctx.group.updateJoinApprovalWhitelist` 的参数。 */
+  export interface UpdateJoinApprovalWhitelistOptions {
+    /** 目标策略 ID，**必填**。 */
+    strategyId: string;
+    /** `add` 新增 / `del` 删除。 */
+    op: 'add' | 'del';
+    /** QQ 号码列表；单次最多 10000 个。 */
+    whitelistUsers: ReadonlyArray<string>;
+  }
+
+  /** 白名单修改结果。 */
+  export interface JoinApprovalWhitelistResult {
+    /** 策略 ID。 */
+    readonly strategyId: string;
+    /** 操作后的白名单号码数量（平台估算值）。 */
+    readonly whitelistUserCount: number;
+    /** 策略更新时间（RFC3339 原文）。 */
+    readonly updatedAt: string;
+  }
+
   /** 群管能力面（C6）。目标必须显式给，不继承当前消息的会话。 */
   export interface GroupApi {
     /** 执行一个群管动作；成功 resolve `undefined`，失败 reject（`HBOT_GROUP_*`）。 */
@@ -882,6 +1002,29 @@ declare module 'hbot' {
      * 平台没有查询接口时 reject `HBOT_GROUP_UNSUPPORTED`，不会返回空列表。
      */
     listBlacklist(options: GroupBlacklistQuery): Promise<GroupBlacklistPage>;
+    /**
+     * 查询机器人级入群自动审批策略；需要项目声明 `approve_join`。
+     * 平台没有策略接口时 reject `HBOT_GROUP_UNSUPPORTED`。
+     */
+    listJoinApprovalStrategies(
+      options?: JoinApprovalStrategyQuery,
+    ): Promise<JoinApprovalStrategyPage>;
+    /** 创建入群自动审批策略；`groupOpenids` 与 `groupIds` 二选一。 */
+    createJoinApprovalStrategy(
+      options: CreateJoinApprovalStrategyOptions,
+    ): Promise<JoinApprovalStrategyCreated>;
+    /** 修改策略的启用状态、过期时间、关联群或备注；至少要给一个字段。 */
+    updateJoinApprovalStrategy(
+      options: UpdateJoinApprovalStrategyOptions,
+    ): Promise<JoinApprovalStrategyUpdated>;
+    /** 删除策略。 */
+    deleteJoinApprovalStrategy(options: JoinApprovalStrategyIdOptions): Promise<void>;
+    /** 对策略关联的全部群发起全量扫描（异步，平台约 10 分钟完成）。 */
+    executeJoinApprovalStrategy(options: JoinApprovalStrategyIdOptions): Promise<void>;
+    /** 批量新增或删除策略白名单号码；单次最多 10000 个。 */
+    updateJoinApprovalWhitelist(
+      options: UpdateJoinApprovalWhitelistOptions,
+    ): Promise<JoinApprovalWhitelistResult>;
   }
 
   /** 一个功能包的元数据（`src/features/<id>/feature.json`）。 */

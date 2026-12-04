@@ -206,8 +206,10 @@ pub struct SandboxHandler {
     /// 与其它能力同一条纪律：**每次新建 isolate 时**才 `set_group`，所以清单里
     /// `capabilities.group` 的改动会在热重载后生效。
     group: Option<Arc<dyn hbot_core::GroupActionSink>>,
-    /// 入群申请查询端口（`None` = 未装配，`ctx.group.listJoinRequests` 报 `HBOT_GROUP_UNAVAILABLE`）。
+    /// 入群申请/黑名单查询端口（`None` = 未装配，`ctx.group.listJoinRequests` / `listBlacklist` 报 `HBOT_GROUP_UNAVAILABLE`）。
     group_requests: Option<Arc<dyn hbot_core::GroupQuerySink>>,
+    /// 机器人级入群自动审批策略端口（`None` = 未装配，`ctx.group.*JoinApprovalStrategy` 报 `HBOT_GROUP_UNAVAILABLE`）。
+    group_approval: Option<Arc<dyn hbot_core::GroupApprovalStrategySink>>,
     /// 功能包命令限流窗口（进程内，按 bot 实例）。
     ///
     /// 只统计**已启用功能包声明的命令**；普通聊天不经过这里。窗口是滑动一分钟，
@@ -237,6 +239,7 @@ impl SandboxHandler {
             files,
             group,
             group_requests,
+            group_approval,
             device,
         } = config.capabilities;
         Self {
@@ -267,6 +270,7 @@ impl SandboxHandler {
             files,
             group,
             group_requests,
+            group_approval,
             feature_limits: hbot_code::FeatureRateLimiter::default(),
         }
     }

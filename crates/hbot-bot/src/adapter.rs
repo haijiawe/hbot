@@ -11,7 +11,8 @@
 use async_trait::async_trait;
 use hbot_core::{
     AttachmentRef, BotId, ConversationId, GroupActionError, GroupActionRequest, GroupBlacklistPage,
-    GroupJoinRequestPage, GroupQueryError, HbotError, MessageKeyboard, OutboundId,
+    GroupJoinRequestPage, GroupQueryError, HbotError, JoinApprovalStrategyCommand,
+    JoinApprovalStrategyOutcome, MessageKeyboard, OutboundId,
 };
 use tokio::sync::mpsc;
 
@@ -249,6 +250,19 @@ pub trait BotAdapter: Send + Sync + 'static {
     ) -> Result<GroupBlacklistPage, GroupQueryError> {
         Err(GroupQueryError::Unsupported {
             reason: format!("{} 适配器没有实现群黑名单查询", self.id()),
+        })
+    }
+
+    /// 执行一条机器人级入群自动审批策略命令。
+    ///
+    /// 默认 `UNSUPPORTED`：平台没有策略接口时，调用方必须看到确定失败，
+    /// 不能把“策略没生效”当成“策略为空”。
+    async fn join_approval_strategy(
+        &self,
+        _command: &JoinApprovalStrategyCommand,
+    ) -> Result<JoinApprovalStrategyOutcome, GroupQueryError> {
+        Err(GroupQueryError::Unsupported {
+            reason: format!("{} 适配器没有实现入群自动审批策略", self.id()),
         })
     }
 }

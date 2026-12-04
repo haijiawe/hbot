@@ -264,7 +264,7 @@ item：
 
 ## 9. 群、频道、用户管理
 
-完整端点见 `references/qq-docs/API-INDEX.md`；这里只列能力面，避免把“适配器没实现”误写成“平台没有”。HBot 适配器当前已接群禁言/解禁、踢人、撤回、入群申请列表（`ctx.group.listJoinRequests`）、入群申请审批（`approve_join` / `reject_join`，可带 `join_request_id` 精确审批，拒绝可带理由并拉黑）、独立群黑名单增删（`add_blacklist` / `remove_blacklist`）与群黑名单分页查询（`ctx.group.listBlacklist`）；自动审批策略、频道管理等仍是平台有、适配器未接。
+完整端点见 `references/qq-docs/API-INDEX.md`；这里只列能力面，避免把“适配器没实现”误写成“平台没有”。HBot 适配器当前已接群禁言/解禁、踢人、撤回、入群申请列表（`ctx.group.listJoinRequests`）、入群申请审批（`approve_join` / `reject_join`，可带 `join_request_id` 精确审批，拒绝可带理由并拉黑）、独立群黑名单增删（`add_blacklist` / `remove_blacklist`）、群黑名单分页查询（`ctx.group.listBlacklist`）与机器人级自动审批策略（`ctx.group.listJoinApprovalStrategies` / `createJoinApprovalStrategy` / `updateJoinApprovalStrategy` / `deleteJoinApprovalStrategy` / `executeJoinApprovalStrategy` / `updateJoinApprovalWhitelist`）；频道管理等仍是平台有、适配器未接。
 
 | 能力组 | 代表端点 |
 |---|---|
@@ -303,9 +303,9 @@ item：
 - `platforms/qq/auth.rs`：token 单飞 + 缓存 + 提前续期；`expires_in` 按剩余时间算。
 - `platforms/qq/client.rs`：`GET /gateway` 拿 wss；Hello → Identify → 心跳；READY/RESUMED 分流。
 - `platforms/qq/normalize.rs`：归一化单聊/群聊/频道 @ 文本消息、`d.attachments` 与群成员事件；`attachments` 映射 image/audio/file，语音优先 `voice_wav_url`。
-- `platforms/qq/send.rs`：实现群/单聊文本被动回复、主动消息、频道文本消息（`/channels/{channel_id}/messages`）、频道图片（multipart `file_image`），群/单聊富媒体上传 + `msg_type=7` 发送，入群申请列表（`GET /v2/groups/{group_openid}/join_request_list`，`cursor` / `limit`，默认 20、最大 50，`next_cursor` 空串末页），入群审批（`POST /v2/groups/{group_openid}/approval_join_request/{member_openid}`，`op=approve/decline`，可带 `join_request_id`；拒绝可带 `reject_reason` 与 `add_to_member_blacklist`），以及独立群黑名单增删（`POST /v2/groups/{group_openid}/member_blacklist`，`op=add/del`，单成员；`fail_openids` 非空报错）与群黑名单分页查询（`GET /v2/groups/{group_openid}/member_blacklist`，`cursor` / `limit`，默认 20、最大 100，`next_cursor` 空串末页）；群/单聊附件走二进制直传，5 MiB 上限。频道音频/普通文件、频道键盘、附件+键盘组合明确报错，不静默丢弃。
+- `platforms/qq/send.rs`：实现群/单聊文本被动回复、主动消息、频道文本消息（`/channels/{channel_id}/messages`）、频道图片（multipart `file_image`），群/单聊富媒体上传 + `msg_type=7` 发送，入群申请列表（`GET /v2/groups/{group_openid}/join_request_list`，`cursor` / `limit`，默认 20、最大 50，`next_cursor` 空串末页），入群审批（`POST /v2/groups/{group_openid}/approval_join_request/{member_openid}`，`op=approve/decline`，可带 `join_request_id`；拒绝可带 `reject_reason` 与 `add_to_member_blacklist`），独立群黑名单增删（`POST /v2/groups/{group_openid}/member_blacklist`，`op=add/del`，单成员；`fail_openids` 非空报错），群黑名单分页查询（`GET /v2/groups/{group_openid}/member_blacklist`，`cursor` / `limit`，默认 20、最大 100，`next_cursor` 空串末页），以及机器人级自动审批策略六端点（`GET/POST /v2/groups/join_approval_strategy`、`PATCH/DELETE /v2/groups/join_approval_strategy/{strategy_id}`、`POST .../{strategy_id}/execute`、`POST .../{strategy_id}/whitelist_users`；创建/修改的 `is_enable` 转 `on`/`off`，执行无请求体）；群/单聊附件走二进制直传，5 MiB 上限。频道音频/普通文件、频道键盘、附件+键盘组合明确报错，不静默丢弃。
 - 面板/菜单不在适配器里，属于开放平台管理 API；用 `api.bot.qq.com` 单独调用。
-- 平台能力面远大于适配器：自动审批策略、频道管理等已有官方 API，但 HBot 还没有对应实现。入群申请列表已接（`listJoinRequests`），但只做单页查询，不自动翻页、不落库；群黑名单增删与分页查询也已接（`listBlacklist`），但该接口目前是平台内邀能力，未获白名单会返回 `11253`。写 Skill/文档时必须分开说“平台有”和“HBot 已接”。
+- 平台能力面远大于适配器：频道管理等已有官方 API，但 HBot 还没有对应实现。入群申请列表已接（`listJoinRequests`），但只做单页查询，不自动翻页、不落库；群黑名单增删与分页查询也已接（`listBlacklist`），但该接口目前是平台内邀能力，未获白名单会返回 `11253`。自动审批策略的列表 / 创建 / 修改 / 删除 / 执行 / 白名单修改已接，但 `execute` 只是提交平台异步扫描（约 10 分钟），适配器不轮询扫描结果；创建策略要求机器人是群管理员。写 Skill/文档时必须分开说“平台有”和“HBot 已接”。
 
 ## 12. 验收清单
 

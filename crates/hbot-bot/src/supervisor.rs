@@ -439,6 +439,20 @@ impl Supervisor {
             .await
     }
 
+    /// 执行一条入群自动审批策略命令；只在运行中放行。
+    pub async fn join_approval_strategy(
+        &self,
+        command: &hbot_core::JoinApprovalStrategyCommand,
+    ) -> Result<hbot_core::JoinApprovalStrategyOutcome, hbot_core::GroupQueryError> {
+        let status = self.status();
+        if !matches!(status, BotStatus::Running | BotStatus::Degraded) {
+            return Err(hbot_core::GroupQueryError::Unavailable {
+                reason: format!("bot 当前状态是 {status:?}，入群自动审批策略只在运行中可用"),
+            });
+        }
+        self.deps.adapter.join_approval_strategy(command).await
+    }
+
     /// 所有会话的未完成消息数（UI 显示用）。
     pub fn queue_depth(&self) -> usize {
         self.lock_inner()

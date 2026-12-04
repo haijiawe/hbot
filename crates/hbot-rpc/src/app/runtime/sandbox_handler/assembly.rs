@@ -78,8 +78,10 @@ pub struct SandboxCapabilities {
     pub files: Option<Arc<crate::app::runtime::files::ProjectFiles>>,
     /// 群管动作端口（晚绑定到运行中的 supervisor；`None` = 未装配）。
     pub group: Option<Arc<dyn hbot_core::GroupActionSink>>,
-    /// 入群申请查询端口（与群管动作同一次晚绑定；`None` = 未装配）。
+    /// 入群申请/黑名单查询端口（与群管动作同一次晚绑定；`None` = 未装配）。
     pub group_requests: Option<Arc<dyn hbot_core::GroupQuerySink>>,
+    /// 机器人级入群自动审批策略端口（与群管动作同一次晚绑定；`None` = 未装配）。
+    pub group_approval: Option<Arc<dyn hbot_core::GroupApprovalStrategySink>>,
     /// 设备能力的闸与后端。
     pub device: Option<DeviceAssembly>,
 }
@@ -100,6 +102,7 @@ impl SandboxCapabilities {
             files: None,
             group: None,
             group_requests: None,
+            group_approval: None,
             device: None,
         }
     }

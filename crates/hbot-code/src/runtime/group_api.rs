@@ -15,7 +15,12 @@ use rquickjs::{Array, Ctx, Exception, Function, Object, Value};
 
 use crate::error::CodeError;
 use crate::group::GroupSlot;
-use hbot_core::{GroupActionKind, GroupActionRequest, GroupBlacklistPage, GroupJoinRequestPage};
+use hbot_core::{
+    CreateJoinApprovalStrategy, GroupActionKind, GroupActionRequest, GroupBlacklistPage,
+    GroupJoinRequestPage, JoinApprovalGroupAction, JoinApprovalGroupOp,
+    JoinApprovalStrategyCreated, JoinApprovalStrategyPage, JoinApprovalStrategyUpdated,
+    JoinApprovalWhitelistResult, UpdateJoinApprovalStrategy, UpdateJoinApprovalWhitelist,
+};
 
 /// 装 `__hbot.group = { perform }`。
 pub(crate) fn install<'js>(
@@ -98,6 +103,162 @@ pub(crate) fn install<'js>(
     object
         .set("listBlacklist", blacklist)
         .map_err(super::js_error)?;
+
+    let list_strategies_slot = Arc::clone(slot);
+    let list_strategies = Function::new(
+        ctx.clone(),
+        Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
+            let prepared = parse_strategy_list(options.0.as_ref());
+            let slot = Arc::clone(&list_strategies_slot);
+            async move {
+                let (cursor, limit) = match prepared {
+                    Ok(query) => query,
+                    Err(message) => return StrategyPageReply(Err(message)).into_js(&handle),
+                };
+                let result = slot
+                    .list_join_approval_strategies(cursor.as_deref(), limit)
+                    .await
+                    .map_err(|error| error.to_string());
+                StrategyPageReply(result).into_js(&handle)
+            }
+        }),
+    )
+    .and_then(|function| function.with_name("listJoinApprovalStrategies"))
+    .map_err(super::js_error)?;
+    object
+        .set("listJoinApprovalStrategies", list_strategies)
+        .map_err(super::js_error)?;
+
+    let create_strategy_slot = Arc::clone(slot);
+    let create_strategy = Function::new(
+        ctx.clone(),
+        Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
+            let prepared = parse_create_strategy(options.0.as_ref());
+            let slot = Arc::clone(&create_strategy_slot);
+            async move {
+                let request = match prepared {
+                    Ok(request) => request,
+                    Err(message) => return StrategyCreatedReply(Err(message)).into_js(&handle),
+                };
+                let result = slot
+                    .create_join_approval_strategy(request)
+                    .await
+                    .map_err(|error| error.to_string());
+                StrategyCreatedReply(result).into_js(&handle)
+            }
+        }),
+    )
+    .and_then(|function| function.with_name("createJoinApprovalStrategy"))
+    .map_err(super::js_error)?;
+    object
+        .set("createJoinApprovalStrategy", create_strategy)
+        .map_err(super::js_error)?;
+
+    let update_strategy_slot = Arc::clone(slot);
+    let update_strategy = Function::new(
+        ctx.clone(),
+        Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
+            let prepared = parse_update_strategy(options.0.as_ref());
+            let slot = Arc::clone(&update_strategy_slot);
+            async move {
+                let request = match prepared {
+                    Ok(request) => request,
+                    Err(message) => return StrategyUpdatedReply(Err(message)).into_js(&handle),
+                };
+                let result = slot
+                    .update_join_approval_strategy(request)
+                    .await
+                    .map_err(|error| error.to_string());
+                StrategyUpdatedReply(result).into_js(&handle)
+            }
+        }),
+    )
+    .and_then(|function| function.with_name("updateJoinApprovalStrategy"))
+    .map_err(super::js_error)?;
+    object
+        .set("updateJoinApprovalStrategy", update_strategy)
+        .map_err(super::js_error)?;
+
+    let delete_strategy_slot = Arc::clone(slot);
+    let delete_strategy = Function::new(
+        ctx.clone(),
+        Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
+            let prepared = parse_strategy_id_options(
+                options.0.as_ref(),
+                "ctx.group.deleteJoinApprovalStrategy",
+            );
+            let slot = Arc::clone(&delete_strategy_slot);
+            async move {
+                let strategy_id = match prepared {
+                    Ok(strategy_id) => strategy_id,
+                    Err(message) => return GroupReply(Err(message)).into_js(&handle),
+                };
+                let result = slot
+                    .delete_join_approval_strategy(&strategy_id)
+                    .await
+                    .map_err(|error| error.to_string());
+                GroupReply(result).into_js(&handle)
+            }
+        }),
+    )
+    .and_then(|function| function.with_name("deleteJoinApprovalStrategy"))
+    .map_err(super::js_error)?;
+    object
+        .set("deleteJoinApprovalStrategy", delete_strategy)
+        .map_err(super::js_error)?;
+
+    let execute_strategy_slot = Arc::clone(slot);
+    let execute_strategy = Function::new(
+        ctx.clone(),
+        Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
+            let prepared = parse_strategy_id_options(
+                options.0.as_ref(),
+                "ctx.group.executeJoinApprovalStrategy",
+            );
+            let slot = Arc::clone(&execute_strategy_slot);
+            async move {
+                let strategy_id = match prepared {
+                    Ok(strategy_id) => strategy_id,
+                    Err(message) => return GroupReply(Err(message)).into_js(&handle),
+                };
+                let result = slot
+                    .execute_join_approval_strategy(&strategy_id)
+                    .await
+                    .map_err(|error| error.to_string());
+                GroupReply(result).into_js(&handle)
+            }
+        }),
+    )
+    .and_then(|function| function.with_name("executeJoinApprovalStrategy"))
+    .map_err(super::js_error)?;
+    object
+        .set("executeJoinApprovalStrategy", execute_strategy)
+        .map_err(super::js_error)?;
+
+    let whitelist_slot = Arc::clone(slot);
+    let whitelist = Function::new(
+        ctx.clone(),
+        Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
+            let prepared = parse_whitelist_update(options.0.as_ref());
+            let slot = Arc::clone(&whitelist_slot);
+            async move {
+                let request = match prepared {
+                    Ok(request) => request,
+                    Err(message) => return WhitelistReply(Err(message)).into_js(&handle),
+                };
+                let result = slot
+                    .update_join_approval_whitelist(request)
+                    .await
+                    .map_err(|error| error.to_string());
+                WhitelistReply(result).into_js(&handle)
+            }
+        }),
+    )
+    .and_then(|function| function.with_name("updateJoinApprovalWhitelist"))
+    .map_err(super::js_error)?;
+    object
+        .set("updateJoinApprovalWhitelist", whitelist)
+        .map_err(super::js_error)?;
     Ok(object)
 }
 
@@ -127,10 +288,192 @@ fn parse_page_query(options: Option<&Value<'_>>, what: &str) -> Result<PageQuery
         }
     }
     Ok(PageQuery {
-        conversation: get_required_string(object, "conversationId")?,
-        cursor: get_optional_string(object, "cursor")?,
-        limit: get_optional_u32(object, "limit")?,
+        conversation: required_string(object, "conversationId", what)?,
+        cursor: optional_string(object, "cursor", what)?,
+        limit: optional_u32(object, "limit", what)?,
     })
+}
+
+fn parse_strategy_list(
+    options: Option<&Value<'_>>,
+) -> Result<(Option<String>, Option<u32>), String> {
+    let Some(options) = options else {
+        return Ok((None, None));
+    };
+    if options.is_undefined() || options.is_null() {
+        return Ok((None, None));
+    }
+    let object = options_object(Some(options), "ctx.group.listJoinApprovalStrategies")?;
+    for key in object.keys::<String>() {
+        let key = key.map_err(|error| invalid(format!("读取 options 字段失败：{error}")))?;
+        if !matches!(key.as_str(), "cursor" | "limit") {
+            return Err(invalid(format!(
+                "ctx.group.listJoinApprovalStrategies 不认识 options.{key}；可用字段：cursor / limit"
+            )));
+        }
+    }
+    Ok((
+        optional_string(object, "cursor", "ctx.group.listJoinApprovalStrategies")?,
+        optional_u32(object, "limit", "ctx.group.listJoinApprovalStrategies")?,
+    ))
+}
+
+fn parse_create_strategy(
+    options: Option<&Value<'_>>,
+) -> Result<CreateJoinApprovalStrategy, String> {
+    let what = "ctx.group.createJoinApprovalStrategy";
+    let object = options_object(options, what)?;
+    for key in object.keys::<String>() {
+        let key = key.map_err(|error| invalid(format!("读取 options 字段失败：{error}")))?;
+        if !matches!(
+            key.as_str(),
+            "groupOpenids" | "groupIds" | "isEnable" | "expireAt" | "remark"
+        ) {
+            return Err(invalid(format!(
+                "{what} 不认识 options.{key}；可用字段：groupOpenids / groupIds / isEnable / expireAt / remark"
+            )));
+        }
+    }
+    Ok(CreateJoinApprovalStrategy {
+        group_openids: optional_string_array(object, "groupOpenids", what)?.unwrap_or_default(),
+        group_ids: optional_group_ids(object, "groupIds", what)?.unwrap_or_default(),
+        is_enable: optional_bool(object, "isEnable", what)?.unwrap_or(true),
+        expire_at: optional_string(object, "expireAt", what)?,
+        remark: optional_string(object, "remark", what)?,
+    })
+}
+
+fn parse_update_strategy(
+    options: Option<&Value<'_>>,
+) -> Result<UpdateJoinApprovalStrategy, String> {
+    let what = "ctx.group.updateJoinApprovalStrategy";
+    let object = options_object(options, what)?;
+    for key in object.keys::<String>() {
+        let key = key.map_err(|error| invalid(format!("读取 options 字段失败：{error}")))?;
+        if !matches!(
+            key.as_str(),
+            "strategyId" | "isEnable" | "expireAt" | "groupAction" | "remark"
+        ) {
+            return Err(invalid(format!(
+                "{what} 不认识 options.{key}；可用字段：strategyId / isEnable / expireAt / groupAction / remark"
+            )));
+        }
+    }
+    let group_action = match object
+        .get::<_, Option<Value<'_>>>("groupAction")
+        .map_err(|error| invalid(format!("读取 options.groupAction 失败：{error}")))?
+    {
+        Some(value) if !value.is_undefined() && !value.is_null() => {
+            Some(parse_group_action(&value, what)?)
+        }
+        _ => None,
+    };
+    Ok(UpdateJoinApprovalStrategy {
+        strategy_id: required_string(object, "strategyId", what)?,
+        is_enable: optional_bool(object, "isEnable", what)?,
+        expire_at: optional_string(object, "expireAt", what)?,
+        group_action,
+        remark: optional_string(object, "remark", what)?,
+    })
+}
+
+fn parse_group_action(value: &Value<'_>, what: &str) -> Result<JoinApprovalGroupAction, String> {
+    let Some(object) = value.as_object() else {
+        return Err(invalid(format!("{what} 的 options.groupAction 必须是对象")));
+    };
+    for key in object.keys::<String>() {
+        let key = key.map_err(|error| invalid(format!("读取 groupAction 字段失败：{error}")))?;
+        if !matches!(key.as_str(), "op" | "groupOpenids" | "groupIds") {
+            return Err(invalid(format!(
+                "{what} 的 groupAction 不认识字段 {key}；可用字段：op / groupOpenids / groupIds"
+            )));
+        }
+    }
+    let op = required_string(object, "op", what)?;
+    let op = JoinApprovalGroupOp::parse(&op).ok_or_else(|| {
+        invalid(format!(
+            "{what} 的 groupAction.op 必须是 add 或 del，收到 {op:?}"
+        ))
+    })?;
+    Ok(JoinApprovalGroupAction {
+        op: Some(op),
+        group_openids: optional_string_array(object, "groupOpenids", what)?.unwrap_or_default(),
+        group_ids: optional_group_ids(object, "groupIds", what)?.unwrap_or_default(),
+    })
+}
+
+fn parse_strategy_id_options(options: Option<&Value<'_>>, what: &str) -> Result<String, String> {
+    let object = options_object(options, what)?;
+    for key in object.keys::<String>() {
+        let key = key.map_err(|error| invalid(format!("读取 options 字段失败：{error}")))?;
+        if key != "strategyId" {
+            return Err(invalid(format!(
+                "{what} 不认识 options.{key}；可用字段：strategyId"
+            )));
+        }
+    }
+    required_string(object, "strategyId", what)
+}
+
+fn parse_whitelist_update(
+    options: Option<&Value<'_>>,
+) -> Result<UpdateJoinApprovalWhitelist, String> {
+    let what = "ctx.group.updateJoinApprovalWhitelist";
+    let object = options_object(options, what)?;
+    for key in object.keys::<String>() {
+        let key = key.map_err(|error| invalid(format!("读取 options 字段失败：{error}")))?;
+        if !matches!(key.as_str(), "strategyId" | "op" | "whitelistUsers") {
+            return Err(invalid(format!(
+                "{what} 不认识 options.{key}；可用字段：strategyId / op / whitelistUsers"
+            )));
+        }
+    }
+    let op = required_string(object, "op", what)?;
+    let op = JoinApprovalGroupOp::parse(&op).ok_or_else(|| {
+        invalid(format!(
+            "{what} 的 options.op 必须是 add 或 del，收到 {op:?}"
+        ))
+    })?;
+    let whitelist_users = match object
+        .get::<_, Option<Value<'_>>>("whitelistUsers")
+        .map_err(|error| invalid(format!("读取 options.whitelistUsers 失败：{error}")))?
+    {
+        Some(value) if !value.is_undefined() && !value.is_null() => {
+            let Some(array) = value.as_array() else {
+                return Err(invalid(format!(
+                    "{what} 的 options.whitelistUsers 必须是数组"
+                )));
+            };
+            let mut users = Vec::with_capacity(array.len());
+            for item in array.iter::<Value<'_>>() {
+                let item =
+                    item.map_err(|error| invalid(format!("读取 whitelistUsers 失败：{error}")))?;
+                users.push(text_of(&item, &format!("{what} 的 whitelistUsers 元素"))?);
+            }
+            users
+        }
+        _ => Vec::new(),
+    };
+    Ok(UpdateJoinApprovalWhitelist {
+        strategy_id: required_string(object, "strategyId", what)?,
+        op,
+        whitelist_users,
+    })
+}
+
+fn options_object<'a, 'js>(
+    options: Option<&'a Value<'js>>,
+    what: &str,
+) -> Result<&'a Object<'js>, String> {
+    let Some(options) = options else {
+        return Err(invalid(format!("{what} 缺少 options")));
+    };
+    if options.is_undefined() || options.is_null() {
+        return Err(invalid(format!("{what} 缺少 options")));
+    }
+    options
+        .as_object()
+        .ok_or_else(|| invalid(format!("{what} 的 options 必须是对象")))
 }
 
 /// 把 JS 的 `(action, options)` 解析成 [`GroupActionRequest`]。
@@ -203,46 +546,129 @@ fn parse_request(
 }
 
 fn get_required_string(object: &Object<'_>, key: &str) -> Result<String, String> {
+    required_string(object, key, "ctx.group.perform")
+}
+
+fn get_optional_string(object: &Object<'_>, key: &str) -> Result<Option<String>, String> {
+    optional_string(object, key, "ctx.group.perform")
+}
+
+fn get_optional_u32(object: &Object<'_>, key: &str) -> Result<Option<u32>, String> {
+    optional_u32(object, key, "ctx.group.perform")
+}
+
+fn get_optional_bool(object: &Object<'_>, key: &str) -> Result<Option<bool>, String> {
+    optional_bool(object, key, "ctx.group.perform")
+}
+
+fn required_string(object: &Object<'_>, key: &str, what: &str) -> Result<String, String> {
     match object.get::<_, Option<Value<'_>>>(key) {
         Ok(Some(value)) if !value.is_undefined() && !value.is_null() => {
-            text_of(&value, &format!("ctx.group.perform 的 options.{key}"))
+            text_of(&value, &format!("{what} 的 options.{key}"))
         }
-        Ok(_) => Err(invalid(format!("ctx.group.perform 缺少 options.{key}"))),
+        Ok(_) => Err(invalid(format!("{what} 缺少 options.{key}"))),
         Err(error) => Err(invalid(format!("读取 options.{key} 失败：{error}"))),
     }
 }
 
-fn get_optional_string(object: &Object<'_>, key: &str) -> Result<Option<String>, String> {
+fn optional_string(object: &Object<'_>, key: &str, what: &str) -> Result<Option<String>, String> {
     match object.get::<_, Option<Value<'_>>>(key) {
-        Ok(Some(value)) if !value.is_undefined() && !value.is_null() => Ok(Some(text_of(
-            &value,
-            &format!("ctx.group.perform 的 options.{key}"),
-        )?)),
+        Ok(Some(value)) if !value.is_undefined() && !value.is_null() => {
+            Ok(Some(text_of(&value, &format!("{what} 的 options.{key}"))?))
+        }
         Ok(_) => Ok(None),
         Err(error) => Err(invalid(format!("读取 options.{key} 失败：{error}"))),
     }
 }
 
-fn get_optional_u32(object: &Object<'_>, key: &str) -> Result<Option<u32>, String> {
+fn optional_u32(object: &Object<'_>, key: &str, what: &str) -> Result<Option<u32>, String> {
     match object.get::<_, Option<Value<'_>>>(key) {
         Ok(Some(value)) if !value.is_undefined() && !value.is_null() => value
             .get::<u32>()
             .map(Some)
-            .map_err(|_| invalid(format!("options.{key} 必须是非负整数"))),
+            .map_err(|_| invalid(format!("{what} 的 options.{key} 必须是非负整数"))),
         Ok(_) => Ok(None),
         Err(error) => Err(invalid(format!("读取 options.{key} 失败：{error}"))),
     }
 }
 
-fn get_optional_bool(object: &Object<'_>, key: &str) -> Result<Option<bool>, String> {
+fn optional_bool(object: &Object<'_>, key: &str, what: &str) -> Result<Option<bool>, String> {
     match object.get::<_, Option<Value<'_>>>(key) {
         Ok(Some(value)) if !value.is_undefined() && !value.is_null() => value
             .get::<bool>()
             .map(Some)
-            .map_err(|_| invalid(format!("options.{key} 必须是布尔值"))),
+            .map_err(|_| invalid(format!("{what} 的 options.{key} 必须是布尔值"))),
         Ok(_) => Ok(None),
         Err(error) => Err(invalid(format!("读取 options.{key} 失败：{error}"))),
     }
+}
+
+fn optional_string_array(
+    object: &Object<'_>,
+    key: &str,
+    what: &str,
+) -> Result<Option<Vec<String>>, String> {
+    let Some(value) = object
+        .get::<_, Option<Value<'_>>>(key)
+        .map_err(|error| invalid(format!("读取 options.{key} 失败：{error}")))?
+    else {
+        return Ok(None);
+    };
+    if value.is_undefined() || value.is_null() {
+        return Ok(None);
+    }
+    let Some(array) = value.as_array() else {
+        return Err(invalid(format!("{what} 的 options.{key} 必须是数组")));
+    };
+    let mut values = Vec::with_capacity(array.len());
+    for item in array.iter::<Value<'_>>() {
+        let item = item.map_err(|error| invalid(format!("读取 options.{key} 失败：{error}")))?;
+        values.push(text_of(&item, &format!("{what} 的 options.{key} 元素"))?);
+    }
+    Ok(Some(values))
+}
+
+/// `groupIds` 既接受字符串（推荐，避免 JS 精度问题），也接受安全整数。
+fn optional_group_ids(
+    object: &Object<'_>,
+    key: &str,
+    what: &str,
+) -> Result<Option<Vec<String>>, String> {
+    let Some(value) = object
+        .get::<_, Option<Value<'_>>>(key)
+        .map_err(|error| invalid(format!("读取 options.{key} 失败：{error}")))?
+    else {
+        return Ok(None);
+    };
+    if value.is_undefined() || value.is_null() {
+        return Ok(None);
+    }
+    let Some(array) = value.as_array() else {
+        return Err(invalid(format!("{what} 的 options.{key} 必须是数组")));
+    };
+    let mut values = Vec::with_capacity(array.len());
+    for item in array.iter::<Value<'_>>() {
+        let item = item.map_err(|error| invalid(format!("读取 options.{key} 失败：{error}")))?;
+        if let Some(text) = item.as_string() {
+            values.push(
+                text.to_string()
+                    .map_err(|_| invalid(format!("{what} 的 options.{key} 不是合法 UTF-8")))?,
+            );
+            continue;
+        }
+        if let Some(number) = item.as_number()
+            && number.fract() == 0.0
+            && number > 0.0
+            && number <= 9_007_199_254_740_991.0
+        {
+            values.push(format!("{number:.0}"));
+            continue;
+        }
+        return Err(invalid(format!(
+            "{what} 的 options.{key} 元素必须是字符串或安全整数"
+        )));
+    }
+    Ok(Some(values))
 }
 
 fn text_of(value: &Value<'_>, what: &str) -> Result<String, String> {
@@ -345,6 +771,94 @@ impl<'js> BlacklistReply {
     }
 }
 
+/// 一次入群自动审批策略列表查询的结果。
+struct StrategyPageReply(Result<JoinApprovalStrategyPage, String>);
+
+impl<'js> StrategyPageReply {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let page = match self.0 {
+            Ok(page) => page,
+            Err(message) => return Err(Exception::throw_message(ctx, &message)),
+        };
+        let out = Object::new(ctx.clone())?;
+        let strategies = Array::new(ctx.clone())?;
+        for (index, strategy) in page.strategies.iter().enumerate() {
+            let item = Object::new(ctx.clone())?;
+            item.set("strategyId", strategy.strategy_id.as_str())?;
+            item.set("groupOpenids", string_array(ctx, &strategy.group_openids)?)?;
+            item.set("groupIds", string_array(ctx, &strategy.group_ids)?)?;
+            item.set("whitelistUserCount", strategy.whitelist_user_count)?;
+            item.set("isEnable", strategy.is_enable)?;
+            item.set("expireAt", strategy.expire_at.as_str())?;
+            item.set("createdAt", strategy.created_at.as_str())?;
+            item.set("updatedAt", strategy.updated_at.as_str())?;
+            item.set("remark", strategy.remark.as_str())?;
+            strategies.set(index, item)?;
+        }
+        out.set("strategies", strategies)?;
+        out.set("nextCursor", page.next_cursor.as_str())?;
+        Ok(out.into_value())
+    }
+}
+
+/// 创建策略的结果。
+struct StrategyCreatedReply(Result<JoinApprovalStrategyCreated, String>);
+
+impl<'js> StrategyCreatedReply {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let created = match self.0 {
+            Ok(created) => created,
+            Err(message) => return Err(Exception::throw_message(ctx, &message)),
+        };
+        let out = Object::new(ctx.clone())?;
+        out.set("strategyId", created.strategy_id.as_str())?;
+        out.set("isEnable", created.is_enable)?;
+        out.set("expireAt", created.expire_at.as_str())?;
+        Ok(out.into_value())
+    }
+}
+
+/// 修改策略的结果。
+struct StrategyUpdatedReply(Result<JoinApprovalStrategyUpdated, String>);
+
+impl<'js> StrategyUpdatedReply {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let updated = match self.0 {
+            Ok(updated) => updated,
+            Err(message) => return Err(Exception::throw_message(ctx, &message)),
+        };
+        let out = Object::new(ctx.clone())?;
+        out.set("isEnable", updated.is_enable)?;
+        out.set("expireAt", updated.expire_at.as_str())?;
+        Ok(out.into_value())
+    }
+}
+
+/// 白名单修改的结果。
+struct WhitelistReply(Result<JoinApprovalWhitelistResult, String>);
+
+impl<'js> WhitelistReply {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let result = match self.0 {
+            Ok(result) => result,
+            Err(message) => return Err(Exception::throw_message(ctx, &message)),
+        };
+        let out = Object::new(ctx.clone())?;
+        out.set("strategyId", result.strategy_id.as_str())?;
+        out.set("whitelistUserCount", result.whitelist_user_count)?;
+        out.set("updatedAt", result.updated_at.as_str())?;
+        Ok(out.into_value())
+    }
+}
+
+fn string_array<'js>(ctx: &Ctx<'js>, values: &[String]) -> rquickjs::Result<Array<'js>> {
+    let array = Array::new(ctx.clone())?;
+    for (index, value) in values.iter().enumerate() {
+        array.set(index, value.as_str())?;
+    }
+    Ok(array)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,5 +913,124 @@ mod tests {
         .expect_err("未知字段必须拒绝");
         assert!(error.contains("ctx.group.listBlacklist"));
         assert!(error.contains("options.page"));
+    }
+
+    fn eval<T>(source: &str, extract: impl FnOnce(&Value<'_>) -> T) -> T {
+        let runtime = Runtime::new().expect("runtime");
+        let context = Context::full(&runtime).expect("context");
+        context.with(|ctx| {
+            let value: Value = ctx.eval(source).expect("fixture evaluates");
+            extract(&value)
+        })
+    }
+
+    #[test]
+    fn strategy_list_options_are_optional_and_bounded() {
+        let (cursor, limit) = parse_strategy_list(None).expect("省略 options 应当合法");
+        assert_eq!(cursor, None);
+        assert_eq!(limit, None);
+        eval("({ cursor: 'c1', limit: 50 })", |value| {
+            let (cursor, limit) = parse_strategy_list(Some(value)).expect("合法查询");
+            assert_eq!(cursor.as_deref(), Some("c1"));
+            assert_eq!(limit, Some(50));
+        });
+        eval("({ page: 1 })", |value| {
+            let error = parse_strategy_list(Some(value)).expect_err("未知字段必须拒绝");
+            assert!(error.contains("listJoinApprovalStrategies"));
+            assert!(error.contains("options.page"));
+        });
+    }
+
+    #[test]
+    fn create_strategy_accepts_string_or_safe_integer_group_ids() {
+        eval(
+            "({ groupIds: ['10001', 10002], isEnable: false, expireAt: '2027-01-01T00:00:00Z', remark: '备注' })",
+            |value| {
+                let request = parse_create_strategy(Some(value)).expect("合法创建参数");
+                assert_eq!(request.group_ids, vec!["10001", "10002"]);
+                assert!(request.group_openids.is_empty());
+                assert!(!request.is_enable);
+                assert_eq!(request.expire_at.as_deref(), Some("2027-01-01T00:00:00Z"));
+                assert_eq!(request.remark.as_deref(), Some("备注"));
+            },
+        );
+        eval("({ groupIds: [Number.MAX_SAFE_INTEGER + 2] })", |value| {
+            let error = parse_create_strategy(Some(value)).expect_err("超出安全整数必须拒绝");
+            assert!(error.contains("安全整数"), "{error}");
+        });
+        eval("({ groupOpenids: ['G1'], unknown: true })", |value| {
+            let error = parse_create_strategy(Some(value)).expect_err("未知字段必须拒绝");
+            assert!(error.contains("options.unknown"), "{error}");
+        });
+    }
+
+    #[test]
+    fn update_strategy_parses_group_action_and_requires_op() {
+        eval(
+            "({ strategyId: 'S-1', groupAction: { op: 'del', groupIds: ['10001'] } })",
+            |value| {
+                let request = parse_update_strategy(Some(value)).expect("合法修改参数");
+                let action = request.group_action.expect("应当有 groupAction");
+                assert_eq!(action.op, Some(JoinApprovalGroupOp::Remove));
+                assert_eq!(action.group_ids, vec!["10001"]);
+            },
+        );
+        eval(
+            "({ strategyId: 'S-1', groupAction: { groupIds: ['10001'] } })",
+            |value| {
+                let error = parse_update_strategy(Some(value)).expect_err("缺 op 必须拒绝");
+                assert!(error.contains("op"), "{error}");
+            },
+        );
+        eval(
+            "({ strategyId: 'S-1', groupAction: { op: 'move', groupIds: ['1'] } })",
+            |value| {
+                let error = parse_update_strategy(Some(value)).expect_err("未知 op 必须拒绝");
+                assert!(error.contains("add 或 del"), "{error}");
+            },
+        );
+    }
+
+    #[test]
+    fn strategy_id_options_reject_extra_fields() {
+        eval("({ strategyId: 'S-1' })", |value| {
+            assert_eq!(
+                parse_strategy_id_options(Some(value), "ctx.group.deleteJoinApprovalStrategy")
+                    .expect("合法参数"),
+                "S-1"
+            );
+        });
+        eval("({ strategyId: 'S-1', force: true })", |value| {
+            let error =
+                parse_strategy_id_options(Some(value), "ctx.group.deleteJoinApprovalStrategy")
+                    .expect_err("未知字段必须拒绝");
+            assert!(error.contains("options.force"), "{error}");
+        });
+    }
+
+    #[test]
+    fn whitelist_update_parses_op_and_user_list() {
+        eval(
+            "({ strategyId: 'S-1', op: 'add', whitelistUsers: ['12345', '67890'] })",
+            |value| {
+                let request = parse_whitelist_update(Some(value)).expect("合法白名单参数");
+                assert_eq!(request.op, JoinApprovalGroupOp::Add);
+                assert_eq!(request.whitelist_users, vec!["12345", "67890"]);
+            },
+        );
+        eval(
+            "({ strategyId: 'S-1', op: 'add', whitelistUsers: '12345' })",
+            |value| {
+                let error = parse_whitelist_update(Some(value)).expect_err("非数组必须拒绝");
+                assert!(error.contains("必须是数组"), "{error}");
+            },
+        );
+        eval(
+            "({ strategyId: 'S-1', op: 'remove', whitelistUsers: [] })",
+            |value| {
+                let error = parse_whitelist_update(Some(value)).expect_err("未知 op 必须拒绝");
+                assert!(error.contains("add 或 del"), "{error}");
+            },
+        );
     }
 }

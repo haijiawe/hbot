@@ -1165,7 +1165,7 @@ B 阶段先挑一个不依赖登录态、不要求音频、也不下载字节的
 - **群/单聊富媒体**：`send_group_attachment` / `send_c2c_attachment` 先上传 `/v2/groups|users/{openid}/files`（`file_type` 1/3/4，base64 `file_data`，`srv_send_msg=false`），再用 `msg_type=7` + `media.file_info` 发送；被动带 `msg_id`/自增 `msg_seq`，主动不带。
 - **入站附件**：`qq/normalize.rs` 把 `d.attachments` 映射成共用 `InboundAttachment`：`image/*` → image，`voice`/`audio/*` → audio（优先 `voice_wav_url`），其余 → file；保留文件名、大小、宽高，不代下载。
 - **入群审批**：契约新增 `GroupActionKind::ApproveJoin` / `RejectJoin`（序列化 `approve_join` / `reject_join`）。`QqSender` 调 `POST /v2/groups/{group_openid}/approval_join_request/{member_openid}`，`op=approve|decline`；`reject_join` 的 `text` 作为可选 `reject_reason`（≤128 字节），空串不发。`GroupAdmin` 端口、`QqAdapter::group_action`、`platform_catalog`（QQ 6 个群管标签）和 `hbot.d.ts` 的 action 联合类型同步。
-- **边界**：`add_to_member_blacklist` 没有进共用契约，保持平台默认 `false`；入群申请列表、自动审批策略、群黑名单、频道管理仍未接。QQ 频道图片/富媒体/入站附件/入群审批都只在进程内假平台或夹具上验证过请求形状，真实频道和真实入群申请 E2E 未做；真实 token 探针只覆盖 `getAppAccessToken`。
+- **边界**：`add_to_member_blacklist` 当时没有进共用契约，保持平台默认 `false`（17.46 已补）；入群申请列表、自动审批策略、群黑名单、频道管理在本轮仍未接，后续 17.47–17.50 已补上群黑名单、申请列表与自动审批策略，频道管理仍未接。QQ 频道图片/富媒体/入站附件/入群审批都只在进程内假平台或夹具上验证过请求形状，真实频道和真实入群申请 E2E 未做；真实 token 探针只覆盖 `getAppAccessToken`。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,648 passed / 0 failed / 31 ignored；全量 clippy、fmt check、`gen --check`（162 + 3 个文件）、`deps`（19 crate / 60 边，0 violation）通过。Web `tsc --noEmit` 通过；ESLint 0 error、6 个既有 hook warning。
 
 ### 17.42 Telegram 入群审批（2026-12-04）
@@ -1211,7 +1211,7 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **运行时**：`OneBotAdapter::group_action` 把 `ApproveJoin` / `RejectJoin` 从 `Unsupported` 改为真实调用；缺 `requestId` / `requestSubType` 或 `sub_type` 不是 `add` / `invite` 时本地 `Invalid`，平台错误走 `Failed`。
 - **能力目录**：OneBot 群管标签从 8 个扩到 10 个，补 `group:approve_join` / `group:reject_join`；Web mock state 与 `hbot.d.ts` 同步。
 - **测试**：`onebot_client::group_actions_use_documented_onebot_wire_shapes` 从 8 个请求扩到 10 个，断言批准不带 `reason`、拒绝带 `reason`；`onebot_normalize::group_request_keeps_comment_and_is_stable_across_redelivery` 断言 `requestId` / `requestSubType` 进入 payload；`hbot-core` 的入群审批测试补“带申请句柄可过、把句柄给 kick 被拒、空白句柄被拒”。
-- **边界**：OneBot 的 `flag` 只在申请事件里有，功能包必须把 `ctx.requestId` / `ctx.requestSubType` 原样回传，不能拿申请人 QQ 号代替；申请列表、自动审批策略仍未接；OneBot 的 `set_group_add_request` 没有拉黑参数，传 `addToMemberBlacklist: true` 会明确 `Invalid`。真实 OneBot 账号的“申请事件 → 批准/拒绝”E2E 未做。
+- **边界**：OneBot 的 `flag` 只在申请事件里有，功能包必须把 `ctx.requestId` / `ctx.requestSubType` 原样回传，不能拿申请人 QQ 号代替；OneBot 没有申请列表与自动审批策略接口（QQ 官方已在 17.48 / 17.50 接上）；OneBot 的 `set_group_add_request` 没有拉黑参数，传 `addToMemberBlacklist: true` 会明确 `Invalid`。真实 OneBot 账号的“申请事件 → 批准/拒绝”E2E 未做。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,649 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
 
 ### 17.46 QQ 拒绝入群时拉黑（2026-12-04）
@@ -1222,7 +1222,7 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **QQ 客户端**：`QqSender::reject_join_request(..., block)` 在 `block=true` 时给请求体加 `"add_to_member_blacklist": true`；`false` 时不加，避免把“拒绝”升级成“拉黑”。
 - **运行时**：`QqAdapter::group_action` 把契约字段传给 `GroupAdmin` 端口；OneBot 与 Telegram 的 `reject_join` 收到 `true` 会本地 `Invalid`，不静默忽略，因为两者的拒绝接口没有黑名单参数。飞书 / Discord / 企业微信仍是明确的 `Unsupported`。
 - **测试**：`hbot-core` 的入群审批测试补“reject 可带拉黑、approve 带拉黑被拒、kick 带拉黑被拒”；`qq_send` 断言拒绝并拉黑的 body 同时含 `reject_reason` 与 `add_to_member_blacklist`；`qq_runtime` 的假群管端口记录 `block` 并断言映射。
-- **边界**：真实 QQ 群“拒绝并拉黑”E2E 未做；平台要求机器人是群管理员，且拉黑是群级黑名单，不会同步到其它群。独立的群黑名单操作在 17.47 接入；本字段只覆盖审批请求体里的原子拉黑。`join_request_id` 仍未接，因为 `GROUP_JOIN_REQUEST` 事件没有该字段，不能拿申请人 openid 冒充。
+- **边界**：真实 QQ 群“拒绝并拉黑”E2E 未做；平台要求机器人是群管理员，且拉黑是群级黑名单，不会同步到其它群。独立的群黑名单操作在 17.47 接入；本字段只覆盖审批请求体里的原子拉黑。`join_request_id` 已在 17.48 通过入群申请列表接上，事件本身仍不带该字段。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,649 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
 
 ### 17.47 QQ 独立群黑名单动作（2026-12-04）
@@ -1248,7 +1248,7 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **JS / 类型**：`ctx.group.listJoinRequests({ conversationId, cursor?, limit? })` 返回 `{ requests, nextCursor }`；未知字段、缺 `conversationId`、类型错误都在桥层拒绝。`hbot.d.ts` 新增 `GroupJoinRequest` / `GroupJoinRequestPage` / `GroupJoinRequestQuery` 与 `GroupApi.listJoinRequests`。
 - **跨平台边界**：Telegram 的审批只认 chat + user，收到 `requestId` 会本地 `Invalid`，不静默忽略；OneBot 没有列表接口，仍是 `Unsupported`；Discord / 飞书 / 企业微信同样是明确的 `Unsupported`。
 - **测试**：`hbot-core` 加入群查询默认值与边界；`hbot-code` 加 `GroupSlot` 的声明 / 白名单 / 参数闸与 JS 参数解析（未知字段、缺字段、类型错误）；`qq_send` 新增列表分页与 `verify_info` 映射、断言 `join_request_id` 进入审批请求体；`qq_runtime` 的假群管端口实现列表查询并断言 `requestId` 透传；`hbot-rpc` 单测覆盖 Telegram 拒绝 `requestId`。
-- **边界**：真实 QQ 群入群申请列表与精确审批 E2E 未做；平台要求机器人为群管理员，30 QPM 的列表配额也不在适配器内做自动翻页/退避。自动审批策略（`join_approval_strategy` CRUD / execute）仍未接；群黑名单查询已在 17.49 接上。
+- **边界**：真实 QQ 群入群申请列表与精确审批 E2E 未做；平台要求机器人为群管理员，30 QPM 的列表配额也不在适配器内做自动翻页/退避。自动审批策略已在 17.50 接上；群黑名单查询已在 17.49 接上。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,658 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
 
 ### 17.49 QQ 群黑名单查询与统一查询端口（2026-12-04）
@@ -1261,6 +1261,19 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **接线**：`BotAdapter` 默认 `Unsupported`；`Supervisor` 只在 `Running` / `Degraded` 放行；`BotHandle` 透传；`LateGroupSink` 改实现 `GroupQuerySink` 并同时实现两个列表方法；`SandboxCapabilities` / `SandboxHandler` / `compile` / `start` 的类型同步改名；`QqAdapter::list_blacklist` 经 `GroupAdmin::list_group_blacklist` 映射，错误统一 `query_failed`。
 - **JS / 类型**：`ctx.group.listBlacklist({ conversationId, cursor?, limit? })` 返回 `{ users, nextCursor }`，成员字段是 `user` / `username` / `unionId?` / `bannedAt` / `bot`；未知字段、缺 `conversationId`、类型错误在桥层拒绝。`hbot.d.ts` 新增 `GroupBlacklistUser` / `GroupBlacklistPage` / `GroupBlacklistQuery` 与 `GroupApi.listBlacklist`。
 - **测试**：`hbot-core` 加黑名单查询默认值与边界；`hbot-code` 加 `GroupSlot` 的声明 / 白名单 / 参数闸（`limit=101` 必须本地拒绝）与查询端口记录；`qq_send` 新增两页 `GET member_blacklist` 断言路径、`limit` / `cursor` 与用户字段映射；`qq_runtime` 的假群管端口实现黑名单查询并断言 `list_blacklist` 透传；`hbot-rpc` 晚绑定端口在未绑定时对两个列表都报 `Unavailable`。
-- **边界**：真实 QQ 群黑名单查询 E2E 未做；该接口目前是平台内邀能力，未获白名单会返回 `11253`，适配器原样转成 `HBOT_GROUP_FAILED`。只做单页查询，不自动翻页、不落库；自动审批策略（`join_approval_strategy` CRUD / execute）仍未接。
+- **边界**：真实 QQ 群黑名单查询 E2E 未做；该接口目前是平台内邀能力，未获白名单会返回 `11253`，适配器原样转成 `HBOT_GROUP_FAILED`。只做单页查询，不自动翻页、不落库；自动审批策略已在 17.50 接上。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,664 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
+
+### 17.50 QQ 入群自动审批策略（2026-12-04）
+
+17.41–17.49 只能“来一条申请、批一条”：机器人必须在收到 `GROUP_JOIN_REQUEST` 后自己决定，无法把“这些群按白名单自动通过”提前存到平台。QQ 官方有机器人级的 `join_approval_strategy`，一个策略可关联最多 100 个群，并支持白名单与定时全量扫描；本次把它接进 C7。
+
+- **契约**：`hbot-core` 新增 `JoinApprovalStrategy` / `JoinApprovalStrategyPage` / `CreateJoinApprovalStrategy` / `JoinApprovalStrategyCreated` / `JoinApprovalGroupOp` / `JoinApprovalGroupAction` / `UpdateJoinApprovalStrategy` / `JoinApprovalStrategyUpdated` / `UpdateJoinApprovalWhitelist` / `JoinApprovalWhitelistResult` / `JoinApprovalStrategyCommand` / `JoinApprovalStrategyOutcome` / `JoinApprovalStrategyFuture` / `GroupApprovalStrategySink`。校验覆盖：创建必须 `groupOpenids` 与 `groupIds` 二选一且非空、最多 100 群、`groupIds` 必须是十进制 `u64`；修改至少给一个字段，`groupAction` 必须有 `op`；白名单单次 1..=10000 个、号码必须是十进制；备注按字符数限制 255；列表默认 20、最大 50、游标 ≤256 字节。
+- **为什么不复用 `GroupQuerySink`**：自动审批策略是机器人级写配置，不是“查某个群”；塞进通用查询端口会让“能查群列表”被误当成“能改机器人审批策略”。因此新增独立端口，授权只认 `approve_join`：空声明 `NotDeclared`；声明了别的动作但没有 `approve_join` 是 `Denied`；宿主没装端口 `Unavailable`；端口返回错误结果 `Failed`。
+- **QQ 客户端**：`QqSender::join_approval_strategy` 按命令分六路，端点分别是 `GET/POST /v2/groups/join_approval_strategy`、`PATCH/DELETE /v2/groups/join_approval_strategy/{strategy_id}`、`POST .../{strategy_id}/execute`（无请求体）、`POST .../{strategy_id}/whitelist_users`。创建/修改的 `is_enable` 线值转成 `on` / `off`；`group_ids` 转成 JSON 数字；列表解析 `strategies[]` 的 `strategy_id` / `group_openids` / `group_ids` / `whitelist_user_count` / `is_enable` / `expire_at` / `created_at` / `updated_at` / `remark` 与 `next_cursor`；响应缺关键字段、`is_enable` 不是 `on/off` 都报协议错误。
+- **接线**：`GroupAdmin` 增加 `join_approval_strategy`；`QqAdapter` 经端口映射，错误统一 `query_failed`；`BotAdapter` 默认 `Unsupported`；`Supervisor` 只在 `Running` / `Degraded` 放行；`LateGroupSink` 同时实现 `GroupApprovalStrategySink`；`SandboxCapabilities` / `SandboxHandler` / `compile` / `start` 增加 `group_approval` 装配。
+- **JS / 类型**：`ctx.group.listJoinApprovalStrategies({ cursor?, limit? })`、`createJoinApprovalStrategy(...)`、`updateJoinApprovalStrategy(...)`、`deleteJoinApprovalStrategy(...)`、`executeJoinApprovalStrategy(...)`、`updateJoinApprovalWhitelist(...)`。列表返回 `{ strategies, nextCursor }`；策略字段是 `strategyId` / `groupOpenids` / `groupIds`（字符串数组）/ `whitelistUserCount` / `isEnable` / `expireAt` / `createdAt` / `updatedAt` / `remark`；创建返回 `{ strategyId, isEnable, expireAt }`；修改返回 `{ isEnable, expireAt }`；白名单返回 `{ strategyId, whitelistUserCount, updatedAt }`。`groupIds` 接受字符串或安全整数，超出 `Number.MAX_SAFE_INTEGER` 在桥层拒绝，避免群号被静默改值。`hbot.d.ts` 同步新增 12 个类型与 6 个 `GroupApi` 方法。
+- **测试**：`hbot-core` 加策略查询 / 创建 / 修改 / 白名单的默认值与边界、备注按字符计数；`hbot-code` 加 `GroupSlot` 的授权顺序（空声明 / 缺 `approve_join` / 未装端口）、参数先于端口、六条命令透传、错误 outcome 映射，以及 JS 参数解析（可选列表参数、群号字符串/安全整数、未知字段、`groupAction.op`、白名单数组）；`qq_send` 新增 3 条用例，断言六个端点的路径 / 方法 / 请求体（含 `on` / `off`、`group_ids` 数字、`group_action`、execute 无 body、`fail` 前不发网络请求）；`qq_runtime` 的假群管端口实现策略命令并断言透传。
+- **边界**：真实 QQ 自动审批策略 E2E 未做；创建策略要求机器人是群管理员，策略执行是平台异步全量扫描（约 10 分钟），适配器只提交受理结果，不轮询任务状态；平台最多 20 条策略、单策略最多 100 群、白名单总量约 10 万，当前都不在本地做跨请求累计校验，只校验单次请求边界。
+- **闸门**：`cargo test --workspace --tests` 131 个 target，2,683 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
 

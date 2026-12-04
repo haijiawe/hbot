@@ -293,6 +293,7 @@ impl SandboxHandler {
                 declared_group(&self.project_root),
                 self.group.clone(),
                 self.group_requests.clone(),
+                self.group_approval.clone(),
             );
             tracing::debug!(
                 bot = %self.bot_id,

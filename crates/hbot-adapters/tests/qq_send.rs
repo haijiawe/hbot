@@ -12,6 +12,11 @@ use serde_json::json;
 
 use hbot_adapters::qq::{QqClient, QqConfig, QqSender};
 use hbot_core::domain::{ConversationKind, Timestamp};
+use hbot_core::join_approval::{
+    CreateJoinApprovalStrategy, JoinApprovalGroupAction, JoinApprovalGroupOp,
+    JoinApprovalStrategyCommand, JoinApprovalStrategyOutcome, UpdateJoinApprovalStrategy,
+    UpdateJoinApprovalWhitelist,
+};
 
 use support::{FakePlatform, Options};
 
@@ -918,5 +923,204 @@ async fn group_blacklist_reports_partial_failure_instead_of_success() {
         other => panic!("期望 protocol 错误，实际 {other:?}"),
     }
 
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn join_approval_strategy_list_parses_page_and_query() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let outcome = sender
+        .join_approval_strategy(&JoinApprovalStrategyCommand::List {
+            cursor: Some("CURSOR-2".into()),
+            limit: 50,
+        })
+        .await
+        .expect("list strategy should succeed");
+    let JoinApprovalStrategyOutcome::Page(page) = outcome else {
+        panic!("expected a page, got {outcome:?}");
+    };
+    assert_eq!(page.next_cursor, "STRATEGY-CURSOR-2");
+    assert_eq!(page.strategies.len(), 1);
+    let strategy = &page.strategies[0];
+    assert_eq!(strategy.strategy_id, "STRATEGY-1");
+    assert_eq!(strategy.group_openids, vec!["GROUP-OPENID"]);
+    assert_eq!(strategy.group_ids, vec!["10001", "10002"]);
+    assert_eq!(strategy.whitelist_user_count, 3);
+    assert!(strategy.is_enable);
+    assert_eq!(strategy.remark, "自动通过");
+
+    let requests = platform.send_requests().await;
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "GET");
+    assert_eq!(
+        requests[0].path,
+        "/v2/groups/join_approval_strategy?limit=50&cursor=CURSOR-2"
+    );
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn join_approval_strategy_create_update_delete_execute_and_whitelist() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let created = sender
+        .join_approval_strategy(&JoinApprovalStrategyCommand::Create(
+            CreateJoinApprovalStrategy {
+                group_openids: Vec::new(),
+                group_ids: vec!["10001".into()],
+                is_enable: true,
+                expire_at: Some("2027-12-04T00:00:00+08:00".into()),
+                remark: Some("自动通过".into()),
+            },
+        ))
+        .await
+        .expect("create strategy should succeed");
+    let JoinApprovalStrategyOutcome::Created(created) = created else {
+        panic!("expected created, got {created:?}");
+    };
+    assert_eq!(created.strategy_id, "STRATEGY-2");
+    assert!(created.is_enable);
+
+    let updated = sender
+        .join_approval_strategy(&JoinApprovalStrategyCommand::Update(
+            UpdateJoinApprovalStrategy {
+                strategy_id: "STRATEGY-1".into(),
+                is_enable: Some(false),
+                expire_at: None,
+                group_action: Some(JoinApprovalGroupAction {
+                    op: Some(JoinApprovalGroupOp::Add),
+                    group_openids: vec!["GROUP-OPENID".into()],
+                    group_ids: Vec::new(),
+                }),
+                remark: None,
+            },
+        ))
+        .await
+        .expect("update strategy should succeed");
+    let JoinApprovalStrategyOutcome::Updated(updated) = updated else {
+        panic!("expected updated, got {updated:?}");
+    };
+    assert!(!updated.is_enable);
+
+    sender
+        .join_approval_strategy(&JoinApprovalStrategyCommand::Delete {
+            strategy_id: "STRATEGY-1".into(),
+        })
+        .await
+        .expect("delete strategy should succeed");
+    sender
+        .join_approval_strategy(&JoinApprovalStrategyCommand::Execute {
+            strategy_id: "STRATEGY-1".into(),
+        })
+        .await
+        .expect("execute strategy should succeed");
+    let whitelist = sender
+        .join_approval_strategy(&JoinApprovalStrategyCommand::UpdateWhitelist(
+            UpdateJoinApprovalWhitelist {
+                strategy_id: "STRATEGY-1".into(),
+                op: JoinApprovalGroupOp::Add,
+                whitelist_users: vec!["12345".into(), "67890".into()],
+            },
+        ))
+        .await
+        .expect("update whitelist should succeed");
+    let JoinApprovalStrategyOutcome::Whitelist(whitelist) = whitelist else {
+        panic!("expected whitelist, got {whitelist:?}");
+    };
+    assert_eq!(whitelist.whitelist_user_count, 12);
+
+    let requests = platform.send_requests().await;
+    assert_eq!(requests.len(), 5);
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(requests[0].path, "/v2/groups/join_approval_strategy");
+    assert_eq!(
+        requests[0].json(),
+        json!({
+            "group_ids": [10001],
+            "is_enable": "on",
+            "expire_at": "2027-12-04T00:00:00+08:00",
+            "remark": "自动通过"
+        })
+    );
+    assert_eq!(requests[1].method, "PATCH");
+    assert_eq!(
+        requests[1].path,
+        "/v2/groups/join_approval_strategy/STRATEGY-1"
+    );
+    assert_eq!(
+        requests[1].json(),
+        json!({
+            "is_enable": "off",
+            "group_action": { "op": "add", "group_openids": ["GROUP-OPENID"] }
+        })
+    );
+    assert_eq!(requests[2].method, "DELETE");
+    assert_eq!(requests[3].method, "POST");
+    assert_eq!(
+        requests[3].path,
+        "/v2/groups/join_approval_strategy/STRATEGY-1/execute"
+    );
+    assert!(requests[3].body.is_empty(), "execute must send no body");
+    assert_eq!(requests[4].method, "POST");
+    assert_eq!(
+        requests[4].path,
+        "/v2/groups/join_approval_strategy/STRATEGY-1/whitelist_users"
+    );
+    assert_eq!(
+        requests[4].json(),
+        json!({ "op": "add", "whitelist_users": ["12345", "67890"] })
+    );
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn join_approval_strategy_rejects_invalid_shapes_before_http() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let error = sender
+        .join_approval_strategy(&JoinApprovalStrategyCommand::Create(
+            CreateJoinApprovalStrategy {
+                group_openids: vec!["GROUP-OPENID".into()],
+                group_ids: vec!["10001".into()],
+                is_enable: true,
+                expire_at: None,
+                remark: None,
+            },
+        ))
+        .await
+        .expect_err("two selectors must be rejected");
+    assert!(error.to_string().contains("mutually exclusive"), "{error}");
+
+    let error = sender
+        .join_approval_strategy(&JoinApprovalStrategyCommand::Update(
+            UpdateJoinApprovalStrategy {
+                strategy_id: "STRATEGY-1".into(),
+                ..Default::default()
+            },
+        ))
+        .await
+        .expect_err("empty update must be rejected");
+    assert!(error.to_string().contains("no fields"), "{error}");
+
+    let error = sender
+        .join_approval_strategy(&JoinApprovalStrategyCommand::UpdateWhitelist(
+            UpdateJoinApprovalWhitelist {
+                strategy_id: "STRATEGY-1".into(),
+                op: JoinApprovalGroupOp::Add,
+                whitelist_users: Vec::new(),
+            },
+        ))
+        .await
+        .expect_err("empty whitelist must be rejected");
+    assert!(error.to_string().contains("at least one user"), "{error}");
+
+    assert!(
+        platform.send_requests().await.is_empty(),
+        "invalid shapes must not reach the network"
+    );
     client.stop().await;
 }

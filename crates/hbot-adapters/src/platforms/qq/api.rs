@@ -96,6 +96,23 @@ impl ApiClient {
         self.send("POST", &url, Some(RequestBody::Json(body))).await
     }
 
+    /// `POST` 一个没有请求体的路径（例如“执行策略”这类动作端点）。
+    pub(crate) async fn post_empty(&self, path_or_url: &str) -> Result<Value, AdapterError> {
+        let url = self.resolve(path_or_url);
+        self.send("POST", &url, None).await
+    }
+
+    /// `PATCH` 一个路径（相对 [`Self::api_base`]）或绝对 URL。
+    pub(crate) async fn patch_json(
+        &self,
+        path_or_url: &str,
+        body: &Value,
+    ) -> Result<Value, AdapterError> {
+        let url = self.resolve(path_or_url);
+        self.send("PATCH", &url, Some(RequestBody::Json(body)))
+            .await
+    }
+
     /// `POST` 已编码的 multipart 正文。
     pub(crate) async fn post_raw(
         &self,

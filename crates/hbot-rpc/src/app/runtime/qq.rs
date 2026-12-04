@@ -66,7 +66,10 @@ use hbot_core::bot_action::{
     GroupActionError, GroupActionKind, GroupActionRequest, GroupBlacklistPage,
     GroupJoinRequestPage, GroupQueryError,
 };
-use hbot_core::{AttachmentKind, ConversationKind, HbotError, MessageKeyboard};
+use hbot_core::{
+    AttachmentKind, ConversationKind, HbotError, JoinApprovalStrategyCommand,
+    JoinApprovalStrategyOutcome, MessageKeyboard,
+};
 use hbot_store::Bot;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -433,6 +436,12 @@ pub trait GroupAdmin: Send + Sync + 'static {
         limit: u32,
     ) -> Result<GroupBlacklistPage, AdapterError>;
 
+    /// 机器人级入群自动审批策略命令。
+    async fn join_approval_strategy(
+        &self,
+        command: &JoinApprovalStrategyCommand,
+    ) -> Result<JoinApprovalStrategyOutcome, AdapterError>;
+
     /// 把一个成员加入群黑名单。
     async fn add_group_blacklist(
         &self,
@@ -527,6 +536,13 @@ impl GroupAdmin for QqSender {
         limit: u32,
     ) -> Result<GroupBlacklistPage, AdapterError> {
         QqSender::list_group_blacklist(self, group_openid, cursor, limit).await
+    }
+
+    async fn join_approval_strategy(
+        &self,
+        command: &JoinApprovalStrategyCommand,
+    ) -> Result<JoinApprovalStrategyOutcome, AdapterError> {
+        QqSender::join_approval_strategy(self, command).await
     }
 
     async fn add_group_blacklist(
@@ -950,6 +966,21 @@ impl BotAdapter for QqAdapter {
             })?;
         group
             .list_group_blacklist(conversation, cursor, limit)
+            .await
+            .map_err(query_failed)
+    }
+
+    async fn join_approval_strategy(
+        &self,
+        command: &JoinApprovalStrategyCommand,
+    ) -> Result<JoinApprovalStrategyOutcome, GroupQueryError> {
+        let group = lock(&self.group)
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "qq 官方适配器尚未订阅，入群自动审批策略没有绑定".to_owned(),
+            })?;
+        group
+            .join_approval_strategy(command)
             .await
             .map_err(query_failed)
     }

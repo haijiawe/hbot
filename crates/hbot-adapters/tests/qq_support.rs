@@ -429,6 +429,49 @@ async fn handle_http(mut stream: TcpStream, state: Arc<State>, gateway_url: Stri
                 "next_cursor": "CURSOR-2"
             }),
         ),
+        ("GET", "/v2/groups/join_approval_strategy") => (
+            200,
+            json!({
+                "strategies": [
+                    {
+                        "strategy_id": "STRATEGY-1",
+                        "group_openids": ["GROUP-OPENID"],
+                        "group_ids": [10001, 10002],
+                        "whitelist_user_count": 3,
+                        "is_enable": "on",
+                        "expire_at": "2027-12-04T00:00:00+08:00",
+                        "created_at": "2026-12-04T00:00:00+08:00",
+                        "updated_at": "2026-12-04T00:00:00+08:00",
+                        "remark": "自动通过"
+                    }
+                ],
+                "next_cursor": "STRATEGY-CURSOR-2"
+            }),
+        ),
+        ("POST", "/v2/groups/join_approval_strategy") => (
+            200,
+            json!({
+                "strategy_id": "STRATEGY-2",
+                "is_enable": "on",
+                "expire_at": "2027-12-04T00:00:00+08:00"
+            }),
+        ),
+        ("PATCH", "/v2/groups/join_approval_strategy/STRATEGY-1") => (
+            200,
+            json!({
+                "is_enable": "off",
+                "expire_at": "2027-01-04T00:00:00+08:00"
+            }),
+        ),
+        ("POST", "/v2/groups/join_approval_strategy/STRATEGY-1/execute") => (200, json!({})),
+        ("POST", "/v2/groups/join_approval_strategy/STRATEGY-1/whitelist_users") => (
+            200,
+            json!({
+                "strategy_id": "STRATEGY-1",
+                "whitelist_user_count": 12,
+                "updated_at": "2026-12-04T12:00:00+08:00"
+            }),
+        ),
         ("POST", path) if path.starts_with("/v2/") || path.starts_with("/channels/") => {
             let call = state.api_calls.fetch_add(1, Ordering::SeqCst) + 1;
             if state.options.always_401 || state.options.fail_401_at == Some(call) {

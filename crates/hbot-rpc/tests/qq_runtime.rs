@@ -32,6 +32,11 @@ use hbot_core::bot_action::{
     GroupActionKind, GroupActionRequest, GroupBlacklistPage, GroupBlacklistUser, GroupJoinRequest,
     GroupJoinRequestPage,
 };
+use hbot_core::join_approval::{
+    JoinApprovalStrategy, JoinApprovalStrategyCommand, JoinApprovalStrategyCreated,
+    JoinApprovalStrategyOutcome, JoinApprovalStrategyPage, JoinApprovalStrategyUpdated,
+    JoinApprovalWhitelistResult,
+};
 use hbot_core::{BotId, ConversationId, ConversationKind, HbotError, OutboundId, ProjectId};
 use hbot_rpc::AppState;
 use hbot_rpc::UuidIds;
@@ -1125,6 +1130,83 @@ impl GroupAdmin for FakeGroup {
             .expect("群管记录锁")
             .push(format!("remove_blacklist:{group_openid}:{member_openid}"));
         Ok(())
+    }
+
+    async fn join_approval_strategy(
+        &self,
+        command: &JoinApprovalStrategyCommand,
+    ) -> Result<JoinApprovalStrategyOutcome, AdapterError> {
+        let mut calls = self.calls.lock().expect("群管记录锁");
+        match command {
+            JoinApprovalStrategyCommand::List { cursor, limit } => {
+                calls.push(format!(
+                    "list_strategy:{}:{limit}",
+                    cursor.as_deref().unwrap_or("")
+                ));
+                Ok(JoinApprovalStrategyOutcome::Page(
+                    JoinApprovalStrategyPage {
+                        strategies: vec![JoinApprovalStrategy {
+                            strategy_id: "STRATEGY-1".into(),
+                            group_openids: vec!["GROUP-OPENID".into()],
+                            group_ids: Vec::new(),
+                            whitelist_user_count: 3,
+                            is_enable: true,
+                            expire_at: "2027-12-04T00:00:00+08:00".into(),
+                            created_at: "2026-12-04T00:00:00+08:00".into(),
+                            updated_at: "2026-12-04T00:00:00+08:00".into(),
+                            remark: "自动通过".into(),
+                        }],
+                        next_cursor: "STRATEGY-CURSOR-2".into(),
+                    },
+                ))
+            }
+            JoinApprovalStrategyCommand::Create(request) => {
+                calls.push(format!(
+                    "create_strategy:{}:{}",
+                    request.group_openids.len(),
+                    request.group_ids.len()
+                ));
+                Ok(JoinApprovalStrategyOutcome::Created(
+                    JoinApprovalStrategyCreated {
+                        strategy_id: "STRATEGY-2".into(),
+                        is_enable: request.is_enable,
+                        expire_at: "2027-12-04T00:00:00+08:00".into(),
+                    },
+                ))
+            }
+            JoinApprovalStrategyCommand::Update(request) => {
+                calls.push(format!("update_strategy:{}", request.strategy_id));
+                Ok(JoinApprovalStrategyOutcome::Updated(
+                    JoinApprovalStrategyUpdated {
+                        is_enable: request.is_enable.unwrap_or(true),
+                        expire_at: "2027-12-04T00:00:00+08:00".into(),
+                    },
+                ))
+            }
+            JoinApprovalStrategyCommand::Delete { strategy_id } => {
+                calls.push(format!("delete_strategy:{strategy_id}"));
+                Ok(JoinApprovalStrategyOutcome::Deleted)
+            }
+            JoinApprovalStrategyCommand::Execute { strategy_id } => {
+                calls.push(format!("execute_strategy:{strategy_id}"));
+                Ok(JoinApprovalStrategyOutcome::Executed)
+            }
+            JoinApprovalStrategyCommand::UpdateWhitelist(request) => {
+                calls.push(format!(
+                    "whitelist_strategy:{}:{}:{}",
+                    request.strategy_id,
+                    request.op.as_str(),
+                    request.whitelist_users.len()
+                ));
+                Ok(JoinApprovalStrategyOutcome::Whitelist(
+                    JoinApprovalWhitelistResult {
+                        strategy_id: request.strategy_id.clone(),
+                        whitelist_user_count: request.whitelist_users.len() as u64,
+                        updated_at: "2026-12-04T00:00:00+08:00".into(),
+                    },
+                ))
+            }
+        }
     }
 }
 

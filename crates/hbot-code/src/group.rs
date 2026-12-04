@@ -8,9 +8,15 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use hbot_core::{
-    GroupActionError, GroupActionKind, GroupActionRequest, GroupActionSink, GroupBlacklistPage,
-    GroupJoinRequestPage, GroupQueryError, GroupQuerySink, validate_group_action,
-    validate_group_blacklist_query, validate_join_request_query,
+    CreateJoinApprovalStrategy, GroupActionError, GroupActionKind, GroupActionRequest,
+    GroupActionSink, GroupApprovalStrategySink, GroupBlacklistPage, GroupJoinRequestPage,
+    GroupQueryError, GroupQuerySink, JoinApprovalStrategyCommand, JoinApprovalStrategyCreated,
+    JoinApprovalStrategyOutcome, JoinApprovalStrategyPage, JoinApprovalStrategyUpdated,
+    JoinApprovalWhitelistResult, UpdateJoinApprovalStrategy, UpdateJoinApprovalWhitelist,
+    validate_create_join_approval_strategy, validate_group_action, validate_group_blacklist_query,
+    validate_join_approval_strategy_id, validate_join_approval_strategy_query,
+    validate_join_approval_whitelist, validate_join_request_query,
+    validate_update_join_approval_strategy,
 };
 
 /// 一个 Bot 项目的群管动作面。
@@ -25,6 +31,7 @@ pub struct GroupSlot {
     declared: Mutex<BTreeSet<GroupActionKind>>,
     sink: Mutex<Option<Arc<dyn GroupActionSink>>>,
     query_sink: Mutex<Option<Arc<dyn GroupQuerySink>>>,
+    approval_sink: Mutex<Option<Arc<dyn GroupApprovalStrategySink>>>,
 }
 
 impl std::fmt::Debug for GroupSlot {
@@ -33,6 +40,7 @@ impl std::fmt::Debug for GroupSlot {
             .field("declared", &*lock(&self.declared))
             .field("has_sink", &lock(&self.sink).is_some())
             .field("has_query_sink", &lock(&self.query_sink).is_some())
+            .field("has_approval_sink", &lock(&self.approval_sink).is_some())
             .finish()
     }
 }
@@ -49,7 +57,25 @@ impl GroupSlot {
             declared: Mutex::new(declared.into_iter().collect()),
             sink: Mutex::new(sink),
             query_sink: Mutex::new(query_sink),
+            approval_sink: Mutex::new(None),
         }
+    }
+
+    /// 装配机器人级入群自动审批策略端口。
+    #[must_use]
+    pub fn with_approval_sink(self, sink: Arc<dyn GroupApprovalStrategySink>) -> Self {
+        *lock(&self.approval_sink) = Some(sink);
+        self
+    }
+
+    /// 运行中替换自动审批策略端口。
+    pub fn install_approval_sink(&self, sink: Arc<dyn GroupApprovalStrategySink>) {
+        *lock(&self.approval_sink) = Some(sink);
+    }
+
+    /// 装（或清空）自动审批策略端口；热重载时与其它端口一起换。
+    pub fn set_approval_sink(&self, sink: Option<Arc<dyn GroupApprovalStrategySink>>) {
+        *lock(&self.approval_sink) = sink;
     }
 
     /// 替换白名单与端口（运行中改清单 / 重连适配器都走这里）。
@@ -169,6 +195,147 @@ impl GroupSlot {
             })?;
         sink.list_blacklist(conversation, cursor, limit).await
     }
+
+    /// 查询机器人级入群自动审批策略列表。
+    pub async fn list_join_approval_strategies(
+        &self,
+        cursor: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<JoinApprovalStrategyPage, GroupQueryError> {
+        self.require_approve_join()?;
+        let limit = validate_join_approval_strategy_query(cursor, limit)?;
+        let sink = self.approval_sink()?;
+        let outcome = sink
+            .execute(&JoinApprovalStrategyCommand::List {
+                cursor: cursor.map(str::to_owned),
+                limit,
+            })
+            .await?;
+        match outcome {
+            JoinApprovalStrategyOutcome::Page(page) => Ok(page),
+            other => Err(unexpected_outcome("策略列表", &other)),
+        }
+    }
+
+    /// 创建一条入群自动审批策略。
+    pub async fn create_join_approval_strategy(
+        &self,
+        request: CreateJoinApprovalStrategy,
+    ) -> Result<JoinApprovalStrategyCreated, GroupQueryError> {
+        self.require_approve_join()?;
+        let request = validate_create_join_approval_strategy(request)?;
+        let sink = self.approval_sink()?;
+        let outcome = sink
+            .execute(&JoinApprovalStrategyCommand::Create(request))
+            .await?;
+        match outcome {
+            JoinApprovalStrategyOutcome::Created(created) => Ok(created),
+            other => Err(unexpected_outcome("创建策略", &other)),
+        }
+    }
+
+    /// 修改一条入群自动审批策略。
+    pub async fn update_join_approval_strategy(
+        &self,
+        request: UpdateJoinApprovalStrategy,
+    ) -> Result<JoinApprovalStrategyUpdated, GroupQueryError> {
+        self.require_approve_join()?;
+        let request = validate_update_join_approval_strategy(request)?;
+        let sink = self.approval_sink()?;
+        let outcome = sink
+            .execute(&JoinApprovalStrategyCommand::Update(request))
+            .await?;
+        match outcome {
+            JoinApprovalStrategyOutcome::Updated(updated) => Ok(updated),
+            other => Err(unexpected_outcome("修改策略", &other)),
+        }
+    }
+
+    /// 删除一条入群自动审批策略。
+    pub async fn delete_join_approval_strategy(
+        &self,
+        strategy_id: &str,
+    ) -> Result<(), GroupQueryError> {
+        self.require_approve_join()?;
+        validate_join_approval_strategy_id(strategy_id)?;
+        let sink = self.approval_sink()?;
+        let outcome = sink
+            .execute(&JoinApprovalStrategyCommand::Delete {
+                strategy_id: strategy_id.trim().to_owned(),
+            })
+            .await?;
+        match outcome {
+            JoinApprovalStrategyOutcome::Deleted => Ok(()),
+            other => Err(unexpected_outcome("删除策略", &other)),
+        }
+    }
+
+    /// 对一条策略关联的所有群发起全量扫描。
+    pub async fn execute_join_approval_strategy(
+        &self,
+        strategy_id: &str,
+    ) -> Result<(), GroupQueryError> {
+        self.require_approve_join()?;
+        validate_join_approval_strategy_id(strategy_id)?;
+        let sink = self.approval_sink()?;
+        let outcome = sink
+            .execute(&JoinApprovalStrategyCommand::Execute {
+                strategy_id: strategy_id.trim().to_owned(),
+            })
+            .await?;
+        match outcome {
+            JoinApprovalStrategyOutcome::Executed => Ok(()),
+            other => Err(unexpected_outcome("执行策略", &other)),
+        }
+    }
+
+    /// 批量新增或删除策略白名单号码。
+    pub async fn update_join_approval_whitelist(
+        &self,
+        request: UpdateJoinApprovalWhitelist,
+    ) -> Result<JoinApprovalWhitelistResult, GroupQueryError> {
+        self.require_approve_join()?;
+        let request = validate_join_approval_whitelist(request)?;
+        let sink = self.approval_sink()?;
+        let outcome = sink
+            .execute(&JoinApprovalStrategyCommand::UpdateWhitelist(request))
+            .await?;
+        match outcome {
+            JoinApprovalStrategyOutcome::Whitelist(result) => Ok(result),
+            other => Err(unexpected_outcome("修改白名单", &other)),
+        }
+    }
+
+    /// 自动审批策略是“代替机器人审批入群”，所以只认 `approve_join`。
+    fn require_approve_join(&self) -> Result<(), GroupQueryError> {
+        let declared = lock(&self.declared).clone();
+        if declared.is_empty() {
+            return Err(GroupQueryError::NotDeclared);
+        }
+        if !declared.contains(&GroupActionKind::ApproveJoin) {
+            return Err(GroupQueryError::Denied {
+                reason: "管理入群自动审批策略需要先在 capabilities.group 声明 `approve_join`"
+                    .into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn approval_sink(&self) -> Result<Arc<dyn GroupApprovalStrategySink>, GroupQueryError> {
+        lock(&self.approval_sink)
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason:
+                    "宿主没有装配入群自动审批策略出口（当前平台适配器不支持，或运行在无头模式）"
+                        .into(),
+            })
+    }
+}
+
+fn unexpected_outcome(expected: &str, outcome: &JoinApprovalStrategyOutcome) -> GroupQueryError {
+    GroupQueryError::Failed {
+        message: format!("宿主返回了错误的策略结果：期望{expected}，收到 {outcome:?}"),
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -261,6 +428,161 @@ mod tests {
                 })
             })
         }
+    }
+
+    #[derive(Default)]
+    struct RecordingApprovalSink {
+        seen: Mutex<Vec<JoinApprovalStrategyCommand>>,
+        outcome: Mutex<Option<JoinApprovalStrategyOutcome>>,
+    }
+
+    impl GroupApprovalStrategySink for RecordingApprovalSink {
+        fn execute<'a>(
+            &'a self,
+            command: &'a JoinApprovalStrategyCommand,
+        ) -> hbot_core::JoinApprovalStrategyFuture<'a> {
+            self.seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(command.clone());
+            let outcome = self
+                .outcome
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            Box::pin(async move {
+                outcome.ok_or_else(|| GroupQueryError::Failed {
+                    message: "测试没有预设策略结果".into(),
+                })
+            })
+        }
+    }
+
+    fn approval_slot(sink: Arc<RecordingApprovalSink>) -> GroupSlot {
+        GroupSlot::new(vec![GroupActionKind::ApproveJoin], None, None).with_approval_sink(sink)
+    }
+
+    #[tokio::test]
+    async fn strategy_management_requires_approve_join_and_a_sink() {
+        let empty = GroupSlot::new(Vec::new(), None, None);
+        assert_eq!(
+            empty.list_join_approval_strategies(None, None).await,
+            Err(GroupQueryError::NotDeclared)
+        );
+        let denied = GroupSlot::new(vec![GroupActionKind::RejectJoin], None, None);
+        assert!(matches!(
+            denied.list_join_approval_strategies(None, None).await,
+            Err(GroupQueryError::Denied { .. })
+        ));
+        let no_sink = GroupSlot::new(vec![GroupActionKind::ApproveJoin], None, None);
+        assert!(matches!(
+            no_sink.list_join_approval_strategies(None, None).await,
+            Err(GroupQueryError::Unavailable { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn strategy_list_reaches_sink_and_maps_outcome() {
+        let sink = Arc::new(RecordingApprovalSink::default());
+        *sink.outcome.lock().unwrap() = Some(JoinApprovalStrategyOutcome::Page(
+            JoinApprovalStrategyPage {
+                strategies: Vec::new(),
+                next_cursor: "NEXT".into(),
+            },
+        ));
+        let slot = approval_slot(sink.clone());
+        let page = slot
+            .list_join_approval_strategies(Some("CURSOR-1"), None)
+            .await
+            .expect("列表应当成功");
+        assert_eq!(page.next_cursor, "NEXT");
+        assert_eq!(
+            *sink.seen.lock().unwrap(),
+            vec![JoinApprovalStrategyCommand::List {
+                cursor: Some("CURSOR-1".into()),
+                limit: 20,
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn strategy_validation_precedes_sink() {
+        let sink = Arc::new(RecordingApprovalSink::default());
+        let slot = approval_slot(sink.clone());
+        let error = slot
+            .create_join_approval_strategy(CreateJoinApprovalStrategy {
+                group_openids: vec!["OPENID-1".into()],
+                group_ids: vec!["10001".into()],
+                is_enable: true,
+                expire_at: None,
+                remark: None,
+            })
+            .await
+            .expect_err("两个群选择器必须被拒绝");
+        assert!(matches!(error, GroupQueryError::Invalid { .. }));
+        assert!(sink.seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn strategy_delete_and_execute_trim_ids() {
+        let sink = Arc::new(RecordingApprovalSink::default());
+        let slot = approval_slot(sink.clone());
+        *sink.outcome.lock().unwrap() = Some(JoinApprovalStrategyOutcome::Deleted);
+        slot.delete_join_approval_strategy("  S-1  ")
+            .await
+            .expect("删除应当成功");
+        *sink.outcome.lock().unwrap() = Some(JoinApprovalStrategyOutcome::Executed);
+        slot.execute_join_approval_strategy("  S-2  ")
+            .await
+            .expect("执行应当成功");
+        assert_eq!(
+            *sink.seen.lock().unwrap(),
+            vec![
+                JoinApprovalStrategyCommand::Delete {
+                    strategy_id: "S-1".into()
+                },
+                JoinApprovalStrategyCommand::Execute {
+                    strategy_id: "S-2".into()
+                },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn strategy_wrong_outcome_is_a_failure() {
+        let sink = Arc::new(RecordingApprovalSink::default());
+        *sink.outcome.lock().unwrap() = Some(JoinApprovalStrategyOutcome::Deleted);
+        let slot = approval_slot(sink);
+        assert!(matches!(
+            slot.list_join_approval_strategies(None, None).await,
+            Err(GroupQueryError::Failed { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn strategy_whitelist_reaches_sink() {
+        let sink = Arc::new(RecordingApprovalSink::default());
+        *sink.outcome.lock().unwrap() = Some(JoinApprovalStrategyOutcome::Whitelist(
+            JoinApprovalWhitelistResult {
+                strategy_id: "S-1".into(),
+                whitelist_user_count: 2,
+                updated_at: "2026-12-04T00:00:00+08:00".into(),
+            },
+        ));
+        let slot = approval_slot(sink.clone());
+        let result = slot
+            .update_join_approval_whitelist(UpdateJoinApprovalWhitelist {
+                strategy_id: "S-1".into(),
+                op: hbot_core::JoinApprovalGroupOp::Add,
+                whitelist_users: vec!["12345".into()],
+            })
+            .await
+            .expect("白名单修改应当成功");
+        assert_eq!(result.whitelist_user_count, 2);
+        assert!(matches!(
+            sink.seen.lock().unwrap().first(),
+            Some(JoinApprovalStrategyCommand::UpdateWhitelist(_))
+        ));
     }
 
     #[tokio::test]

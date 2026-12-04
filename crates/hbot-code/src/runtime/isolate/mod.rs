@@ -628,8 +628,10 @@ impl Sandbox {
         declared: Vec<hbot_core::GroupActionKind>,
         sink: Option<Arc<dyn hbot_core::GroupActionSink>>,
         query_sink: Option<Arc<dyn hbot_core::GroupQuerySink>>,
+        approval_sink: Option<Arc<dyn hbot_core::GroupApprovalStrategySink>>,
     ) {
         self.group.set(declared, sink, query_sink);
+        self.group.set_approval_sink(approval_sink);
     }
 
     /// 替换本事件的功能包快照。
