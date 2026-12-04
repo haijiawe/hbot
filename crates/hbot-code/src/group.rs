@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use hbot_core::{
-    GroupActionError, GroupActionKind, GroupActionRequest, GroupActionSink, validate_group_action,
+    GroupActionError, GroupActionKind, GroupActionRequest, GroupActionSink, GroupJoinRequestPage,
+    GroupJoinRequestSink, GroupQueryError, validate_group_action, validate_join_request_query,
 };
 
 /// 一个 Bot 项目的群管动作面。
@@ -22,6 +23,7 @@ use hbot_core::{
 pub struct GroupSlot {
     declared: Mutex<BTreeSet<GroupActionKind>>,
     sink: Mutex<Option<Arc<dyn GroupActionSink>>>,
+    query_sink: Mutex<Option<Arc<dyn GroupJoinRequestSink>>>,
 }
 
 impl std::fmt::Debug for GroupSlot {
@@ -29,6 +31,7 @@ impl std::fmt::Debug for GroupSlot {
         f.debug_struct("GroupSlot")
             .field("declared", &*lock(&self.declared))
             .field("has_sink", &lock(&self.sink).is_some())
+            .field("has_query_sink", &lock(&self.query_sink).is_some())
             .finish()
     }
 }
@@ -36,17 +39,28 @@ impl std::fmt::Debug for GroupSlot {
 impl GroupSlot {
     /// 构造一个群管槽位；`sink = None` 表示宿主没装平台动作出口。
     #[must_use]
-    pub fn new(declared: Vec<GroupActionKind>, sink: Option<Arc<dyn GroupActionSink>>) -> Self {
+    pub fn new(
+        declared: Vec<GroupActionKind>,
+        sink: Option<Arc<dyn GroupActionSink>>,
+        query_sink: Option<Arc<dyn GroupJoinRequestSink>>,
+    ) -> Self {
         Self {
             declared: Mutex::new(declared.into_iter().collect()),
             sink: Mutex::new(sink),
+            query_sink: Mutex::new(query_sink),
         }
     }
 
     /// 替换白名单与端口（运行中改清单 / 重连适配器都走这里）。
-    pub fn set(&self, declared: Vec<GroupActionKind>, sink: Option<Arc<dyn GroupActionSink>>) {
+    pub fn set(
+        &self,
+        declared: Vec<GroupActionKind>,
+        sink: Option<Arc<dyn GroupActionSink>>,
+        query_sink: Option<Arc<dyn GroupJoinRequestSink>>,
+    ) {
         *lock(&self.declared) = declared.into_iter().collect();
         *lock(&self.sink) = sink;
+        *lock(&self.query_sink) = query_sink;
     }
 
     /// 项目是否声明了任何群管动作。
@@ -87,6 +101,40 @@ impl GroupSlot {
             })?;
         sink.perform(request).await
     }
+
+    /// 拉取一页入群申请。
+    ///
+    /// 查询本身不是处罚动作，但会读取申请人资料，所以只在项目声明了
+    /// `approve_join` 或 `reject_join` 时放行；没有声明入群审批的项目不该顺手拿到
+    /// 群成员申请列表。
+    pub async fn list_join_requests(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<GroupJoinRequestPage, GroupQueryError> {
+        let declared = lock(&self.declared).clone();
+        if declared.is_empty() {
+            return Err(GroupQueryError::NotDeclared);
+        }
+        if !declared.contains(&GroupActionKind::ApproveJoin)
+            && !declared.contains(&GroupActionKind::RejectJoin)
+        {
+            return Err(GroupQueryError::Denied {
+                reason:
+                    "查询入群申请需要先在 capabilities.group 声明 `approve_join` 或 `reject_join`"
+                        .into(),
+            });
+        }
+        let limit = validate_join_request_query(conversation, cursor, limit)?;
+        let sink = lock(&self.query_sink)
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "宿主没有装配入群申请查询出口（当前平台适配器不支持，或运行在无头模式）"
+                    .into(),
+            })?;
+        sink.list_join_requests(conversation, cursor, limit).await
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -98,7 +146,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hbot_core::GroupActionFuture;
+    use hbot_core::{GroupActionFuture, GroupJoinRequest, GroupJoinRequestFuture};
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -116,10 +164,88 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct RecordingQuerySink {
+        seen: Mutex<Vec<(String, Option<String>, u32)>>,
+    }
+
+    impl GroupJoinRequestSink for RecordingQuerySink {
+        fn list_join_requests<'a>(
+            &'a self,
+            conversation: &'a str,
+            cursor: Option<&'a str>,
+            limit: u32,
+        ) -> GroupJoinRequestFuture<'a> {
+            self.seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((conversation.to_owned(), cursor.map(str::to_owned), limit));
+            Box::pin(async {
+                Ok(GroupJoinRequestPage {
+                    requests: vec![GroupJoinRequest {
+                        request_id: "JOIN-1".into(),
+                        user: "42".into(),
+                        username: String::new(),
+                        apply_at: String::new(),
+                        apply_source: "self_apply".into(),
+                        invited_by: None,
+                        bot: false,
+                        verify_method: None,
+                        verify_message: None,
+                        risk_tips: None,
+                        review_qa: Vec::new(),
+                    }],
+                    next_cursor: String::new(),
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn join_query_requires_a_join_action() {
+        let slot = GroupSlot::new(vec![GroupActionKind::Mute], None, None);
+        assert!(matches!(
+            slot.list_join_requests("g1", None, None).await,
+            Err(GroupQueryError::Denied { .. })
+        ));
+        let empty = GroupSlot::new(Vec::new(), None, None);
+        assert_eq!(
+            empty.list_join_requests("g1", None, None).await,
+            Err(GroupQueryError::NotDeclared)
+        );
+    }
+
+    #[tokio::test]
+    async fn join_query_validates_before_touching_sink() {
+        let sink = Arc::new(RecordingQuerySink::default());
+        let slot = GroupSlot::new(vec![GroupActionKind::ApproveJoin], None, Some(sink.clone()));
+        assert!(matches!(
+            slot.list_join_requests("g1", None, Some(0)).await,
+            Err(GroupQueryError::Invalid { .. })
+        ));
+        assert!(sink.seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn join_query_defaults_limit_and_reaches_sink_once() {
+        let sink = Arc::new(RecordingQuerySink::default());
+        let slot = GroupSlot::new(vec![GroupActionKind::RejectJoin], None, Some(sink.clone()));
+        let page = slot
+            .list_join_requests("g1", Some("CURSOR-1"), None)
+            .await
+            .expect("查询应当成功");
+        assert_eq!(page.requests.len(), 1);
+        let seen = sink.seen.lock().unwrap();
+        assert_eq!(
+            *seen,
+            vec![("g1".to_owned(), Some("CURSOR-1".to_owned()), 20)]
+        );
+    }
+
     #[tokio::test]
     async fn undeclared_rejects_before_touching_sink() {
         let sink = Arc::new(RecordingSink::default());
-        let slot = GroupSlot::new(Vec::new(), Some(sink.clone()));
+        let slot = GroupSlot::new(Vec::new(), Some(sink.clone()), None);
         let request = GroupActionRequest::new("g1", GroupActionKind::Mute)
             .with_user("42")
             .with_duration_seconds(60);
@@ -133,7 +259,7 @@ mod tests {
     #[tokio::test]
     async fn action_not_in_allowlist_is_denied() {
         let sink = Arc::new(RecordingSink::default());
-        let slot = GroupSlot::new(vec![GroupActionKind::Mute], Some(sink.clone()));
+        let slot = GroupSlot::new(vec![GroupActionKind::Mute], Some(sink.clone()), None);
         let request = GroupActionRequest::new("g1", GroupActionKind::Kick).with_user("42");
         assert_eq!(
             slot.perform(&request).await,
@@ -150,6 +276,7 @@ mod tests {
         let slot = GroupSlot::new(
             vec![GroupActionKind::Mute, GroupActionKind::Recall],
             Some(sink.clone()),
+            None,
         );
         let request = GroupActionRequest::new("g1", GroupActionKind::Mute)
             .with_user("42")
@@ -163,7 +290,7 @@ mod tests {
     #[tokio::test]
     async fn invalid_request_does_not_reach_sink() {
         let sink = Arc::new(RecordingSink::default());
-        let slot = GroupSlot::new(vec![GroupActionKind::Mute], Some(sink.clone()));
+        let slot = GroupSlot::new(vec![GroupActionKind::Mute], Some(sink.clone()), None);
         let request = GroupActionRequest::new("g1", GroupActionKind::Mute).with_user("42");
         assert!(matches!(
             slot.perform(&request).await,
@@ -174,7 +301,7 @@ mod tests {
 
     #[tokio::test]
     async fn missing_sink_is_unavailable_after_validation() {
-        let slot = GroupSlot::new(vec![GroupActionKind::Mute], None);
+        let slot = GroupSlot::new(vec![GroupActionKind::Mute], None, None);
         let request = GroupActionRequest::new("g1", GroupActionKind::Mute)
             .with_user("42")
             .with_duration_seconds(60);

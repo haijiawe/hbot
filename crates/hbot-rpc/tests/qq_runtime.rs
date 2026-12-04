@@ -28,7 +28,9 @@ use hbot_adapters::AdapterError;
 use hbot_adapters::SystemClock;
 use hbot_adapters::qq::QqConfig;
 use hbot_bot::{BotAdapter, ConversationRef, OutboundEnvelope};
-use hbot_core::bot_action::{GroupActionKind, GroupActionRequest};
+use hbot_core::bot_action::{
+    GroupActionKind, GroupActionRequest, GroupJoinRequest, GroupJoinRequestPage,
+};
 use hbot_core::{BotId, ConversationId, ConversationKind, HbotError, OutboundId, ProjectId};
 use hbot_rpc::AppState;
 use hbot_rpc::UuidIds;
@@ -1025,11 +1027,12 @@ impl GroupAdmin for FakeGroup {
         &self,
         group_openid: &str,
         member_openid: &str,
+        join_request_id: Option<&str>,
     ) -> Result<(), AdapterError> {
-        self.calls
-            .lock()
-            .expect("群管记录锁")
-            .push(format!("approve_join:{group_openid}:{member_openid}"));
+        self.calls.lock().expect("群管记录锁").push(format!(
+            "approve_join:{group_openid}:{member_openid}:{}",
+            join_request_id.unwrap_or("")
+        ));
         Ok(())
     }
 
@@ -1037,14 +1040,44 @@ impl GroupAdmin for FakeGroup {
         &self,
         group_openid: &str,
         member_openid: &str,
+        join_request_id: Option<&str>,
         reason: Option<&str>,
         block: bool,
     ) -> Result<(), AdapterError> {
         self.calls.lock().expect("群管记录锁").push(format!(
-            "reject_join:{group_openid}:{member_openid}:{}:{block}",
+            "reject_join:{group_openid}:{member_openid}:{}:{}:{block}",
+            join_request_id.unwrap_or(""),
             reason.unwrap_or("")
         ));
         Ok(())
+    }
+
+    async fn list_join_requests(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupJoinRequestPage, AdapterError> {
+        self.calls.lock().expect("群管记录锁").push(format!(
+            "list_join:{group_openid}:{}:{limit}",
+            cursor.unwrap_or("")
+        ));
+        Ok(GroupJoinRequestPage {
+            requests: vec![GroupJoinRequest {
+                request_id: "JOIN-REQUEST-1".into(),
+                user: "APPLICANT-1".into(),
+                username: "申请人一".into(),
+                apply_at: "2026-12-04T10:00:00+08:00".into(),
+                apply_source: "self_apply".into(),
+                invited_by: None,
+                bot: false,
+                verify_method: Some("admin_review_qa".into()),
+                verify_message: None,
+                risk_tips: None,
+                review_qa: Vec::new(),
+            }],
+            next_cursor: "CURSOR-2".into(),
+        })
     }
 
     async fn add_group_blacklist(
@@ -1113,7 +1146,8 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
     adapter
         .group_action(
             &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::ApproveJoin)
-                .with_user("APPLICANT-1"),
+                .with_user("APPLICANT-1")
+                .with_request_id("JOIN-1"),
         )
         .await
         .expect("approve_join 应该映射成功");
@@ -1121,6 +1155,7 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
         .group_action(
             &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::RejectJoin)
                 .with_user("APPLICANT-2")
+                .with_request_id("JOIN-2")
                 .with_text("广告账号")
                 .with_add_to_member_blacklist(true),
         )
@@ -1148,11 +1183,24 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
             "unmute:GROUP-OPENID:MEMBER-OPENID".to_owned(),
             "kick:GROUP-OPENID:MEMBER-OPENID".to_owned(),
             "recall:GROUP-OPENID:MSG-1".to_owned(),
-            "approve_join:GROUP-OPENID:APPLICANT-1".to_owned(),
-            "reject_join:GROUP-OPENID:APPLICANT-2:广告账号:true".to_owned(),
+            "approve_join:GROUP-OPENID:APPLICANT-1:JOIN-1".to_owned(),
+            "reject_join:GROUP-OPENID:APPLICANT-2:JOIN-2:广告账号:true".to_owned(),
             "add_blacklist:GROUP-OPENID:MEMBER-3".to_owned(),
             "remove_blacklist:GROUP-OPENID:MEMBER-4".to_owned(),
         ]
+    );
+
+    // 入群申请列表走同一条 GroupAdmin 端口，错误与动作失败共用 `HBOT_GROUP_FAILED`。
+    let page = adapter
+        .list_join_requests("GROUP-OPENID", Some("CURSOR-1"), 20)
+        .await
+        .expect("list_join_requests 应该映射成功");
+    assert_eq!(page.requests.len(), 1);
+    assert_eq!(page.requests[0].request_id, "JOIN-REQUEST-1");
+    assert_eq!(page.next_cursor, "CURSOR-2");
+    assert_eq!(
+        fake.calls.lock().expect("群管记录锁").last().cloned(),
+        Some("list_join:GROUP-OPENID:CURSOR-1:20".to_owned())
     );
 
     // QQ 没有这些动作对应的官方接口：必须是 Unsupported，不是 Failed/成功。

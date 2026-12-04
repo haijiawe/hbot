@@ -10,8 +10,8 @@
 
 use async_trait::async_trait;
 use hbot_core::{
-    AttachmentRef, BotId, ConversationId, GroupActionError, GroupActionRequest, HbotError,
-    MessageKeyboard, OutboundId,
+    AttachmentRef, BotId, ConversationId, GroupActionError, GroupActionRequest,
+    GroupJoinRequestPage, GroupQueryError, HbotError, MessageKeyboard, OutboundId,
 };
 use tokio::sync::mpsc;
 
@@ -219,6 +219,21 @@ pub trait BotAdapter: Send + Sync + 'static {
         Err(GroupActionError::Unsupported {
             action: request.action,
             reason: format!("{} 适配器没有实现群管动作", self.id()),
+        })
+    }
+
+    /// 拉取一页入群申请。
+    ///
+    /// 默认实现返回 `UNSUPPORTED`：平台没有列表接口时，调用方必须看到确定失败，
+    /// 不能拿到一个空列表就以为“没有待审批申请”。支持的适配器覆写它。
+    async fn list_join_requests(
+        &self,
+        _conversation: &str,
+        _cursor: Option<&str>,
+        _limit: u32,
+    ) -> Result<GroupJoinRequestPage, GroupQueryError> {
+        Err(GroupQueryError::Unsupported {
+            reason: format!("{} 适配器没有实现入群申请查询", self.id()),
         })
     }
 }

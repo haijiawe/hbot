@@ -375,6 +375,39 @@ async fn handle_http(mut stream: TcpStream, state: Arc<State>, gateway_url: Stri
             (200, json!({"access_token": token, "expires_in": 7200}))
         }
         ("GET", "/gateway") => (200, json!({"url": gateway_url})),
+        ("GET", path) if path.ends_with("/join_request_list") => (
+            200,
+            json!({
+                "list": [
+                    {
+                        "join_request_id": "JOIN-REQUEST-1",
+                        "member_openid": "APPLICANT-1",
+                        "username": "申请人一",
+                        "apply_at": "2026-12-04T10:00:00+08:00",
+                        "apply_source": "self_apply",
+                        "bot": false,
+                        "verify_info": {
+                            "method": "admin_review_qa",
+                            "review_qa_list": [
+                                { "question": "为什么入群？", "answer": "想一起玩" }
+                            ]
+                        }
+                    },
+                    {
+                        "join_request_id": "JOIN-REQUEST-2",
+                        "member_openid": "APPLICANT-2",
+                        "username": "申请人二",
+                        "apply_at": "2026-12-04T10:05:00+08:00",
+                        "apply_source": "invited",
+                        "invited_by": "INVITER-1",
+                        "bot": true,
+                        "risk_tips": "疑似营销账号",
+                        "verify_info": { "method": "verify_message", "verify_message": "我是朋友介绍" }
+                    }
+                ],
+                "next_cursor": "CURSOR-2"
+            }),
+        ),
         ("POST", path) if path.starts_with("/v2/") || path.starts_with("/channels/") => {
             let call = state.api_calls.fetch_add(1, Ordering::SeqCst) + 1;
             if state.options.always_401 || state.options.fail_401_at == Some(call) {

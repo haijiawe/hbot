@@ -62,7 +62,9 @@ use hbot_adapters::qq::{
 };
 use hbot_bot::supervisor::ADAPTER_EVENT_CAPACITY;
 use hbot_bot::{AdapterSubscription, BotAdapter, ConversationRef, OutboundEnvelope, PlatformEvent};
-use hbot_core::bot_action::{GroupActionError, GroupActionKind, GroupActionRequest};
+use hbot_core::bot_action::{
+    GroupActionError, GroupActionKind, GroupActionRequest, GroupJoinRequestPage, GroupQueryError,
+};
 use hbot_core::{AttachmentKind, ConversationKind, HbotError, MessageKeyboard};
 use hbot_store::Bot;
 use tokio::sync::mpsc;
@@ -396,11 +398,12 @@ pub trait GroupAdmin: Send + Sync + 'static {
         message_id: &str,
     ) -> Result<(), AdapterError>;
 
-    /// 通过一条入群申请。
+    /// 通过一条入群申请；`join_request_id` 是平台可选申请 ID。
     async fn approve_join_request(
         &self,
         group_openid: &str,
         member_openid: &str,
+        join_request_id: Option<&str>,
     ) -> Result<(), AdapterError>;
 
     /// 拒绝一条入群申请；`reason` 为空时不带 `reject_reason`，`block=true` 时同时拉黑。
@@ -408,9 +411,18 @@ pub trait GroupAdmin: Send + Sync + 'static {
         &self,
         group_openid: &str,
         member_openid: &str,
+        join_request_id: Option<&str>,
         reason: Option<&str>,
         block: bool,
     ) -> Result<(), AdapterError>;
+
+    /// 拉取一页入群申请。
+    async fn list_join_requests(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupJoinRequestPage, AdapterError>;
 
     /// 把一个成员加入群黑名单。
     async fn add_group_blacklist(
@@ -466,18 +478,37 @@ impl GroupAdmin for QqSender {
         &self,
         group_openid: &str,
         member_openid: &str,
+        join_request_id: Option<&str>,
     ) -> Result<(), AdapterError> {
-        QqSender::approve_join_request(self, group_openid, member_openid).await
+        QqSender::approve_join_request(self, group_openid, member_openid, join_request_id).await
     }
 
     async fn reject_join_request(
         &self,
         group_openid: &str,
         member_openid: &str,
+        join_request_id: Option<&str>,
         reason: Option<&str>,
         block: bool,
     ) -> Result<(), AdapterError> {
-        QqSender::reject_join_request(self, group_openid, member_openid, reason, block).await
+        QqSender::reject_join_request(
+            self,
+            group_openid,
+            member_openid,
+            join_request_id,
+            reason,
+            block,
+        )
+        .await
+    }
+
+    async fn list_join_requests(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupJoinRequestPage, AdapterError> {
+        QqSender::list_join_requests(self, group_openid, cursor, limit).await
     }
 
     async fn add_group_blacklist(
@@ -826,7 +857,11 @@ impl BotAdapter for QqAdapter {
                         message: "approve_join 需要 user（申请人 openid）".to_owned(),
                     })?;
                 group
-                    .approve_join_request(&request.conversation, user)
+                    .approve_join_request(
+                        &request.conversation,
+                        user,
+                        request.request_id.as_deref(),
+                    )
                     .await
                     .map_err(group_failed)
             }
@@ -841,6 +876,7 @@ impl BotAdapter for QqAdapter {
                     .reject_join_request(
                         &request.conversation,
                         user,
+                        request.request_id.as_deref(),
                         request.text.as_deref(),
                         request.add_to_member_blacklist.unwrap_or(false),
                     )
@@ -864,6 +900,23 @@ impl BotAdapter for QqAdapter {
                 result.map_err(group_failed)
             }
         }
+    }
+
+    async fn list_join_requests(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupJoinRequestPage, GroupQueryError> {
+        let group = lock(&self.group)
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "qq 官方适配器尚未订阅，入群申请查询没有绑定".to_owned(),
+            })?;
+        group
+            .list_join_requests(conversation, cursor, limit)
+            .await
+            .map_err(query_failed)
     }
 }
 
@@ -1236,6 +1289,13 @@ async fn dispatch_outbound(
 /// [`GroupActionError::Failed`] 的 `code()` 给出。
 fn group_failed(error: AdapterError) -> GroupActionError {
     GroupActionError::Failed {
+        message: error.to_string(),
+    }
+}
+
+/// 适配器错误 → 群信息查询契约错误；同样保留平台侧原因。
+fn query_failed(error: AdapterError) -> GroupQueryError {
+    GroupQueryError::Failed {
         message: error.to_string(),
     }
 }

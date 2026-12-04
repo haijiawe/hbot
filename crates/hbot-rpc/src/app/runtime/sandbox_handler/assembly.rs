@@ -78,6 +78,8 @@ pub struct SandboxCapabilities {
     pub files: Option<Arc<crate::app::runtime::files::ProjectFiles>>,
     /// 群管动作端口（晚绑定到运行中的 supervisor；`None` = 未装配）。
     pub group: Option<Arc<dyn hbot_core::GroupActionSink>>,
+    /// 入群申请查询端口（与群管动作同一次晚绑定；`None` = 未装配）。
+    pub group_requests: Option<Arc<dyn hbot_core::GroupJoinRequestSink>>,
     /// 设备能力的闸与后端。
     pub device: Option<DeviceAssembly>,
 }
@@ -97,6 +99,7 @@ impl SandboxCapabilities {
             sql: None,
             files: None,
             group: None,
+            group_requests: None,
             device: None,
         }
     }

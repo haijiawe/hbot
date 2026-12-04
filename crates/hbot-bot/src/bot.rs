@@ -73,6 +73,18 @@ impl BotHandle {
         self.supervisor.group_action(request).await
     }
 
+    /// 拉取一页入群申请。
+    pub async fn list_join_requests(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<hbot_core::GroupJoinRequestPage, hbot_core::GroupQueryError> {
+        self.supervisor
+            .list_join_requests(conversation, cursor, limit)
+            .await
+    }
+
     /// 取回底层 supervisor（需要直接调高级 API 时用）。
     pub fn supervisor(&self) -> &Arc<Supervisor> {
         &self.supervisor

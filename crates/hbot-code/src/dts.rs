@@ -797,7 +797,7 @@ declare module 'hbot' {
     user?: string;
     /** 平台消息 ID；recall 需要。 */
     messageId?: string;
-    /** 入群申请句柄；OneBot 的 approve_join / reject_join 需要，通常直接传 `ctx.requestId`。 */
+    /** 入群申请句柄；OneBot 审批必须给（通常是 `ctx.requestId`），QQ 官方可选（`join_request_id`）。 */
     requestId?: string;
     /** 入群申请子类型（OneBot 的 `add` / `invite`）；OneBot 审批需要。 */
     requestSubType?: string;
@@ -809,6 +809,50 @@ declare module 'hbot' {
     durationSeconds?: number;
     /** set_admin / set_whole_ban 的开关。 */
     enabled?: boolean;
+  }
+
+  /** 一条归一化的入群申请；平台字段已转成稳定名字。 */
+  export interface GroupJoinRequest {
+    /** 平台申请 ID；审批时原样传给 `perform('approve_join' | 'reject_join', { requestId })`。 */
+    readonly requestId: string;
+    /** 申请人平台 ID。 */
+    readonly user: string;
+    /** 申请人昵称；平台没给时为空串。 */
+    readonly username: string;
+    /** 申请时间（平台原始 RFC3339 字符串）。 */
+    readonly applyAt: string;
+    /** 申请来源：`self_apply` / `invited` 等。 */
+    readonly source: string;
+    /** 邀请人平台 ID；仅被邀请时存在。 */
+    readonly invitedBy?: string;
+    /** 申请人是否是机器人账号。 */
+    readonly bot: boolean;
+    /** 入群验证方式：`verify_message` / `admin_review_qa` 等。 */
+    readonly verifyMethod?: string;
+    /** 验证消息；仅验证消息方式可能携带。 */
+    readonly verifyMessage?: string;
+    /** 平台安全提示；可疑申请才返回。 */
+    readonly riskTips?: string;
+    /** 管理员问答；仅问答验证方式可能携带。 */
+    readonly reviewQa: ReadonlyArray<{ readonly question: string; readonly answer: string }>;
+  }
+
+  /** 入群申请列表的一页。 */
+  export interface GroupJoinRequestPage {
+    /** 本页申请。 */
+    readonly requests: ReadonlyArray<GroupJoinRequest>;
+    /** 下一页游标；空串表示已经到末页。 */
+    readonly nextCursor: string;
+  }
+
+  /** `ctx.group.listJoinRequests` 的参数。 */
+  export interface GroupJoinRequestQuery {
+    /** 目标群号（平台侧 `group_id`），**必填**。 */
+    conversationId: string;
+    /** 分页游标；首页省略。 */
+    cursor?: string;
+    /** 单页数量，1..50，默认 20。 */
+    limit?: number;
   }
 
   /** 群管能力面（C6）。目标必须显式给，不继承当前消息的会话。 */
@@ -830,6 +874,11 @@ declare module 'hbot' {
         | 'remove_blacklist',
       options: GroupActionOptions,
     ): Promise<void>;
+    /**
+     * 拉取一页入群申请；需要项目声明 `approve_join` 或 `reject_join`。
+     * 平台没有列表接口时 reject `HBOT_GROUP_UNSUPPORTED`，不会返回空列表。
+     */
+    listJoinRequests(options: GroupJoinRequestQuery): Promise<GroupJoinRequestPage>;
   }
 
   /** 一个功能包的元数据（`src/features/<id>/feature.json`）。 */

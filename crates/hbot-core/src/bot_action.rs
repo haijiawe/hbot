@@ -32,6 +32,15 @@ pub const MAX_GROUP_TEXT_BYTES: usize = 128;
 /// 真需要长禁言应该在平台后台操作，而不是让一段 handler 代码代劳。
 pub const MAX_GROUP_MUTE_SECONDS: u32 = 30 * 24 * 60 * 60;
 
+/// 入群申请列表的默认页大小。
+pub const DEFAULT_GROUP_JOIN_REQUEST_LIMIT: u32 = 20;
+
+/// 入群申请列表的单页上限（QQ 官方限制）。
+pub const MAX_GROUP_JOIN_REQUEST_LIMIT: u32 = 50;
+
+/// 入群申请分页游标的字节上限。
+pub const MAX_GROUP_JOIN_REQUEST_CURSOR_BYTES: usize = 256;
+
 /// 群管动作的种类。
 ///
 /// 序列化名就是清单里写的名字（`"mute"` / `"set_card"` …），也是
@@ -222,6 +231,118 @@ impl GroupActionRequest {
     }
 }
 
+/// 入群申请里的一组审核问答。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GroupJoinReviewQa {
+    /// 管理员设置的问题。
+    pub question: String,
+    /// 申请人填写的答案。
+    pub answer: String,
+}
+
+/// 一条归一化的入群申请。
+///
+/// 字段只保留宿主和功能包真正会用的部分：申请句柄、申请人、时间、来源、
+/// 验证信息与平台安全提示。`union_openid` 等平台内部标识不进入契约。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GroupJoinRequest {
+    /// 平台申请 ID；审批时原样回传（QQ 的 `join_request_id`）。
+    pub request_id: String,
+    /// 申请人平台 ID。
+    pub user: String,
+    /// 申请人昵称。
+    pub username: String,
+    /// 申请时间（平台原始 RFC3339 字符串）。
+    pub apply_at: String,
+    /// 申请来源：`self_apply` / `invited` 等。
+    pub apply_source: String,
+    /// 邀请人平台 ID；仅被邀请时存在。
+    pub invited_by: Option<String>,
+    /// 申请人是否是机器人账号。
+    pub bot: bool,
+    /// 入群验证方式：`verify_message` / `admin_review_qa` 等。
+    pub verify_method: Option<String>,
+    /// 验证消息；仅验证消息方式可能携带。
+    pub verify_message: Option<String>,
+    /// 平台安全提示；可疑申请才返回。
+    pub risk_tips: Option<String>,
+    /// 管理员问答；仅问答验证方式可能携带。
+    pub review_qa: Vec<GroupJoinReviewQa>,
+}
+
+/// 一页入群申请。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GroupJoinRequestPage {
+    /// 本页申请。
+    pub requests: Vec<GroupJoinRequest>,
+    /// 下一页游标；空串表示已经到末页。
+    pub next_cursor: String,
+}
+
+/// 群信息查询的错误。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GroupQueryError {
+    /// 清单完全没有声明 `capabilities.group`。
+    NotDeclared,
+    /// 清单没有声明入群审批所需的动作。
+    Denied {
+        /// 人话原因。
+        reason: String,
+    },
+    /// 适配器/平台不支持这个查询。
+    Unsupported {
+        /// 人话原因。
+        reason: String,
+    },
+    /// 参数不合法。
+    Invalid {
+        /// 具体哪里错了。
+        message: String,
+    },
+    /// 宿主没有装配查询出口。
+    Unavailable {
+        /// 具体原因。
+        reason: String,
+    },
+    /// 平台调用失败。
+    Failed {
+        /// 具体原因。
+        message: String,
+    },
+}
+
+impl GroupQueryError {
+    /// 稳定的错误码；与群管动作共用前缀。
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotDeclared => "HBOT_GROUP_NOT_DECLARED",
+            Self::Denied { .. } => "HBOT_GROUP_DENIED",
+            Self::Unsupported { .. } => "HBOT_GROUP_UNSUPPORTED",
+            Self::Invalid { .. } => "HBOT_GROUP_INVALID",
+            Self::Unavailable { .. } => "HBOT_GROUP_UNAVAILABLE",
+            Self::Failed { .. } => "HBOT_GROUP_FAILED",
+        }
+    }
+}
+
+impl fmt::Display for GroupQueryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.code())?;
+        match self {
+            Self::NotDeclared => {
+                write!(f, ": 项目没有声明 capabilities.group，不能查询入群申请")
+            }
+            Self::Denied { reason } => write!(f, ": {reason}"),
+            Self::Unsupported { reason } => write!(f, ": 平台不支持入群申请查询：{reason}"),
+            Self::Invalid { message } | Self::Failed { message } => write!(f, ": {message}"),
+            Self::Unavailable { reason } => write!(f, ": {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for GroupQueryError {}
+
 /// 群管动作的执行错误。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GroupActionError {
@@ -299,6 +420,56 @@ pub type GroupActionFuture<'a> =
 pub trait GroupActionSink: Send + Sync {
     /// 执行一条群管动作。
     fn perform<'a>(&'a self, request: &'a GroupActionRequest) -> GroupActionFuture<'a>;
+}
+
+/// 入群申请查询的异步回调。
+pub type GroupJoinRequestFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<GroupJoinRequestPage, GroupQueryError>> + Send + 'a>>;
+
+/// 宿主实现这个端口，把入群申请列表交给当前 Bot 的适配器。
+pub trait GroupJoinRequestSink: Send + Sync {
+    /// 拉取一页入群申请。
+    fn list_join_requests<'a>(
+        &'a self,
+        conversation: &'a str,
+        cursor: Option<&'a str>,
+        limit: u32,
+    ) -> GroupJoinRequestFuture<'a>;
+}
+
+/// 校验入群申请列表查询，返回生效的页大小。
+pub fn validate_join_request_query(
+    conversation: &str,
+    cursor: Option<&str>,
+    limit: Option<u32>,
+) -> Result<u32, GroupQueryError> {
+    if conversation.trim().is_empty() {
+        return Err(invalid_query("conversation 不能为空"));
+    }
+    if conversation.len() > crate::bot_egress::MAX_CONVERSATION_ID_BYTES {
+        return Err(invalid_query("conversation 太长"));
+    }
+    if let Some(cursor) = cursor {
+        if cursor.trim().is_empty() {
+            return Err(invalid_query("cursor 不能是空白字符串；首页请传 undefined"));
+        }
+        if cursor.len() > MAX_GROUP_JOIN_REQUEST_CURSOR_BYTES {
+            return Err(invalid_query("cursor 太长"));
+        }
+    }
+    let limit = limit.unwrap_or(DEFAULT_GROUP_JOIN_REQUEST_LIMIT);
+    if !(1..=MAX_GROUP_JOIN_REQUEST_LIMIT).contains(&limit) {
+        return Err(invalid_query(format!(
+            "limit 必须在 1..={MAX_GROUP_JOIN_REQUEST_LIMIT} 之间"
+        )));
+    }
+    Ok(limit)
+}
+
+fn invalid_query(message: impl Into<String>) -> GroupQueryError {
+    GroupQueryError::Invalid {
+        message: message.into(),
+    }
 }
 
 /// 校验一条群管请求。
@@ -566,6 +737,22 @@ mod tests {
             assert_eq!(GroupActionKind::parse(action.as_str()), Some(action));
         }
         assert_eq!(GroupActionKind::parse("ban"), None);
+    }
+
+    #[test]
+    fn join_request_query_defaults_and_bounds() {
+        assert_eq!(
+            validate_join_request_query("g1", None, None),
+            Ok(DEFAULT_GROUP_JOIN_REQUEST_LIMIT)
+        );
+        assert_eq!(
+            validate_join_request_query("g1", Some("c1"), Some(50)),
+            Ok(50)
+        );
+        assert!(validate_join_request_query("g1", None, Some(0)).is_err());
+        assert!(validate_join_request_query("g1", None, Some(51)).is_err());
+        assert!(validate_join_request_query("g1", Some("   "), None).is_err());
+        assert!(validate_join_request_query("", None, None).is_err());
     }
 
     #[test]

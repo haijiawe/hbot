@@ -311,7 +311,7 @@ impl Sandbox {
         let worker_sql = Arc::clone(&sql);
         let files = Arc::new(FileSlot::new());
         let worker_files = Arc::clone(&files);
-        let group = Arc::new(crate::group::GroupSlot::new(Vec::new(), None));
+        let group = Arc::new(crate::group::GroupSlot::new(Vec::new(), None, None));
         let worker_group = Arc::clone(&group);
         let feature = Arc::new(crate::feature::FeatureSlot::new());
         let worker_feature = Arc::clone(&feature);
@@ -627,8 +627,9 @@ impl Sandbox {
         &self,
         declared: Vec<hbot_core::GroupActionKind>,
         sink: Option<Arc<dyn hbot_core::GroupActionSink>>,
+        query_sink: Option<Arc<dyn hbot_core::GroupJoinRequestSink>>,
     ) {
-        self.group.set(declared, sink);
+        self.group.set(declared, sink, query_sink);
     }
 
     /// 替换本事件的功能包快照。

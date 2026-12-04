@@ -206,6 +206,7 @@ impl BotAdapter for TelegramAdapter {
                 reason: "Telegram 授予管理员需要逐项权限，适配器不替项目决定权限集合".to_owned(),
             }),
             GroupActionKind::ApproveJoin => {
+                ensure_no_join_request_id(request)?;
                 let user = parse_telegram_user(request)?;
                 client
                     .approve_chat_join_request(&request.conversation, user)
@@ -213,6 +214,7 @@ impl BotAdapter for TelegramAdapter {
                     .map_err(telegram_failed)
             }
             GroupActionKind::RejectJoin => {
+                ensure_no_join_request_id(request)?;
                 let user = parse_telegram_user(request)?;
                 if request.add_to_member_blacklist == Some(true) {
                     return Err(GroupActionError::Invalid {
@@ -259,6 +261,24 @@ impl AdapterFactory for TelegramAdapterFactory {
     }
 }
 
+/// Telegram 的入群审批只认 `chat_id` + `user_id`：收到 `requestId` 必须本地报错，
+/// 不能静默忽略（否则调用方会以为“精确审批”生效了，实际审的是该用户的任意申请）。
+fn ensure_no_join_request_id(request: &GroupActionRequest) -> Result<(), GroupActionError> {
+    if request
+        .request_id
+        .as_deref()
+        .is_some_and(|request_id| !request_id.trim().is_empty())
+    {
+        return Err(GroupActionError::Invalid {
+            message: format!(
+                "Telegram 的 {} 没有申请 ID 字段（只按 chat + user 审批）；请去掉 requestId",
+                request.action
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// 群管请求里的 `user` → Telegram 数字用户 ID。
 fn parse_telegram_user(request: &GroupActionRequest) -> Result<i64, GroupActionError> {
     request
@@ -286,4 +306,23 @@ fn unix_now() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs() as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn telegram_rejects_join_request_id_instead_of_ignoring_it() {
+        let with_id = GroupActionRequest::new("100", GroupActionKind::ApproveJoin)
+            .with_user("42")
+            .with_request_id("JOIN-1");
+        assert!(matches!(
+            ensure_no_join_request_id(&with_id),
+            Err(GroupActionError::Invalid { .. })
+        ));
+        let without_id =
+            GroupActionRequest::new("100", GroupActionKind::ApproveJoin).with_user("42");
+        assert!(ensure_no_join_request_id(&without_id).is_ok());
+    }
 }

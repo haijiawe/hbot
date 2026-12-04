@@ -666,15 +666,21 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
         .await
         .expect("recall must succeed");
     sender
-        .approve_join_request(support::GROUP_OPENID, "APPLICANT-1")
+        .approve_join_request(support::GROUP_OPENID, "APPLICANT-1", Some("JOIN-REQUEST-1"))
         .await
         .expect("approve join must succeed");
     sender
-        .reject_join_request(support::GROUP_OPENID, "APPLICANT-2", Some("广告账号"), true)
+        .reject_join_request(
+            support::GROUP_OPENID,
+            "APPLICANT-2",
+            Some("JOIN-REQUEST-2"),
+            Some("广告账号"),
+            true,
+        )
         .await
         .expect("reject join must succeed");
     sender
-        .reject_join_request(support::GROUP_OPENID, "APPLICANT-3", None, false)
+        .reject_join_request(support::GROUP_OPENID, "APPLICANT-3", None, None, false)
         .await
         .expect("reject join without a reason must succeed");
     sender
@@ -736,7 +742,10 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
             support::GROUP_OPENID
         )
     );
-    assert_eq!(requests[4].json(), json!({ "op": "approve" }));
+    assert_eq!(
+        requests[4].json(),
+        json!({ "op": "approve", "join_request_id": "JOIN-REQUEST-1" })
+    );
 
     assert_eq!(requests[5].method, "POST");
     assert_eq!(
@@ -750,6 +759,7 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
         requests[5].json(),
         json!({
             "op": "decline",
+            "join_request_id": "JOIN-REQUEST-2",
             "reject_reason": "广告账号",
             "add_to_member_blacklist": true
         })
@@ -785,6 +795,60 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
         json!({ "op": "del", "member_openids": ["APPLICANT-5"] })
     );
 
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn join_request_list_pages_and_maps_verify_info() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let page = sender
+        .list_join_requests(support::GROUP_OPENID, None, 20)
+        .await
+        .expect("join request list must succeed");
+    assert_eq!(page.requests.len(), 2);
+    assert_eq!(page.next_cursor, "CURSOR-2");
+    let first = &page.requests[0];
+    assert_eq!(first.request_id, "JOIN-REQUEST-1");
+    assert_eq!(first.user, "APPLICANT-1");
+    assert_eq!(first.username, "申请人一");
+    assert_eq!(first.apply_source, "self_apply");
+    assert!(!first.bot);
+    assert_eq!(first.verify_method.as_deref(), Some("admin_review_qa"));
+    assert_eq!(first.review_qa.len(), 1);
+    assert_eq!(first.review_qa[0].question, "为什么入群？");
+    let second = &page.requests[1];
+    assert_eq!(second.invited_by.as_deref(), Some("INVITER-1"));
+    assert!(second.bot);
+    assert_eq!(second.risk_tips.as_deref(), Some("疑似营销账号"));
+    assert_eq!(second.verify_message.as_deref(), Some("我是朋友介绍"));
+
+    sender
+        .list_join_requests(support::GROUP_OPENID, Some("CURSOR-2"), 50)
+        .await
+        .expect("cursored page must succeed");
+    let requests = platform.send_requests().await;
+    let paths: Vec<&str> = requests
+        .iter()
+        .filter(|request| request.method == "GET")
+        .map(|request| request.path.as_str())
+        .collect();
+    assert_eq!(paths.len(), 2);
+    assert_eq!(
+        paths[0],
+        format!(
+            "/v2/groups/{}/join_request_list?limit=20",
+            support::GROUP_OPENID
+        )
+    );
+    assert_eq!(
+        paths[1],
+        format!(
+            "/v2/groups/{}/join_request_list?limit=50&cursor=CURSOR-2",
+            support::GROUP_OPENID
+        )
+    );
     client.stop().await;
 }
 

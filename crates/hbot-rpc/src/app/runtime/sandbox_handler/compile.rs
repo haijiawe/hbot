@@ -289,7 +289,11 @@ impl SandboxHandler {
             }
             // 群管能力：动作白名单与平台动作端口一起装。没装配端口时 `ctx.group.perform`
             // 会报 `HBOT_GROUP_UNAVAILABLE`；白名单为空时先撞 `HBOT_GROUP_NOT_DECLARED`。
-            sandbox.set_group(declared_group(&self.project_root), self.group.clone());
+            sandbox.set_group(
+                declared_group(&self.project_root),
+                self.group.clone(),
+                self.group_requests.clone(),
+            );
             tracing::debug!(
                 bot = %self.bot_id,
                 worker = index,

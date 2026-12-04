@@ -9,7 +9,10 @@
 use std::sync::{Mutex, PoisonError};
 
 use hbot_bot::BotHandle;
-use hbot_core::{GroupActionError, GroupActionFuture, GroupActionRequest, GroupActionSink};
+use hbot_core::{
+    GroupActionError, GroupActionFuture, GroupActionRequest, GroupActionSink,
+    GroupJoinRequestFuture, GroupJoinRequestSink, GroupQueryError,
+};
 
 /// 晚绑定的群管端口。
 #[derive(Default)]
@@ -47,6 +50,28 @@ impl GroupActionSink for LateGroupSink {
                     reason: "群管端口尚未绑定到运行中的 Bot（启动流程还没走到 supervisor）".into(),
                 })?;
             handle.group_action(request).await
+        })
+    }
+}
+
+impl GroupJoinRequestSink for LateGroupSink {
+    fn list_join_requests<'a>(
+        &'a self,
+        conversation: &'a str,
+        cursor: Option<&'a str>,
+        limit: u32,
+    ) -> GroupJoinRequestFuture<'a> {
+        Box::pin(async move {
+            let handle = self
+                .handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+                .ok_or_else(|| GroupQueryError::Unavailable {
+                    reason: "入群申请查询端口尚未绑定到运行中的 Bot（启动流程还没走到 supervisor）"
+                        .into(),
+                })?;
+            handle.list_join_requests(conversation, cursor, limit).await
         })
     }
 }

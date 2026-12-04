@@ -154,5 +154,5 @@ HBot 适配器用 multipart 上传本地附件（源文件上限 5 MiB），失�
 - 入站 long-poll，不需要 `port`；`allowed_updates` 为 `message` + `chat_join_request`。
 - 文本、图片、文件出站；`reply_to` 转 `reply_to_message_id`。
 - 入站媒体只保留 `file_id` / 文件名 / 大小 / 宽高，不下载字节、不落宿主文件；语音/视频/贴纸未结构化。
-- 群管支持禁言/解禁、踢人、撤回、全员禁言、头衔、入群通过/拒绝；`set_card` / `set_admin` 未接，拒绝理由平台不支持。
+- 群管支持禁言/解禁、踢人、撤回、全员禁言、头衔、入群通过/拒绝；入群审批只按 chat + user，收到 `requestId` 会本地 `Invalid`（平台没有申请 ID 字段），`set_card` / `set_admin` 未接，拒绝理由平台不支持。
 - 真实验收至少 `getMe` + 一条真实消息；loopback 假 API 只证明协议，不证明凭据。入群审批真实验收需要群开启“加入请求”且机器人是管理员。

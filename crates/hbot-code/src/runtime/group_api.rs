@@ -11,24 +11,24 @@
 use std::sync::Arc;
 
 use rquickjs::prelude::{Async, Opt};
-use rquickjs::{Ctx, Exception, Function, Object, Value};
+use rquickjs::{Array, Ctx, Exception, Function, Object, Value};
 
 use crate::error::CodeError;
 use crate::group::GroupSlot;
-use hbot_core::{GroupActionKind, GroupActionRequest};
+use hbot_core::{GroupActionKind, GroupActionRequest, GroupJoinRequestPage};
 
 /// 装 `__hbot.group = { perform }`。
 pub(crate) fn install<'js>(
     ctx: &Ctx<'js>,
     slot: &Arc<GroupSlot>,
 ) -> Result<Object<'js>, CodeError> {
-    let slot = Arc::clone(slot);
+    let perform_slot = Arc::clone(slot);
     let perform = Function::new(
         ctx.clone(),
         Async(
             move |handle: Ctx<'js>, action: Value<'js>, options: Opt<Value<'js>>| {
                 let prepared = parse_request(&action, options.0.as_ref());
-                let slot = Arc::clone(&slot);
+                let slot = Arc::clone(&perform_slot);
                 async move {
                     let request = match prepared {
                         Ok(request) => request,
@@ -48,7 +48,64 @@ pub(crate) fn install<'js>(
 
     let object = Object::new(ctx.clone()).map_err(super::js_error)?;
     object.set("perform", perform).map_err(super::js_error)?;
+
+    let list_slot = Arc::clone(slot);
+    let list = Function::new(
+        ctx.clone(),
+        Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
+            let prepared = parse_list_query(options.0.as_ref());
+            let slot = Arc::clone(&list_slot);
+            async move {
+                let query = match prepared {
+                    Ok(query) => query,
+                    Err(message) => return JoinRequestsReply(Err(message)).into_js(&handle),
+                };
+                let result = slot
+                    .list_join_requests(&query.conversation, query.cursor.as_deref(), query.limit)
+                    .await
+                    .map_err(|error| error.to_string());
+                JoinRequestsReply(result).into_js(&handle)
+            }
+        }),
+    )
+    .and_then(|function| function.with_name("listJoinRequests"))
+    .map_err(super::js_error)?;
+    object
+        .set("listJoinRequests", list)
+        .map_err(super::js_error)?;
     Ok(object)
+}
+
+#[derive(Debug)]
+struct JoinRequestQuery {
+    conversation: String,
+    cursor: Option<String>,
+    limit: Option<u32>,
+}
+
+fn parse_list_query(options: Option<&Value<'_>>) -> Result<JoinRequestQuery, String> {
+    let Some(options) = options else {
+        return Err(invalid("ctx.group.listJoinRequests 缺少 options"));
+    };
+    if options.is_undefined() || options.is_null() {
+        return Err(invalid("ctx.group.listJoinRequests 缺少 options"));
+    }
+    let Some(object) = options.as_object() else {
+        return Err(invalid("ctx.group.listJoinRequests 的 options 必须是对象"));
+    };
+    for key in object.keys::<String>() {
+        let key = key.map_err(|error| invalid(format!("读取 options 字段失败：{error}")))?;
+        if !matches!(key.as_str(), "conversationId" | "cursor" | "limit") {
+            return Err(invalid(format!(
+                "ctx.group.listJoinRequests 不认识 options.{key}；可用字段：conversationId / cursor / limit"
+            )));
+        }
+    }
+    Ok(JoinRequestQuery {
+        conversation: get_required_string(object, "conversationId")?,
+        cursor: get_optional_string(object, "cursor")?,
+        limit: get_optional_u32(object, "limit")?,
+    })
 }
 
 /// 把 JS 的 `(action, options)` 解析成 [`GroupActionRequest`]。
@@ -185,5 +242,94 @@ impl<'js> GroupReply {
             Ok(()) => Ok(Value::new_undefined(ctx.clone())),
             Err(message) => Err(Exception::throw_message(ctx, &message)),
         }
+    }
+}
+
+/// 一次入群申请查询的结果：成功是 `{ requests, nextCursor }`，失败是 rejection。
+struct JoinRequestsReply(Result<GroupJoinRequestPage, String>);
+
+impl<'js> JoinRequestsReply {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let page = match self.0 {
+            Ok(page) => page,
+            Err(message) => return Err(Exception::throw_message(ctx, &message)),
+        };
+        let out = Object::new(ctx.clone())?;
+        let requests = Array::new(ctx.clone())?;
+        for (index, request) in page.requests.iter().enumerate() {
+            let item = Object::new(ctx.clone())?;
+            item.set("requestId", request.request_id.as_str())?;
+            item.set("user", request.user.as_str())?;
+            item.set("username", request.username.as_str())?;
+            item.set("applyAt", request.apply_at.as_str())?;
+            item.set("source", request.apply_source.as_str())?;
+            item.set("bot", request.bot)?;
+            if let Some(invited_by) = &request.invited_by {
+                item.set("invitedBy", invited_by.as_str())?;
+            }
+            if let Some(method) = &request.verify_method {
+                item.set("verifyMethod", method.as_str())?;
+            }
+            if let Some(message) = &request.verify_message {
+                item.set("verifyMessage", message.as_str())?;
+            }
+            if let Some(risk_tips) = &request.risk_tips {
+                item.set("riskTips", risk_tips.as_str())?;
+            }
+            let qa = Array::new(ctx.clone())?;
+            for (qa_index, entry) in request.review_qa.iter().enumerate() {
+                let entry_obj = Object::new(ctx.clone())?;
+                entry_obj.set("question", entry.question.as_str())?;
+                entry_obj.set("answer", entry.answer.as_str())?;
+                qa.set(qa_index, entry_obj)?;
+            }
+            item.set("reviewQa", qa)?;
+            requests.set(index, item)?;
+        }
+        out.set("requests", requests)?;
+        out.set("nextCursor", page.next_cursor.as_str())?;
+        Ok(out.into_value())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rquickjs::{Context, Runtime};
+
+    fn parse(source: &str) -> Result<JoinRequestQuery, String> {
+        let runtime = Runtime::new().expect("runtime");
+        let context = Context::full(&runtime).expect("context");
+        context.with(|ctx| {
+            let value: Value = ctx.eval(source).expect("fixture evaluates");
+            parse_list_query(Some(&value))
+        })
+    }
+
+    #[test]
+    fn list_query_accepts_documented_fields() {
+        let query = parse("({ conversationId: 'g1', cursor: 'c1', limit: 5 })").expect("合法查询");
+        assert_eq!(query.conversation, "g1");
+        assert_eq!(query.cursor.as_deref(), Some("c1"));
+        assert_eq!(query.limit, Some(5));
+    }
+
+    #[test]
+    fn list_query_rejects_unknown_fields_and_bad_types() {
+        assert!(
+            parse("({ conversationId: 'g1', limit: 5, page: 2 })")
+                .expect_err("未知字段必须拒绝")
+                .contains("options.page")
+        );
+        assert!(
+            parse("({ limit: 5 })")
+                .expect_err("缺 conversationId 必须拒绝")
+                .contains("conversationId")
+        );
+        assert!(
+            parse("({ conversationId: 'g1', limit: '5' })")
+                .expect_err("limit 类型必须拒绝")
+                .contains("options.limit")
+        );
     }
 }

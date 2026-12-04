@@ -1237,3 +1237,17 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **边界**：群黑名单是平台内邀能力，未获白名单会返回 `11253`；目标在群中时平台不允许加入黑名单，runtime 目前不做“是否在群”的本地预检，由平台报错。真实白名单账号 E2E 未做。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,650 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
 
+### 17.48 QQ 入群申请列表与精确审批（2026-12-04）
+
+17.41 接审批时只能拿 `GROUP_JOIN_REQUEST` 事件里的 `member_openid` 去审；平台请求体其实支持 `join_request_id`，而列表接口能给出每条申请的 ID。没有列表时，同一成员多次申请只能“按人审”，无法确定审的是哪一条。本次补上列表查询与精确审批。
+
+- **契约**：`hbot-core` 新增 `GroupJoinRequest` / `GroupJoinRequestPage` / `GroupJoinReviewQa` / `GroupQueryError` / `GroupJoinRequestSink`，以及 `validate_join_request_query`（默认 20、1..=50、游标非空且 ≤256 字节）。`GroupActionRequest` 的 `request_id` 在 QQ 侧明确映射为 `join_request_id`，OneBot 仍是 `flag`。
+- **宿主闸门**：`GroupSlot` 增加独立的查询端口与 `list_join_requests`：没声明 `capabilities.group` 报 `NotDeclared`；没声明 `approve_join` / `reject_join` 报 `Denied`；参数非法报 `Invalid`；没装查询端口报 `Unavailable`。查询和动作分开端口，避免“能审批”被误当成“能执行任意群管”。
+- **QQ 客户端**：`QqSender::list_join_requests` 调 `GET /v2/groups/{group_openid}/join_request_list?limit=...&cursor=...`；解析 `list` / `next_cursor`，缺 `join_request_id` 或 `member_openid` 直接报协议错误；`verify_info` 的 `method` / `verify_message` / `review_qa_list` 归一化。`approve_join_request` / `reject_join_request` 增加可选 `join_request_id`，空值不发。
+- **接线**：`BotAdapter` 默认 `Unsupported`；`Supervisor` 只在 `Running` / `Degraded` 放行；`LateGroupSink` 同时实现动作与查询端口；`SandboxCapabilities` / `SandboxHandler` / `compile` / `start` 把同一个晚绑定端口同时装进两条路径；`QqAdapter::list_join_requests` 经 `GroupAdmin` 端口映射，错误统一 `query_failed`。
+- **JS / 类型**：`ctx.group.listJoinRequests({ conversationId, cursor?, limit? })` 返回 `{ requests, nextCursor }`；未知字段、缺 `conversationId`、类型错误都在桥层拒绝。`hbot.d.ts` 新增 `GroupJoinRequest` / `GroupJoinRequestPage` / `GroupJoinRequestQuery` 与 `GroupApi.listJoinRequests`。
+- **跨平台边界**：Telegram 的审批只认 chat + user，收到 `requestId` 会本地 `Invalid`，不静默忽略；OneBot 没有列表接口，仍是 `Unsupported`；Discord / 飞书 / 企业微信同样是明确的 `Unsupported`。
+- **测试**：`hbot-core` 加入群查询默认值与边界；`hbot-code` 加 `GroupSlot` 的声明 / 白名单 / 参数闸与 JS 参数解析（未知字段、缺字段、类型错误）；`qq_send` 新增列表分页与 `verify_info` 映射、断言 `join_request_id` 进入审批请求体；`qq_runtime` 的假群管端口实现列表查询并断言 `requestId` 透传；`hbot-rpc` 单测覆盖 Telegram 拒绝 `requestId`。
+- **边界**：真实 QQ 群入群申请列表与精确审批 E2E 未做；平台要求机器人为群管理员，30 QPM 的列表配额也不在适配器内做自动翻页/退避。自动审批策略（`join_approval_strategy` CRUD / execute）与群黑名单查询仍未接。
+- **闸门**：`cargo test --workspace --tests` 131 个 target，2,658 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
+

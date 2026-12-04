@@ -80,6 +80,12 @@ impl ApiClient {
         self.send("GET", url, None).await
     }
 
+    /// `GET` 一个相对 [`Self::api_base`] 的路径（或绝对 URL）。
+    pub(crate) async fn get_api_json(&self, path_or_url: &str) -> Result<Value, AdapterError> {
+        let url = self.resolve(path_or_url);
+        self.send("GET", &url, None).await
+    }
+
     /// `POST` 一个路径（相对 [`Self::api_base`]）或绝对 URL。
     pub(crate) async fn post_json(
         &self,

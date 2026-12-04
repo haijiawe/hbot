@@ -49,9 +49,12 @@ pub mod redact;
 
 pub use base64::encode as base64_encode;
 pub use bot_action::{
-    GroupActionError, GroupActionFuture, GroupActionKind, GroupActionRequest, GroupActionSink,
-    MAX_GROUP_MESSAGE_ID_BYTES, MAX_GROUP_MUTE_SECONDS, MAX_GROUP_TEXT_BYTES, MAX_GROUP_USER_BYTES,
-    validate_group_action,
+    DEFAULT_GROUP_JOIN_REQUEST_LIMIT, GroupActionError, GroupActionFuture, GroupActionKind,
+    GroupActionRequest, GroupActionSink, GroupJoinRequest, GroupJoinRequestFuture,
+    GroupJoinRequestPage, GroupJoinRequestSink, GroupJoinReviewQa, GroupQueryError,
+    MAX_GROUP_JOIN_REQUEST_CURSOR_BYTES, MAX_GROUP_JOIN_REQUEST_LIMIT, MAX_GROUP_MESSAGE_ID_BYTES,
+    MAX_GROUP_MUTE_SECONDS, MAX_GROUP_TEXT_BYTES, MAX_GROUP_USER_BYTES, validate_group_action,
+    validate_join_request_query,
 };
 pub use bot_ai::{
     AiClient, AiError, AiRequest, AiText, AiUsage, DEFAULT_OUTPUT_TOKENS, MAX_CALLS_PER_EVENT,

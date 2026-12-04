@@ -62,7 +62,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use hbot_core::MessageKeyboard;
 use hbot_core::domain::ConversationKind;
-use hbot_core::{AttachmentKind, AttachmentRef};
+use hbot_core::{
+    AttachmentKind, AttachmentRef, GroupJoinRequest, GroupJoinRequestPage, GroupJoinReviewQa,
+};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
@@ -71,6 +73,7 @@ use crate::normalize::NormalizedInbound;
 use crate::platforms::attachment::{MultipartForm, OutboundFile};
 use crate::platforms::qq::api::ApiClient;
 use crate::platforms::qq::keyboard::{QqMenuItem, keyboard_value, menu_name_units, menu_value};
+use crate::platforms::signing::percent_encode;
 
 /// 发送成功后的回执。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -493,14 +496,47 @@ impl QqSender {
         Ok(())
     }
 
+    /// 群管：拉取一页入群申请。
+    ///
+    /// 官方端点 `GET /v2/groups/{group_openid}/join_request_list`，query 是
+    /// `cursor` / `limit`（默认 20，最大 50）。`next_cursor` 为空串表示末页。
+    /// 平台要求机器人是群管理员；30 QPM，不在适配器内自动翻页或重试。
+    pub async fn list_join_requests(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupJoinRequestPage, AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq join request list requires a group_openid",
+            ));
+        }
+        if !(1..=50).contains(&limit) {
+            return Err(AdapterError::protocol(
+                "qq join request list limit must be in 1..=50",
+            ));
+        }
+        let mut path = format!("/v2/groups/{group_openid}/join_request_list?limit={limit}");
+        if let Some(cursor) = cursor.map(str::trim).filter(|cursor| !cursor.is_empty()) {
+            path.push_str("&cursor=");
+            path.push_str(&percent_encode(cursor));
+        }
+        let response = self.api.get_api_json(&path).await?;
+        parse_join_request_page(&response)
+    }
+
     /// 群管：通过一条入群申请。
     ///
     /// 官方端点 `POST /v2/groups/{group_openid}/approval_join_request/{member_openid}`，
-    /// 请求体 `{"op":"approve"}`。平台要求机器人是群管理员；无权限时由平台错误码表达。
+    /// 请求体 `{"op":"approve"}`；`join_request_id` 是平台可选字段，列表拉取到的
+    /// 申请 ID 原样回传可以避免同一成员重复申请时审批错条。平台要求机器人是群管理员；
+    /// 无权限时由平台错误码表达。
     pub async fn approve_join_request(
         &self,
         group_openid: &str,
         member_openid: &str,
+        join_request_id: Option<&str>,
     ) -> Result<(), AdapterError> {
         if group_openid.trim().is_empty() {
             return Err(AdapterError::protocol(
@@ -512,7 +548,13 @@ impl QqSender {
                 "qq join approval requires a member_openid",
             ));
         }
-        let body = serde_json::json!({ "op": "approve" });
+        let mut body = serde_json::json!({ "op": "approve" });
+        if let Some(join_request_id) = join_request_id
+            .map(str::trim)
+            .filter(|join_request_id| !join_request_id.is_empty())
+        {
+            body["join_request_id"] = serde_json::Value::String(join_request_id.to_owned());
+        }
         self.api
             .post_json(
                 &format!("/v2/groups/{group_openid}/approval_join_request/{member_openid}"),
@@ -522,15 +564,16 @@ impl QqSender {
         Ok(())
     }
 
-    /// 群管：拒绝一条入群申请，可带拒绝理由并同时拉黑。
+    /// 群管：拒绝一条入群申请，可带拒绝理由、申请 ID 并同时拉黑。
     ///
-    /// `reject_reason` 和 `add_to_member_blacklist` 都是平台可选字段；理由为空时
-    /// 不带 `reject_reason`，`block=false` 时不带 `add_to_member_blacklist`，保持
-    /// 平台默认（不拉黑），不替调用方做额外处罚。
+    /// `join_request_id` / `reject_reason` / `add_to_member_blacklist` 都是平台可选
+    /// 字段；空值不发，`block=false` 时不带 `add_to_member_blacklist`，保持平台默认
+    /// （不拉黑），不替调用方做额外处罚。
     pub async fn reject_join_request(
         &self,
         group_openid: &str,
         member_openid: &str,
+        join_request_id: Option<&str>,
         reason: Option<&str>,
         block: bool,
     ) -> Result<(), AdapterError> {
@@ -545,6 +588,12 @@ impl QqSender {
             ));
         }
         let mut body = serde_json::json!({ "op": "decline" });
+        if let Some(join_request_id) = join_request_id
+            .map(str::trim)
+            .filter(|join_request_id| !join_request_id.is_empty())
+        {
+            body["join_request_id"] = serde_json::Value::String(join_request_id.to_owned());
+        }
         if let Some(reason) = reason.map(str::trim).filter(|reason| !reason.is_empty()) {
             body["reject_reason"] = serde_json::Value::String(reason.to_owned());
         }
@@ -944,6 +993,75 @@ const MAX_GROUP_MUTE_SECONDS: u32 = 30 * 24 * 60 * 60;
 ///
 /// QQ 没有独立的“视频”分类（项目侧也只有 image/audio/file）。`File` 统一按
 /// `file_type=4` 发文件卡片；即使它是 mp4，也不会被猜成视频消息。
+/// 解析入群申请列表响应；缺 `list` 或关键 ID 时明确报协议错误。
+fn parse_join_request_page(response: &Value) -> Result<GroupJoinRequestPage, AdapterError> {
+    let list = response
+        .get("list")
+        .and_then(Value::as_array)
+        .ok_or_else(|| AdapterError::protocol("qq join request list response is missing `list`"))?;
+    let mut requests = Vec::with_capacity(list.len());
+    for item in list {
+        requests.push(parse_join_request(item)?);
+    }
+    let next_cursor = response
+        .get("next_cursor")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Ok(GroupJoinRequestPage {
+        requests,
+        next_cursor,
+    })
+}
+
+/// 解析一条 `JoinRequest`。申请 ID 和申请人 openid 是审批必需字段，缺了就报错。
+fn parse_join_request(item: &Value) -> Result<GroupJoinRequest, AdapterError> {
+    let request_id = required_join_request_str(item, "join_request_id")?;
+    let user = required_join_request_str(item, "member_openid")?;
+    let verify = item.get("verify_info");
+    let review_qa = verify
+        .and_then(|verify| verify.get("review_qa_list"))
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|qa| {
+                    Some(GroupJoinReviewQa {
+                        question: qa.get("question")?.as_str()?.to_owned(),
+                        answer: qa.get("answer")?.as_str()?.to_owned(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(GroupJoinRequest {
+        request_id,
+        user,
+        username: optional_join_request_str(item, "username").unwrap_or_default(),
+        apply_at: optional_join_request_str(item, "apply_at").unwrap_or_default(),
+        apply_source: optional_join_request_str(item, "apply_source").unwrap_or_default(),
+        invited_by: optional_join_request_str(item, "invited_by"),
+        bot: item.get("bot").and_then(Value::as_bool).unwrap_or(false),
+        verify_method: verify.and_then(|verify| optional_join_request_str(verify, "method")),
+        verify_message: verify
+            .and_then(|verify| optional_join_request_str(verify, "verify_message")),
+        risk_tips: optional_join_request_str(item, "risk_tips"),
+        review_qa,
+    })
+}
+
+fn required_join_request_str(item: &Value, key: &str) -> Result<String, AdapterError> {
+    optional_join_request_str(item, key)
+        .ok_or_else(|| AdapterError::protocol(format!("qq join request is missing `{key}`")))
+}
+
+fn optional_join_request_str(item: &Value, key: &str) -> Option<String> {
+    item.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
 fn qq_file_type(kind: AttachmentKind) -> u8 {
     match kind {
         AttachmentKind::Image => 1,
