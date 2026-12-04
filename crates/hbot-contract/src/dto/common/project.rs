@@ -294,7 +294,7 @@ pub struct WaitView {
 
 /// `BotTickets` 命令的 data 元素：一条人工工单的只读快照。
 ///
-/// 工单不是核心表，而是 chat / workflow 模板按约定写在 `bot_kv` 的
+/// 工单不是核心表，而是 chat / workflow / support / voice 模板按约定写在 `bot_kv` 的
 /// `ticket:<conversationId>` 键里；核心只按这个前缀读出并原样展示。字段用开放
 /// 字符串，模板换实现时 UI 仍能显示不认识的状态，不把整块面板变红。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -302,15 +302,15 @@ pub struct WaitView {
 pub struct TicketView {
     /// 工单 ID（模板生成，如 `TABC123` 或 `R...`）。
     pub id: String,
-    /// 触发工单的本地会话 ID；模板早期数据可能没有。
+    /// 触发工单的本地会话 ID；模板早期数据可能没有，由键名后缀补。
     pub conversation_id: Option<String>,
     /// 触发工单的用户 ID；模板早期数据可能没有。
     pub sender_id: Option<String>,
-    /// 用户最后一条消息（面板原样显示，不重放）。
+    /// 用户最后一条消息；support / voice 没有原文时用 `reason` 兜底。
     pub text: String,
     /// 转人工原因：`用户请求人工` / `命中高风险关键词` 等。
     pub reason: String,
-    /// 状态原样字符串：`open` / `closed`；不认识的按原样显示。
+    /// 状态原样字符串：`open` / `claimed` / `closed` / `cancelled`；不认识的按原样显示。
     pub status: String,
     /// 建单时刻（Unix 毫秒）；坏数据可能没有。
     pub created_at: Option<i64>,

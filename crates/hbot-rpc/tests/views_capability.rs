@@ -462,6 +462,227 @@ async fn bot_tickets_reads_the_kv_prefix_newest_first_and_caps_the_limit() {
 }
 
 #[tokio::test]
+async fn bot_tickets_accepts_support_shape_and_falls_back_to_key_conversation() {
+    let harness = Harness::new("tickets-support");
+    // support / voice 的短字段：没有 text / conversationId / senderId / createdAt。
+    let value = json!({
+        "id": "S1",
+        "reason": "转人工",
+        "sender": "u9",
+        "status": "claimed",
+        "at": 3_000,
+    });
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "ticket:local:support",
+            &value.to_string(),
+            None,
+            3_000,
+        )
+        .expect("写短字段工单");
+
+    let data = data_of(harness.tickets(harness.bot, 10).await);
+    let list = rows(&data);
+    assert_eq!(list.len(), 1, "support 形态不能再被整条跳过");
+    assert_eq!(list[0]["id"], json!("S1"));
+    assert_eq!(list[0]["conversationId"], json!("local:support"));
+    assert_eq!(list[0]["senderId"], json!("u9"));
+    assert_eq!(list[0]["text"], json!("转人工"), "缺 text 时用 reason 兜底");
+    assert_eq!(list[0]["status"], json!("claimed"));
+    assert_eq!(list[0]["createdAt"], json!(3_000));
+}
+
+#[tokio::test]
+async fn ticket_status_write_syncs_handoff_request_and_ledger() {
+    let harness = Harness::new("ticket-links");
+    let expires_at = Some(10_000_000_000_000_i64);
+    let ticket = json!({
+        "id": "T1",
+        "conversationId": "local:a",
+        "senderId": "u1",
+        "text": "我要退款",
+        "reason": "命中高风险关键词",
+        "status": "open",
+        "createdAt": 1_000,
+    });
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "ticket:local:a",
+            &ticket.to_string(),
+            expires_at,
+            1_000,
+        )
+        .expect("写工单");
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "handoff:local:a",
+            r#"{"ticketId":"T1","at":1000}"#,
+            None,
+            1_000,
+        )
+        .expect("写人工接管标记");
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "tickets:local:a",
+            &json!([
+                { "id": "T0", "reason": "旧单", "sender": "u0", "status": "closed", "at": 500 },
+                { "id": "T1", "reason": "退款", "sender": "u1", "status": "open", "at": 1_000, "owner": "agent-1", "closedAt": 900 },
+            ])
+            .to_string(),
+            None,
+            1_000,
+        )
+        .expect("写会话台账");
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "request:T1",
+            &json!({ "id": "T1", "status": "pending", "summary": "订单 A123" }).to_string(),
+            None,
+            1_000,
+        )
+        .expect("写办理单");
+
+    data_of(
+        harness
+            .set_ticket_status(harness.bot, "T1", "closed", "open")
+            .await,
+    );
+    assert_eq!(
+        harness
+            .store()
+            .get_kv(&harness.bot, "handoff:local:a", 2_000)
+            .expect("读人工标记"),
+        None,
+        "结束工单要恢复自动回复"
+    );
+    let ledger = harness
+        .store()
+        .get_kv(&harness.bot, "tickets:local:a", 2_000)
+        .expect("读台账")
+        .expect("台账还在");
+    let ledger: Value = serde_json::from_str(&ledger).expect("台账 JSON");
+    assert_eq!(ledger[0]["status"], json!("closed"));
+    assert_eq!(ledger[1]["status"], json!("closed"));
+    let request = harness
+        .store()
+        .get_kv(&harness.bot, "request:T1", 2_000)
+        .expect("读办理单")
+        .expect("办理单还在");
+    let request: Value = serde_json::from_str(&request).expect("办理单 JSON");
+    assert_eq!(request["status"], json!("closed"));
+    assert!(
+        request["closedAt"].as_i64().is_some_and(|at| at > 1_000),
+        "结单要写 closedAt"
+    );
+    assert_eq!(request["summary"], json!("订单 A123"), "未知字段要保留");
+
+    // 重新打开：handoff 补回、台账回 open、办理单回 pending 且清掉结束时刻。
+    data_of(
+        harness
+            .set_ticket_status(harness.bot, "T1", "open", "closed")
+            .await,
+    );
+    let handoff = harness
+        .store()
+        .get_kv(&harness.bot, "handoff:local:a", 3_000)
+        .expect("读人工标记")
+        .expect("重新打开要暂停自动回复");
+    let handoff: Value = serde_json::from_str(&handoff).expect("人工标记 JSON");
+    assert_eq!(handoff["ticketId"], json!("T1"), "chat 模板读 ticketId");
+    assert_eq!(handoff["id"], json!("T1"), "support 模板读 id");
+    let ledger = harness
+        .store()
+        .get_kv(&harness.bot, "tickets:local:a", 3_000)
+        .expect("读台账")
+        .expect("台账还在");
+    let ledger: Value = serde_json::from_str(&ledger).expect("台账 JSON");
+    assert_eq!(ledger[1]["status"], json!("open"));
+    assert!(ledger[1].get("owner").is_none(), "重开要清掉旧认领人");
+    assert!(ledger[1].get("closedAt").is_none(), "重开要清掉结单时刻");
+    let request = harness
+        .store()
+        .get_kv(&harness.bot, "request:T1", 3_000)
+        .expect("读办理单")
+        .expect("办理单还在");
+    let request: Value = serde_json::from_str(&request).expect("办理单 JSON");
+    assert_eq!(request["status"], json!("pending"));
+    assert!(request.get("closedAt").is_none(), "重开要清掉 closedAt");
+
+    // 撤销：模板台账没有 cancelled，映射成 closed；办理单保留 cancelled。
+    data_of(
+        harness
+            .set_ticket_status(harness.bot, "T1", "cancelled", "open")
+            .await,
+    );
+    assert_eq!(
+        harness
+            .store()
+            .get_kv(&harness.bot, "handoff:local:a", 4_000)
+            .expect("读人工标记"),
+        None
+    );
+    let ledger = harness
+        .store()
+        .get_kv(&harness.bot, "tickets:local:a", 4_000)
+        .expect("读台账")
+        .expect("台账还在");
+    let ledger: Value = serde_json::from_str(&ledger).expect("台账 JSON");
+    assert_eq!(ledger[1]["status"], json!("closed"));
+    let request = harness
+        .store()
+        .get_kv(&harness.bot, "request:T1", 4_000)
+        .expect("读办理单")
+        .expect("办理单还在");
+    let request: Value = serde_json::from_str(&request).expect("办理单 JSON");
+    assert_eq!(request["status"], json!("cancelled"));
+    assert!(
+        request["cancelledAt"].as_i64().is_some_and(|at| at > 1_000),
+        "撤销要写 cancelledAt"
+    );
+}
+
+#[tokio::test]
+async fn claimed_ticket_can_be_reopened_by_an_operator() {
+    let harness = Harness::new("ticket-claimed");
+    let value = json!({
+        "id": "C1",
+        "conversationId": "local:c",
+        "senderId": "u1",
+        "text": "转人工",
+        "reason": "转人工",
+        "status": "claimed",
+        "createdAt": 1_000,
+    });
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "ticket:local:c",
+            &value.to_string(),
+            None,
+            1_000,
+        )
+        .expect("写处理中工单");
+
+    let data = data_of(
+        harness
+            .set_ticket_status(harness.bot, "C1", "open", "claimed")
+            .await,
+    );
+    assert_eq!(data["status"], json!("open"));
+}
+
+#[tokio::test]
 async fn ticket_status_write_keeps_unknown_fields_ttl_and_rejects_stale_writes() {
     let harness = Harness::new("ticket-status");
     // 模板可能往工单里塞运营不认识的字段；写状态不能把它们洗掉。

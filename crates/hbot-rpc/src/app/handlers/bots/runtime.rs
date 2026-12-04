@@ -1028,16 +1028,21 @@ pub async fn bot_waits(state: &AppState, bot_id: BotId, limit: usize) -> Respons
 
 /// `bot_kv` 里 `ticket:` 前缀的一条 JSON；只用于把模板的数据转成 [`TicketView`]。
 ///
+/// chat / workflow 写 camelCase 长字段，support / voice 写 `sender` + `at` 短字段；
+/// 两种都收，缺 `text` 时用 `reason` 兜底，缺会话字段时用键名的 `ticket:` 后缀兜底。
+///
 /// 解析失败的行直接跳过：面板不该因为一条旧格式数据整块变红；跳过也不改库。
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TicketRecord {
     id: String,
     conversation_id: Option<String>,
+    #[serde(alias = "sender")]
     sender_id: Option<String>,
-    text: String,
+    text: Option<String>,
     reason: String,
     status: String,
+    #[serde(alias = "at")]
     created_at: Option<i64>,
 }
 
@@ -1068,7 +1073,8 @@ pub async fn bot_tickets(state: &AppState, bot_id: BotId, limit: usize) -> Respo
                 if record.id.trim().is_empty() {
                     continue;
                 }
-                out.push(ticket_view(record));
+                let conversation = key.strip_prefix("ticket:").unwrap_or("");
+                out.push(ticket_view(record, conversation));
             }
             out.sort_by_key(|ticket| std::cmp::Reverse(ticket.created_at));
             // `list_kv` 的 limit 是按 key 截断，不能保证留下最新工单；所以先读全量
@@ -1090,12 +1096,18 @@ pub async fn bot_tickets(state: &AppState, bot_id: BotId, limit: usize) -> Respo
     }
 }
 
-fn ticket_view(record: TicketRecord) -> TicketView {
+fn non_empty(value: Option<String>) -> Option<String> {
+    value.filter(|item| !item.trim().is_empty())
+}
+
+fn ticket_view(record: TicketRecord, fallback_conversation: &str) -> TicketView {
+    let text = non_empty(record.text).unwrap_or_else(|| record.reason.clone());
     TicketView {
         id: record.id,
-        conversation_id: record.conversation_id,
-        sender_id: record.sender_id,
-        text: record.text,
+        conversation_id: non_empty(record.conversation_id)
+            .or_else(|| non_empty(Some(fallback_conversation.to_owned()))),
+        sender_id: non_empty(record.sender_id),
+        text,
         reason: record.reason,
         status: record.status,
         created_at: record.created_at,
@@ -1104,6 +1116,170 @@ fn ticket_view(record: TicketRecord) -> TicketView {
 
 fn is_ticket_status(value: &str) -> bool {
     matches!(value, "open" | "closed" | "cancelled")
+}
+
+/// 旧状态还接受 `claimed`：模板里的 `/认领工单` 会写它，运营面板要能把处理中
+/// 的工单重新打开，而不是因为旧状态不在目标集合里拒绝所有动作。
+fn is_ticket_current_status(value: &str) -> bool {
+    matches!(value, "open" | "closed" | "cancelled" | "claimed")
+}
+
+fn ticket_conversation_id(value: &serde_json::Value, key: &str) -> Option<String> {
+    non_empty(
+        value
+            .get("conversationId")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+    )
+    .or_else(|| non_empty(Some(key.strip_prefix("ticket:").unwrap_or("").to_owned())))
+}
+
+const TICKET_LINK_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const REQUEST_LINK_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+/// 工单状态变更后，把模板约定的联动键一起收口。
+///
+/// - `handoff:<conversationId>`：结束 / 撤销时删掉，让 Bot 恢复自动回复；重新打开时
+///   补回，避免人还在处理、Bot 却开始抢答。
+/// - `tickets:<conversationId>`：support / voice 的会话内台账；只改同 id 行的
+///   `status`，`cancelled` 映射成模板认识的 `closed`，不洗掉备注、处理人等字段。
+/// - `request:<ticketId>`：workflow 的办理单；closed / cancelled 同步到同一状态，
+///   重新打开回 `pending`，避免面板关了单、聊天里 `/状态` 还显示待处理。
+///
+/// 这些都是模板写法的联动，不是核心表；读不到或不是约定形状就跳过，不让一条旧数据
+/// 阻止工单本身的状态写入。
+fn sync_ticket_links(
+    store: &hbot_store::Store,
+    bot_id: &BotId,
+    conversation: Option<&str>,
+    ticket_id: &str,
+    status: &str,
+    now: i64,
+) -> Result<(), HbotError> {
+    if let Some(conversation) = conversation {
+        let handoff_key = format!("handoff:{conversation}");
+        if status == "open" {
+            // chat 模板记 `ticketId`，support 模板记 `id`；两个都写，重开时不挑模板形状。
+            let handoff = serde_json::json!({ "id": ticket_id, "ticketId": ticket_id, "at": now });
+            let text = serde_json::to_string(&handoff)
+                .map_err(|error| HbotError::internal(format!("人工状态序列化失败：{error}")))?;
+            store
+                .set_kv(
+                    bot_id,
+                    &handoff_key,
+                    &text,
+                    Some(now.saturating_add(TICKET_LINK_TTL_MS)),
+                    now,
+                )
+                .map_err(store_failed)?;
+        } else {
+            store
+                .delete_kv(bot_id, &handoff_key)
+                .map_err(store_failed)?;
+        }
+
+        let ledger_key = format!("tickets:{conversation}");
+        if let Some(text) = store
+            .get_kv(bot_id, &ledger_key, now)
+            .map_err(store_failed)?
+            && let Ok(mut ledger) = serde_json::from_str::<serde_json::Value>(&text)
+        {
+            let linked_status = match status {
+                "open" => Some("open"),
+                "closed" | "cancelled" => Some("closed"),
+                _ => None,
+            };
+            if let (Some(rows), Some(linked_status)) = (ledger.as_array_mut(), linked_status) {
+                let mut changed = false;
+                for row in rows.iter_mut() {
+                    if row.get("id").and_then(serde_json::Value::as_str) != Some(ticket_id) {
+                        continue;
+                    }
+                    let Some(object) = row.as_object_mut() else {
+                        continue;
+                    };
+                    object.insert(
+                        "status".to_owned(),
+                        serde_json::Value::String(linked_status.to_owned()),
+                    );
+                    if linked_status == "open" {
+                        // 重开是回到“待认领”，上一次的认领人与结单时刻不该继续留着。
+                        object.remove("owner");
+                        object.remove("closedAt");
+                    }
+                    changed = true;
+                }
+                if changed {
+                    let text = serde_json::to_string(&ledger).map_err(|error| {
+                        HbotError::internal(format!("工单台账序列化失败：{error}"))
+                    })?;
+                    store
+                        .set_kv(
+                            bot_id,
+                            &ledger_key,
+                            &text,
+                            Some(now.saturating_add(TICKET_LINK_TTL_MS)),
+                            now,
+                        )
+                        .map_err(store_failed)?;
+                }
+            }
+        }
+    }
+
+    let request_key = format!("request:{ticket_id}");
+    if let Some(text) = store
+        .get_kv(bot_id, &request_key, now)
+        .map_err(store_failed)?
+        && let Ok(mut request) = serde_json::from_str::<serde_json::Value>(&text)
+    {
+        let matches_ticket = request
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| id == ticket_id);
+        if matches_ticket && let Some(object) = request.as_object_mut() {
+            let request_status = match status {
+                "open" => Some("pending"),
+                "closed" => Some("closed"),
+                "cancelled" => Some("cancelled"),
+                _ => None,
+            };
+            if let Some(request_status) = request_status {
+                object.insert(
+                    "status".to_owned(),
+                    serde_json::Value::String(request_status.to_owned()),
+                );
+                match status {
+                    "open" => {
+                        object.remove("closedAt");
+                        object.remove("cancelledAt");
+                    }
+                    "closed" => {
+                        object.remove("cancelledAt");
+                        object.insert("closedAt".to_owned(), serde_json::json!(now));
+                    }
+                    "cancelled" => {
+                        object.remove("closedAt");
+                        object.insert("cancelledAt".to_owned(), serde_json::json!(now));
+                    }
+                    _ => {}
+                }
+                let text = serde_json::to_string(&request)
+                    .map_err(|error| HbotError::internal(format!("办理单序列化失败：{error}")))?;
+                store
+                    .set_kv(
+                        bot_id,
+                        &request_key,
+                        &text,
+                        Some(now.saturating_add(REQUEST_LINK_TTL_MS)),
+                        now,
+                    )
+                    .map_err(store_failed)?;
+            }
+        }
+    }
+
+    Ok(())
 }
 
 /// 改一条 `ticket:` KV 记录的状态，保留模板写入的其余字段与 TTL。
@@ -1125,9 +1301,9 @@ pub async fn bot_ticket_set_status(
     }
     let status = status.trim().to_owned();
     let expected_status = expected_status.trim().to_owned();
-    if !is_ticket_status(&status) || !is_ticket_status(&expected_status) {
+    if !is_ticket_status(&status) || !is_ticket_current_status(&expected_status) {
         return failed(HbotError::invalid(
-            "bot_ticket_set_status: status / expectedStatus 只接受 open、closed、cancelled",
+            "bot_ticket_set_status: status 只接受 open、closed、cancelled；expectedStatus 还接受 claimed",
         ));
     }
     if status == expected_status {
@@ -1167,6 +1343,7 @@ pub async fn bot_ticket_set_status(
             let Some((key, expires_at, mut value)) = matched else {
                 return Err(HbotError::not_found("ticket", ticket_id));
             };
+            let conversation = ticket_conversation_id(&value, &key);
             let current = value
                 .get("status")
                 .and_then(serde_json::Value::as_str)
@@ -1179,15 +1356,29 @@ pub async fn bot_ticket_set_status(
             let Some(object) = value.as_object_mut() else {
                 return Err(HbotError::invalid("工单记录不是 JSON 对象"));
             };
-            object.insert("status".to_owned(), serde_json::Value::String(status));
+            object.insert(
+                "status".to_owned(),
+                serde_json::Value::String(status.clone()),
+            );
             let text = serde_json::to_string(&value)
                 .map_err(|error| HbotError::internal(format!("工单序列化失败：{error}")))?;
             store
                 .set_kv(&bot_id, &key, &text, expires_at, now)
                 .map_err(store_failed)?;
+            sync_ticket_links(
+                &store,
+                &bot_id,
+                conversation.as_deref(),
+                &ticket_id,
+                &status,
+                now,
+            )?;
             let record = serde_json::from_value::<TicketRecord>(value)
                 .map_err(|error| HbotError::internal(format!("工单回读失败：{error}")))?;
-            Ok(ticket_view(record))
+            Ok(ticket_view(
+                record,
+                conversation.as_deref().unwrap_or_default(),
+            ))
         })
         .await;
 

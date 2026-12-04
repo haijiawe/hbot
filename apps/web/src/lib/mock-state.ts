@@ -1680,6 +1680,15 @@ export const MOCK_TICKETS: TicketView[] = [
     status: 'cancelled',
     createdAt: mockViewStart - 3_600_000,
   },
+  {
+    id: 'CDEMO004',
+    conversationId: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc4',
+    senderId: '10004',
+    text: '转人工：发票抬头开错了',
+    reason: '转人工',
+    status: 'claimed',
+    createdAt: mockViewStart - 180_000,
+  },
 ]
 
 /**

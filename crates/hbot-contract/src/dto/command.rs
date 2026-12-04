@@ -1064,8 +1064,10 @@ pub enum Command {
     /// 改一条人工工单的状态（`open` / `closed` / `cancelled`）。
     ///
     /// 工单不是核心表；这里只改 `ticket:` KV 记录里的 `status` 字段，保留其余字段与
-    /// 到期时间。`expectedStatus` 是调用方读到的旧状态，用来防止两个操作员互相覆盖。
-    /// `data` 是更新后的 [`TicketView`](super::TicketView)。
+    /// 到期时间。`expectedStatus` 是调用方读到的旧状态（还接受 `claimed`），用来防止
+    /// 两个操作员互相覆盖。写入后按模板约定联动：结束 / 撤销清 `handoff:` 让 Bot 恢复
+    /// 自动回复，重新打开补回；同 id 的 `tickets:` 台账行和 workflow `request:` 单同步
+    /// 状态。`data` 是更新后的 [`TicketView`](super::TicketView)。
     BotTicketSetStatus {
         /// Bot ID。
         bot_id: BotId,

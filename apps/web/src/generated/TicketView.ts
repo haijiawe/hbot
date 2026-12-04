@@ -3,7 +3,7 @@
 /**
  * `BotTickets` 命令的 data 元素：一条人工工单的只读快照。
  *
- * 工单不是核心表，而是 chat / workflow 模板按约定写在 `bot_kv` 的
+ * 工单不是核心表，而是 chat / workflow / support / voice 模板按约定写在 `bot_kv` 的
  * `ticket:<conversationId>` 键里；核心只按这个前缀读出并原样展示。字段用开放
  * 字符串，模板换实现时 UI 仍能显示不认识的状态，不把整块面板变红。
  */
@@ -14,7 +14,7 @@ export type TicketView = {
  */
 id: string, 
 /**
- * 触发工单的本地会话 ID；模板早期数据可能没有。
+ * 触发工单的本地会话 ID；模板早期数据可能没有，由键名后缀补。
  */
 conversationId: string | null, 
 /**
@@ -22,7 +22,7 @@ conversationId: string | null,
  */
 senderId: string | null, 
 /**
- * 用户最后一条消息（面板原样显示，不重放）。
+ * 用户最后一条消息；support / voice 没有原文时用 `reason` 兜底。
  */
 text: string, 
 /**
@@ -30,7 +30,7 @@ text: string,
  */
 reason: string, 
 /**
- * 状态原样字符串：`open` / `closed`；不认识的按原样显示。
+ * 状态原样字符串：`open` / `claimed` / `closed` / `cancelled`；不认识的按原样显示。
  */
 status: string, 
 /**

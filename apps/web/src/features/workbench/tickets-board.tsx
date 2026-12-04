@@ -3,6 +3,7 @@
  *
  * 只做状态收口：结束、撤销、重新打开。不发消息、不接管会话——人工回复仍走平台侧。
  * 写入带 `expectedStatus`，两个人同时点同一张单时后手会看到冲突而不是互相覆盖。
+ * 后端会顺带清 / 补 `handoff:`，让 Bot 在结单后恢复自动回复、重开时暂停。
  * 数据复用 `job-snapshot` 的轮询，避免三个面板各打一轮 `bot_tickets`。
  */
 
@@ -14,6 +15,7 @@ import type { TicketView } from '../../lib/ipc'
 
 const STATUS_LABEL: Record<string, string> = {
   open: '待接入',
+  claimed: '处理中',
   closed: '已结束',
   cancelled: '已撤销',
 }
@@ -43,6 +45,7 @@ export function TicketsBoard({ botId, botName }: { botId: string; botName: strin
   const snapshot = useJobSnapshot(botId)
   const tickets = snapshot.botId === botId ? (snapshot.tickets ?? []) : []
   const openCount = tickets.filter((ticket) => ticket.status === 'open').length
+  const claimedCount = tickets.filter((ticket) => ticket.status === 'claimed').length
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -55,7 +58,9 @@ export function TicketsBoard({ botId, botName }: { botId: string; botName: strin
       await setTicketStatus(botId, ticket.id, status, ticket.status)
       setNotice(
         status === 'open'
-          ? `已重新打开「${ticket.id}」。`
+          ? ticket.status === 'claimed'
+            ? `已把「${ticket.id}」退回待接入。`
+            : `已重新打开「${ticket.id}」。`
           : `已把「${ticket.id}」标记为${STATUS_LABEL[status]}。`,
       )
       invalidateJobSnapshot()
@@ -74,7 +79,7 @@ export function TicketsBoard({ botId, botName }: { botId: string; botName: strin
           <p>
             {botId.length === 0
               ? '先选择一个 Bot；工单来自 chat / workflow 模板的 `ticket:` KV 记录。'
-              : `${botName} · 待接入 ${openCount} 条；结束、撤销或重新打开后会立即回读。`}
+              : `${botName} · 待接入 ${openCount} 条${claimedCount > 0 ? ` · 处理中 ${claimedCount} 条` : ''}；结束、撤销、退回或重新打开后会立即回读，并同步人工接管状态。`}
           </p>
         </div>
       </header>
@@ -124,35 +129,40 @@ export function TicketsBoard({ botId, botName }: { botId: string; botName: strin
                   {shortId(ticket.senderId)}
                 </small>
                 <div className="bd-ticket-list__actions">
+                  {ticket.status === 'open' || ticket.status === 'claimed' ? (
+                    <button
+                      type="button"
+                      className="bd-btn bd-btn--sm"
+                      disabled={busyId !== null}
+                      onClick={() => void act(ticket, 'closed')}
+                    >
+                      {busyId === ticket.id ? '处理中…' : doneLabel('closed')}
+                    </button>
+                  ) : null}
                   {ticket.status === 'open' ? (
-                    <>
-                      <button
-                        type="button"
-                        className="bd-btn bd-btn--sm"
-                        disabled={busyId !== null}
-                        onClick={() => void act(ticket, 'closed')}
-                      >
-                        {busyId === ticket.id ? '处理中…' : doneLabel('closed')}
-                      </button>
-                      <button
-                        type="button"
-                        className="bd-btn bd-btn--sm"
-                        disabled={busyId !== null}
-                        onClick={() => void act(ticket, 'cancelled')}
-                      >
-                        {busyId === ticket.id ? '处理中…' : doneLabel('cancelled')}
-                      </button>
-                    </>
-                  ) : (
+                    <button
+                      type="button"
+                      className="bd-btn bd-btn--sm"
+                      disabled={busyId !== null}
+                      onClick={() => void act(ticket, 'cancelled')}
+                    >
+                      {busyId === ticket.id ? '处理中…' : doneLabel('cancelled')}
+                    </button>
+                  ) : null}
+                  {ticket.status !== 'open' ? (
                     <button
                       type="button"
                       className="bd-btn bd-btn--sm"
                       disabled={busyId !== null}
                       onClick={() => void act(ticket, 'open')}
                     >
-                      {busyId === ticket.id ? '处理中…' : doneLabel('open')}
+                      {busyId === ticket.id
+                        ? '处理中…'
+                        : ticket.status === 'claimed'
+                          ? '退回待接入'
+                          : doneLabel('open')}
                     </button>
-                  )}
+                  ) : null}
                 </div>
               </li>
             ))}
