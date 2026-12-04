@@ -1125,6 +1125,19 @@ B 阶段先挑一个不依赖登录态、不要求音频、也不下载字节的
 - **preset 路由**：主模板先判断 `eventType`，群事件不按“空文本无附件”提前返回，继续交给 `ALWAYS` 功能包；普通消息才保留原有空文本短路。`community-core` / `community-moderation-core` 把 `admin` 加进 `always`，否则 `/设置欢迎` 的路由包不会收到没有命令文本的入群事件。
 - **admin 功能包**：`member_joined` 读本会话 KV 的欢迎语（默认 `欢迎加入，先看 /规则；有问题发 /反馈。`），支持 `{user}` / `{name}` 占位；`join_request` 回配置里的验证说明并把申请附言记进管理日志；`message_recalled` / `member_left` / `poked` 只记日志，不自动踢人、不自动批准、不自动回戳。`/欢迎`、`/验证`、`/设置欢迎`、`/管理日志`、`/活跃` 仍在普通消息命令路径。
 - **测试**：`hbot-adapters` 覆盖 5 类事件的字段映射、私有 poke/未知 notice 被忽略、群事件指纹稳定；`hbot-bot` 覆盖事件 JSON 与 `eventType` 默认值；`hbot-rpc` 新增 `group_event_reaches_the_handler_and_can_reply`（fake adapter 走完整 supervisor/sandbox）和 `group_events_are_opt_in_for_existing_handlers`（未 opt-in 的 handler 800ms 内不产生出站）；`hbot-code` 的社区模板测试验证 admin 自动欢迎、申请说明与日志；新增 `onebot_group_event` 真实 WebSocket 测试，mock 协议端发 lifecycle + `notice.group_increase`，断言宿主用 `send_group_msg` 发回纯文本 `welcome 20009`、不带 `reply` 段。
-- **未做**：自动批准/拒绝入群申请（`set_group_add_request`）、按关键词自动撤回、QQ 官方群事件、微信/抖音 native adapter、飞书/Telegram/Discord 的群事件。`admin` 只在 OneBot 上有真实事件来源，其它平台即使写了群事件代码也不会被推到。
+- **未做（17.38 时点）**：自动批准/拒绝入群申请（`set_group_add_request`）、按关键词自动撤回、QQ 官方群事件、微信/抖音 native adapter、飞书/Telegram/Discord 的群事件。`admin` 当时只在 OneBot 上有真实事件来源，其它平台即使写了群事件代码也不会被推到。
 - **边界**：群事件只进 admin 的会话 KV 管理日志，不写入 P31 的平台正式会话；`PlatformSessionJournal::record_inbound` 目前只收非空 `text`，群事件的欢迎出站可能单独形成 assistant 轮。要合并这两条账本，需要先决定“事件轮”在正式会话里的展示角色。
 - **闸门**：`cargo test --workspace --tests` 跑完 131 个 target，2,616 passed / 0 failed / 31 ignored；补上戳一戳日志断言后，`community_template_flow` 14 passed 单独复跑。`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`、`cargo run -p xtask -- deps` 均通过。Web `pnpm check` 107 files / 1,137 passed，首屏 JS `394,806 / 400,000 B`、gzip `125,407 / 130,000 B`、CSS `89,966 / 94,000 B`。
+
+### 17.39 群事件扩到 Telegram / 飞书 / Webhook（2026-12-04）
+
+17.38 的群事件只有 OneBot 一个来源，用户指出“不能只有 QQ”。这一节沿同一份 `NormalizedInbound` 契约扩平台，不新增运行时分支。
+
+- **Telegram**：`getUpdates` 的 `allowed_updates` 从 `["message"]` 扩到 `["message","chat_join_request"]`；`new_chat_members` / `left_chat_member` 是 `message` 服务消息，`chat_join_request` 是顶层 update。`normalize_updates` 一条 update 可产出 0..n 条事件，入群/退群的 `senderId` 是当事人、`operatorId` 是邀请/移除者、`targetId` 是当事人；事件 `replyTo` 为 `None`，因为 Telegram 可以直接 `sendMessage(chat_id)` 主动发。
+- **飞书**：事件类型改从 `header.event_type` 读取（兼容旧夹具的 `event.type`）；`im.chat.member.user.added_v1` / `deleted_v1` 的 `users[]` 按人拆成多条，`operator_id` 进 `operatorId`；`im.message.recalled_v1` 把 `message_id` 进 `targetId`、`recall_time` 当 `receivedAt`。一条回调带多个用户时，`handle_request` 逐条投递，不再只取第一个。机器人没订阅或不处理的事件（如 `im.chat.member.bot.added_v1`）返回 200 + `ignored`，避免飞书按失败重投。
+- **Webhook**：群事件可以只带 `eventType`（`text` 可为空），并可选 `targetId` / `operatorId`；这是给企业微信、钉钉或自建桥接的统一入口，不代表这些平台原生支持成员事件。
+- **测试**：`hbot-adapters` 新增 Telegram 入群/退群/入群申请单测、`allowed_updates` 订阅断言、飞书真实 HTTP 回调签名 + 两人入群拆条 E2E、飞书 v2 `header.event_type` 单测、Webhook 无文本事件单测。`platforms_http` 的飞书测试用真实 TCP 监听、真实签名，不是纯函数。
+- **仍未做**：QQ 官方群成员事件（被动回复要求触发消息 id，成员事件没有，欢迎语发不出去）、Discord 成员事件（需要 `GUILD_MEMBERS` 特权 intent，且事件只有 `guild_id` 没有 `channel_id`，回群频道映射未定）、企业微信/钉钉原生成员事件、微信/抖音 native adapter。这些平台要么继续只做消息，要么经 Webhook 桥接。
+- **边界**：平台主动发送能力决定欢迎语是否可用；Telegram/飞书可用，QQ 官方不可用。群事件仍只进 admin 的会话 KV 管理日志，不写 P31 平台正式会话。
+- **闸门**：`cargo test --workspace --tests` 131 个 target，2,624 passed / 0 failed / 31 ignored；`cargo test -p hbot-adapters` 的 136 个单测与 20 个 `platforms_http` 全过。`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 个文件 + 3 个 `hbot.d.ts`）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）均通过。Web `pnpm check` 107 files / 1,137 passed，首屏 JS `394,806 / 400,000 B`、gzip `125,407 / 130,000 B`、CSS `89,966 / 94,000 B`。
+- **未验证**：真实 Telegram / 飞书账号的“平台事件 → runtime → admin 欢迎”端到端没有跑；当前是适配器单测、飞书真实 HTTP 回调 loopback E2E、P33 的 fake adapter 运行时测试三段证据。

@@ -120,7 +120,7 @@
 | 睡眠管理 | `sleep_manage` | **已落地（部分）** | `sleep_manage` 保存最近一次晚安并在早安时结算，显示最近 7 次平均；不设定时提醒、不跨群 |
 | 违禁词检测 | `antiabuse` | **已落地（部分）** | `guard` 默认词表 + 配置覆盖 + 刷屏；没有群命令增删词、不接百度审核 |
 | ATRI | `atri` | **可替代** | 用 `ctx.ai` 或角色卡做人格；不是 ATRI 语料 1:1 |
-| 群管 | `manager` | **已落地（部分）** | 宿主 C7：OneBot 8 个、QQ 官方 4 个、Telegram 6 个、Discord 4 个、飞书 4 个；OneBot 群事件底座（入群/退群/申请/戳一戳/撤回）已接，`admin` 自动欢迎与入群申请说明；精华、定时提醒、翻牌、赞我没做 |
+| 群管 | `manager` | **已落地（部分）** | 宿主 C7：OneBot 8 个、QQ 官方 4 个、Telegram 6 个、Discord 4 个、飞书 4 个；群事件底座已接 OneBot（入群/退群/申请/戳一戳/撤回）、Telegram（入群/退群/申请）与飞书（入群/退群/撤回），`admin` 自动欢迎与入群申请说明；精华、定时提醒、翻牌、赞我没做 |
 | AI 声聊 | `airecord` | **已落地（替代/部分）** | `airecord` 用 `ctx.ai` 生成短回复并 TTS 出站；不是语音转文字 |
 | 定时指令触发器 | `job` | **已落地（宿主层，部分）** | 宿主有 timer/job 调度；`ctx.feature` / `ctx.command` 还没挂到 schedule/job |
 | 群管定时器 | `timer` | **已落地（宿主层，部分）** | 同上；`ctx.group` 只挂 `onMessage`，定时禁言还没有显式会话上下文 |

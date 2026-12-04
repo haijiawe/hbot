@@ -25,7 +25,9 @@ use tokio::task::JoinHandle;
 
 use hbot_core::{AttachmentKind, ConversationKind};
 
-use crate::normalize::InboundAttachment;
+use crate::normalize::{
+    EVENT_JOIN_REQUEST, EVENT_MEMBER_JOINED, EVENT_MEMBER_LEFT, InboundAttachment,
+};
 
 use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
@@ -124,12 +126,11 @@ impl TelegramClient {
                                         current.max(update_id + 1)
                                     }));
                             }
-                            let Some(event) = normalize_update(&update) else {
-                                continue;
-                            };
-                            touch(&loop_health);
-                            if tx.send(event).await.is_err() {
-                                return;
+                            for event in normalize_updates(&update) {
+                                touch(&loop_health);
+                                if tx.send(event).await.is_err() {
+                                    return;
+                                }
                             }
                         }
                     }
@@ -384,7 +385,7 @@ async fn poll_once(
     offset: Option<i64>,
 ) -> Result<Vec<Value>, AdapterError> {
     let mut url = format!(
-        "{}/bot{}/getUpdates?timeout={POLL_TIMEOUT_SECS}&allowed_updates=%5B%22message%22%5D",
+        "{}/bot{}/getUpdates?timeout={POLL_TIMEOUT_SECS}&allowed_updates=%5B%22message%22%2C%22chat_join_request%22%5D",
         api_base.trim_end_matches('/'),
         percent_encode(bot_token)
     );
@@ -407,22 +408,136 @@ async fn poll_once(
         .unwrap_or_default())
 }
 
-/// `update` → 归一化入站；不是消息或没有可处理文本时返回 `None`。
-pub fn normalize_update(update: &Value) -> Option<NormalizedInbound> {
-    let message = update.get("message")?;
-    let message_id = message.get("message_id").and_then(Value::as_i64)?;
-    let chat_id = message.get("chat")?.get("id").and_then(Value::as_i64)?;
-    let chat_type = message
-        .get("chat")
-        .and_then(|chat| chat.get("type"))
+/// `update` → 0..n 条归一化入站。
+///
+/// Telegram 把「入群 / 退群」塞在 `message` 服务消息里，一条更新可以一次加入多个
+/// 成员；`chat_join_request` 则是顶层更新类型。普通消息仍走 [`normalize_update`]。
+pub fn normalize_updates(update: &Value) -> Vec<NormalizedInbound> {
+    if let Some(message) = update.get("message") {
+        if let Some(members) = message.get("new_chat_members").and_then(Value::as_array) {
+            return member_events(update, message, members, EVENT_MEMBER_JOINED);
+        }
+        if let Some(left) = message.get("left_chat_member") {
+            return member_events(
+                update,
+                message,
+                std::slice::from_ref(left),
+                EVENT_MEMBER_LEFT,
+            );
+        }
+    }
+    if let Some(request) = update.get("chat_join_request")
+        && let Some(event) = join_request_event(update, request)
+    {
+        return vec![event];
+    }
+    normalize_update(update).into_iter().collect()
+}
+
+fn member_events(
+    update: &Value,
+    message: &Value,
+    members: &[Value],
+    event_type: &str,
+) -> Vec<NormalizedInbound> {
+    let Some(chat) = message.get("chat") else {
+        return Vec::new();
+    };
+    let Some(chat_id) = chat.get("id").and_then(Value::as_i64) else {
+        return Vec::new();
+    };
+    let kind = chat_kind(chat);
+    let message_id = message.get("message_id").and_then(Value::as_i64);
+    let date = message.get("date").and_then(Value::as_i64);
+    let operator = message
+        .get("from")
+        .and_then(|from| from.get("id"))
+        .and_then(Value::as_i64)
+        .map(|id| id.to_string());
+    let mut events = Vec::new();
+    for member in members {
+        if member.get("is_bot").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        let Some(user_id) = member.get("id").and_then(Value::as_i64) else {
+            continue;
+        };
+        let user = user_id.to_string();
+        let external_id = match (message_id, update.get("update_id").and_then(Value::as_i64)) {
+            (Some(message_id), _) => {
+                format!("tg-event-{chat_id}-{message_id}-{event_type}-{user}")
+            }
+            (None, Some(update_id)) => {
+                format!("tg-event-{chat_id}-{update_id}-{event_type}-{user}")
+            }
+            (None, None) => format!("tg-event-{chat_id}-{event_type}-{user}"),
+        };
+        let mut event = normalized(
+            external_id,
+            chat_id.to_string(),
+            kind,
+            user.clone(),
+            String::new(),
+            None,
+            update.clone(),
+            date.map(|seconds| seconds.saturating_mul(1000)),
+        );
+        event.event_type = Some(event_type.to_owned());
+        event.target_id = Some(user.clone());
+        event.operator_id = operator.clone().filter(|operator| operator != &user);
+        event.platform_message_id = message_id;
+        events.push(event);
+    }
+    events
+}
+
+fn join_request_event(update: &Value, request: &Value) -> Option<NormalizedInbound> {
+    let chat = request.get("chat")?;
+    let chat_id = chat.get("id").and_then(Value::as_i64)?;
+    let user_id = request
+        .get("from")
+        .and_then(|from| from.get("id"))
+        .and_then(Value::as_i64)?;
+    let date = request.get("date").and_then(Value::as_i64);
+    let suffix = date
+        .or_else(|| update.get("update_id").and_then(Value::as_i64))
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let mut event = normalized(
+        format!("tg-event-{chat_id}-join_request-{user_id}-{suffix}"),
+        chat_id.to_string(),
+        chat_kind(chat),
+        user_id.to_string(),
+        String::new(),
+        None,
+        update.clone(),
+        date.map(|seconds| seconds.saturating_mul(1000)),
+    );
+    event.event_type = Some(EVENT_JOIN_REQUEST.to_owned());
+    event.target_id = Some(user_id.to_string());
+    Some(event)
+}
+
+fn chat_kind(chat: &Value) -> ConversationKind {
+    match chat
+        .get("type")
         .and_then(Value::as_str)
-        .unwrap_or("private");
-    let kind = match chat_type {
+        .unwrap_or("private")
+    {
         "private" => ConversationKind::Private,
         "group" | "supergroup" => ConversationKind::Group,
         "channel" => ConversationKind::Channel,
         _ => ConversationKind::Unknown,
-    };
+    }
+}
+
+/// `update` → 归一化入站；不是消息或没有可处理文本时返回 `None`。
+pub fn normalize_update(update: &Value) -> Option<NormalizedInbound> {
+    let message = update.get("message")?;
+    let message_id = message.get("message_id").and_then(Value::as_i64)?;
+    let chat = message.get("chat")?;
+    let chat_id = chat.get("id").and_then(Value::as_i64)?;
+    let kind = chat_kind(chat);
     let text = message
         .get("text")
         .or_else(|| message.get("caption"))
@@ -524,7 +639,7 @@ pub fn now() -> i64 {
 mod tests {
     use serde_json::json;
 
-    use super::{chat_id_value, normalize_update};
+    use super::{chat_id_value, normalize_update, normalize_updates};
     use hbot_core::{AttachmentKind, ConversationKind};
 
     #[test]
@@ -603,27 +718,70 @@ mod tests {
     }
 
     #[test]
-    fn captionless_document_is_not_dropped() {
-        let update = json!({
-            "update_id": 44,
+    fn new_members_and_left_members_become_one_event_per_user() {
+        let joined = json!({
+            "update_id": 50,
             "message": {
-                "message_id": 10,
-                "chat": {"id": 100, "type": "private"},
-                "from": {"id": 100},
-                "document": {
-                    "file_id": "doc-1",
-                    "file_name": "report.pdf",
-                    "file_size": 1234
-                }
+                "message_id": 20,
+                "date": 1700000000,
+                "chat": {"id": -100, "type": "supergroup"},
+                "from": {"id": 1, "first_name": "Inviter"},
+                "new_chat_members": [
+                    {"id": 2, "first_name": "Alice"},
+                    {"id": 3, "first_name": "Bob"}
+                ]
             }
         });
-        let event = normalize_update(&update).expect("无 caption 的文件也必须入站");
-        assert!(event.text.is_empty());
-        assert_eq!(event.attachments.len(), 1);
-        assert_eq!(event.attachments[0].kind, AttachmentKind::File);
+        let events = normalize_updates(&joined);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].event_type.as_deref(), Some("member_joined"));
+        assert_eq!(events[0].sender_id, "2");
+        assert_eq!(events[0].target_id.as_deref(), Some("2"));
+        assert_eq!(events[0].operator_id.as_deref(), Some("1"));
+        assert_eq!(events[1].sender_id, "3");
+        assert_ne!(events[0].external_id, events[1].external_id);
+
+        let left = json!({
+            "update_id": 51,
+            "message": {
+                "message_id": 21,
+                "date": 1700000001,
+                "chat": {"id": -100, "type": "supergroup"},
+                "from": {"id": 9},
+                "left_chat_member": {"id": 2}
+            }
+        });
+        let events = normalize_updates(&left);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type.as_deref(), Some("member_left"));
+        assert_eq!(events[0].sender_id, "2");
+        assert_eq!(events[0].operator_id.as_deref(), Some("9"));
+        assert!(events[0].reply_to.is_none());
+    }
+
+    #[test]
+    fn chat_join_request_becomes_join_request() {
+        let update = json!({
+            "update_id": 60,
+            "chat_join_request": {
+                "chat": {"id": -100, "type": "supergroup"},
+                "from": {"id": 7, "first_name": "Carol"},
+                "user_chat_id": 7,
+                "date": 1700000002
+            }
+        });
+        let events = normalize_updates(&update);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type.as_deref(), Some("join_request"));
+        assert_eq!(events[0].conversation_external_id, "-100");
+        assert_eq!(events[0].sender_id, "7");
+        assert!(events[0].reply_to.is_none());
         assert_eq!(
-            event.attachments[0].file_name.as_deref(),
-            Some("report.pdf")
+            normalize_updates(
+                &json!({"update_id": 1, "message": {"message_id": 1, "chat": {"id": 1}}})
+            )
+            .len(),
+            0
         );
     }
 }

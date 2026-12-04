@@ -46,7 +46,9 @@ use super::signing::{
 };
 use crate::error::AdapterError;
 use crate::http::{FetchOptions, http_request_full_with};
-use crate::normalize::NormalizedInbound;
+use crate::normalize::{
+    EVENT_MEMBER_JOINED, EVENT_MEMBER_LEFT, EVENT_MESSAGE_RECALLED, NormalizedInbound,
+};
 use crate::server::{HttpResponse, read_request_with_timeout, write_response};
 
 /// 平台标识。
@@ -575,16 +577,20 @@ async fn handle_request(
     {
         return HttpResponse::text(401, "飞书事件 token 不匹配");
     }
-    match normalize(&value) {
-        Some(event) => {
-            touch(health);
-            if tx.send(event).await.is_err() {
-                return HttpResponse::text(503, "supervisor 已关闭");
-            }
-            HttpResponse::json(200, &json!({ "code": 0 }))
-        }
-        None => HttpResponse::text(400, "不是可处理的消息事件"),
+    let events = normalize_events(&value);
+    if events.is_empty() {
+        // 飞书会按非 2xx 重投事件。机器人没有订阅/不处理的事件（例如
+        // `im.chat.member.bot.added_v1`）也要确认收到，否则平台会反复重试。
+        touch(health);
+        return HttpResponse::json(200, &json!({ "code": 0, "ignored": true }));
     }
+    touch(health);
+    for event in events {
+        if tx.send(event).await.is_err() {
+            return HttpResponse::text(503, "supervisor 已关闭");
+        }
+    }
+    HttpResponse::json(200, &json!({ "code": 0 }))
 }
 
 /// 飞书开放平台经常用 HTTP 200 + `code != 0` 表示业务失败；不检查会把失败当成功。
@@ -620,10 +626,130 @@ fn decrypt_event(key: &[u8; 32], encrypted: &str) -> Result<Value, String> {
     serde_json::from_slice(&plaintext).map_err(|error| format!("解密结果不是合法 JSON：{error}"))
 }
 
+/// 飞书事件 → 0..n 条归一化入站。
+///
+/// - `im.message.receive_v1`：普通消息；
+/// - `im.chat.member.user.added_v1` / `deleted_v1`：一条事件带 `users[]`，按人拆成
+///   多条，保证 `ctx.actorId` 是具体成员而不是整个数组；
+/// - `im.message.recalled_v1`：消息撤回。
+pub fn normalize_events(value: &Value) -> Vec<NormalizedInbound> {
+    match feishu_event_type(value) {
+        Some("im.message.receive_v1") => normalize(value).into_iter().collect(),
+        Some("im.chat.member.user.added_v1") => member_events(value, EVENT_MEMBER_JOINED),
+        Some("im.chat.member.user.deleted_v1") => member_events(value, EVENT_MEMBER_LEFT),
+        Some("im.message.recalled_v1") => recall_event(value).into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// 飞书 v2 事件类型在 `header.event_type`；兼容测试夹具里曾放在 `event.type`。
+fn feishu_event_type(value: &Value) -> Option<&str> {
+    value
+        .pointer("/header/event_type")
+        .and_then(Value::as_str)
+        .or_else(|| value.pointer("/event/type").and_then(Value::as_str))
+        .filter(|event_type| !event_type.is_empty())
+}
+
+fn member_events(value: &Value, event_type: &str) -> Vec<NormalizedInbound> {
+    let Some(event) = value.get("event") else {
+        return Vec::new();
+    };
+    let Some(chat_id) = event.get("chat_id").and_then(Value::as_str) else {
+        return Vec::new();
+    };
+    let Some(users) = event.get("users").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let event_id = event_id(value);
+    let operator = event
+        .pointer("/operator_id/open_id")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            event
+                .pointer("/operator_id/user_id")
+                .and_then(Value::as_str)
+        })
+        .map(str::to_owned);
+    let received_at = header_millis(value);
+    let mut events = Vec::new();
+    for user in users {
+        let Some(user_id) = user_open_id(user) else {
+            continue;
+        };
+        let mut normalized = normalized(
+            format!("fs-event-{event_id}-{event_type}-{user_id}"),
+            chat_id,
+            ConversationKind::Group,
+            user_id,
+            String::new(),
+            None,
+            value.clone(),
+            received_at,
+        );
+        normalized.event_type = Some(event_type.to_owned());
+        normalized.target_id = Some(user_id.to_owned());
+        normalized.operator_id = operator.clone().filter(|operator| operator != user_id);
+        events.push(normalized);
+    }
+    events
+}
+
+fn recall_event(value: &Value) -> Option<NormalizedInbound> {
+    let event = value.get("event")?;
+    let message_id = event.get("message_id").and_then(Value::as_str)?;
+    let chat_id = event.get("chat_id").and_then(Value::as_str)?;
+    let recall_time = event
+        .get("recall_time")
+        .and_then(Value::as_str)
+        .and_then(|time| time.parse::<i64>().ok())
+        .or_else(|| header_millis(value));
+    let mut normalized = normalized(
+        format!("fs-event-{}-recalled-{message_id}", event_id(value)),
+        chat_id,
+        ConversationKind::Group,
+        "unknown",
+        String::new(),
+        None,
+        value.clone(),
+        recall_time,
+    );
+    normalized.event_type = Some(EVENT_MESSAGE_RECALLED.to_owned());
+    normalized.target_id = Some(message_id.to_owned());
+    Some(normalized)
+}
+
+fn user_open_id(user: &Value) -> Option<&str> {
+    user.pointer("/user_id/open_id")
+        .and_then(Value::as_str)
+        .or_else(|| user.get("open_id").and_then(Value::as_str))
+        .or_else(|| user.pointer("/user_id/user_id").and_then(Value::as_str))
+        .filter(|id| !id.is_empty())
+}
+
+fn event_id(value: &Value) -> String {
+    value
+        .pointer("/header/event_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            let canonical = serde_json::to_string(value).unwrap_or_default();
+            format!("hash-{}", &sha256_hex(canonical.as_bytes())[..16])
+        })
+}
+
+fn header_millis(value: &Value) -> Option<i64> {
+    value
+        .pointer("/header/create_time")
+        .and_then(Value::as_str)
+        .and_then(|time| time.parse::<i64>().ok())
+}
+
 /// 飞书事件 → 归一化入站；非消息事件返回 `None`。
 pub fn normalize(value: &Value) -> Option<NormalizedInbound> {
     let event = value.get("event")?;
-    if event.get("type").and_then(Value::as_str) != Some("im.message.receive_v1") {
+    if feishu_event_type(value) != Some("im.message.receive_v1") {
         return None;
     }
     let message = event.get("message")?;
@@ -706,7 +832,7 @@ pub fn test_signature(
 mod tests {
     use serde_json::json;
 
-    use super::{normalize, test_signature};
+    use super::{normalize, normalize_events, test_signature};
     use hbot_core::ConversationKind;
 
     #[test]
@@ -757,5 +883,96 @@ mod tests {
         assert_eq!(normalize(&value).unwrap().kind, ConversationKind::Private);
         assert!(normalize(&json!({"event": {"type": "im.chat.member.bot.added_v1"}})).is_none());
         assert_eq!(test_signature("t", "1", "n", "{}").len(), 64);
+    }
+
+    #[test]
+    fn header_event_type_drives_real_v2_payloads() {
+        let value = json!({
+            "schema": "2.0",
+            "header": {
+                "event_id": "evt-real",
+                "event_type": "im.message.receive_v1",
+                "create_time": "1700000000000"
+            },
+            "event": {
+                "sender": {"sender_id": {"open_id": "ou-real"}},
+                "message": {
+                    "message_id": "om-real",
+                    "chat_id": "oc-real",
+                    "chat_type": "group",
+                    "content": "{\"text\":\"hi\"}"
+                }
+            }
+        });
+        let event = normalize(&value).expect("v2 header event_type must be understood");
+        assert_eq!(event.external_id, "om-real");
+        assert_eq!(event.sender_id, "ou-real");
+    }
+
+    #[test]
+    fn member_events_are_split_per_user_and_carry_operator() {
+        let value = json!({
+            "schema": "2.0",
+            "header": {
+                "event_id": "evt-join",
+                "event_type": "im.chat.member.user.added_v1",
+                "create_time": "1700000000000"
+            },
+            "event": {
+                "chat_id": "oc-1",
+                "operator_id": {"open_id": "ou-op"},
+                "users": [
+                    {"name": "A", "user_id": {"open_id": "ou-a"}},
+                    {"name": "B", "user_id": {"open_id": "ou-b"}}
+                ]
+            }
+        });
+        let events = normalize_events(&value);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].event_type.as_deref(), Some("member_joined"));
+        assert_eq!(events[0].conversation_external_id, "oc-1");
+        assert_eq!(events[0].sender_id, "ou-a");
+        assert_eq!(events[0].target_id.as_deref(), Some("ou-a"));
+        assert_eq!(events[0].operator_id.as_deref(), Some("ou-op"));
+        assert_eq!(events[1].sender_id, "ou-b");
+        assert_ne!(events[0].external_id, events[1].external_id);
+        assert!(events[0].reply_to.is_none());
+
+        let left = json!({
+            "schema": "2.0",
+            "header": {"event_id": "evt-left", "event_type": "im.chat.member.user.deleted_v1"},
+            "event": {
+                "chat_id": "oc-1",
+                "operator_id": {"open_id": "ou-op"},
+                "users": [{"user_id": {"open_id": "ou-a"}}]
+            }
+        });
+        let events = normalize_events(&left);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type.as_deref(), Some("member_left"));
+    }
+
+    #[test]
+    fn recalled_message_becomes_an_event_with_target_id() {
+        let value = json!({
+            "schema": "2.0",
+            "header": {
+                "event_id": "evt-recall",
+                "event_type": "im.message.recalled_v1",
+                "create_time": "1700000000000"
+            },
+            "event": {
+                "message_id": "om-9",
+                "chat_id": "oc-1",
+                "recall_time": "1700000001000",
+                "recall_type": "message_owner"
+            }
+        });
+        let events = normalize_events(&value);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type.as_deref(), Some("message_recalled"));
+        assert_eq!(events[0].target_id.as_deref(), Some("om-9"));
+        assert_eq!(events[0].received_at.unix_millis(), 1_700_000_001_000);
+        assert!(events[0].reply_to.is_none());
     }
 }

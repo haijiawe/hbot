@@ -336,13 +336,26 @@ async fn handle_request(
 }
 
 /// 正文 → 归一化入站。
+///
+/// 普通消息必须带 `text`；群事件可以只带 `eventType`（例如自定义桥接把 Telegram /
+/// Discord 的成员事件转成统一 JSON），事件没有可执行文本时 `text` 为空串。
 pub fn normalize(value: &Value) -> Result<NormalizedInbound, AdapterError> {
+    let event_type = value
+        .get("eventType")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|event_type| !event_type.is_empty() && *event_type != "message")
+        .map(str::to_owned);
     let text = value
         .get("text")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|text| !text.is_empty())
-        .ok_or_else(|| AdapterError::protocol("webhook 正文缺 text"))?;
+        .unwrap_or_default()
+        .to_owned();
+    if event_type.is_none() && text.is_empty() {
+        return Err(AdapterError::protocol("webhook 正文缺 text"));
+    }
     let conversation_id = value
         .pointer("/conversation/id")
         .and_then(Value::as_str)
@@ -378,7 +391,7 @@ pub fn normalize(value: &Value) -> Result<NormalizedInbound, AdapterError> {
         .and_then(Value::as_str)
         .map(str::to_owned);
     let at = value.get("at").and_then(Value::as_i64);
-    Ok(normalized(
+    let mut event = normalized(
         external_id,
         conversation_id,
         kind,
@@ -387,7 +400,17 @@ pub fn normalize(value: &Value) -> Result<NormalizedInbound, AdapterError> {
         reply_to,
         value.clone(),
         at,
-    ))
+    );
+    event.event_type = event_type;
+    event.target_id = value
+        .get("targetId")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    event.operator_id = value
+        .get("operatorId")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Ok(event)
 }
 
 fn conversation_kind(kind: ConversationKind) -> &'static str {
@@ -460,6 +483,24 @@ mod tests {
         assert_eq!(first.external_id, second.external_id);
         assert!(first.external_id.starts_with("wh-"));
         assert!(normalize(&json!({"conversationId":"c","senderId":"u"})).is_err());
+    }
+
+    #[test]
+    fn event_type_payloads_do_not_need_text() {
+        let event = normalize(&json!({
+            "id": "evt-join",
+            "conversation": {"id": "room-1", "kind": "group"},
+            "sender": {"id": "user-1"},
+            "eventType": "member_joined",
+            "targetId": "user-1",
+            "operatorId": "admin-1"
+        }))
+        .expect("群事件可以没有 text");
+        assert_eq!(event.event_type.as_deref(), Some("member_joined"));
+        assert_eq!(event.target_id.as_deref(), Some("user-1"));
+        assert_eq!(event.operator_id.as_deref(), Some("admin-1"));
+        assert!(event.text.is_empty());
+        assert!(event.reply_to.is_none());
     }
 
     #[test]

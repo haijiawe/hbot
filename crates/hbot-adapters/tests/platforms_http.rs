@@ -436,6 +436,34 @@ async fn telegram_long_polls_an_update_and_posts_a_reply() {
 }
 
 #[tokio::test]
+async fn telegram_long_poll_subscribes_to_join_requests() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path.contains("/getUpdates") {
+            r#"{"ok":true,"result":[]}"#.to_owned()
+        } else {
+            r#"{"ok":true,"result":{}}"#.to_owned()
+        }
+    });
+    let mut config = TelegramConfig::new("123:abc");
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = TelegramClient::start(config).await.expect("start telegram");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    drop(client);
+
+    let requests = captured.lock().expect("capture").clone();
+    let poll = requests
+        .iter()
+        .find(|request| request.headers.contains("/getUpdates"))
+        .expect("must long-poll getUpdates");
+    assert!(
+        poll.headers
+            .contains("allowed_updates=%5B%22message%22%2C%22chat_join_request%22%5D"),
+        "Telegram 必须显式订阅 chat_join_request：{}",
+        poll.headers
+    );
+}
+
+#[tokio::test]
 async fn telegram_group_actions_post_documented_bodies() {
     let (api_addr, sent) = telegram_server();
     let mut config = TelegramConfig::new("123:abc");
@@ -677,6 +705,101 @@ fn feishu_encrypted_body(encrypt_key: &str, plaintext: &str) -> String {
         r#"{{"encrypt":"{}"}}"#,
         base64::engine::general_purpose::STANDARD.encode(bytes)
     )
+}
+
+#[tokio::test]
+async fn feishu_callbacks_deliver_group_events_to_the_event_stream() {
+    const VERIFICATION_TOKEN: &str = "verification-token";
+    let config = FeishuConfig::new("cli_test", "secret", VERIFICATION_TOKEN, 0);
+    let (client, mut events) = FeishuClient::start(config).await.expect("start feishu");
+    let addr = SocketAddr::new(
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        client.local_addr().port(),
+    );
+
+    let body = serde_json::json!({
+        "schema": "2.0",
+        "header": {
+            "event_id": "evt-join-http",
+            "event_type": "im.chat.member.user.added_v1",
+            "create_time": "1700000000000",
+            "token": VERIFICATION_TOKEN,
+        },
+        "event": {
+            "chat_id": "oc-http-1",
+            "operator_id": {"open_id": "ou-op"},
+            "users": [
+                {"user_id": {"open_id": "ou-a"}},
+                {"user_id": {"open_id": "ou-b"}}
+            ]
+        }
+    })
+    .to_string();
+    let timestamp = hbot_adapters::platforms::common::now_millis().to_string();
+    let nonce = "nonce-group";
+    let signature = sha256_hex(format!("{timestamp}{nonce}{VERIFICATION_TOKEN}{body}").as_bytes());
+    let headers = vec![
+        ("X-Lark-Request-Timestamp".to_owned(), timestamp),
+        ("X-Lark-Request-Nonce".to_owned(), nonce.to_owned()),
+        ("X-Lark-Signature".to_owned(), signature),
+    ];
+    let path = "/feishu/events".to_owned();
+    let response = tokio::task::spawn_blocking(move || post_raw(addr, &path, &headers, &body))
+        .await
+        .expect("blocking task");
+    assert!(response.contains("200"), "群事件必须 200：{response}");
+
+    for expected in ["ou-a", "ou-b"] {
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .expect("收到群事件前超时")
+            .expect("飞书通道未关闭");
+        assert_eq!(event.event_type.as_deref(), Some("member_joined"));
+        assert_eq!(event.conversation_external_id, "oc-http-1");
+        assert_eq!(event.sender_id, expected);
+        assert_eq!(event.reply_to, None);
+    }
+}
+
+#[tokio::test]
+async fn feishu_acknowledges_events_it_does_not_handle() {
+    const VERIFICATION_TOKEN: &str = "verification-token";
+    let config = FeishuConfig::new("cli_test", "secret", VERIFICATION_TOKEN, 0);
+    let (client, mut events) = FeishuClient::start(config).await.expect("start feishu");
+    let addr = SocketAddr::new(
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        client.local_addr().port(),
+    );
+
+    let body = serde_json::json!({
+        "schema": "2.0",
+        "header": {
+            "event_id": "evt-bot-added",
+            "event_type": "im.chat.member.bot.added_v1",
+            "create_time": "1700000000000",
+            "token": VERIFICATION_TOKEN,
+        },
+        "event": {"chat_id": "oc-http-2"}
+    })
+    .to_string();
+    let timestamp = hbot_adapters::platforms::common::now_millis().to_string();
+    let nonce = "nonce-ignored";
+    let signature = sha256_hex(format!("{timestamp}{nonce}{VERIFICATION_TOKEN}{body}").as_bytes());
+    let headers = vec![
+        ("X-Lark-Request-Timestamp".to_owned(), timestamp),
+        ("X-Lark-Request-Nonce".to_owned(), nonce.to_owned()),
+        ("X-Lark-Signature".to_owned(), signature),
+    ];
+    let path = "/feishu/events".to_owned();
+    let response = tokio::task::spawn_blocking(move || post_raw(addr, &path, &headers, &body))
+        .await
+        .expect("blocking task");
+    assert!(
+        response.contains("200"),
+        "不处理的事件也要 200，避免飞书重投：{response}"
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(events.try_recv().is_err(), "不处理的事件不能进事件流");
 }
 
 #[tokio::test]

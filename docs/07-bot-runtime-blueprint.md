@@ -499,7 +499,7 @@ export default defineBot({
 })
 ```
 
-现状：`onMessage` / `onSchedule`（旧名 `onTimer`，同一条执行路径）/ `onJob` / `onResume` / `onWebhook` / `onStart` / `onStop` 均已实现。群事件**不新增钩子**：`groupEvents: true` 后复用 `onMessage`，用 `ctx.eventType` 区分；缺省不投递，避免老项目的无条件 `reply` 被入群/戳一戳通知刷屏。细节见 §4.4 / §4.4.1 / §4.5 / §4.6 / §5.2 / §3.4 / §3.5。
+现状：`onMessage` / `onSchedule`（旧名 `onTimer`，同一条执行路径）/ `onJob` / `onResume` / `onWebhook` / `onStart` / `onStop` 均已实现。群事件**不新增钩子**：`groupEvents: true` 后复用 `onMessage`，用 `ctx.eventType` 区分；缺省不投递，避免老项目的无条件 `reply` 被入群/戳一戳通知刷屏。事件来源已覆盖 OneBot（入群/退群/申请/戳一戳/撤回）、Telegram（入群/退群/申请）、飞书（入群/退群/撤回）与通用 Webhook（显式 `eventType`）；QQ 官方、Discord 等受被动回复或特权 intent 限制，仍是消息子集。细节见 §4.4 / §4.4.1 / §4.5 / §4.6 / §5.2 / §3.4 / §3.5。
 
 **为什么钩子要少而固定**：每多一个钩子，宿主就多一条执行路径、多一份超时与取消语义。四个够覆盖四类 bot；不够再加要写 ADR。
 
