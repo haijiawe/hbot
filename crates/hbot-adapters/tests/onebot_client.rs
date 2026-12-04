@@ -426,9 +426,17 @@ async fn group_actions_use_documented_onebot_wire_shapes() {
         .set_group_special_title(30001, 20001, "头衔")
         .await
         .expect("title");
+    actions
+        .set_group_add_request("flag-1", "add", true, None)
+        .await
+        .expect("approve join");
+    actions
+        .set_group_add_request("flag-2", "invite", false, Some("广告账号"))
+        .await
+        .expect("reject join");
 
     let mut seen = Vec::new();
-    while seen.len() < 8 {
+    while seen.len() < 10 {
         let value = seen_rx.recv().await.expect("server saw action");
         seen.push(value);
     }
@@ -462,6 +470,14 @@ async fn group_actions_use_documented_onebot_wire_shapes() {
         (
             "set_group_special_title",
             json!({ "group_id": 30001, "user_id": 20001, "special_title": "头衔" }),
+        ),
+        (
+            "set_group_add_request",
+            json!({ "flag": "flag-1", "sub_type": "add", "approve": true }),
+        ),
+        (
+            "set_group_add_request",
+            json!({ "flag": "flag-2", "sub_type": "invite", "approve": false, "reason": "广告账号" }),
         ),
     ];
     for (actual, (action, params)) in seen.iter().zip(expected) {

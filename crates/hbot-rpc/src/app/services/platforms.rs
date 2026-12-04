@@ -34,8 +34,10 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
                 "group:set_admin",
                 "group:set_whole_ban",
                 "group:set_title",
+                "group:approve_join",
+                "group:reject_join",
             ],
-            "uvicorn / Lagrange / NapCat 等 OneBot 11 实现，经正向 WS 收发；支持被动回复绑定 reply_to。",
+            "uvicorn / Lagrange / NapCat 等 OneBot 11 实现，经正向 WS 收发；支持被动回复绑定 reply_to；入群审批要带申请事件的 flag 与 sub_type。",
         ),
         native(
             "qq_official",
@@ -264,7 +266,7 @@ mod tests {
                 .filter(|capability| capability.starts_with("group:"))
                 .count()
         };
-        assert_eq!(count("onebot11"), 8, "OneBot 应登记 8 个群管动作");
+        assert_eq!(count("onebot11"), 10, "OneBot 应登记 10 个群管动作");
         assert_eq!(count("qq_official"), 6, "QQ 官方应登记 6 个群管动作");
         assert_eq!(count("telegram"), 8, "Telegram 应登记 8 个群管动作");
         assert_eq!(count("discord"), 5, "Discord 应登记 5 个群管动作");

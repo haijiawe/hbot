@@ -120,7 +120,7 @@
 | 睡眠管理 | `sleep_manage` | **已落地（部分）** | `sleep_manage` 保存最近一次晚安并在早安时结算，显示最近 7 次平均；不设定时提醒、不跨群 |
 | 违禁词检测 | `antiabuse` | **已落地（部分）** | `guard` 默认词表 + 配置覆盖 + 刷屏；没有群命令增删词、不接百度审核 |
 | ATRI | `atri` | **可替代** | 用 `ctx.ai` 或角色卡做人格；不是 ATRI 语料 1:1 |
-| 群管 | `manager` | **已落地（部分）** | 宿主 C7：OneBot 8 个、QQ 官方 6 个（含入群审批）、Telegram 8 个（含入群审批）、Discord 5 个（含改昵称）、飞书 4 个；群事件底座已接 OneBot（入群/退群/申请/戳一戳/撤回）、Telegram（入群/退群/申请）与飞书（入群/退群/撤回），`admin` 自动欢迎与入群申请说明；精华、定时提醒、翻牌、赞我没做 |
+| 群管 | `manager` | **已落地（部分）** | 宿主 C7：OneBot 10 个（含入群审批）、QQ 官方 6 个（含入群审批）、Telegram 8 个（含入群审批）、Discord 5 个（含改昵称）、飞书 4 个、企业微信 1 个（应用群踢人）；群事件底座已接 OneBot（入群/退群/申请/戳一戳/撤回）、Telegram（入群/退群/申请）与飞书（入群/退群/撤回），`admin` 自动欢迎与入群申请说明；精华、定时提醒、翻牌、赞我没做 |
 | AI 声聊 | `airecord` | **已落地（替代/部分）** | `airecord` 用 `ctx.ai` 生成短回复并 TTS 出站；不是语音转文字 |
 | 定时指令触发器 | `job` | **已落地（宿主层，部分）** | 宿主有 timer/job 调度；`ctx.feature` / `ctx.command` 还没挂到 schedule/job |
 | 群管定时器 | `timer` | **已落地（宿主层，部分）** | 同上；`ctx.group` 只挂 `onMessage`，定时禁言还没有显式会话上下文 |
@@ -239,7 +239,7 @@
 ## 6. 为什么不按原样全量移植
 
 1. **平台动作不能交给项目代码直接打协议。** ZeroBot 的 Go 插件直接调 OneBot action；HBot 把群管做成宿主契约，项目代码只拿 `ctx.group.perform`。
-2. **不是所有平台都有同一套能力。** QQ 官方有 6 个群管动作（含 `approve_join` / `reject_join`），Telegram 有 8 个（含入群审批），OneBot 8 个，Discord 5 个（含改昵称），飞书 4 个，企业微信 1 个（本应用群聊踢人）；钉钉/webhook/local/custom 当前明确 `HBOT_GROUP_UNSUPPORTED`。
+2. **不是所有平台都有同一套能力。** QQ 官方有 6 个群管动作（含 `approve_join` / `reject_join`），Telegram 有 8 个（含入群审批），OneBot 10 个（含入群审批），Discord 5 个（含改昵称），飞书 4 个，企业微信 1 个（本应用群聊踢人）；钉钉/webhook/local/custom 当前明确 `HBOT_GROUP_UNSUPPORTED`。
 3. **很多插件依赖外部图片/音频/登录态。** 这些不是“写个 TS 文件”就能完成，需要平台 API、账号、素材与合规审核。
 4. **一部分功能本身越界。** NSFW、涩图、牛牛、群老婆、约炮、骂人、打劫、任意代码执行、任意 CQ 注入等，按项目边界不做。
 5. **全量照搬会制造假支持。** 没有真实平台账号和权限验收的适配器，只能写“目录可见”，不能画成可用。

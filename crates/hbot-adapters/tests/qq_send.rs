@@ -27,6 +27,8 @@ fn group_inbound(openid: &str, message_id: &str) -> hbot_adapters::qq::Normalize
         event_type: None,
         target_id: None,
         operator_id: None,
+        request_id: None,
+        request_sub_type: None,
         reply_to: Some(message_id.to_owned()),
         attachments: Vec::new(),
         platform_message_id: None,

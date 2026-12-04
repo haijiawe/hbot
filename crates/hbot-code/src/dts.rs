@@ -127,6 +127,10 @@ declare module 'hbot' {
     targetId: string | null;
     /** 事件操作者平台 id（如批准入群的管理员）；没有时是 `null`。 */
     operatorId: string | null;
+    /** 入群申请句柄（OneBot 的 `flag`）；审批时原样传给 `ctx.group.perform`。 */
+    requestId: string | null;
+    /** 入群申请子类型（OneBot 的 `add` / `invite`）；审批时原样传回。 */
+    requestSubType: string | null;
     /** 已归一化的纯文本，@、图片、表情都换成了占位符。
      *  没有文本的入站（例如纯图片）是空串 `''`，不会是 `null` 或 `undefined`。 */
     text: string;
@@ -793,6 +797,10 @@ declare module 'hbot' {
     user?: string;
     /** 平台消息 ID；recall 需要。 */
     messageId?: string;
+    /** 入群申请句柄；OneBot 的 approve_join / reject_join 需要，通常直接传 `ctx.requestId`。 */
+    requestId?: string;
+    /** 入群申请子类型（OneBot 的 `add` / `invite`）；OneBot 审批需要。 */
+    requestSubType?: string;
     /** 名片（set_card）、头衔（set_title）或拒绝理由（reject_join）。 */
     text?: string;
     /** 禁言秒数；mute 需要，1..2592000（30 天）。 */
@@ -1787,6 +1795,8 @@ mod drift {
             "actorId",
             "targetId",
             "operatorId",
+            "requestId",
+            "requestSubType",
             "text",
             "attachments",
             "kind",

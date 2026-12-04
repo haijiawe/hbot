@@ -80,10 +80,17 @@ fn parse_request(
         let key = key.map_err(|error| invalid(format!("读取 options 字段失败：{error}")))?;
         if !matches!(
             key.as_str(),
-            "conversationId" | "user" | "messageId" | "text" | "durationSeconds" | "enabled"
+            "conversationId"
+                | "user"
+                | "messageId"
+                | "requestId"
+                | "requestSubType"
+                | "text"
+                | "durationSeconds"
+                | "enabled"
         ) {
             return Err(invalid(format!(
-                "ctx.group.perform 不认识 options.{key}；可用字段：conversationId / user / messageId / text / durationSeconds / enabled"
+                "ctx.group.perform 不认识 options.{key}；可用字段：conversationId / user / messageId / requestId / requestSubType / text / durationSeconds / enabled"
             )));
         }
     }
@@ -91,6 +98,8 @@ fn parse_request(
     let conversation = get_required_string(object, "conversationId")?;
     let user = get_optional_string(object, "user")?;
     let message_id = get_optional_string(object, "messageId")?;
+    let request_id = get_optional_string(object, "requestId")?;
+    let request_sub_type = get_optional_string(object, "requestSubType")?;
     let text = get_optional_string(object, "text")?;
     let duration_seconds = get_optional_u32(object, "durationSeconds")?;
     let enabled = get_optional_bool(object, "enabled")?;
@@ -100,6 +109,8 @@ fn parse_request(
         action,
         user,
         message_id,
+        request_id,
+        request_sub_type,
         text,
         duration_seconds,
         enabled,

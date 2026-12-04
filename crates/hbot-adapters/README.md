@@ -21,7 +21,7 @@
 |---|---|
 | `src/platforms/onebot/client.rs` | OneBot 11 的 WS 客户端：连接、echo 匹配、重连退避、收发 API |
 | `src/platforms/onebot/message.rs` | 消息段构造：文本 / 回复 / **附件**（`base64://` 段，5 MiB 上限） |
-| `src/platforms/onebot/normalize.rs` | 事件归一化（群 / 私聊、@、图片占位） |
+| `src/platforms/onebot/normalize.rs` | 事件归一化（群 / 私聊、@、图片占位、入群申请 `flag` / `sub_type`） |
 | `src/platforms/qq/` | QQ 官方机器人：`auth`（token 缓存）、`client`、`http`、`normalize`（富媒体事件）、`send` |
 | `src/platforms/local/mod.rs` | 本地试跑：不联网，`send` 写成 run log 行（`[reply] ` / `[attachment] `） |
 | `src/platforms/webhook/mod.rs` | 通用 HTTP 回调：HMAC-SHA256 入站/出站、5 分钟重放窗口、附件 base64 出站 |
@@ -41,7 +41,7 @@
 
 ## 九个平台
 
-- **OneBot 11**：WS 长连接 + echo 对应请求；断线无限重连；支持文本、回复与附件（`base64://`）。
+- **OneBot 11**：WS 长连接 + echo 对应请求；断线无限重连；支持文本、回复与附件（`base64://`）；群管 10 个动作，入群审批走 `set_group_add_request`，必须回传入站事件的 `flag` 与 `sub_type`。
 - **QQ 官方**：HTTP + 回调校验；群/单聊文本、主动消息、频道文本、频道图片（multipart `file_image`）、群/单聊富媒体（`/files` 上传 + `msg_type=7`）；入站附件元数据；群管禁言/解禁/踢人/撤回/入群审批；频道音频/普通文件与频道键盘明确拒绝。
 - **local**：给“新建项目就能试跑”用的一档，不联网、不需要账号。
 - **webhook**：本机 HTTP 监听，入站/出站同一套 HMAC 签名；附件以 `attachment {kind,name,base64}` 发出，适合自建系统对接。

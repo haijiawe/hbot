@@ -732,8 +732,10 @@ export function mockPlatformCatalog() {
         'group:set_admin',
         'group:set_whole_ban',
         'group:set_title',
+        'group:approve_join',
+        'group:reject_join',
       ],
-      note: '演示适配器：正向 WS 收发，被动回复绑定 reply_to。',
+      note: '演示适配器：正向 WS 收发，被动回复绑定 reply_to；入群审批要带申请事件的 flag 与 sub_type。',
     },
     {
       id: 'qq_official',

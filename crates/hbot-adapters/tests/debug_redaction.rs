@@ -21,6 +21,8 @@ fn inbound(raw: serde_json::Value) -> NormalizedInbound {
         event_type: None,
         target_id: None,
         operator_id: None,
+        request_id: None,
+        request_sub_type: None,
         reply_to: None,
         attachments: Vec::new(),
         platform_message_id: None,

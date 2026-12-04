@@ -358,10 +358,34 @@ impl BotAdapter for OneBotAdapter {
                     .await
             }
             GroupActionKind::ApproveJoin | GroupActionKind::RejectJoin => {
-                return Err(GroupActionError::Unsupported {
-                    action: request.action,
-                    reason: "OneBot 没有通用的入群申请审批动作；需要平台侧的加群请求处理".into(),
-                });
+                let flag =
+                    request
+                        .request_id
+                        .as_deref()
+                        .ok_or_else(|| GroupActionError::Invalid {
+                            message: "OneBot 入群审批需要 request_id（申请事件的 flag）".into(),
+                        })?;
+                let sub_type = request.request_sub_type.as_deref().ok_or_else(|| {
+                    GroupActionError::Invalid {
+                        message: "OneBot 入群审批需要 request_sub_type（add / invite）".into(),
+                    }
+                })?;
+                if !matches!(sub_type, "add" | "invite") {
+                    return Err(GroupActionError::Invalid {
+                        message: format!(
+                            "OneBot 入群审批的 request_sub_type 只能是 add / invite，收到 {sub_type:?}"
+                        ),
+                    });
+                }
+                let approve = request.action == GroupActionKind::ApproveJoin;
+                let reason = if approve {
+                    None
+                } else {
+                    request.text.as_deref()
+                };
+                actions
+                    .set_group_add_request(flag, sub_type, approve, reason)
+                    .await
             }
         };
         match result {

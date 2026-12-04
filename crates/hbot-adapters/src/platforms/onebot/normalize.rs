@@ -197,6 +197,8 @@ pub fn normalize(
         event_type: None,
         target_id: None,
         operator_id: None,
+        request_id: None,
+        request_sub_type: None,
         reply_to,
         attachments: event.attachments(),
         platform_message_id: event.message_id,
@@ -282,6 +284,15 @@ pub fn normalize_event(
             .flatten()
     });
     let operator_id = raw_id(&raw, "operator_id");
+    let request_id = (event_type == EVENT_JOIN_REQUEST)
+        .then(|| event.flag.as_deref().map(str::trim))
+        .flatten()
+        .filter(|flag| !flag.is_empty())
+        .map(str::to_owned);
+    let request_sub_type = (event_type == EVENT_JOIN_REQUEST)
+        .then_some(sub_type.as_str())
+        .filter(|sub_type| !sub_type.is_empty())
+        .map(str::to_owned);
     let text = if event_type == EVENT_JOIN_REQUEST {
         event
             .comment
@@ -304,6 +315,8 @@ pub fn normalize_event(
         event_type: Some(event_type.to_owned()),
         target_id,
         operator_id,
+        request_id,
+        request_sub_type,
         reply_to: None,
         attachments: Vec::new(),
         platform_message_id: None,

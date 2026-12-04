@@ -265,6 +265,10 @@ fn group_request_keeps_comment_and_is_stable_across_redelivery() {
         Some(hbot_adapters::normalize::EVENT_JOIN_REQUEST)
     );
     assert_eq!(first.text, "答案：芝麻开门");
+    assert_eq!(first.request_id.as_deref(), Some("abc"));
+    assert_eq!(first.request_sub_type.as_deref(), Some("add"));
+    assert_eq!(first.payload_json()["requestId"], "abc");
+    assert_eq!(first.payload_json()["requestSubType"], "add");
     assert_eq!(first.external_id, second.external_id);
 }
 

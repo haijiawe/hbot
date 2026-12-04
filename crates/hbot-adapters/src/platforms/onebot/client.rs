@@ -384,6 +384,28 @@ impl ActionHandle {
         .await
     }
 
+    /// 批准/拒绝一条入群申请。
+    ///
+    /// OneBot 11 的 `set_group_add_request` 只认 `flag` + `sub_type`；`flag` 来自
+    /// 入群申请事件，不能拿申请人 QQ 号代替。`reason` 只在拒绝时有意义。
+    pub async fn set_group_add_request(
+        &self,
+        flag: &str,
+        sub_type: &str,
+        approve: bool,
+        reason: Option<&str>,
+    ) -> Result<Value, AdapterError> {
+        let mut params = json!({
+            "flag": flag,
+            "sub_type": sub_type,
+            "approve": approve,
+        });
+        if let Some(reason) = reason.filter(|reason| !reason.is_empty()) {
+            params["reason"] = json!(reason);
+        }
+        self.send("set_group_add_request", params).await
+    }
+
     /// 撤回一条消息。
     pub async fn delete_msg(&self, message_id: i64) -> Result<Value, AdapterError> {
         self.send("delete_msg", json!({ "message_id": message_id }))

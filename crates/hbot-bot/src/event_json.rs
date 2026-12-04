@@ -46,7 +46,8 @@ pub struct EventSource<'a> {
 /// **这是唯一实现**：生产（`hbot-rpc` 的 `sandbox_handler`）与回放（`hbot-cli
 /// replay`）都调用它。字段名必须与 `hbot-code/src/dts.rs` 的 `HOST_DTS` 里
 /// `MessageCtx` 的声明一致（`botId` / `conversationId` / `messageId` / `externalId` /
-/// `senderId` / `eventType` / `actorId` / `targetId` / `operatorId` / `text` / `kind` /
+/// `senderId` / `eventType` / `actorId` / `targetId` / `operatorId` / `requestId` /
+/// `requestSubType` / `text` / `kind` /
 /// `conversationExternalId` / `receivedAt` / `attachments` / `payload`）。
 ///
 /// `text` 的缺失值是**空串**而不是 `null`：`hbot.d.ts` 声明 `text: string`，
@@ -76,6 +77,8 @@ pub fn event_json(source: &EventSource<'_>) -> serde_json::Value {
             .unwrap_or(source.sender_id),
         "targetId": source.payload.get("targetId").cloned().unwrap_or(serde_json::Value::Null),
         "operatorId": source.payload.get("operatorId").cloned().unwrap_or(serde_json::Value::Null),
+        "requestId": source.payload.get("requestId").cloned().unwrap_or(serde_json::Value::Null),
+        "requestSubType": source.payload.get("requestSubType").cloned().unwrap_or(serde_json::Value::Null),
         // 归一化附件是 payload 的顶层字段（`NormalizedInbound::payload_json` 写入）；
         // 单独摊到 ctx 上，业务代码不用按平台猜 `payload.attachments` 的形状。
         // 没有附件时给空数组，而不是 `null`：hbot.d.ts 声明的是 `InboundAttachment[]`。
@@ -126,6 +129,8 @@ mod tests {
                 "actorId": "u-1",
                 "targetId": serde_json::Value::Null,
                 "operatorId": serde_json::Value::Null,
+                "requestId": serde_json::Value::Null,
+                "requestSubType": serde_json::Value::Null,
                 "attachments": [],
                 "payload": payload,
             })

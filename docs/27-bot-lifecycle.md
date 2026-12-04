@@ -1201,3 +1201,16 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **边界**：企业微信只允许应用操作**自己创建**的群聊，且应用可见范围必须是根部门；普通成员群、客户群不能由应用直接踢人。真实企业微信应用群 E2E 未做，当前证据是 loopback HTTP 请求形状。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,649 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
 
+### 17.45 OneBot 入群审批（2026-12-04）
+
+17.41/17.42 补了 QQ 官方与 Telegram 的入群审批，OneBot 仍是矩阵里唯一“能收到申请、不能批”的入口。根因不是 `set_group_add_request` 不存在，而是入站事件没有把申请句柄带到功能包，群管契约也没有字段传回去。
+
+- **事件字段**：`NormalizedInbound` 增加 `request_id` / `request_sub_type`（OneBot `request.group` 的 `flag` / `sub_type`），`payload_json` 输出 `requestId` / `requestSubType`，`event_json` 把两者摊到 `ctx` 上；没有申请的普通消息和群事件是 `null`。
+- **群管契约**：`GroupActionRequest` 增加 `request_id` / `request_sub_type`，`GroupActionOptions` 增加 `requestId` / `requestSubType`；全局校验非空、长度上限 128 / 16 字节。除 `approve_join` / `reject_join` 外的动作带这两个字段会 `HBOT_GROUP_INVALID`，避免调用方混用。
+- **OneBot 客户端**：`set_group_add_request(flag, sub_type, approve, reason)` 发 `set_group_add_request`，参数只含 `flag` / `sub_type` / `approve`，拒绝理由非空时才加 `reason`；不伪造 `group_id`。
+- **运行时**：`OneBotAdapter::group_action` 把 `ApproveJoin` / `RejectJoin` 从 `Unsupported` 改为真实调用；缺 `requestId` / `requestSubType` 或 `sub_type` 不是 `add` / `invite` 时本地 `Invalid`，平台错误走 `Failed`。
+- **能力目录**：OneBot 群管标签从 8 个扩到 10 个，补 `group:approve_join` / `group:reject_join`；Web mock state 与 `hbot.d.ts` 同步。
+- **测试**：`onebot_client::group_actions_use_documented_onebot_wire_shapes` 从 8 个请求扩到 10 个，断言批准不带 `reason`、拒绝带 `reason`；`onebot_normalize::group_request_keeps_comment_and_is_stable_across_redelivery` 断言 `requestId` / `requestSubType` 进入 payload；`hbot-core` 的入群审批测试补“带申请句柄可过、把句柄给 kick 被拒、空白句柄被拒”。
+- **边界**：OneBot 的 `flag` 只在申请事件里有，功能包必须把 `ctx.requestId` / `ctx.requestSubType` 原样回传，不能拿申请人 QQ 号代替；申请列表、自动审批策略、拒绝后拉黑仍未接。真实 OneBot 账号的“申请事件 → 批准/拒绝”E2E 未做。
+- **闸门**：`cargo test --workspace --tests` 131 个 target，2,649 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
+

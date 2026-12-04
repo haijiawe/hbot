@@ -125,7 +125,11 @@ pub struct GroupActionRequest {
     pub user: Option<String>,
     /// 平台消息 ID；`recall` 需要。
     pub message_id: Option<String>,
-    /// 文本参数：名片、头衔。
+    /// 平台入群申请句柄；`approve_join` / `reject_join` 可选，OneBot 必须给。
+    pub request_id: Option<String>,
+    /// 平台入群申请子类型（OneBot 的 `add` / `invite`）；OneBot 审批必须给。
+    pub request_sub_type: Option<String>,
+    /// 文本参数：名片、头衔、拒绝理由。
     pub text: Option<String>,
     /// 禁言秒数；`mute` 需要，`unmute` 不允许带非零值。
     pub duration_seconds: Option<u32>,
@@ -142,10 +146,26 @@ impl GroupActionRequest {
             action,
             user: None,
             message_id: None,
+            request_id: None,
+            request_sub_type: None,
             text: None,
             duration_seconds: None,
             enabled: None,
         }
+    }
+
+    /// 补平台入群申请句柄（OneBot 的 `flag`）。
+    #[must_use]
+    pub fn with_request_id(mut self, request_id: impl Into<String>) -> Self {
+        self.request_id = Some(request_id.into());
+        self
+    }
+
+    /// 补平台入群申请子类型（OneBot 的 `add` / `invite`）。
+    #[must_use]
+    pub fn with_request_sub_type(mut self, request_sub_type: impl Into<String>) -> Self {
+        self.request_sub_type = Some(request_sub_type.into());
+        self
     }
 
     /// 补目标用户。
@@ -293,6 +313,22 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
             return Err(invalid("message_id 太长"));
         }
     }
+    if let Some(request_id) = &request.request_id {
+        if request_id.trim().is_empty() {
+            return Err(invalid("request_id 不能为空"));
+        }
+        if request_id.len() > MAX_GROUP_MESSAGE_ID_BYTES {
+            return Err(invalid("request_id 太长"));
+        }
+    }
+    if let Some(sub_type) = &request.request_sub_type {
+        if sub_type.trim().is_empty() {
+            return Err(invalid("request_sub_type 不能为空"));
+        }
+        if sub_type.len() > 16 {
+            return Err(invalid("request_sub_type 太长"));
+        }
+    }
     if let Some(text) = &request.text
         && text.len() > MAX_GROUP_TEXT_BYTES
     {
@@ -312,6 +348,7 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
                 None => return Err(invalid("mute 需要 duration_seconds")),
             }
             reject_message_id(request)?;
+            reject_request_id(request)?;
             reject_text(request)?;
             reject_enabled(request)?;
         }
@@ -321,12 +358,14 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
                 return Err(invalid("unmute 不能带非零 duration_seconds"));
             }
             reject_message_id(request)?;
+            reject_request_id(request)?;
             reject_text(request)?;
             reject_enabled(request)?;
         }
         GroupActionKind::Kick => {
             require_user(request)?;
             reject_message_id(request)?;
+            reject_request_id(request)?;
             reject_text(request)?;
             reject_duration(request)?;
             reject_enabled(request)?;
@@ -336,6 +375,7 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
                 return Err(invalid("recall 需要 message_id"));
             }
             reject_user(request)?;
+            reject_request_id(request)?;
             reject_text(request)?;
             reject_duration(request)?;
             reject_enabled(request)?;
@@ -349,6 +389,7 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
                 return Err(invalid("set_card 的 text 不能超过 64 字节"));
             }
             reject_message_id(request)?;
+            reject_request_id(request)?;
             reject_duration(request)?;
             reject_enabled(request)?;
         }
@@ -358,6 +399,7 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
                 return Err(invalid("set_admin 需要 enabled"));
             }
             reject_message_id(request)?;
+            reject_request_id(request)?;
             reject_text(request)?;
             reject_duration(request)?;
         }
@@ -367,6 +409,7 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
             }
             reject_user(request)?;
             reject_message_id(request)?;
+            reject_request_id(request)?;
             reject_text(request)?;
             reject_duration(request)?;
         }
@@ -378,6 +421,7 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
                 None => return Err(invalid("set_title 需要 text")),
             }
             reject_message_id(request)?;
+            reject_request_id(request)?;
             reject_duration(request)?;
             reject_enabled(request)?;
         }
@@ -424,6 +468,17 @@ fn reject_user(request: &GroupActionRequest) -> Result<(), GroupActionError> {
 fn reject_message_id(request: &GroupActionRequest) -> Result<(), GroupActionError> {
     if request.message_id.is_some() {
         Err(invalid(format!("{} 不接受 message_id", request.action)))
+    } else {
+        Ok(())
+    }
+}
+
+fn reject_request_id(request: &GroupActionRequest) -> Result<(), GroupActionError> {
+    if request.request_id.is_some() || request.request_sub_type.is_some() {
+        Err(invalid(format!(
+            "{} 不接受 request_id / request_sub_type",
+            request.action
+        )))
     } else {
         Ok(())
     }
@@ -549,6 +604,22 @@ mod tests {
 
         let missing_user = GroupActionRequest::new("g1", GroupActionKind::ApproveJoin);
         assert!(validate_group_action(&missing_user).is_err());
+
+        let onebot_approve = GroupActionRequest::new("g1", GroupActionKind::ApproveJoin)
+            .with_user("20010")
+            .with_request_id("flag-1")
+            .with_request_sub_type("add");
+        assert!(validate_group_action(&onebot_approve).is_ok());
+
+        let kick_with_request = GroupActionRequest::new("g1", GroupActionKind::Kick)
+            .with_user("42")
+            .with_request_id("flag-1");
+        assert!(validate_group_action(&kick_with_request).is_err());
+
+        let empty_request = GroupActionRequest::new("g1", GroupActionKind::ApproveJoin)
+            .with_user("42")
+            .with_request_id("  ");
+        assert!(validate_group_action(&empty_request).is_err());
     }
 
     #[test]

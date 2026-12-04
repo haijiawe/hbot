@@ -113,6 +113,10 @@ pub struct NormalizedInbound {
     pub target_id: Option<String>,
     /// 事件的操作者平台 ID（如批准入群的管理员）；没有就是 `None`。
     pub operator_id: Option<String>,
+    /// 平台入群申请句柄（OneBot 的 `flag`）；审批动作要原样回传。
+    pub request_id: Option<String>,
+    /// 平台入群申请子类型（OneBot 的 `add` / `invite`）；审批动作要原样回传。
+    pub request_sub_type: Option<String>,
     /// 被动回复应引用的平台消息 ID（OneBot 的 `reply` 段；QQ 的 `d.id`）。
     pub reply_to: Option<String>,
     /// 入站附件元数据；没有附件时为空。
@@ -153,6 +157,11 @@ impl fmt::Debug for NormalizedInbound {
             .field("event_type", &self.event_type)
             .field("target_id", &self.target_id.as_deref().map(redact_arg))
             .field("operator_id", &self.operator_id.as_deref().map(redact_arg))
+            .field("request_id", &self.request_id.as_deref().map(redact_arg))
+            .field(
+                "request_sub_type",
+                &self.request_sub_type.as_deref().map(redact_arg),
+            )
             .field("reply_to", &self.reply_to.as_deref().map(redact_arg))
             .field("attachments", &self.attachments)
             .field("platform_message_id", &self.platform_message_id)
@@ -181,6 +190,8 @@ impl NormalizedInbound {
             "actorId": self.sender_id,
             "targetId": self.target_id,
             "operatorId": self.operator_id,
+            "requestId": self.request_id,
+            "requestSubType": self.request_sub_type,
             "raw": self.raw,
         })
     }
