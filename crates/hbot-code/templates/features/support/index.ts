@@ -87,6 +87,11 @@ function ticketRowsOf(value: unknown): TicketRow[] {
   });
 }
 
+function objectOf(value: unknown): Record<string, unknown> | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
 export const supportFeature: FeatureModule = {
   id: 'support',
   async onMessage(ctx) {
@@ -136,8 +141,16 @@ export const supportFeature: FeatureModule = {
       if (rows.length > 0) {
         await ctx.kv.set(ticketsKey, rows.slice(-100), { ttlMs: TICKET_TTL_MS });
       }
+      // 保留主记录供工坊查看，不把“已结束”做成一条消失的工单。
+      const current = objectOf(await ctx.kv.get(ticketKey));
+      if (current !== null) {
+        await ctx.kv.set(
+          ticketKey,
+          { ...current, status: 'closed', closedAt: ctx.receivedAt },
+          { ttlMs: TICKET_TTL_MS },
+        );
+      }
       await ctx.kv.delete(handoffKey);
-      await ctx.kv.delete(ticketKey);
       reply('已结束本次人工会话。如果问题还在，随时发 /转人工。');
       return;
     }

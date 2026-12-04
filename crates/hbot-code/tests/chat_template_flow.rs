@@ -258,6 +258,7 @@ fn chat_template_faq_handoff_and_fallback_flow() {
         "通知正文应带工单信息，实际：{:?}",
         sent[0]
     );
+    drop(sent);
 
     let silent = dispatch(&sandbox, "你好");
     assert!(silent.is_empty(), "人工状态不应自动回复，实际：{silent:?}");
@@ -294,4 +295,37 @@ fn chat_template_faq_handoff_and_fallback_flow() {
         "无 FAQ/人工时应走模型，实际：{fallback:?}"
     );
     assert_eq!(ai.calls.load(Ordering::SeqCst), 1, "模型应只被调用一次");
+
+    // 模板里的 `/认领工单` 会把工单写成 claimed；结束人工也要能收口。
+    let handoff_again = dispatch(&sandbox, "我要投诉");
+    assert!(
+        handoff_again.iter().any(|reply| reply.contains("工单")),
+        "第二次投诉应重新建单，实际：{handoff_again:?}"
+    );
+    let key = format!("ticket:{CONVERSATION}");
+    let mut claimed = state
+        .kv
+        .lock()
+        .expect("kv")
+        .get(&key)
+        .cloned()
+        .expect("第二张工单应存在");
+    claimed["status"] = json!("claimed");
+    state.kv.lock().expect("kv").insert(key.clone(), claimed);
+
+    let ended_claimed = dispatch(&sandbox, "/结束人工");
+    assert!(
+        ended_claimed
+            .iter()
+            .any(|reply| reply.contains("恢复自动回复")),
+        "处理中的工单也应能结束人工，实际：{ended_claimed:?}"
+    );
+    let closed = state
+        .kv
+        .lock()
+        .expect("kv")
+        .get(&key)
+        .cloned()
+        .expect("处理中的工单结束后应保留");
+    assert_eq!(closed["status"], "closed", "claimed 也要收口成 closed");
 }

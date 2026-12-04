@@ -819,7 +819,7 @@ fn support_ticket_bridge_lists_the_ticket_created_by_support() {
     let sandbox = Sandbox::spawn_with_http(compiled, Limits::default(), HttpConfig::deny_all())
         .expect("启动 isolate");
     let state = Arc::new(MemoryState::default());
-    sandbox.set_state(state.clone(), state);
+    sandbox.set_state(state.clone(), state.clone());
 
     let created = dispatch(
         &sandbox,
@@ -844,6 +844,140 @@ fn support_ticket_bridge_lists_the_ticket_created_by_support() {
         mine.iter().any(|reply| reply.contains("退款")),
         "我的工单应列出本人提交的工单，实际：{mine:?}"
     );
+
+    let ended = dispatch(&sandbox, &features, "conv-ticket", "u1", "/结束人工");
+    assert!(
+        ended
+            .iter()
+            .any(|reply| reply.contains("已结束本次人工会话")),
+        "support 应能结束人工，实际：{ended:?}"
+    );
+    let current = state
+        .kv
+        .lock()
+        .expect("kv")
+        .get("ticket:conv-ticket")
+        .cloned()
+        .expect("结束人工应保留工单供工坊查看");
+    assert_eq!(current["status"], json!("closed"), "主记录应标记为已结束");
+    assert!(
+        current["closedAt"].is_number(),
+        "主记录应写 closedAt：{current}"
+    );
+    assert!(
+        !state
+            .kv
+            .lock()
+            .expect("kv")
+            .contains_key("handoff:conv-ticket"),
+        "结束人工应撤掉 handoff"
+    );
+}
+
+#[test]
+fn ticket_commands_sync_the_current_ticket_and_clear_handoff() {
+    let project = Project::preset("support-kb");
+    let compiled = compile_project(&project.0).expect("support-kb 应编译");
+    let mut features = all_enabled(compiled.features());
+    for feature in &mut features {
+        if feature.id == "ticket" {
+            feature.config = json!({ "agents": ["u1"] });
+        }
+    }
+    let sandbox = Sandbox::spawn_with_http(compiled, Limits::default(), HttpConfig::deny_all())
+        .expect("启动 isolate");
+    let state = Arc::new(MemoryState::default());
+    sandbox.set_state(state.clone(), state.clone());
+
+    let created = dispatch(
+        &sandbox,
+        &features,
+        "conv-sync",
+        "u2",
+        "/反馈 退款 订单号 123",
+    );
+    assert!(
+        created.iter().any(|reply| reply.contains("已记录工单")),
+        "support 应先建工单，实际：{created:?}"
+    );
+    let ledger = state
+        .kv
+        .lock()
+        .expect("kv")
+        .get("tickets:conv-sync")
+        .cloned()
+        .expect("support 应写台账");
+    let id = ledger[0]["id"]
+        .as_str()
+        .expect("台账应有工单 ID")
+        .to_owned();
+    assert!(
+        state
+            .kv
+            .lock()
+            .expect("kv")
+            .contains_key("handoff:conv-sync"),
+        "support 建单应进入人工接管"
+    );
+
+    let claimed = dispatch(
+        &sandbox,
+        &features,
+        "conv-sync",
+        "u1",
+        &format!("/认领工单 {id}"),
+    );
+    assert!(
+        claimed.iter().any(|reply| reply.contains("已认领工单")),
+        "客服应能认领工单，实际：{claimed:?}"
+    );
+    let current = state
+        .kv
+        .lock()
+        .expect("kv")
+        .get("ticket:conv-sync")
+        .cloned()
+        .expect("主记录应还在");
+    assert_eq!(current["status"], json!("claimed"), "主记录要同步为处理中");
+    assert_eq!(current["owner"], json!("u1"), "主记录要记认领人");
+
+    let closed = dispatch(
+        &sandbox,
+        &features,
+        "conv-sync",
+        "u1",
+        &format!("/关闭工单 {id} 已退款"),
+    );
+    assert!(
+        closed.iter().any(|reply| reply.contains("已关闭")),
+        "客服应能关闭工单，实际：{closed:?}"
+    );
+    let current = state
+        .kv
+        .lock()
+        .expect("kv")
+        .get("ticket:conv-sync")
+        .cloned()
+        .expect("主记录应还在");
+    assert_eq!(current["status"], json!("closed"), "主记录要同步为已关闭");
+    assert_eq!(current["note"], json!("已退款"), "备注要写回主记录");
+    assert!(
+        !state
+            .kv
+            .lock()
+            .expect("kv")
+            .contains_key("handoff:conv-sync"),
+        "关闭当前工单要撤掉人工接管"
+    );
+    let ledger = state
+        .kv
+        .lock()
+        .expect("kv")
+        .get("tickets:conv-sync")
+        .cloned()
+        .expect("台账应还在");
+    assert_eq!(ledger[0]["status"], json!("closed"));
+    assert_eq!(ledger[0]["note"], json!("已退款"));
 }
 
 #[test]

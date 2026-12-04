@@ -26,7 +26,7 @@ export default defineBot({
 
     if (text === '/结束人工') {
       const existingTicket = (await ctx.kv.get(ticketKey)) as Record<string, unknown> | null;
-      if (existingTicket?.status === 'open') {
+      if (existingTicket?.status === 'open' || existingTicket?.status === 'claimed') {
         await ctx.kv.set(
           ticketKey,
           { ...existingTicket, status: 'closed', closedAt: Date.now() },

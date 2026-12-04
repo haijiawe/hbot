@@ -45,6 +45,11 @@ function ticketsOf(value: unknown): Ticket[] {
   });
 }
 
+function objectOf(value: unknown): Record<string, unknown> | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
 function isAgent(senderId: string, agents: string[]): boolean {
   return agents.includes(senderId);
 }
@@ -58,6 +63,8 @@ export const ticketFeature: FeatureModule = {
   async onMessage(ctx) {
     const name = ctx.command?.name ?? '';
     const key = 'tickets:' + ctx.conversationId;
+    const ticketKey = 'ticket:' + ctx.conversationId;
+    const handoffKey = 'handoff:' + ctx.conversationId;
     const tickets = ticketsOf(await ctx.kv.get(key));
     const agents = agentsOf(ctx.feature.config('ticket'));
     const args = (ctx.command?.args ?? '').trim();
@@ -155,6 +162,15 @@ export const ticketFeature: FeatureModule = {
       ticket.status = 'claimed';
       ticket.owner = ctx.senderId;
       await ctx.kv.set(key, tickets.slice(-MAX_TICKETS), { ttlMs: TTL_MS });
+      // 面板读的是 `ticket:` 主记录；只改台账会让运营一直看到“待接入”。
+      const current = objectOf(await ctx.kv.get(ticketKey));
+      if (current !== null && current.id === ticket.id) {
+        await ctx.kv.set(
+          ticketKey,
+          { ...current, status: 'claimed', owner: ctx.senderId },
+          { ttlMs: TTL_MS },
+        );
+      }
       reply('已认领工单 ' + ticket.id + '。处理完发 /关闭工单 ' + ticket.id + '。');
       return;
     }
@@ -179,6 +195,21 @@ export const ticketFeature: FeatureModule = {
       ticket.closedAt = ctx.receivedAt;
       ticket.note = parts.slice(1).join(' ').slice(0, MAX_NOTE_CHARS) || ticket.note;
       await ctx.kv.set(key, tickets.slice(-MAX_TICKETS), { ttlMs: TTL_MS });
+      // 关闭当前工单时同步主记录并撤掉人工接管；否则面板永远“待接入”、Bot 永远沉默。
+      const current = objectOf(await ctx.kv.get(ticketKey));
+      if (current !== null && current.id === ticket.id) {
+        await ctx.kv.set(
+          ticketKey,
+          {
+            ...current,
+            status: 'closed',
+            closedAt: ticket.closedAt,
+            ...(ticket.note === undefined ? {} : { note: ticket.note }),
+          },
+          { ttlMs: TTL_MS },
+        );
+        await ctx.kv.delete(handoffKey);
+      }
       reply('工单 ' + ticket.id + ' 已关闭。');
     }
   },
