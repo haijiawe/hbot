@@ -1173,6 +1173,42 @@ async fn wecom_uploads_media_then_sends_an_image_message() {
 }
 
 #[tokio::test]
+async fn wecom_removes_a_chat_member_via_appchat_update() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path.contains("/cgi-bin/gettoken") {
+            r#"{"errcode":0,"access_token":"tok","expires_in":7200}"#.to_owned()
+        } else {
+            r#"{"errcode":0}"#.to_owned()
+        }
+    });
+    let mut config = WecomConfig::new(
+        "ww-corp",
+        1000002,
+        "secret",
+        "callback-token",
+        "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFA",
+        0,
+    );
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = WecomClient::start(config).await.expect("start wecom");
+
+    client
+        .remove_chat_member("chat-1", "user-1")
+        .await
+        .expect("appchat/update 踢人应成功");
+
+    let requests = captured.lock().expect("wecom capture").clone();
+    let update = requests
+        .iter()
+        .find(|request| request.headers.contains("/cgi-bin/appchat/update"))
+        .expect("必须调用 appchat/update");
+    let body: serde_json::Value = serde_json::from_str(&update.body).expect("update JSON");
+    assert_eq!(body["chatid"], "chat-1");
+    assert_eq!(body["del_user_list"], serde_json::json!(["user-1"]));
+    assert!(body.get("add_user_list").is_none(), "踢人不能顺手加人");
+}
+
+#[tokio::test]
 async fn dingtalk_single_chat_uses_sender_staff_id_and_session_webhook_reply() {
     use tokio_tungstenite::accept_async;
     use tokio_tungstenite::tungstenite::Message;

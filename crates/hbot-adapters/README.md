@@ -27,7 +27,7 @@
 | `src/platforms/webhook/mod.rs` | 通用 HTTP 回调：HMAC-SHA256 入站/出站、5 分钟重放窗口、附件 base64 出站 |
 | `src/platforms/telegram/mod.rs` | Telegram Bot API long-poll + `sendMessage` + `sendPhoto` / `sendDocument`；入站图片/文件结构化元数据；群管禁言/踢人/撤回/全员禁言/头衔/入群审批 |
 | `src/platforms/feishu/mod.rs` | 飞书明文/Encrypt Key 加密事件回调 + `tenant_access_token` + 图片/文件上传与文本/图片/文件出站 |
-| `src/platforms/wecom/mod.rs` | 企业微信 AES-256-CBC 加密回调 + `media/upload` + 文本/图片/文件出站 |
+| `src/platforms/wecom/mod.rs` | 企业微信 AES-256-CBC 加密回调 + `media/upload` + 文本/图片/文件出站 + `appchat/update` 踢人 |
 | `src/platforms/dingtalk/mod.rs` | 钉钉 Stream 模式 WS + 单聊 `senderStaffId` / `sessionWebhook` + 文本/图片/文件出站 |
 | `src/platforms/discord/mod.rs` | Discord Gateway v10 + 文本出站 + `payload_json + files[0]` 文件出站；群管 timeout / kick / 撤回 / 改昵称 |
 | `src/platforms/attachment.rs` | 出站附件读取（绝对路径、普通文件、读前/读后 5 MiB）与 multipart 构造 |
@@ -47,7 +47,7 @@
 - **webhook**：本机 HTTP 监听，入站/出站同一套 HMAC 签名；附件以 `attachment {kind,name,base64}` 发出，适合自建系统对接。
 - **telegram**：long-poll 入站；失败按 1/2/4…30s 退避；`reply_to` 转 `reply_to_message_id`；图片/文件走 `sendPhoto` / `sendDocument` multipart，入站媒体给结构化 `file_id` 元数据；群管支持 `restrictChatMember`、`banChatMember` + `unbanChatMember`、`deleteMessage`、`setChatPermissions`、`setChatAdministratorCustomTitle`、`approveChatJoinRequest` / `declineChatJoinRequest`（拒绝理由平台不支持）。
 - **feishu**：明文与 Encrypt Key 加密事件回调；加密时签名密钥和 AES key 都由 Encrypt Key 派生；上传图片/文件后按 `image/file` 发送，支持消息回复端点。
-- **wecom**：URL 验证与 XML 消息都用 AES-256-CBC；签名按 `sha1(sort(token,timestamp,nonce,encrypt))`；`media/upload` 后发图片/文件。
+- **wecom**：URL 验证与 XML 消息都用 AES-256-CBC；签名按 `sha1(sort(token,timestamp,nonce,encrypt))`；`media/upload` 后发图片/文件；群管 `kick` 走 `appchat/update` 的 `del_user_list`，只支持本应用创建的群聊。
 - **dingtalk**：Stream 模式换 endpoint/ticket 后连 WS，收帧回 ACK；单聊用入站 `senderStaffId` 走 `batchSend`，`reply_to` 走 `sessionWebhook`。
 - **discord**：Gateway v10，Hello → Identify → 心跳；文本支持 `message_reference` 引用回复，附件用 `payload_json + files[0]` multipart；群管支持 timeout / kick / 撤回 / 改昵称（`nick`，≤32 字符）。
 
@@ -64,7 +64,7 @@
 
 ## 测试
 
-`cargo test -p hbot-adapters`：协议夹具、签名/AES 向量、HTTP server 解析、重连 / 退避行为，以及 `tests/platforms_http.rs` 的 14 个六平台 loopback 集成用例（webhook 真监听 + 签名入站/出站 + base64 附件、Telegram 假 long-poll + multipart 图片、飞书 challenge + 加密回调 + 上传 image_key、企业微信 XML 加密回调 + 上传 media_id、钉钉 Stream 握手 + ACK + 单聊 sender/sessionWebhook + 图片、Discord Gateway 握手 + `payload_json` 文件）。
+`cargo test -p hbot-adapters`：协议夹具、签名/AES 向量、HTTP server 解析、重连 / 退避行为，以及 `tests/platforms_http.rs` 的 23 个六平台 loopback 集成用例（webhook 真监听 + 签名入站/出站 + base64 附件、Telegram 假 long-poll + multipart 图片、飞书 challenge + 加密回调 + 上传 image_key、企业微信 XML 加密回调 + 上传 media_id + `appchat/update` 踢人、钉钉 Stream 握手 + ACK + 单聊 sender/sessionWebhook + 图片、Discord Gateway 握手 + `payload_json` 文件）。
 真实凭据用例在 `tests/platforms_real.rs`（默认 `#[ignore]`）：Telegram getMe、飞书 tenant token、企业微信 gettoken、钉钉 accessToken、Discord users/@me、Webhook 签名 POST；缺环境变量时只打印缺哪个变量并跳过，不会回显密钥。
 真网关的用例在 `hbot-parity/tests/parity_14_real_onebot_gateway.rs`（自建 WS 服务端，不需要真账号）。
 

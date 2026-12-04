@@ -137,7 +137,7 @@ HBot 适配器的实测差异：
 | 单聊撤回 | `DELETE /v2/users/{user_openid}/messages/{message_id}` | 撤回自己发的消息 |
 | 群聊文本/富媒体 | `POST /v2/groups/{group_openid}/messages` | 被动回复带 `msg_id` 或 `event_id` |
 | 群聊撤回 | `DELETE /v2/groups/{group_openid}/messages/{message_id}` | 撤回自己发的消息 |
-| 子频道消息 | `POST /channels/{channel_id}/messages` | 频道场景；HBot 适配器未实现 |
+| 子频道消息 | `POST /channels/{channel_id}/messages` | 频道场景；HBot 已实现文本与图片（multipart `file_image`），音频/普通文件本地明确拒绝 |
 | 频道私信 | `POST /dms/{guild_id}/messages` | 频道私信；HBot 适配器未实现 |
 | 互动回调 | `PUT /interactions/{interaction_id}` | 按钮/互动事件响应；HBot 适配器未实现 |
 

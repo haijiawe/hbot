@@ -821,8 +821,15 @@ export function mockPlatformCatalog() {
       status: 'native',
       adapter: '企业微信回调（AES-256-CBC）',
       connectionFields: ['appId', 'agentId', 'clientSecret', 'token', 'encryptKey', 'port'],
-      capabilities: ['receive', 'send', 'health', 'callback-verify', 'attachment'],
-      note: '演示适配器：文本与图片/文件出站；XML 解密；没有原生引用字段，reply_to 明确拒绝。',
+      capabilities: [
+        'receive',
+        'send',
+        'health',
+        'callback-verify',
+        'attachment',
+        'group:kick',
+      ],
+      note: '演示适配器：文本与图片/文件出站；XML 解密；没有原生引用字段，reply_to 明确拒绝；群管支持本应用群聊踢人。',
     },
     {
       id: 'dingtalk',

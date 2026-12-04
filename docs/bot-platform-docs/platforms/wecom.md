@@ -154,4 +154,5 @@ media=@a.png
 - 回调支持 GET 验证 + POST 加密 XML；签名、AES、CorpID 校验都在适配器。
 - 入站只归一化 `MsgType=text`；图片/语音/视频等跳过，保留原始 payload。
 - 出站文本、图片、文件；群聊走 `appchat/send`，单聊走 `message/send`。
-- 真实验收至少 URL 验证 + 一条真实单聊；群聊需要先建应用群。
+- 群管只支持 `kick`：`appchat/update` 的 `del_user_list`，且只能操作本应用创建、应用可见范围为根部门的群聊；禁言、撤回、改名片、设管理员、全员禁言、头衔、入群审批均无对应接口，运行时明确 `HBOT_GROUP_UNSUPPORTED`。
+- 真实验收至少 URL 验证 + 一条真实单聊；群聊需要先建应用群，踢人还需要应用群与成员 userid。

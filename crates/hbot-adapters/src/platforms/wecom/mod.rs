@@ -317,6 +317,37 @@ impl WecomClient {
         check_wecom_code(&parse_json(&response)?)
     }
 
+    /// 群管：把成员移出应用创建的群聊。
+    ///
+    /// 企业微信的 `/cgi-bin/appchat/update` 只允许操作**本应用创建**的群聊，且应用
+    /// 可见范围必须是根部门；普通成员群不能由应用直接踢人。平台限制由平台错误码
+    /// 返回，适配器不假装成功。
+    pub async fn remove_chat_member(
+        &self,
+        chat_id: &str,
+        user_id: &str,
+    ) -> Result<(), AdapterError> {
+        if chat_id.trim().is_empty() || user_id.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "企业微信踢人需要非空的 chatid 与 userid",
+            ));
+        }
+        let token = self.access_token().await?;
+        let url = format!(
+            "{}/cgi-bin/appchat/update?access_token={}",
+            self.api_base,
+            percent_encode(&token)
+        );
+        let body = json!({
+            "chatid": chat_id,
+            "del_user_list": [user_id],
+        });
+        let response = post_json(&url, &body, Vec::new(), self.timeout, MAX_BODY_BYTES).await?;
+        check_wecom_code(&parse_json(&response)?)?;
+        touch(&self.health);
+        Ok(())
+    }
+
     async fn access_token(&self) -> Result<String, AdapterError> {
         if let Some(cache) = lock(&self.token).as_ref()
             && cache.expires_at > Instant::now() + Duration::from_secs(60)

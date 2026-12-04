@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use hbot_adapters::platforms::wecom::{WecomClient, WecomConfig};
 use hbot_bot::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
 use hbot_core::HbotError;
+use hbot_core::bot_action::{GroupActionError, GroupActionKind, GroupActionRequest};
 use hbot_store::Bot;
 
 /// 平台标识。
@@ -131,6 +132,37 @@ impl BotAdapter for WecomAdapter {
             )
             .await
             .map_err(HbotError::from)
+    }
+
+    async fn group_action(&self, request: &GroupActionRequest) -> Result<(), GroupActionError> {
+        let client = self
+            .client
+            .lock()
+            .expect("wecom client lock")
+            .clone()
+            .ok_or_else(|| GroupActionError::Unavailable {
+                reason: "企业微信适配器尚未订阅，群管出口没有绑定".to_owned(),
+            })?;
+        match request.action {
+            GroupActionKind::Kick => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "kick 需要 user（企业微信 userid）".to_owned(),
+                    })?;
+                client
+                    .remove_chat_member(&request.conversation, user)
+                    .await
+                    .map_err(|error| GroupActionError::Failed {
+                        message: error.to_string(),
+                    })
+            }
+            other => Err(GroupActionError::Unsupported {
+                action: other,
+                reason: "企业微信适配器目前只映射了应用群踢人（appchat/update）".to_owned(),
+            }),
+        }
     }
 }
 

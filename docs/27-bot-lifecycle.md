@@ -811,7 +811,7 @@ Discord 的群管不走 OneBot 那套 action；本轮只接 4 个边界清楚的
 - **`set_whole_ban`**：`PUT /open-apis/im/v1/chats/{chat_id}/moderation?user_id_type=open_id`，`moderation_setting=only_owner` 禁言，`all_members` 恢复。只有群主，或群创建者且具备 `im:chat:operate_as_owner`，才能调用。
 - **明确不映射**：`mute` / `unmute` / `set_card` / `set_title` 返回 `HBOT_GROUP_UNSUPPORTED`。飞书没有成员级禁言、机器人改群名片/头衔的等价接口；不要用 `moderator_list` 硬凑单人禁言。
 - **未订阅**：适配器还没有 `FeishuClient` 时返回 `HBOT_GROUP_UNAVAILABLE`，不假装成功。
-- **能力目录**：`platform_catalog` 的飞书行增加 `group:kick` / `group:recall` / `group:set_admin` / `group:set_whole_ban`，测试断言 4 个；钉钉/企微等仍为 0。
+- **能力目录**：`platform_catalog` 的飞书行增加 `group:kick` / `group:recall` / `group:set_admin` / `group:set_whole_ban`，测试断言 4 个；钉钉等当时仍为 0，企业微信后来由 §17.44 补了 1 个 `group:kick`。
 - **测试**：`feishu_group_actions_kick_recall_admin_and_moderation` 用真实 loopback HTTP 断言 6 条请求的方法、路径、查询参数和 JSON body；没有真实飞书应用凭据，群主/管理员权限与平台风控仍未验收。
 - **真实凭据冒烟**：`platforms_real.rs` 新增 7 个 `#[ignore]` 用例，默认不跑；只有 `HBOT_REAL_GROUP_SMOKE=1` 才读取真实凭据。撤回机器人自己的消息只要求 `HBOT_REAL_FEISHU_MESSAGE_ID` / `HBOT_REAL_DISCORD_MESSAGE_ID`；管理员、全员禁言、Discord timeout、两边踢人各自还有 `HBOT_REAL_GROUP_ALLOW_ADMIN` / `..._ALLOW_BAN` / `..._ALLOW_TIMEOUT` / `..._ALLOW_KICK` 二级开关。测试只打印“passed / 缺哪个变量”，不打印 token、secret 或成员 ID。`.env.example` 已列变量名，真实值不要进仓库。
 
@@ -1189,3 +1189,15 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **测试**：`platforms_http::discord_group_actions_lookup_guild_then_timeout_kick_and_delete` 新增 `nick` body 断言和 33 字符本地拒绝；全量测试仍是 131 target、2,648 passed / 0 failed / 31 ignored。
 - **文档**：`docs/07` 矩阵、`docs/28` 群管统计、`docs/bot-platform-docs/platforms/discord.md`、`crates/hbot-adapters/README.md` 同步；Discord intents 文档从 37377 修正为 37379（含 `GUILD_MEMBERS`）。
 - **边界**：真实 Discord 改昵称 E2E 未做；需要 `MANAGE_NICKNAMES` 权限，且不能改服务器所有者。
+
+### 17.44 企业微信应用群踢人（2026-12-04）
+
+17.43 之后，企业微信仍是“群管 0 个动作”。平台确实没有成员级禁言/撤回/改名片接口，但 `appchat/update` 提供了 `del_user_list`，可以踢出**本应用创建**的群聊成员。
+
+- **客户端**：`WecomClient::remove_chat_member` 调 `POST /cgi-bin/appchat/update`，body `{"chatid": "...", "del_user_list": ["userid"]}`；不顺手带 `add_user_list` / `name` / `owner`，避免一次踢人顺带改群。`chatid` 或 `userid` 为空时本地 `Invalid`，平台 `errcode != 0` 原样映射失败。
+- **运行时**：`WecomAdapter::group_action` 只映射 `Kick`；`mute` / `unmute` / `recall` / `set_card` / `set_admin` / `set_whole_ban` / `set_title` / 入群审批仍明确 `Unsupported`，不静默成功。
+- **能力目录**：企业微信群管标签从 0 个改为 1 个（`group:kick`）；Web mock state 同步。
+- **测试**：`platforms_http::wecom_removes_a_chat_member_via_appchat_update` 用假企业微信 API 断言 `gettoken` 后只发一次 `appchat/update`，body 只含 `chatid` 与 `del_user_list`；`hbot-rpc` 的能力目录测试从“企微 0 个”改为 1 个。
+- **边界**：企业微信只允许应用操作**自己创建**的群聊，且应用可见范围必须是根部门；普通成员群、客户群不能由应用直接踢人。真实企业微信应用群 E2E 未做，当前证据是 loopback HTTP 请求形状。
+- **闸门**：`cargo test --workspace --tests` 131 个 target，2,649 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
+

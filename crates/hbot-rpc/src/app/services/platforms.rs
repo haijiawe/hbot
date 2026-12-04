@@ -76,8 +76,15 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
                 "encryptKey",
                 "port",
             ],
-            vec!["receive", "send", "health", "callback-verify", "attachment"],
-            "文本与图片/文件出站；入站按 msg_signature 校验并解密 XML；应用消息没有原生引用字段，带 reply_to 明确拒绝。",
+            vec![
+                "receive",
+                "send",
+                "health",
+                "callback-verify",
+                "attachment",
+                "group:kick",
+            ],
+            "文本与图片/文件出站；入站按 msg_signature 校验并解密 XML；应用消息没有原生引用字段，带 reply_to 明确拒绝；群管只支持本应用创建的群聊踢人（appchat/update）。",
         ),
         native(
             "feishu",
@@ -262,7 +269,8 @@ mod tests {
         assert_eq!(count("telegram"), 8, "Telegram 应登记 8 个群管动作");
         assert_eq!(count("discord"), 5, "Discord 应登记 5 个群管动作");
         assert_eq!(count("feishu"), 4, "飞书应登记 4 个群管动作");
-        for id in ["local", "webhook", "wecom", "dingtalk", "custom"] {
+        assert_eq!(count("wecom"), 1, "企业微信应登记 1 个群管动作");
+        for id in ["local", "webhook", "dingtalk", "custom"] {
             assert_eq!(count(id), 0, "{id} 不能假装支持群管");
         }
     }
