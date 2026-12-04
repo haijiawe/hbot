@@ -135,6 +135,22 @@ pub trait PassiveReply: Send + Sync + 'static {
         ))
     }
 
+    /// 频道图片（multipart `file_image`）。默认实现明确拒绝，避免假端口把图片
+    /// 静默降级成文本。
+    async fn send_channel_attachment(
+        &self,
+        channel_id: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        kind: AttachmentKind,
+        path: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        let _ = (channel_id, msg_id, content, kind, path);
+        Err(AdapterError::unsupported(
+            "this qq reply port does not implement channel image messages",
+        ))
+    }
+
     /// 群聊富媒体（图片/音频/文件）。默认实现明确拒绝，不把附件静默丢掉。
     async fn send_group_attachment(
         &self,
@@ -261,6 +277,19 @@ impl PassiveReply for QqSender {
         content: &str,
     ) -> Result<SendReceipt, AdapterError> {
         self.send_channel_active(channel_id, content).await
+    }
+
+    async fn send_channel_attachment(
+        &self,
+        channel_id: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        kind: AttachmentKind,
+        path: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        let attachment = hbot_core::AttachmentRef::new(kind, path);
+        self.send_channel_attachment(channel_id, msg_id, content, &attachment)
+            .await
     }
 
     async fn send_group_attachment(
@@ -1043,9 +1072,15 @@ async fn dispatch_outbound(
                     .await
             }
             PassiveTarget::Channel => {
-                return Err(HbotError::denied(
-                    "qq 频道暂不支持本地附件发送：频道接口只接受公网图片 URL，当前附件是宿主解析后的本地文件",
-                ));
+                reply
+                    .send_channel_attachment(
+                        openid,
+                        reply_to,
+                        &envelope.text,
+                        attachment.kind,
+                        &attachment.path,
+                    )
+                    .await
             }
         };
         return sent.map_err(HbotError::from);

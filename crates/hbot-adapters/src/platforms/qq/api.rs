@@ -49,6 +49,16 @@ enum Attempt {
     AuthRejected,
 }
 
+/// 一次请求的正文：JSON 或已编码的原始字节（multipart）。
+#[derive(Clone, Copy)]
+enum RequestBody<'a> {
+    Json(&'a Value),
+    Raw {
+        content_type: &'a str,
+        bytes: &'a [u8],
+    },
+}
+
 impl ApiClient {
     /// 从配置与共享的 token 提供者构造。
     pub(crate) fn new(config: &QqConfig, auth: Arc<TokenProvider>) -> Self {
@@ -67,7 +77,7 @@ impl ApiClient {
 
     /// `GET` 一个绝对 URL（网关发现用）。
     pub(crate) async fn get_json(&self, url: &str) -> Result<Value, AdapterError> {
-        self.send_json("GET", url, None).await
+        self.send("GET", url, None).await
     }
 
     /// `POST` 一个路径（相对 [`Self::api_base`]）或绝对 URL。
@@ -77,7 +87,26 @@ impl ApiClient {
         body: &Value,
     ) -> Result<Value, AdapterError> {
         let url = self.resolve(path_or_url);
-        self.send_json("POST", &url, Some(body)).await
+        self.send("POST", &url, Some(RequestBody::Json(body))).await
+    }
+
+    /// `POST` 已编码的 multipart 正文。
+    pub(crate) async fn post_raw(
+        &self,
+        path_or_url: &str,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> Result<Value, AdapterError> {
+        let url = self.resolve(path_or_url);
+        self.send(
+            "POST",
+            &url,
+            Some(RequestBody::Raw {
+                content_type,
+                bytes,
+            }),
+        )
+        .await
     }
 
     /// `PUT` 一个路径（相对 [`Self::api_base`]）或绝对 URL。
@@ -87,7 +116,7 @@ impl ApiClient {
         body: &Value,
     ) -> Result<Value, AdapterError> {
         let url = self.resolve(path_or_url);
-        self.send_json("PUT", &url, Some(body)).await
+        self.send("PUT", &url, Some(RequestBody::Json(body))).await
     }
 
     /// `DELETE` 一个路径（相对 [`Self::api_base`]）或绝对 URL。
@@ -96,7 +125,7 @@ impl ApiClient {
     /// 解析成 `Value::Null`，调用方不需要额外分支。
     pub(crate) async fn delete_json(&self, path_or_url: &str) -> Result<Value, AdapterError> {
         let url = self.resolve(path_or_url);
-        self.send_json("DELETE", &url, None).await
+        self.send("DELETE", &url, None).await
     }
 
     /// 拼出绝对 URL（已经是 `http(s)://` 的原样返回）。
@@ -111,11 +140,11 @@ impl ApiClient {
     }
 
     /// 「取 token → 发 → 401 时续一次并重试一次」。
-    async fn send_json(
+    async fn send(
         &self,
         method: &'static str,
         url: &str,
-        body: Option<&Value>,
+        body: Option<RequestBody<'_>>,
     ) -> Result<Value, AdapterError> {
         let token = self.auth.access_token().await?;
         match self.attempt(method, url, body, &token).await? {
@@ -144,14 +173,19 @@ impl ApiClient {
         &self,
         method: &'static str,
         url: &str,
-        body: Option<&Value>,
+        body: Option<RequestBody<'_>>,
         token: &AccessToken,
     ) -> Result<Attempt, AdapterError> {
         let mut request = HttpRequest::new(method, url.to_owned(), self.request_timeout)
             .header("authorization", token.authorization_header())
             .header("accept", "application/json");
-        if let Some(body) = body {
-            request = request.json_body(body)?;
+        match body {
+            Some(RequestBody::Json(body)) => request = request.json_body(body)?,
+            Some(RequestBody::Raw {
+                content_type,
+                bytes,
+            }) => request = request.raw_body(content_type, bytes),
+            None => {}
         }
         request.extra_roots = self.extra_roots.clone();
         let response = http::request(request).await?;

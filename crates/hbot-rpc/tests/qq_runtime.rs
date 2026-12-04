@@ -377,6 +377,7 @@ struct FakeReply {
     active_channel: Mutex<Vec<(String, String)>>,
     group_media: Mutex<Vec<MediaCall>>,
     c2c_media: Mutex<Vec<MediaCall>>,
+    channel_media: Mutex<Vec<MediaCall>>,
     /// 带键盘的调用单独记，证明键盘没有被默认实现吞掉。
     group_keyboards: Mutex<Vec<Option<hbot_core::MessageKeyboard>>>,
     c2c_keyboards: Mutex<Vec<Option<hbot_core::MessageKeyboard>>>,
@@ -402,28 +403,16 @@ impl FakeReply {
             .clone()
     }
 
-    fn group_media(
-        &self,
-    ) -> Vec<(
-        String,
-        Option<String>,
-        String,
-        hbot_core::AttachmentKind,
-        String,
-    )> {
+    fn group_media(&self) -> Vec<MediaCall> {
         self.group_media.lock().expect("群媒体记录锁").clone()
     }
 
-    fn c2c_media(
-        &self,
-    ) -> Vec<(
-        String,
-        Option<String>,
-        String,
-        hbot_core::AttachmentKind,
-        String,
-    )> {
+    fn c2c_media(&self) -> Vec<MediaCall> {
         self.c2c_media.lock().expect("单聊媒体记录锁").clone()
+    }
+
+    fn channel_media(&self) -> Vec<MediaCall> {
+        self.channel_media.lock().expect("频道媒体记录锁").clone()
     }
 
     fn active_group(&self) -> Vec<(String, String, Option<hbot_core::MessageKeyboard>)> {
@@ -508,6 +497,28 @@ impl PassiveReply for FakeReply {
             message_id: Some("active-channel".to_owned()),
             msg_seq: None,
             reply_to: None,
+        })
+    }
+
+    async fn send_channel_attachment(
+        &self,
+        channel_id: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        kind: hbot_core::AttachmentKind,
+        path: &str,
+    ) -> Result<hbot_adapters::qq::SendReceipt, AdapterError> {
+        self.channel_media.lock().expect("频道媒体记录锁").push((
+            channel_id.to_owned(),
+            msg_id.map(str::to_owned),
+            content.to_owned(),
+            kind,
+            path.to_owned(),
+        ));
+        Ok(hbot_adapters::qq::SendReceipt {
+            message_id: Some("channel-media".to_owned()),
+            msg_seq: None,
+            reply_to: msg_id.map(str::to_owned),
         })
     }
 
@@ -890,14 +901,23 @@ async fn attachments_route_to_group_and_c2c_media_ports() {
         )]
     );
 
-    let mut unsupported_channel = envelope(ConversationKind::Channel, "channel-1", Some("msg-1"));
-    unsupported_channel.attachment = Some(attachment.clone());
-    let error = adapter
-        .send(unsupported_channel)
+    let mut channel = envelope(ConversationKind::Channel, "channel-1", Some("msg-1"));
+    channel.attachment = Some(attachment.clone());
+    channel.text = "频道图".to_owned();
+    adapter
+        .send(channel)
         .await
-        .expect_err("频道附件必须明确拒绝");
-    assert_eq!(error.code(), -32005, "{error}");
-    assert!(text_of(&error).contains("频道"), "{error}");
+        .expect("频道图片应走 send_channel_attachment");
+    assert_eq!(
+        fake.channel_media(),
+        vec![(
+            "channel-1".to_owned(),
+            Some("msg-1".to_owned()),
+            "频道图".to_owned(),
+            hbot_core::AttachmentKind::Image,
+            "C:\\tmp\\qq-media.png".to_owned()
+        )]
+    );
 
     let mut keyboard_and_attachment =
         envelope(ConversationKind::Group, "group-openid-1", Some("msg-123"));

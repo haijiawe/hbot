@@ -29,6 +29,7 @@
 //! | `conversation_external_id` | 群：`d.group_openid`；单聊：`d.author.user_openid`；频道：`d.channel_id` |
 //! | `sender_id` | 群：`d.author.member_openid`；单聊：`d.author.user_openid`；频道：`d.author.id` |
 //! | `text` | `d.content` 剥掉 `<@OPENID>` 提及标记 |
+//! | `attachments` | `d.attachments[]`：`image/*` → image，`voice`/`audio/*` → audio，其余 → file；语音优先 `voice_wav_url` |
 //! | `received_at` | `d.timestamp`（ISO8601 带 `+08:00` 偏移）；解析失败退回本地时钟并 `warn!` |
 //! | `raw` | 整帧 JSON（含 `op`/`t`/`s`/`d`，便于事后取证），**已脱敏** |
 //! | `bot_platform_id` / `platform_message_id` | 恒 `None`（QQ 侧没有本地整型 ID） |
@@ -71,14 +72,15 @@
 //!
 //! **未核实**。载荷里是否一定有 `channel_id`、`author.id` 是不是字符串、发送接口
 //! 是否仍是 `/channels/{channel_id}/messages` 都未在真网关上验过。这里按
-//! 「有 `channel_id` 就当频道会话」的保守口径处理，`kind = Channel`；发送侧对
-//! 频道一律返回 [`crate::error::AdapterError::Unsupported`]，不猜。
+//! 「有 `channel_id` 就当频道会话」的保守口径处理，`kind = Channel`；发送侧已接
+//! 频道文本与图片，但真实账号 E2E 仍未跑。
 
+use hbot_core::AttachmentKind;
 use hbot_core::domain::{ConversationKind, Timestamp};
 use serde_json::Value;
 
 use crate::error::AdapterError;
-use crate::normalize::NormalizedInbound;
+use crate::normalize::{InboundAttachment, NormalizedInbound};
 use crate::platforms::qq::event::{
     EVENT_AT_MESSAGE_CREATE, EVENT_C2C_MESSAGE_CREATE, EVENT_GROUP_AT_MESSAGE_CREATE,
     EVENT_GROUP_JOIN_REQUEST, EVENT_GROUP_MEMBER_ADD, EVENT_GROUP_MEMBER_REMOVE,
@@ -446,11 +448,54 @@ fn build(
         target_id: None,
         operator_id: None,
         reply_to: Some(message_id),
-        attachments: Vec::new(),
+        attachments: inbound_attachments(&frame.data),
         platform_message_id: None,
         raw: sanitize_raw(&frame.raw),
         received_at,
     }
+}
+
+/// QQ 消息事件里的 `d.attachments` → 共用入站附件。
+///
+/// QQ 的 `content_type` 是 MIME 或平台标签（`voice` / `file` / `video/mp4`）；
+/// 项目只有 image/audio/file 三类，视频按文件处理。语音优先取 `voice_wav_url`
+/// （平台转码后的 WAV），没有再退回原始 `url`。
+fn inbound_attachments(data: &Value) -> Vec<InboundAttachment> {
+    data.get("attachments")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(inbound_attachment).collect())
+        .unwrap_or_default()
+}
+
+fn inbound_attachment(value: &Value) -> Option<InboundAttachment> {
+    let content_type = string_field(value, "content_type")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let kind = if content_type.starts_with("image/") {
+        AttachmentKind::Image
+    } else if content_type == "voice" || content_type.starts_with("audio/") {
+        AttachmentKind::Audio
+    } else {
+        AttachmentKind::File
+    };
+    let url = if kind == AttachmentKind::Audio {
+        string_field(value, "voice_wav_url").or_else(|| string_field(value, "url"))
+    } else {
+        string_field(value, "url")
+    };
+    let file_name = string_field(value, "filename");
+    if url.is_none() && file_name.is_none() {
+        return None;
+    }
+    Some(InboundAttachment {
+        kind,
+        file_id: None,
+        file_name,
+        url,
+        file_size: value.get("size").and_then(Value::as_u64),
+        width: value.get("width").and_then(Value::as_u64),
+        height: value.get("height").and_then(Value::as_u64),
+    })
 }
 
 /// 取 `d.id`（官方消息 ID）与剥掉 @ 提及后的正文。

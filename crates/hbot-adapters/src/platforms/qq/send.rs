@@ -39,8 +39,8 @@
 //! # 频道消息
 //!
 //! 频道文本走 `POST /channels/{channel_id}/messages`：被动回复带 `msg_id`，主动消息不带；
-//! 频道接口没有 `msg_seq`，也不能带内嵌键盘。频道只接受公网图片 URL 或 multipart
-//! `file_image`，本地附件路径无法直传，适配器明确报错而不是丢掉附件。
+//! 频道接口没有 `msg_seq`，也不能带内嵌键盘。频道图片走同一端点的 multipart
+//! `file_image`；音频/普通文件没有对应字段，适配器明确报错而不是丢掉附件。
 //!
 //! # 群/单聊富媒体
 //!
@@ -68,7 +68,7 @@ use tokio::sync::Mutex;
 
 use crate::error::AdapterError;
 use crate::normalize::NormalizedInbound;
-use crate::platforms::attachment::OutboundFile;
+use crate::platforms::attachment::{MultipartForm, OutboundFile};
 use crate::platforms::qq::api::ApiClient;
 use crate::platforms::qq::keyboard::{QqMenuItem, keyboard_value, menu_name_units, menu_value};
 
@@ -229,6 +229,69 @@ impl QqSender {
                 .map(str::to_owned),
             msg_seq: None,
             reply_to: None,
+        })
+    }
+
+    /// 频道图片：`POST /channels/{channel_id}/messages`，用 `multipart/form-data`
+    /// 的 `file_image` 字段上传本地图片。
+    ///
+    /// 频道接口只支持图片文件；音频/普通文件没有对应字段，明确拒绝。`content` 与
+    /// `msg_id` 都可选：有 `msg_id` 就是被动回复，没有就是主动消息。
+    pub async fn send_channel_attachment(
+        &self,
+        channel_id: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        attachment: &AttachmentRef,
+    ) -> Result<SendReceipt, AdapterError> {
+        if channel_id.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq channel attachment requires a channel_id",
+            ));
+        }
+        if attachment.kind != AttachmentKind::Image {
+            return Err(AdapterError::unsupported(
+                "qq channel only supports image attachments; audio and files have no \
+                 channel message field",
+            ));
+        }
+        if let Some(msg_id) = msg_id
+            && msg_id.trim().is_empty()
+        {
+            return Err(AdapterError::protocol(
+                "qq channel passive attachment requires the inbound message id (`d.id`)",
+            ));
+        }
+        let file = OutboundFile::read(attachment.kind, &attachment.path)?;
+        let mut form = MultipartForm::new();
+        if !content.trim().is_empty() {
+            form.text("content", content);
+        }
+        if let Some(msg_id) = msg_id {
+            form.text("msg_id", msg_id);
+        }
+        form.file_with_type(
+            "file_image",
+            &file.filename,
+            image_content_type(&file.filename),
+            &file.bytes,
+        );
+        let (content_type, body) = form.finish();
+        let response = self
+            .api
+            .post_raw(
+                &format!("/channels/{channel_id}/messages"),
+                &content_type,
+                &body,
+            )
+            .await?;
+        Ok(SendReceipt {
+            message_id: response
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            msg_seq: None,
+            reply_to: msg_id.map(str::to_owned),
         })
     }
 
@@ -751,6 +814,24 @@ fn qq_file_type(kind: AttachmentKind) -> u8 {
         AttachmentKind::Image => 1,
         AttachmentKind::Audio => 3,
         AttachmentKind::File => 4,
+    }
+}
+
+/// 频道 `file_image` 的 MIME。QQ 文档主要收 png/jpg；未知扩展名按二进制流上传，
+/// 让平台自己判断/拒绝，不在本地猜成图片格式。
+fn image_content_type(filename: &str) -> &'static str {
+    let extension = std::path::Path::new(filename)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" | "jpe" | "jfif" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        _ => "application/octet-stream",
     }
 }
 

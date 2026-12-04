@@ -72,6 +72,14 @@ impl HttpRequest {
             .push(("content-type".to_owned(), "application/json".to_owned()));
         Ok(self)
     }
+
+    /// 设置已编码的原始请求体（multipart 等），调用方负责 `Content-Type`。
+    pub(crate) fn raw_body(mut self, content_type: &str, body: &[u8]) -> Self {
+        self.body = Some(body.to_vec());
+        self.headers
+            .push(("content-type".to_owned(), content_type.to_owned()));
+        self
+    }
 }
 
 /// 一次 HTTP 响应。

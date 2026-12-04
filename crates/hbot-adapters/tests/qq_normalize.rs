@@ -78,6 +78,72 @@ fn group_messages_use_openids_and_the_official_message_id() {
 }
 
 #[test]
+fn group_attachments_map_to_shared_kinds() {
+    let mut payload = group_payload("GROUP_MESSAGE_CREATE");
+    payload["d"]["attachments"] = json!([
+        {
+            "url": "https://example.invalid/image.png",
+            "filename": "image.png",
+            "content_type": "image/png",
+            "size": 2048,
+            "width": 640,
+            "height": 480
+        },
+        {
+            "url": "https://example.invalid/voice.silk",
+            "voice_wav_url": "https://example.invalid/voice.wav",
+            "filename": "voice.silk",
+            "content_type": "voice",
+            "size": 4096
+        },
+        {
+            "url": "https://example.invalid/archive.zip",
+            "filename": "archive.zip",
+            "content_type": "file",
+            "size": 8192
+        }
+    ]);
+
+    let message = normalize(&frame_of(payload), Timestamp::from_unix_millis(SENTINEL))
+        .expect("group message with attachments must normalize")
+        .expect("a group message is an inbound message");
+
+    assert_eq!(message.attachments.len(), 3);
+    assert_eq!(
+        message.attachments[0].kind,
+        hbot_core::AttachmentKind::Image
+    );
+    assert_eq!(
+        message.attachments[0].url.as_deref(),
+        Some("https://example.invalid/image.png")
+    );
+    assert_eq!(
+        message.attachments[0].file_name.as_deref(),
+        Some("image.png")
+    );
+    assert_eq!(message.attachments[0].file_size, Some(2048));
+    assert_eq!(message.attachments[0].width, Some(640));
+    assert_eq!(message.attachments[0].height, Some(480));
+
+    assert_eq!(
+        message.attachments[1].kind,
+        hbot_core::AttachmentKind::Audio
+    );
+    assert_eq!(
+        message.attachments[1].url.as_deref(),
+        Some("https://example.invalid/voice.wav"),
+        "语音优先使用平台转码后的 WAV URL"
+    );
+    assert_eq!(message.attachments[1].file_size, Some(4096));
+
+    assert_eq!(message.attachments[2].kind, hbot_core::AttachmentKind::File);
+    assert_eq!(
+        message.attachments[2].url.as_deref(),
+        Some("https://example.invalid/archive.zip")
+    );
+}
+
+#[test]
 fn the_legacy_group_event_name_is_accepted_too() {
     // 官方文档写 `GROUP_AT_MESSAGE_CREATE`，真网关实测发的是 `GROUP_MESSAGE_CREATE`；
     // 两个都认，避免网关哪天换回文档名就丢消息。

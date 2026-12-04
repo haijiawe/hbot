@@ -988,7 +988,7 @@ Discord 的群管不走 OneBot 那套 action；本轮只接 4 个边界清楚的
 - **契约**：`hbot-core` 的 `AttachmentKind` 新增 `Audio`，`as_str` / `parse` 用 `audio`；`AttachmentRequest` 的路径规则不变（项目根内相对路径或 `http(s)://`）。`sendAudio` 复用 `capabilities.send`，不另开 `capabilities.audio`。
 - **远程闸**：`hbot-rpc` 的 `resolve_remote_attachment` 对 `Audio` 要求响应 `Content-Type: audio/*` 且正文非空；音频扩展名补齐 `mp3` / `m4a` / `ogg` / `wav` / `aac` / `flac` / `webm` / `amr`。仍然不跟随 3xx、不绕过 `permissions.http`、统一 5 MiB 上限。
 - **TS 面**：`hbot.d.ts` 的 `MessageCtx`、模块顶层函数与默认导出都加了 `sendAudio`；`host_api` 的绑定表、`isolate/event.rs` 的 `ctx` 注入、`send_api` 的 `SEND_BINDING_KEYS` 同步更新，`cargo run -p xtask -- gen` 重新生成三个示例的 `hbot.d.ts`。
-- **平台矩阵**：Telegram 用原生 `sendAudio`（字段 `audio`）；OneBot 用 `record` 段，`file` 仍是 `base64://`；Discord、飞书、企业微信、钉钉没有通用语音消息，按**文件**发出（飞书 `audio` 只收 `opus`，宿主没有转码器，不伪装）；webhook 的 `attachment.kind` 增加 `audio`；QQ 官方当时没有媒体上传，附件会明确报 `-32005 denied`，不再静默只发正文（P36 已补群/单聊附件与频道文本，入站与频道本地附件仍未做）。
+- **平台矩阵**：Telegram 用原生 `sendAudio`（字段 `audio`）；OneBot 用 `record` 段，`file` 仍是 `base64://`；Discord、飞书、企业微信、钉钉没有通用语音消息，按**文件**发出（飞书 `audio` 只收 `opus`，宿主没有转码器，不伪装）；webhook 的 `attachment.kind` 增加 `audio`；QQ 官方当时没有媒体上传，附件会明确报 `-32005 denied`，不再静默只发正文（P36/P37 已补群/单聊附件、频道文本、频道图片与入站附件元数据；频道音频/普通文件仍未做）。
 - **边界**：不做语音格式转换、波形/时长解析、多附件、视频/表情分类；`sendAudio` 只保证“按音频分类入队”，对方能否直接播放取决于平台与文件容器（例如 OneBot 实现可能只接受 amr/silk）。
 - **验证说明**：`hbot-core --lib` **209 passed**（`AttachmentKind` 往返含 `Audio`）；`hbot-code --lib` **252 passed**（新增 `send_audio` 槽位用例）；`hbot-adapters --lib` **126 passed**（新增 OneBot `record` 段用例）；`hbot-rpc --test send_capability` **13 passed / 1 ignored**（新增 `assets/voice.mp3` 到 local 适配器落 `[attachment] audio voice.mp3` 的端到端用例）。远程音频的 `Content-Type` 闸由同一函数实现，未单独跑公网音频 URL。
 

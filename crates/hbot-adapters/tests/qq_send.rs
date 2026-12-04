@@ -259,6 +259,79 @@ async fn channel_active_message_omits_msg_id() {
 }
 
 #[tokio::test]
+async fn channel_image_uploads_a_multipart_file_image() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+    let path = std::env::temp_dir().join(format!(
+        "hbot-qq-channel-{}-{}.png",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&path, b"channel-image-bytes").expect("write channel image");
+    let attachment = hbot_core::AttachmentRef::new(
+        hbot_core::AttachmentKind::Image,
+        path.to_str().expect("path"),
+    );
+
+    let receipt = sender
+        .send_channel_attachment("CHANNEL-1", Some("MSG-C"), "频道图", &attachment)
+        .await
+        .expect("channel image must use multipart");
+    assert_eq!(receipt.msg_seq, None);
+    assert_eq!(receipt.reply_to.as_deref(), Some("MSG-C"));
+
+    let requests = platform.send_requests().await;
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    assert_eq!(request.path, "/channels/CHANNEL-1/messages");
+    let content_type = request.header("content-type").expect("content-type");
+    assert!(
+        content_type.starts_with("multipart/form-data; boundary=hbot-"),
+        "{content_type}"
+    );
+    let body = String::from_utf8_lossy(&request.body);
+    assert!(body.contains("name=\"content\""));
+    assert!(body.contains("频道图"));
+    assert!(body.contains("name=\"msg_id\""));
+    assert!(body.contains("MSG-C"));
+    assert!(body.contains("name=\"file_image\"; filename="));
+    assert!(body.contains("Content-Type: image/png"));
+    assert!(body.contains("channel-image-bytes"));
+
+    let _ = std::fs::remove_file(path);
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn channel_audio_is_rejected_before_any_request() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+    let path = std::env::temp_dir().join(format!(
+        "hbot-qq-channel-{}-{}.mp3",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&path, b"not-an-image").expect("write channel audio");
+    let attachment = hbot_core::AttachmentRef::new(
+        hbot_core::AttachmentKind::Audio,
+        path.to_str().expect("path"),
+    );
+
+    let error = sender
+        .send_channel_attachment("CHANNEL-1", Some("MSG-C"), "", &attachment)
+        .await
+        .expect_err("channel audio must be rejected");
+    assert!(matches!(
+        error,
+        hbot_adapters::AdapterError::Unsupported { .. }
+    ));
+    assert!(platform.send_requests().await.is_empty());
+
+    let _ = std::fs::remove_file(path);
+    client.stop().await;
+}
+
+#[tokio::test]
 async fn active_messages_omit_msg_id_and_msg_seq() {
     let platform = FakePlatform::start(Options::default()).await;
     let (client, sender) = sender_for(&platform).await;

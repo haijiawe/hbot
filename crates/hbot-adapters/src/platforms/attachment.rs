@@ -117,16 +117,22 @@ impl MultipartForm {
         self.body.extend_from_slice(b"\r\n");
     }
 
-    /// 加一个文件字段。
+    /// 加一个文件字段（默认 `application/octet-stream`）。
     pub fn file(&mut self, name: &str, filename: &str, bytes: &[u8]) {
+        self.file_with_type(name, filename, "application/octet-stream", bytes);
+    }
+
+    /// 加一个带 MIME 类型的文件字段；QQ 频道上传图片会用它标 `image/png` 等。
+    pub fn file_with_type(&mut self, name: &str, filename: &str, content_type: &str, bytes: &[u8]) {
         self.body
             .extend_from_slice(format!("--{}\r\n", self.boundary).as_bytes());
         self.body.extend_from_slice(
             format!(
                 "Content-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\n\
-                 Content-Type: application/octet-stream\r\n\r\n",
+                 Content-Type: {}\r\n\r\n",
                 sanitize_header(name),
-                sanitize_filename(filename)
+                sanitize_filename(filename),
+                sanitize_header(content_type)
             )
             .as_bytes(),
         );
