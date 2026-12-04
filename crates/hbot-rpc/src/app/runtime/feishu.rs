@@ -187,6 +187,12 @@ impl BotAdapter for FeishuAdapter {
                 reason: "飞书没有成员级禁言/名片/头衔的机器人等价接口；全员禁言走 set_whole_ban"
                     .to_owned(),
             }),
+            GroupActionKind::ApproveJoin | GroupActionKind::RejectJoin => {
+                Err(GroupActionError::Unsupported {
+                    action: request.action,
+                    reason: "飞书入群申请审批尚未接；当前只归一化成员加入事件".to_owned(),
+                })
+            }
         }
     }
 }

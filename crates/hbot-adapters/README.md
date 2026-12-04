@@ -42,7 +42,7 @@
 ## 九个平台
 
 - **OneBot 11**：WS 长连接 + echo 对应请求；断线无限重连；支持文本、回复与附件（`base64://`）。
-- **QQ 官方**：HTTP + 回调校验；群/单聊文本、主动消息、频道文本、频道图片（multipart `file_image`）、群/单聊富媒体（`/files` 上传 + `msg_type=7`）；入站附件元数据；频道音频/普通文件与频道键盘明确拒绝。
+- **QQ 官方**：HTTP + 回调校验；群/单聊文本、主动消息、频道文本、频道图片（multipart `file_image`）、群/单聊富媒体（`/files` 上传 + `msg_type=7`）；入站附件元数据；群管禁言/解禁/踢人/撤回/入群审批；频道音频/普通文件与频道键盘明确拒绝。
 - **local**：给“新建项目就能试跑”用的一档，不联网、不需要账号。
 - **webhook**：本机 HTTP 监听，入站/出站同一套 HMAC 签名；附件以 `attachment {kind,name,base64}` 发出，适合自建系统对接。
 - **telegram**：long-poll 入站；失败按 1/2/4…30s 退避；`reply_to` 转 `reply_to_message_id`；图片/文件走 `sendPhoto` / `sendDocument` multipart，入站媒体给结构化 `file_id` 元数据。

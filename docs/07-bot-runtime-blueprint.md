@@ -86,7 +86,7 @@ Agent 写代码；宿主只提供能力与约束；平台差异全部收在适�
 | | `wasm` | WASM 扩展（重计算/第三方算法） | `未做` |
 | **C5 智能** | `ai` | `ctx.ai.complete()`：用应用已配好的模型，key 不出核心 | `已实现`（2026-11-18，见 §3.3） |
 | **C6 设备** | `screen` / `ocr` / `input` / `window` / `clipboard` | 截图、OCR、键鼠注入、切窗口、剪贴板 | `已实现`（窄版：Windows、单机，2026-11-17；2026-11-20 补按窗口截图像素 `screen({ window })`；完整版与平台矩阵见 §9 / `docs/09`） |
-| **C7 平台动作** | `group` | `ctx.group.perform(...)`：禁言 / 解禁 / 踢人 / 撤回 / 改名 / 设管理员 / 全员禁言 / 头衔 | `已实现`（2026-12-01：OneBot 11 全 8 个，QQ 官方 4 个，Telegram 6 个，Discord 4 个，飞书 4 个；其它组合明确 `HBOT_GROUP_UNSUPPORTED`，见 §3.7） |
+| **C7 平台动作** | `group` | `ctx.group.perform(...)`：禁言 / 解禁 / 踢人 / 撤回 / 改名 / 设管理员 / 全员禁言 / 头衔 / 入群审批 | `已实现`（2026-12-04：OneBot 11 全 8 个，QQ 官方 6 个，Telegram 6 个，Discord 4 个，飞书 4 个；其它组合明确 `HBOT_GROUP_UNSUPPORTED`，见 §3.7） |
 | **C8 功能包** | `feature` | `ctx.feature` 快照 + `ctx.command` 路由 + 宿主级 `rateLimit`；清单在 `src/features/<id>/feature.json` | `已实现`（2026-12-01，见 `docs/10` §5.2 / `docs/27` §17.8） |
 
 ### 3.1 四类 bot = 能力组合
@@ -421,7 +421,7 @@ export default defineBot({
 // hbot.json —— 逐项声明，不是 capabilities.group: true
 {
   "capabilities": {
-    "group": ["mute", "unmute", "kick", "recall", "set_card", "set_admin", "set_whole_ban", "set_title"]
+    "group": ["mute", "unmute", "kick", "recall", "set_card", "set_admin", "set_whole_ban", "set_title", "approve_join", "reject_join"]
   }
 }
 ```
@@ -449,20 +449,20 @@ export default defineBot({
 | 层 | 判据 | 失败码 |
 |---|---|---|
 | 声明层 | 清单 `capabilities.group` 是否非空、是否列出该动作；**每个新 isolate 现读一次** | `HBOT_GROUP_NOT_DECLARED` / `HBOT_GROUP_DENIED` |
-| 参数层 | 目标群号必填；用户 / 消息 ID 非空且 ≤ 64 / 128 字节；文本总上限 128 字节（名片 64、头衔 30）；禁言 1..2592000 秒；多字段、缺字段、未知动作都拒 | `HBOT_GROUP_INVALID` |
+| 参数层 | 目标群号必填；用户 / 消息 ID 非空且 ≤ 64 / 128 字节；文本总上限 128 字节（名片 64、头衔 30、拒绝理由 128）；禁言 1..2592000 秒；多字段、缺字段、未知动作都拒 | `HBOT_GROUP_INVALID` |
 | 装配层 | 宿主有没有 `GroupActionSink`（启动流程未绑定 supervisor、或测试入口） | `HBOT_GROUP_UNAVAILABLE` |
 | 平台层 | 适配器是否实现 `group_action`；OneBot / Telegram 还要求数字 ID 能解析，QQ 要求 openid 字符串，Discord 用频道反查 guild 后操作成员 | `HBOT_GROUP_UNSUPPORTED` / `HBOT_GROUP_INVALID` / `HBOT_GROUP_FAILED` |
 
-**平台矩阵（2026-12-01）**：
+**平台矩阵（2026-12-04）**：
 
-| 适配器 | `mute` / `unmute` | `kick` | `recall` | `set_whole_ban` | `set_title` | `set_card` / `set_admin` |
-|---|---|---|---|---|---|---|
-| OneBot 11 | `set_group_ban`（0 秒解禁） | `set_group_kick` | `delete_msg` | `set_group_whole_ban` | `set_group_special_title` | 已实现 |
-| QQ 官方 | `restrict_chat_setting`（成员级，`op=add/del`） | `batch_remove_members` | `DELETE /v2/groups/{group}/messages/{id}` | 平台无此接口 | 平台无此接口 | 平台无此接口 |
-| Telegram | `restrictChatMember` | `banChatMember` + `unbanChatMember` | `deleteMessage` | `setChatPermissions`（默认发送权限） | `setChatAdministratorCustomTitle`（≤16 字符，仅管理员） | 平台无等价能力 |
-| Discord | `PATCH /guilds/{guild}/members/{user}` 的 `communication_disabled_until`（`null` 解禁；先由频道反查 `guild_id`） | `DELETE /guilds/{guild}/members/{user}` | `DELETE /channels/{channel}/messages/{id}` | 平台无此接口 | 平台无此接口 | 未接：`set_card` 可用 `nick` 改昵称，本轮未映射；`set_admin` 无通用等价接口 |
-| 飞书 | 平台无成员级禁言接口（只能全员禁言） | `DELETE /open-apis/im/v1/chats/{chat}/members`（`member_id_type=open_id`） | `DELETE /open-apis/im/v1/messages/{id}` | `PUT /open-apis/im/v1/chats/{chat}/moderation`（`only_owner` / `all_members`） | 平台无此接口 | `set_admin`：`POST /open-apis/im/v1/chats/{chat}/managers/add_managers` 或 `delete_managers`；`set_card` 未映射 |
-| 钉钉 / 企微 / webhook / local / custom | 未映射，默认 `Unsupported` | 同左 | 同左 | 同左 | 同左 | 同左 |
+| 适配器 | `mute` / `unmute` | `kick` | `recall` | `set_whole_ban` | `set_title` | `set_card` / `set_admin` | `approve_join` / `reject_join` |
+|---|---|---|---|---|---|---|---|
+| OneBot 11 | `set_group_ban`（0 秒解禁） | `set_group_kick` | `delete_msg` | `set_group_whole_ban` | `set_group_special_title` | 已实现 | 未映射（没有通用审批动作） |
+| QQ 官方 | `restrict_chat_setting`（成员级，`op=add/del`） | `batch_remove_members` | `DELETE /v2/groups/{group}/messages/{id}` | 平台无此接口 | 平台无此接口 | 平台无此接口 | `POST /v2/groups/{group}/approval_join_request/{member}`，`op=approve/decline`；`reject_join` 可带 `reject_reason` |
+| Telegram | `restrictChatMember` | `banChatMember` + `unbanChatMember` | `deleteMessage` | `setChatPermissions`（默认发送权限） | `setChatAdministratorCustomTitle`（≤16 字符，仅管理员） | 平台无等价能力 | 未接（只归一化 `chat_join_request`） |
+| Discord | `PATCH /guilds/{guild}/members/{user}` 的 `communication_disabled_until`（`null` 解禁；先由频道反查 `guild_id`） | `DELETE /guilds/{guild}/members/{user}` | `DELETE /channels/{channel}/messages/{id}` | 平台无此接口 | 平台无此接口 | 未接：`set_card` 可用 `nick` 改昵称，本轮未映射；`set_admin` 无通用等价接口 | 平台无此动作（成员加入只是通知） |
+| 飞书 | 平台无成员级禁言接口（只能全员禁言） | `DELETE /open-apis/im/v1/chats/{chat}/members`（`member_id_type=open_id`） | `DELETE /open-apis/im/v1/messages/{id}` | `PUT /open-apis/im/v1/chats/{chat}/moderation`（`only_owner` / `all_members`） | 平台无此接口 | `set_admin`：`POST /open-apis/im/v1/chats/{chat}/managers/add_managers` 或 `delete_managers`；`set_card` 未映射 | 未接 |
+| 钉钉 / 企微 / webhook / local / custom | 未映射，默认 `Unsupported` | 同左 | 同左 | 同左 | 同左 | 同左 | 同左 |
 
 “平台无此接口”和“适配器未映射”是两种不同状态，但运行时的外部表现都是 `HBOT_GROUP_UNSUPPORTED`，不会静默成功。QQ 的群号与成员 ID 是 `group_openid` / `member_openid` 字符串，不是 OneBot 数字群号；Telegram 的群 ID、用户 ID、消息 ID 必须是数字。
 
@@ -474,12 +474,12 @@ export default defineBot({
 2. **白名单是数组，不是布尔**。禁言、踢人、撤回、改管理员的风险不同；一个 `group: true` 会让「我只想撤回广告」变成「我能把全群踢光」。
 3. **目标必须显式给，不继承当前消息会话**。`options.conversationId` 是平台群号，不填就报错。这条同时防住「handler 被复用到另一个群」时把动作打错地方。
 4. **晚绑定端口解决装配顺序**。`SandboxHandler` 必须先于 `Supervisor` 构造（它要当 handler），而群管只能由 supervisor 的适配器执行。`LateGroupSink` 在 supervisor 建好后、`onStart` 之前绑定；没绑定前调用明确报 `HBOT_GROUP_UNAVAILABLE`。
-5. **每个适配器自己映射，契约不认平台字段**。OneBot：`mute`/`unmute` → `set_group_ban`（0 秒解禁）、`kick` → `set_group_kick`、`recall` → `delete_msg`、`set_card` → `set_group_card`、`set_admin` → `set_group_admin`、`set_whole_ban` → `set_group_whole_ban`、`set_title` → `set_group_special_title`。QQ 官方：`mute`/`unmute` → `restrict_chat_setting`（`op=add/del`）、`kick` → `batch_remove_members`、`recall` → `DELETE /v2/groups/{group}/messages/{id}`；其余动作平台没有对应接口。Telegram：`mute`/`unmute` → `restrictChatMember`、`kick` → `banChatMember` + `unbanChatMember`、`recall` → `deleteMessage`、`set_whole_ban` → `setChatPermissions`、`set_title` → `setChatAdministratorCustomTitle`；`set_card`/`set_admin` 没有等价能力。Discord：`mute`/`unmute` → `PATCH` 成员 `communication_disabled_until`（`null` 解禁）、`kick` → `DELETE` 成员、`recall` → `DELETE` 消息；`set_card`/`set_admin`/`set_whole_ban`/`set_title` 没有直接等价接口。飞书：`kick` → `DELETE chats/{chat}/members`、`recall` → `DELETE messages/{id}`、`set_admin` → `POST chats/{chat}/managers/add_managers|delete_managers`、`set_whole_ban` → `PUT chats/{chat}/moderation`（`only_owner`/`all_members`）；`mute`/`unmute`/`set_card`/`set_title` 没有成员级等价接口。平台错误统一 `HBOT_GROUP_FAILED`，不把平台原文当契约。
+5. **每个适配器自己映射，契约不认平台字段**。OneBot：`mute`/`unmute` → `set_group_ban`（0 秒解禁）、`kick` → `set_group_kick`、`recall` → `delete_msg`、`set_card` → `set_group_card`、`set_admin` → `set_group_admin`、`set_whole_ban` → `set_group_whole_ban`、`set_title` → `set_group_special_title`。QQ 官方：`mute`/`unmute` → `restrict_chat_setting`（`op=add/del`）、`kick` → `batch_remove_members`、`recall` → `DELETE /v2/groups/{group}/messages/{id}`、`approve_join`/`reject_join` → `POST /v2/groups/{group}/approval_join_request/{member}`；其余动作平台没有对应接口。Telegram：`mute`/`unmute` → `restrictChatMember`、`kick` → `banChatMember` + `unbanChatMember`、`recall` → `deleteMessage`、`set_whole_ban` → `setChatPermissions`、`set_title` → `setChatAdministratorCustomTitle`；`set_card`/`set_admin` 没有等价能力。Discord：`mute`/`unmute` → `PATCH` 成员 `communication_disabled_until`（`null` 解禁）、`kick` → `DELETE` 成员、`recall` → `DELETE` 消息；`set_card`/`set_admin`/`set_whole_ban`/`set_title` 没有直接等价接口。飞书：`kick` → `DELETE chats/{chat}/members`、`recall` → `DELETE messages/{id}`、`set_admin` → `POST chats/{chat}/managers/add_managers|delete_managers`、`set_whole_ban` → `PUT chats/{chat}/moderation`（`only_owner`/`all_members`）；`mute`/`unmute`/`set_card`/`set_title` 没有成员级等价接口。平台错误统一 `HBOT_GROUP_FAILED`，不把平台原文当契约。
 6. **群管只挂 `onMessage` 的 ctx**。定时器 / 作业 / webhook 没有「当前群」语义，强行继承会制造隐式目标；要定时禁言，等后续把这些钩子的会话显式传进来再开。
 
 **实测（2026-12-01）**：`hbot-core` 5 条（动作解析、参数形状、禁言范围、错误码前缀）；`hbot-code` 251 条（`GroupSlot` 声明闸 / 白名单 / 参数 / 装配闸顺序、JS 桥未知字段拒绝、d.ts 漂移）；`hbot-adapters` 的 `onebot_client` 集成测试新增 1 条，用真实 WebSocket 断言 8 个请求的 `action` 与 `params` 键名；`qq_send` 新增 1 条，用进程内假 QQ 平台断言 `restrict_chat_setting` / `batch_remove_members` / `DELETE` 三条真实请求形状；`platforms_http` 新增 Telegram、Discord、飞书各 1 条，用假 Bot API 断言 7 个 Telegram 请求体、Discord 的频道反查 / timeout / kick / delete message，以及飞书的踢人 / 撤回 / 管理员 / 全员禁言；`hbot-rpc` 晚绑定端口 1 条、QQ 群管映射 1 条、Discord 与飞书能力目录各 4 个标签；真实 `hbot serve` + 假 OneBot 服务端 E2E：入站 `/mute 20001 600` → `ctx.group.perform('mute')` → 线上 `set_group_ban { group_id: 30001, user_id: 20001, duration: 600 }` → 回复 `mute:ok` 以 `state=sent` 出站。
 
-**边界**：真实 NapCat / LLOneBot 账号验收尚未做（本轮用协议层假服务端，覆盖请求形状与回包路径，不覆盖平台权限与风控）。QQ 官方群管没有真实账号验收；平台要求机器人在 Web 管理端打开“移除群成员”等开关，管理员身份不足时由平台错误码体现。Discord 也没有真实机器人凭据，`MODERATE_MEMBERS` 权限与频道反查失败由平台/适配器错误体现；Discord 的 timeout 上限是 28 天，超过会被适配器拒绝。飞书同样没有真实应用凭据；踢人需要群主/管理员或群创建者权限，`set_admin` 与 `set_whole_ban` 只有群主能操作，机器人通常做不到，平台错误由适配器原样收成 `HBOT_GROUP_FAILED`。真实群管 smoke 入口已加在 `platforms_real.rs`，默认 `#[ignore]` 且需要 `HBOT_REAL_GROUP_SMOKE=1`；没有填凭据时只打印跳过。Telegram 的 `kick` 是 `ban` + `unban` 两步，第二步失败会返回 `HBOT_GROUP_FAILED`，不会把“成员仍被封禁”说成成功；`set_title` 只对管理员生效且上限 16 字符，适配器在本地先拒绝超长文本。
+**边界**：真实 NapCat / LLOneBot 账号验收尚未做（本轮用协议层假服务端，覆盖请求形状与回包路径，不覆盖平台权限与风控）。QQ 官方群管没有真实账号验收；平台要求机器人在 Web 管理端打开“移除群成员”等开关，管理员身份不足时由平台错误码体现。QQ 入群审批已接 `approve_join` / `reject_join`，但同样只在假平台验证过请求形状，真实入群申请 E2E 未做；`reject_join` 的 `add_to_member_blacklist` 未接，保持平台默认 `false`。Discord 也没有真实机器人凭据，`MODERATE_MEMBERS` 权限与频道反查失败由平台/适配器错误体现；Discord 的 timeout 上限是 28 天，超过会被适配器拒绝。飞书同样没有真实应用凭据；踢人需要群主/管理员或群创建者权限，`set_admin` 与 `set_whole_ban` 只有群主能操作，机器人通常做不到，平台错误由适配器原样收成 `HBOT_GROUP_FAILED`。真实群管 smoke 入口已加在 `platforms_real.rs`，默认 `#[ignore]` 且需要 `HBOT_REAL_GROUP_SMOKE=1`；没有填凭据时只打印跳过。Telegram 的 `kick` 是 `ban` + `unban` 两步，第二步失败会返回 `HBOT_GROUP_FAILED`，不会把“成员仍被封禁”说成成功；`set_title` 只对管理员生效且上限 16 字符，适配器在本地先拒绝超长文本。
 
 ---
 

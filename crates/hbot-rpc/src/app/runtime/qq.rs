@@ -361,10 +361,10 @@ impl PassiveReply for QqSender {
     }
 }
 
-/// QQ 官方群管端口：把「契约动作」收窄成四个平台调用。
+/// QQ 官方群管端口：把「契约动作」收窄成六个平台调用。
 ///
 /// 和 [`PassiveReply`] 一样，这层存在的意义是让 `QqAdapter::group_action` 的参数映射
-/// 能在不连真网络的情况下被测；生产实现就是 [`QqSender`] 的四个方法。
+/// 能在不连真网络的情况下被测；生产实现就是 [`QqSender`] 的六个方法。
 #[async_trait]
 pub trait GroupAdmin: Send + Sync + 'static {
     /// 禁言一个成员；`seconds` 由契约层保证在 1..=30 天。
@@ -394,6 +394,21 @@ pub trait GroupAdmin: Send + Sync + 'static {
         &self,
         group_openid: &str,
         message_id: &str,
+    ) -> Result<(), AdapterError>;
+
+    /// 通过一条入群申请。
+    async fn approve_join_request(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError>;
+
+    /// 拒绝一条入群申请；`reason` 为空时不带 `reject_reason`。
+    async fn reject_join_request(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+        reason: Option<&str>,
     ) -> Result<(), AdapterError>;
 }
 
@@ -430,6 +445,23 @@ impl GroupAdmin for QqSender {
         message_id: &str,
     ) -> Result<(), AdapterError> {
         QqSender::recall_group_message(self, group_openid, message_id).await
+    }
+
+    async fn approve_join_request(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        QqSender::approve_join_request(self, group_openid, member_openid).await
+    }
+
+    async fn reject_join_request(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+        reason: Option<&str>,
+    ) -> Result<(), AdapterError> {
+        QqSender::reject_join_request(self, group_openid, member_openid, reason).await
     }
 }
 
@@ -754,6 +786,30 @@ impl BotAdapter for QqAdapter {
                 action: request.action,
                 reason: "QQ 官方群接口没有群头衔能力".to_owned(),
             }),
+            GroupActionKind::ApproveJoin => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "approve_join 需要 user（申请人 openid）".to_owned(),
+                    })?;
+                group
+                    .approve_join_request(&request.conversation, user)
+                    .await
+                    .map_err(group_failed)
+            }
+            GroupActionKind::RejectJoin => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "reject_join 需要 user（申请人 openid）".to_owned(),
+                    })?;
+                group
+                    .reject_join_request(&request.conversation, user, request.text.as_deref())
+                    .await
+                    .map_err(group_failed)
+            }
         }
     }
 }

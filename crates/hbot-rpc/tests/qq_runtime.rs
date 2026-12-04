@@ -1020,6 +1020,31 @@ impl GroupAdmin for FakeGroup {
             .push(format!("recall:{group_openid}:{message_id}"));
         Ok(())
     }
+
+    async fn approve_join_request(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        self.calls
+            .lock()
+            .expect("群管记录锁")
+            .push(format!("approve_join:{group_openid}:{member_openid}"));
+        Ok(())
+    }
+
+    async fn reject_join_request(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+        reason: Option<&str>,
+    ) -> Result<(), AdapterError> {
+        self.calls.lock().expect("群管记录锁").push(format!(
+            "reject_join:{group_openid}:{member_openid}:{}",
+            reason.unwrap_or("")
+        ));
+        Ok(())
+    }
 }
 
 #[tokio::test]
@@ -1060,6 +1085,21 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
         )
         .await
         .expect("recall 应该映射成功");
+    adapter
+        .group_action(
+            &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::ApproveJoin)
+                .with_user("APPLICANT-1"),
+        )
+        .await
+        .expect("approve_join 应该映射成功");
+    adapter
+        .group_action(
+            &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::RejectJoin)
+                .with_user("APPLICANT-2")
+                .with_text("广告账号"),
+        )
+        .await
+        .expect("reject_join 应该映射成功");
 
     assert_eq!(
         fake.calls.lock().expect("群管记录锁").clone(),
@@ -1068,6 +1108,8 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
             "unmute:GROUP-OPENID:MEMBER-OPENID".to_owned(),
             "kick:GROUP-OPENID:MEMBER-OPENID".to_owned(),
             "recall:GROUP-OPENID:MSG-1".to_owned(),
+            "approve_join:GROUP-OPENID:APPLICANT-1".to_owned(),
+            "reject_join:GROUP-OPENID:APPLICANT-2:广告账号".to_owned(),
         ]
     );
 

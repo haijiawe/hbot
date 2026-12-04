@@ -183,6 +183,12 @@ impl BotAdapter for DiscordAdapter {
                 action: request.action,
                 reason: "Discord 适配器没有映射该群管动作（名片/管理员/全员禁言/头衔）".to_owned(),
             }),
+            GroupActionKind::ApproveJoin | GroupActionKind::RejectJoin => {
+                Err(GroupActionError::Unsupported {
+                    action: request.action,
+                    reason: "Discord 没有入群申请审批动作；成员加入事件只是通知".to_owned(),
+                })
+            }
         }
     }
 }

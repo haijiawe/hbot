@@ -493,6 +493,68 @@ impl QqSender {
         Ok(())
     }
 
+    /// 群管：通过一条入群申请。
+    ///
+    /// 官方端点 `POST /v2/groups/{group_openid}/approval_join_request/{member_openid}`，
+    /// 请求体 `{"op":"approve"}`。平台要求机器人是群管理员；无权限时由平台错误码表达。
+    pub async fn approve_join_request(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq join approval requires a group_openid",
+            ));
+        }
+        if member_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq join approval requires a member_openid",
+            ));
+        }
+        let body = serde_json::json!({ "op": "approve" });
+        self.api
+            .post_json(
+                &format!("/v2/groups/{group_openid}/approval_join_request/{member_openid}"),
+                &body,
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// 群管：拒绝一条入群申请，可带拒绝理由。
+    ///
+    /// `reject_reason` 是平台可选字段；这里只在调用方给出非空文本时发送。是否同时
+    /// 加入群黑名单没有接到共用契约里，保持默认 `false`，不替调用方做额外处罚。
+    pub async fn reject_join_request(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+        reason: Option<&str>,
+    ) -> Result<(), AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq join rejection requires a group_openid",
+            ));
+        }
+        if member_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq join rejection requires a member_openid",
+            ));
+        }
+        let mut body = serde_json::json!({ "op": "decline" });
+        if let Some(reason) = reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+            body["reject_reason"] = serde_json::Value::String(reason.to_owned());
+        }
+        self.api
+            .post_json(
+                &format!("/v2/groups/{group_openid}/approval_join_request/{member_openid}"),
+                &body,
+            )
+            .await?;
+        Ok(())
+    }
+
     /// 群聊富媒体：先上传到 `/v2/groups/{group_openid}/files`，再用
     /// `msg_type=7` 发送 `media.file_info`。
     ///

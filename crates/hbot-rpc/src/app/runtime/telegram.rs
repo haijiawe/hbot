@@ -205,6 +205,13 @@ impl BotAdapter for TelegramAdapter {
                 action: request.action,
                 reason: "Telegram 授予管理员需要逐项权限，适配器不替项目决定权限集合".to_owned(),
             }),
+            GroupActionKind::ApproveJoin | GroupActionKind::RejectJoin => {
+                Err(GroupActionError::Unsupported {
+                    action: request.action,
+                    reason: "Telegram 入群申请审批尚未接；当前只归一化 chat_join_request 事件"
+                        .to_owned(),
+                })
+            }
         }
     }
 }

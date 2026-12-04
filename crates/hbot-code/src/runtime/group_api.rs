@@ -4,8 +4,8 @@
 //! 它直接调平台动作 API，所以这里只做参数解析，声明闸与端口在
 //! [`crate::group::GroupSlot`]。
 //!
-//! 参数形状刻意用**一个通用入口**而不是八个方法：动作是数据，不是八个各写一遍的
-//! JS 函数；以后加一个平台动作只要加一个 enum + 校验，不用再改 `hbot.d.ts` 的
+//! 参数形状刻意用**一个通用入口**而不是每种动作一个方法：动作是数据，不是十种各写一遍的
+//! JS 函数；以后加一个平台动作只要加 enum、校验和 d.ts 的 action 联合类型，不用再改
 //! 方法表。
 
 use std::sync::Arc;
@@ -62,7 +62,7 @@ fn parse_request(
     let raw_action = text_of(action, "ctx.group.perform 的 action")?;
     let action = GroupActionKind::parse(&raw_action).ok_or_else(|| {
         invalid(format!(
-            "未知群管动作 {raw_action:?}；可用：mute / unmute / kick / recall / set_card / set_admin / set_whole_ban / set_title"
+            "未知群管动作 {raw_action:?}；可用：mute / unmute / kick / recall / set_card / set_admin / set_whole_ban / set_title / approve_join / reject_join"
         ))
     })?;
 

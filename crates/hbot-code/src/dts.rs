@@ -789,11 +789,11 @@ declare module 'hbot' {
   export interface GroupActionOptions {
     /** 目标群号（平台侧 `group_id`），**必填**。 */
     conversationId: string;
-    /** 目标成员 ID；mute / unmute / kick / set_card / set_admin / set_title 需要。 */
+    /** 目标成员 ID；mute / unmute / kick / set_card / set_admin / set_title / approve_join / reject_join 需要。 */
     user?: string;
     /** 平台消息 ID；recall 需要。 */
     messageId?: string;
-    /** 名片（set_card）或头衔（set_title）。 */
+    /** 名片（set_card）、头衔（set_title）或拒绝理由（reject_join）。 */
     text?: string;
     /** 禁言秒数；mute 需要，1..2592000（30 天）。 */
     durationSeconds?: number;
@@ -813,7 +813,9 @@ declare module 'hbot' {
         | 'set_card'
         | 'set_admin'
         | 'set_whole_ban'
-        | 'set_title',
+        | 'set_title'
+        | 'approve_join'
+        | 'reject_join',
       options: GroupActionOptions,
     ): Promise<void>;
   }

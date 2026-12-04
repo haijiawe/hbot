@@ -55,6 +55,10 @@ pub enum GroupActionKind {
     SetWholeBan,
     /// 设置群头衔。
     SetTitle,
+    /// 通过一条入群申请。
+    ApproveJoin,
+    /// 拒绝一条入群申请；`text` 可带拒绝理由。
+    RejectJoin,
 }
 
 impl GroupActionKind {
@@ -70,6 +74,8 @@ impl GroupActionKind {
             Self::SetAdmin => "set_admin",
             Self::SetWholeBan => "set_whole_ban",
             Self::SetTitle => "set_title",
+            Self::ApproveJoin => "approve_join",
+            Self::RejectJoin => "reject_join",
         }
     }
 
@@ -85,6 +91,8 @@ impl GroupActionKind {
             "set_admin" => Some(Self::SetAdmin),
             "set_whole_ban" => Some(Self::SetWholeBan),
             "set_title" => Some(Self::SetTitle),
+            "approve_join" => Some(Self::ApproveJoin),
+            "reject_join" => Some(Self::RejectJoin),
             _ => None,
         }
     }
@@ -373,6 +381,19 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
             reject_duration(request)?;
             reject_enabled(request)?;
         }
+        GroupActionKind::ApproveJoin => {
+            require_user(request)?;
+            reject_message_id(request)?;
+            reject_text(request)?;
+            reject_duration(request)?;
+            reject_enabled(request)?;
+        }
+        GroupActionKind::RejectJoin => {
+            require_user(request)?;
+            reject_message_id(request)?;
+            reject_duration(request)?;
+            reject_enabled(request)?;
+        }
     }
 
     Ok(())
@@ -450,6 +471,8 @@ mod tests {
             GroupActionKind::SetAdmin,
             GroupActionKind::SetWholeBan,
             GroupActionKind::SetTitle,
+            GroupActionKind::ApproveJoin,
+            GroupActionKind::RejectJoin,
         ] {
             assert_eq!(GroupActionKind::parse(action.as_str()), Some(action));
         }
@@ -506,6 +529,26 @@ mod tests {
             .with_user("42")
             .with_text("x".repeat(31));
         assert!(validate_group_action(&long_title).is_err());
+    }
+
+    #[test]
+    fn join_approval_requires_a_member_and_allows_a_reject_reason() {
+        let approve =
+            GroupActionRequest::new("g1", GroupActionKind::ApproveJoin).with_user("member-openid");
+        assert!(validate_group_action(&approve).is_ok());
+
+        let approve_with_reason = GroupActionRequest::new("g1", GroupActionKind::ApproveJoin)
+            .with_user("member-openid")
+            .with_text("welcome");
+        assert!(validate_group_action(&approve_with_reason).is_err());
+
+        let reject = GroupActionRequest::new("g1", GroupActionKind::RejectJoin)
+            .with_user("member-openid")
+            .with_text("广告账号");
+        assert!(validate_group_action(&reject).is_ok());
+
+        let missing_user = GroupActionRequest::new("g1", GroupActionKind::ApproveJoin);
+        assert!(validate_group_action(&missing_user).is_err());
     }
 
     #[test]

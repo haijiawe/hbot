@@ -752,14 +752,14 @@ ZeroBot-Plugin 的功能清单里，群管是第一批必须由宿主提供、�
 ### 17.6 边界
 
 - 群管契约与调用链是平台无关的：`ctx.group.perform → GroupSlot → GroupActionSink → BotAdapter::group_action → 具体适配器`。OneBot 11、QQ 官方、Telegram、Discord、飞书已映射；钉钉、企微、webhook、local、custom 仍返回 `HBOT_GROUP_UNSUPPORTED`（Discord 见 §17.9，飞书见 §17.11）。
-- 平台能力不是“全 8 个动作”：QQ 官方只有 `mute` / `unmute` / `kick` / `recall`；Telegram 有 `mute` / `unmute` / `kick` / `recall` / `set_whole_ban` / `set_title`，`set_card` 与 `set_admin` 没有等价能力。完整矩阵见 `docs/07` §3.7。
+- 平台能力不是“所有动作都一样”：QQ 官方有 `mute` / `unmute` / `kick` / `recall` / `approve_join` / `reject_join`；Telegram 有 `mute` / `unmute` / `kick` / `recall` / `set_whole_ban` / `set_title`，`set_card` 与 `set_admin` 没有等价能力。完整矩阵见 `docs/07` §3.7。
 - 能力面板不再把 `receive` / `send` 在每个平台重复一遍：这两个和命令路由、功能包、会话状态、AI、HTTP、定时、群管契约都归入「通用能力」；平台行只显示自己的 `health`、`attachment`、`ws-gateway`、`challenge` 等专属标签，以及 `platform_catalog` 里真实存在的 `group:<action>`。没有 group 标签的平台显示“群管：不支持”，与 `HBOT_GROUP_UNSUPPORTED` 对齐。
 - 没有真实 NapCat / LLOneBot 账号验收；假服务端覆盖请求形状与回包路径，不覆盖平台权限、风控与“管理员才能踢人”这类平台侧拒绝。QQ 官方群管也没有真实账号验收。
 - 群管只挂 `onMessage` 的 ctx；`onSchedule` / `onJob` / `onResume` / `onWebhook` 没有 `group`，定时禁言要等这些钩子显式带会话。
 
 ### 17.7 扩到 QQ 官方与 Telegram（2026-12-01）
 
-契约层没有改：`GroupActionKind` 仍是 8 个动作，白名单、参数长度、禁言范围、错误码全部复用。两个适配器只实现“自己平台能表达的子集”，其余动作在 `group_action` 里显式返回 `Unsupported`：
+契约层没有改：`GroupActionKind` 当时仍是 8 个动作（§17.41 已扩到 10 个），白名单、参数长度、禁言范围、错误码全部复用。两个适配器只实现“自己平台能表达的子集”，其余动作在 `group_action` 里显式返回 `Unsupported`：
 
 - **QQ 官方**：`hbot-adapters` 新增 `delete_json`；`QqSender` 增加 `mute_group_member` / `unmute_group_member` / `remove_group_member` / `recall_group_message`。禁言走 `POST /v2/groups/{group_openid}/restrict_chat_setting`（`op=add` + RFC3339 `mute_expire_at`，`op=del` 解禁），踢人走 `batch_remove_members`，撤回走 `DELETE /v2/groups/{group_openid}/messages/{message_id}`。`QqAdapter` 用 `GroupAdmin` 端口在 `subscribe()` 时绑定 `QqSender`，未订阅时返回 `HBOT_GROUP_UNAVAILABLE`。
 - **Telegram**：`TelegramClient` 增加 `restrictChatMember` / `banChatMember` / `unbanChatMember` / `deleteMessage` / `setChatPermissions` / `setChatAdministratorCustomTitle`。`kick` 是 `ban` + `unban` 两步（Telegram 没有单步“踢出但可再加入”），第二步失败明确报错；`set_whole_ban` 用 `setChatPermissions` 改默认发送权限，语义最接近但不是 OneBot 的“全员禁言开关”；`set_title` 只对管理员生效，且本地拒绝超过 16 字符的头衔。
@@ -1153,6 +1153,17 @@ B 阶段先挑一个不依赖登录态、不要求音频、也不下载字节的
 - **Discord 入站**：`INTENTS` 增加 `GUILD_MEMBERS (2)`；`normalize_events` 识别 `GUILD_MEMBER_ADD` / `GUILD_MEMBER_REMOVE` / `MESSAGE_DELETE` / `MESSAGE_DELETE_BULK`，成员事件映射 `member_joined` / `member_left`，删除事件映射 `message_recalled`（`targetId` 是被删消息 ID），`reply_to = None`，`user.bot=true` 的成员事件跳过。`GUILD_CREATE` 时缓存 `guild_id -> system_channel_id`（没有系统频道取第一个非 NSFW 文本频道），成员事件用该频道作为会话；缓存缺失时用 `guild:<guild_id>` 合成会话。
 - **Discord 出站**：`send_message` / `send_attachment` 遇到 `guild:<id>` 先 `GET /guilds/{id}` 取系统频道，再 `GET /guilds/{id}/channels` 兜底找文本频道；群管的 `guild_id_for_channel` 也接受合成会话，成员事件上可以直接 `kick` / `mute`。
 - **测试**：`hbot-adapters` 新增 QQ 三类成员事件单测、缺字段跳过与机器人申请跳过、QQ 网关成员事件端到端（断言 intents 与 `reply_to=None`）、QQ 主动消息请求体与主动键盘测试、`QqConfig` intent 位测试；Discord 成员事件单测、`MESSAGE_DELETE` / `MESSAGE_DELETE_BULK` 撤回事件单测、`GUILD_CREATE` 缓存频道端到端、`guild:` 合成会话发送测试、机器人成员跳过；`hbot-rpc` 的 `qq_runtime` 新增“无 `reply_to` 走主动端点、带键盘、空 `reply_to` 不降级”的集成测试；`platforms_http` 的 Discord Identify intent 断言改为含 `2`。
-- **仍未做**：QQ 入群申请的自动批准/拒绝（有 `join_request_id` 和审批接口，但需要群管理员权限与产品策略）、Discord 入群申请（平台无对应事件）、企业微信/钉钉原生成员事件、微信/抖音 native adapter。
+- **仍未做**：QQ 入群申请的自动批准/拒绝已由 §17.41 补上（`approve_join` / `reject_join`），但真实申请 E2E 仍未做；Discord 入群申请（平台无对应事件）、企业微信/钉钉原生成员事件、微信/抖音 native adapter 仍未接。
 - **未验证**：QQ 官方与 Discord 都没有真实账号的“平台事件 → runtime → admin 欢迎”端到端；当前证据是真实网关/HTTP loopback、适配器单测与 runtime 出站集成测试。QQ 的 `GROUP_MEMBER_EVENT` 权限、Discord 的 `GUILD_MEMBERS` 后台开关必须由部署方开通；QQ 主动消息还需要平台授予主动推送权限。
 - **闸门**：`cargo test --workspace --tests` 跑完 131 个 target，2,639 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 个文件 + 3 个 `hbot.d.ts`）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）均通过。本轮没有改前端，Web 闸门沿用 §17.39 的结果。
+
+### 17.41 QQ 频道、富媒体、入站附件与入群审批（2026-12-04）
+
+17.40 之后 QQ 官方还剩四块适配器边界：频道消息、群/单聊富媒体、入站附件、入群审批。这一轮把它们补成可编译、可测试的实现；真实账号 E2E 仍只在 token 层验证过。
+
+- **频道出站**：`QqSender` 新增 `send_channel_passive` / `send_channel_active`（`POST /channels/{channel_id}/messages`）；频道接口没有 `msg_seq`，被动只带 `msg_id`。频道图片走 multipart `file_image`，音频/普通文件在本地明确拒绝（平台没有对应字段）。
+- **群/单聊富媒体**：`send_group_attachment` / `send_c2c_attachment` 先上传 `/v2/groups|users/{openid}/files`（`file_type` 1/3/4，base64 `file_data`，`srv_send_msg=false`），再用 `msg_type=7` + `media.file_info` 发送；被动带 `msg_id`/自增 `msg_seq`，主动不带。
+- **入站附件**：`qq/normalize.rs` 把 `d.attachments` 映射成共用 `InboundAttachment`：`image/*` → image，`voice`/`audio/*` → audio（优先 `voice_wav_url`），其余 → file；保留文件名、大小、宽高，不代下载。
+- **入群审批**：契约新增 `GroupActionKind::ApproveJoin` / `RejectJoin`（序列化 `approve_join` / `reject_join`）。`QqSender` 调 `POST /v2/groups/{group_openid}/approval_join_request/{member_openid}`，`op=approve|decline`；`reject_join` 的 `text` 作为可选 `reject_reason`（≤128 字节），空串不发。`GroupAdmin` 端口、`QqAdapter::group_action`、`platform_catalog`（QQ 6 个群管标签）和 `hbot.d.ts` 的 action 联合类型同步。
+- **边界**：`add_to_member_blacklist` 没有进共用契约，保持平台默认 `false`；入群申请列表、自动审批策略、群黑名单、频道管理仍未接。QQ 频道图片/富媒体/入站附件/入群审批都只在进程内假平台或夹具上验证过请求形状，真实频道和真实入群申请 E2E 未做；真实 token 探针只覆盖 `getAppAccessToken`。
+- **闸门**：`cargo test --workspace --tests` 131 个 target，2,648 passed / 0 failed / 31 ignored；全量 clippy、fmt check、`gen --check`（162 + 3 个文件）、`deps`（19 crate / 60 边，0 violation）通过。Web `tsc --noEmit` 通过；ESLint 0 error、6 个既有 hook warning。

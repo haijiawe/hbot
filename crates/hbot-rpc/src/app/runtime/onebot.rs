@@ -357,6 +357,12 @@ impl BotAdapter for OneBotAdapter {
                     .set_group_special_title(group_id, user_id, title)
                     .await
             }
+            GroupActionKind::ApproveJoin | GroupActionKind::RejectJoin => {
+                return Err(GroupActionError::Unsupported {
+                    action: request.action,
+                    reason: "OneBot 没有通用的入群申请审批动作；需要平台侧的加群请求处理".into(),
+                });
+            }
         };
         match result {
             Ok(_) => {

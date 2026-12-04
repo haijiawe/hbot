@@ -663,9 +663,21 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
         .recall_group_message(support::GROUP_OPENID, support::GROUP_MESSAGE_ID)
         .await
         .expect("recall must succeed");
+    sender
+        .approve_join_request(support::GROUP_OPENID, "APPLICANT-1")
+        .await
+        .expect("approve join must succeed");
+    sender
+        .reject_join_request(support::GROUP_OPENID, "APPLICANT-2", Some("广告账号"))
+        .await
+        .expect("reject join must succeed");
+    sender
+        .reject_join_request(support::GROUP_OPENID, "APPLICANT-3", None)
+        .await
+        .expect("reject join without a reason must succeed");
 
     let requests = platform.send_requests().await;
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 7);
 
     assert_eq!(requests[0].method, "POST");
     assert_eq!(
@@ -705,6 +717,39 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
             support::GROUP_MESSAGE_ID
         )
     );
+
+    assert_eq!(requests[4].method, "POST");
+    assert_eq!(
+        requests[4].path,
+        format!(
+            "/v2/groups/{}/approval_join_request/APPLICANT-1",
+            support::GROUP_OPENID
+        )
+    );
+    assert_eq!(requests[4].json(), json!({ "op": "approve" }));
+
+    assert_eq!(requests[5].method, "POST");
+    assert_eq!(
+        requests[5].path,
+        format!(
+            "/v2/groups/{}/approval_join_request/APPLICANT-2",
+            support::GROUP_OPENID
+        )
+    );
+    assert_eq!(
+        requests[5].json(),
+        json!({ "op": "decline", "reject_reason": "广告账号" })
+    );
+
+    assert_eq!(requests[6].method, "POST");
+    assert_eq!(
+        requests[6].path,
+        format!(
+            "/v2/groups/{}/approval_join_request/APPLICANT-3",
+            support::GROUP_OPENID
+        )
+    );
+    assert_eq!(requests[6].json(), json!({ "op": "decline" }));
 
     client.stop().await;
 }

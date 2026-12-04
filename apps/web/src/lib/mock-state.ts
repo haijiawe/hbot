@@ -750,6 +750,8 @@ export function mockPlatformCatalog() {
         'group:unmute',
         'group:kick',
         'group:recall',
+        'group:approve_join',
+        'group:reject_join',
       ],
       note: '演示适配器：openid 与 OneBot 的群号是两套命名空间。',
     },
