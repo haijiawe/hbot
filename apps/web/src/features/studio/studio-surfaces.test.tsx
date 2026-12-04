@@ -334,6 +334,8 @@ describe('工坊工作面', () => {
 
     expect(await screen.findByRole('heading', { name: 'Bot 本体' })).toBeTruthy()
     expect(screen.getByText(/渠道连接在「渠道」面单独编辑/)).toBeTruthy()
+    expect(screen.getByLabelText('配置归属与优先级')).toBeTruthy()
+    expect(screen.getByText(/模型跟随宿主|Bot 覆盖模型/)).toBeTruthy()
     expect(screen.getByRole('button', { name: '随项目自动启动' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '打开入口代码' }))
     expect(onOpenCode).toHaveBeenCalledWith('src/main.ts')

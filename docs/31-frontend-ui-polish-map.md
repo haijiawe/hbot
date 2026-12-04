@@ -2,7 +2,7 @@
 
 > 日期：2026-12-04
 > 范围：`apps/web`（React 19 + TypeScript + Vite + zustand + Monaco）
-> 状态：盘点完成；**01 全局壳与导航、02 工坊·蓝图页、03 启动台·当前 Bot、04 工坊项目框架、05 Bot 工作台 + 工作窗口、06-A 启动台·巡检页、06-B 启动台·运行日志页、06-C 启动台·平台接入页、06-D 启动台·能力中心、06-E 启动台·角色库 / 宿主设置 / 作业看板 / 设计文档、06-F 工坊·Bot 工作台、06-G 工坊·模板库、06-H 工坊·角色库、06-H.1 角色库收口已完成**，06-I–11 待逐批进行。
+> 状态：盘点完成；**01 全局壳与导航、02 工坊·蓝图页、03 启动台·当前 Bot、04 工坊项目框架、05 Bot 工作台 + 工作窗口、06-A 启动台·巡检页、06-B 启动台·运行日志页、06-C 启动台·平台接入页、06-D 启动台·能力中心、06-E 启动台·角色库 / 宿主设置 / 作业看板 / 设计文档、06-F 工坊·Bot 工作台、06-G 工坊·模板库、06-H 工坊·角色库、06-H.1 角色库收口、07 工坊专业面 A 已完成**，06-I–11 其余批次待逐批进行（07 已完成，08–11 待做）。
 > 目的：先把真实页面、入口和状态盘清楚，再按功能一个一个打磨，避免大拆大改。
 
 ## 1. 统计口径
@@ -1188,3 +1188,64 @@
 - 短屏密度下卡片 meta 用省略号，完整文本在 `title` 和“编辑人设”弹窗里；没有为了不截断而恢复滚动。
 - 搜索只做工坊侧；启动台角色库保持运行侧原布局，不加搜索，避免再次改变已经验收的 `1×362 / 1,676`。
 - 仍未在用户真实 demo 项目上点“确认写回”（避免改 demo 数据）；真实文件落盘由后端临时项目测试覆盖。
+
+## 26. 07 完成记录：工坊专业面 A（2026-12-04）
+
+### 结论
+
+- 五个面统一用同一条 `BoundaryNote` 说明归属：宿主 → 项目清单 → 当前 Bot → 渠道 → 本会话，当前面高亮，并给一句“谁负责什么”。配置优先级固定为“本会话覆盖 → Bot 默认 → 项目清单默认”。
+- Bot 本体保留无 Bot / 读取中 / 读失败 / 正常四种状态，四种状态都在边界条下面；头部新增模型来源 chip：`provider / model / baseUrl` 任一非空显示“Bot 覆盖模型”，全空显示“模型跟随宿主”。
+- 能力页把第一层页签从“声明 / 授权”改成“声明与授权”，与外层“能力”页签、内部分区标题统一；仍是六个页签，没有新增第二套能力目录。
+- 渠道面的嵌入页不再自己滚动，根节点改成 `wb-page--embedded`，由外层卡片负责滚动；渠道编辑器把原先的扁平字段拆成“连接参数 / 密钥（只写不读）/ 账号与范围”三段，端口越界就地报错并把焦点送回 `#channel-port`。
+- 会话面标题改成“会话覆盖”，说明里直接写出覆盖优先级；会话行改成上下结构，“管理覆盖”固定在右侧，展开的功能包面板独占下一行。切 Bot 时用请求序号挡住旧请求，旧 Bot 的会话不会晚到覆盖新 Bot。
+- 玩家数据面在 `botId` 为空时不再渲染 5 个全 0 KPI 和数据板，只显示“这个项目还没有 Bot”和“打开 bots.json”；切 Bot 先清空快照，失败也不会保留上一个 Bot 的玩家数据。
+
+### 改动
+
+- `apps/web/src/features/workbench/boundary-note.tsx`（新增）
+  - 共享归属条：`BoundaryLayer = host | manifest | bot | channel | conversation`；根节点 `aside.wb-boundary`，`aria-label="配置归属与优先级"`。
+- `apps/web/src/styles/boundary.css`（新增）
+  - 归属条、标签激活态、`wb-surface-stack`；进入懒加载样式，不抬首屏 CSS。
+- `apps/web/src/features/workbench/bot-settings-view.tsx`
+  - 外层改 `wb-surface-stack`，顶部固定 `BoundaryNote active="bot"`；正文改为条件 `content`，四种状态都保留边界条。
+- `apps/web/src/features/hub/bot-detail.tsx`
+  - 新增 `modelOverride` 与模型来源 chip；只加 3 行，没有重排原文件。
+- `apps/web/src/features/workbench/capabilities-view.tsx`
+  - `TAB_LABELS.declared = '声明与授权'`；顶部 `BoundaryNote active="manifest"`。
+- `apps/web/src/features/workbench/channels-view.tsx`
+  - 根节点 `wb-page wb-page--embedded`，顶部 `BoundaryNote active="channel"`。
+- `apps/web/src/features/workbench/channel-editor.tsx`
+  - 三段式字段分组；`portInvalid` 时 `aria-invalid` + `aria-describedby`，提交聚焦 `#channel-port`，文案“端口必须是 1..65535 的整数，留空表示不设”。
+- `apps/web/src/features/workbench/conversations-view.tsx`
+  - 标题 / eyebrow / 优先级文案；`seq` 请求序号；`wb-item--stack`；按钮“管理覆盖”；`setItems(rows ?? [])` 防后端空值把页面打崩。
+- `apps/web/src/features/rpg/rpg-players-surface.tsx`
+  - 可选 `onOpenCode`；无 Bot 空态；`seq`；切 Bot 清空快照与错误。
+- `apps/web/src/features/studio/studio-pages.tsx`
+  - 把 `onOpenCode` 传入玩家数据面；只加 1 行。
+- `apps/web/src/styles/capabilities.css` / `features.css`
+  - 渠道分段与嵌入页滚动、会话行 `wb-item--stack`。
+- 测试
+  - 新增 `conversations-view.test.tsx`（2 个）；`rpg-players-surface.test.tsx` +2；`channel-editor.test.tsx` +2；`capabilities-view.test.tsx` +1；`studio-surfaces.test.tsx` 增加归属条/模型 chip 断言。
+
+### 验证
+
+- `pnpm check` 全绿：108 个测试文件 / 1,144 个用例；typecheck、eslint、stylelint、IPC no-any、vite build、预算全部通过；lint 0 errors、6 条既有 `react-hooks/exhaustive-deps` warning（`bot-live-trial.tsx` 2、`editor-surface.tsx` 3、`studio-pages.tsx` 1）。
+- 首屏预算：JS `394,806 B / 400,000 B`；gzip `125,411 B / 130,000 B`；CSS `89,966 B / 94,000 B`（entry `63,351 B` + hubPages `26,615 B`）。
+- 构建产物：`studio-pages` JS `174.58 kB`；`capabilities-view` CSS `7.10 kB`；渠道/会话新增样式进入懒加载 chunk，没有抬首屏预算。
+- 视觉审计：最终构建上跑 10 个 Playwright 用例，覆盖 5 个面 × 1440 / 1024 / 390，以及 5 个 1440 深色；全部通过，无页面级横向溢出、无 console/page error；渠道/会话的 `.bd-card--embed > .wb-page--embedded` 内层滚动差均 `<=1`，双滚动已消除。
+- 视觉观察：Bot 本体 1440 边界条单行、模型 chip 清楚；390 标签换行但表单下移无溢出。能力 1440 首项“声明与授权”激活；390 六个 tab 换两行。会话覆盖 1440 的“管理覆盖”在右侧，390 行内按钮仍右对齐。玩家数据 1440 显示 mock 的 2 个玩家 / KPI；390 KPI 两列，主内容需滚动但无横向溢出。
+
+### 截图
+
+- `audit/ui-25/settings-1440.png`、`settings-1024.png`、`settings-390.png`、`settings-1440-dark.png`
+- `audit/ui-25/capability-1440.png`、`capability-1024.png`、`capability-390.png`、`capability-1440-dark.png`
+- `audit/ui-25/channels-1440.png`、`channels-1024.png`、`channels-390.png`、`channels-1440-dark.png`
+- `audit/ui-25/conversations-1440.png`、`conversations-1024.png`、`conversations-390.png`、`conversations-1440-dark.png`
+- `audit/ui-25/players-1440.png`、`players-1024.png`、`players-390.png`、`players-1440-dark.png`
+
+### 未处理
+
+- 渠道编辑器三段式没有最终构建的浏览器截图：浏览器 mock 的 `FILES` 没有 `bots.json`，渠道面显示“读取 bots.json 失败”；mock 的 `BOT_ID` 是 `demo-bot`，`parseChannels` 要求 UUID，直接补假文件还会撞平台不一致。该面板当前由 `channel-editor.test.tsx` 的三段分组、端口越界用例覆盖，真实桌面项目仍需再点一次“编辑接入”。
+- 玩家数据只验证了 mock 的两个玩家和空 Bot 空态；未在真实项目里点“清理对局”，`window.confirm` 仍是后续高风险动作批次。
+- 6 条既有 hook warning 不在本批范围；本轮没有新增 warning。
+- 本轮没有改后端契约、能力解析顺序或渠道存储格式；只改前端归属表达、命名、空态和异步竞态。

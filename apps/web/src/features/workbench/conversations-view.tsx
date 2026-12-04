@@ -9,13 +9,14 @@
  * 读失败保留上一批真值（那是刚读到的），只额外挂一行错与重试。
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../../lib/format'
 import type { ConversationSummary } from '../../lib/ipc'
 import { dispatch } from '../../lib/ipc'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { ConversationFeatures } from './conversation-features'
+import { BoundaryNote } from './boundary-note'
 import '../../styles/features.css'
 
 /** pill 文案：未就绪不显示 0，失败不假装是空。 */
@@ -47,26 +48,32 @@ export function ConversationsView() {
   const [loadedBotId, setLoadedBotId] = useState<string | null>(null)
   // 哪个会话展开了功能包面板；同一时间只展开一个，避免多个面板各拉一次库。
   const [featuresOf, setFeaturesOf] = useState<string | null>(null)
+  // 快速切 Bot 时，旧请求可能晚到；只让最后一次请求写状态。
+  const seq = useRef(0)
 
   const load = useCallback(async () => {
+    const mine = ++seq.current
     if (botId.length === 0) {
       setItems([])
       setError(null)
       setLoadedBotId(null)
+      setLoading(false)
       return
     }
     setLoading(true)
     try {
       const rows = await dispatch({ type: 'bot_conversations', botId })
-      setItems(rows)
+      if (seq.current !== mine) return
+      setItems(rows ?? [])
       setError(null)
       setLoadedBotId(botId)
     } catch (cause) {
+      if (seq.current !== mine) return
       // 会话表是运行时产物：bot 没跑过就可能是空的，也可能还没建表，原文给用户看。
       // 不清空 `items`：上一批真值还在，同一 bot 重试失败时页面不会退回"0 个"。
       setError('读取会话失败：' + errorMessage(cause))
     } finally {
-      setLoading(false)
+      if (seq.current === mine) setLoading(false)
     }
   }, [botId])
 
@@ -79,22 +86,18 @@ export function ConversationsView() {
   const ready = botId.length > 0 && loadedBotId === botId
 
   return (
-    <div className="wb-page">
+    <div className="wb-page wb-page--embedded">
       <header className="wb-head">
-        <div className="wb-eyebrow">CONVERSATIONS</div>
-        <h2 className="wb-title">会话</h2>
+        <div className="wb-eyebrow">CONVERSATION OVERRIDES</div>
+        <h2 className="wb-title">会话覆盖</h2>
         <span className="wb-pill">{pillOf(projectRoot, botId, ready, error, items.length)}</span>
         <div className="wb-actions">
-          <button
-            className="wb-btn"
-            type="button"
-            onClick={() => void load()}
-            disabled={loading || botId.length === 0}
-          >
+          <button className="wb-btn" type="button" onClick={() => void load()} disabled={loading || botId.length === 0}>
             {loading ? '刷新中…' : '刷新'}
           </button>
         </div>
       </header>
+      {projectRoot === null ? null : <BoundaryNote active="conversation" />}
       {projectRoot === null ? (
         <>
           <p className="wb-empty">先打开一个项目。</p>
@@ -133,8 +136,8 @@ export function ConversationsView() {
       ) : (
         <>
           <p className="wb-note">
-            功能包定义属于项目，所有会话共用；每个会话只保存自己的开关覆盖。项目目录在
-            「能力 → 项目功能包」。
+            <b>覆盖优先级</b>：本会话覆盖 → Bot 默认 → 项目清单默认。功能包定义属于项目，所有会话共用；
+            每个会话只保存自己的开关覆盖。项目目录在「能力 → 项目功能包」。
           </p>
           {error !== null ? (
             <p className="wb-error" role="alert">
@@ -159,23 +162,21 @@ export function ConversationsView() {
           ) : (
             <ul className="wb-list">
               {items.map((item) => (
-                <li key={item.conversationId} className="wb-item">
+                <li key={item.conversationId} className="wb-item wb-item--stack">
                   <div className="wb-item__main">
                     <span className="wb-item__name">{item.externalId}</span>
                     <span className="wb-item__meta">{item.kind}</span>
-                    <button
-                      type="button"
-                      className="wb-btn wb-btn--sm"
-                      aria-expanded={featuresOf === item.conversationId}
-                      onClick={() =>
-                        setFeaturesOf((current) =>
-                          current === item.conversationId ? null : item.conversationId,
-                        )
-                      }
-                    >
-                      本会话覆盖
-                    </button>
                   </div>
+                  <button
+                    type="button"
+                    className="wb-btn wb-btn--sm"
+                    aria-expanded={featuresOf === item.conversationId}
+                    onClick={() =>
+                      setFeaturesOf((current) => (current === item.conversationId ? null : item.conversationId))
+                    }
+                  >
+                    管理覆盖
+                  </button>
                   {featuresOf === item.conversationId ? (
                     <ConversationFeatures botId={botId} conversationId={item.conversationId} />
                   ) : null}

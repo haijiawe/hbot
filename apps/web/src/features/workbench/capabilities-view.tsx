@@ -25,6 +25,7 @@ import { getBotProfile } from '../../lib/hub-api'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { ManifestEditor } from './manifest-editor'
+import { BoundaryNote } from './boundary-note'
 
 const LazyCapabilitiesCatalog = lazy(async () => ({
   default: (await import('./capabilities-catalog')).CapabilitiesCatalog,
@@ -33,7 +34,7 @@ const LazyCapabilitiesCatalog = lazy(async () => ({
 type CatalogTab = 'declared' | 'features' | 'defaults' | 'plugins' | 'platforms' | 'tools'
 
 const TAB_LABELS: Record<CatalogTab, string> = {
-  declared: '声明 / 授权',
+  declared: '声明与授权',
   features: '项目功能包',
   defaults: 'Bot 默认',
   plugins: '运行时插件',
@@ -154,6 +155,7 @@ export function CapabilitiesView() {
 
   return (
     <div className="wb-capabilities">
+      <BoundaryNote active="manifest" />
       <div className="wb-capabilities__toolbar">
         <span className="wb-pill">{tab === 'declared' ? pill : tab === 'defaults' ? '当前 Bot 共享' : '只读目录'}</span>
         <div className="wb-actions">

@@ -6,18 +6,15 @@
  * 该模块被 `studio-pages` 懒加载，避免把整份 Bot 详情带进首屏预算。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { BotProfileView } from '../../lib/ipc'
 import { errorMessage } from '../../lib/format'
 import { getBotProfile } from '../../lib/hub-api'
 import { useRunStore } from '../../stores/run-store'
 import { BotConfig } from '../hub/bot-detail'
+import { BoundaryNote } from './boundary-note'
 
-export default function BotSettingsView({
-  onOpenCode,
-}: {
-  onOpenCode?: (path?: string) => void
-}) {
+export default function BotSettingsView({ onOpenCode }: { onOpenCode?: (path?: string) => void }) {
   const bots = useRunStore((state) => state.bots)
   const selectedId = useRunStore((state) => state.botId)
   const bot = bots.find((item) => item.botId === selectedId) ?? bots[0] ?? null
@@ -44,30 +41,34 @@ export default function BotSettingsView({
     }
   }, [botId])
 
+  let content: ReactNode
   if (bot === null) {
-    return (
+    content = (
       <section className="bd-card bd-card--center">
         <h2>这个项目还没有 Bot</h2>
         <p className="bd-note">先在项目根目录的 bots.json 登记一个 Bot，Bot 本体面才有可编辑对象。</p>
       </section>
     )
-  }
-
-  if (error !== null) {
-    return (
+  } else if (error !== null) {
+    content = (
       <section className="bd-card bd-card--center">
         <p className="inline-error">{error}</p>
       </section>
     )
-  }
-
-  if (profile === null) {
-    return (
+  } else if (profile === null) {
+    content = (
       <section className="bd-card bd-card--center">
         <p className="bd-note">正在读取 {bot.name} 的设置…</p>
       </section>
     )
+  } else {
+    content = <BotConfig profile={profile} onSaved={setProfile} onOpenCode={onOpenCode} embedded />
   }
 
-  return <BotConfig profile={profile} onSaved={setProfile} onOpenCode={onOpenCode} embedded />
+  return (
+    <div className="wb-surface-stack">
+      <BoundaryNote active="bot" />
+      {content}
+    </div>
+  )
 }

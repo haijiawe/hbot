@@ -7,7 +7,7 @@
  * 删档仍走聊天命令 `/勇者 删除存档`。
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { errorMessage } from '../../lib/format'
 import { clearPlayerSessions, listBotKv } from '../../lib/hub-api'
@@ -500,7 +500,15 @@ function Detail({
   )
 }
 
-export function RpgPlayersSurface({ botId, botName }: { botId: string; botName: string }) {
+export function RpgPlayersSurface({
+  botId,
+  botName,
+  onOpenCode,
+}: {
+  botId: string
+  botName: string
+  onOpenCode?: (path?: string) => void
+}) {
   const [snapshot, setSnapshot] = useState<BotKvSnapshotView | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -511,22 +519,29 @@ export function RpgPlayersSurface({ botId, botName }: { botId: string; botName: 
   const [metric, setMetric] = useState<Metric>('level')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  // 20 秒自动刷新 + 切 Bot：旧请求晚到时不能盖掉新 Bot 的快照。
+  const seq = useRef(0)
 
   const refresh = useCallback(async () => {
+    const mine = ++seq.current
     if (botId.length === 0) {
       setSnapshot(null)
+      setError(null)
+      setLoading(false)
       return
     }
     setLoading(true)
     try {
       const next = await listBotKv(botId, KV_PREFIX, 20_000)
+      if (seq.current !== mine) return
       setSnapshot(next)
       setError(null)
       setNow(Date.now())
     } catch (reason) {
+      if (seq.current !== mine) return
       setError(errorMessage(reason))
     } finally {
-      setLoading(false)
+      if (seq.current === mine) setLoading(false)
     }
   }, [botId])
 
@@ -535,6 +550,9 @@ export function RpgPlayersSurface({ botId, botName }: { botId: string; botName: 
     setQuery('')
     setActionError(null)
     setNotice(null)
+    // 切 Bot 先清旧快照：失败时也不会把上一个 Bot 的玩家留在页面上。
+    setSnapshot(null)
+    setError(null)
     void refresh()
     const timer = window.setInterval(() => void refresh(), 20_000)
     return () => window.clearInterval(timer)
@@ -641,130 +659,144 @@ export function RpgPlayersSurface({ botId, botName }: { botId: string; botName: 
         </p>
       ) : null}
 
-      <div className="rpg-kpis">
-        <Stat label="玩家" value={String(players.length)} note={`今日活跃 ${totals.today}`} />
-        <Stat label="活跃对局" value={String(totals.active)} note="session 未过期" />
-        <Stat label="金币" value={String(totals.gold)} note="所有档案合计" />
-        <Stat label="Boss" value={String(totals.bosses)} note="已击败人数" />
-        <Stat label="阵亡" value={String(totals.defeated)} note="等待复活" />
-      </div>
-
-      <section className="rpg-board">
-        <div className="rpg-toolbar">
-          <label className="rpg-search">
-            <BotDeckIcon name="search" size={14} />
-            <input
-              value={query}
-              placeholder="搜索名字、ID、职业或武器"
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          <div className="rpg-segments" role="group" aria-label="排序方式">
-            {(Object.keys(METRIC_LABEL) as Metric[]).map((key) => (
-              <button key={key} type="button" data-active={metric === key} onClick={() => setMetric(key)}>
-                {METRIC_LABEL[key]}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="bd-btn bd-btn--sm"
-            disabled={visible.length === 0}
-            onClick={() => downloadCsv(visible)}
-          >
-            导出 CSV
-          </button>
-        </div>
-
-        {botId.length === 0 ? (
-          <p className="rpg-empty">还没有选中的 Bot。</p>
-        ) : loading && snapshot === null ? (
-          <p className="rpg-empty">正在读取玩家档案…</p>
-        ) : players.length === 0 ? (
+      {botId.length === 0 ? (
+        <section className="rpg-board">
           <div className="rpg-empty">
-            <b>这个 Bot 还没有 RPG 档案。</b>
-            <p>在 QQ 里发一条 <code>/勇者</code> 创建角色，数据会写进当前项目的 <code>.hbot/hbot.db</code>，这里马上能看到。</p>
-            <code>/勇者 职业 战士</code>
-            <code>/勇者 战绩</code>
+            <b>这个项目还没有 Bot</b>
+            <p>玩家数据来自 bot_kv，必须先有一个 Bot 并启动过。先在项目根 bots.json 登记。</p>
+            {onOpenCode ? (
+              <button type="button" className="bd-btn bd-btn--sm" onClick={() => onOpenCode('bots.json')}>
+                打开 bots.json
+              </button>
+            ) : null}
           </div>
-        ) : (
-          <div className="rpg-layout">
-            <div className="rpg-table-wrap">
-              <table className="rpg-table">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>玩家</th>
-                    <th>职业 / 等级</th>
-                    <th>经验</th>
-                    <th>金币</th>
-                    <th>任务</th>
-                    <th>对局</th>
-                    <th>最近</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((player, index) => {
-                    const profile = player.profile
-                    const stage = stageOf(profile)
-                    const session = activeSession(player)
-                    return (
-                      <tr
-                        key={player.senderId}
-                        data-selected={selectedId === player.senderId}
-                        onClick={() => setSelectedId(player.senderId)}
-                      >
-                        <td>{index + 1}</td>
-                        <td>
-                          <b>{profile.name}</b>
-                          <small>{shortId(player.senderId)}</small>
-                        </td>
-                        <td>
-                          <b>{classLabel(profile.classId)}</b>
-                          <small>Lv.{profile.level}</small>
-                        </td>
-                        <td>{profile.exp}</td>
-                        <td>{profile.gold}</td>
-                        <td>
-                          <span className="rpg-progress">
-                            <i style={{ width: `${stage.percent}%` }} />
-                          </span>
-                          <small>{stage.label}</small>
-                        </td>
-                        <td>
-                          {session === null ? (
-                            <span className="rpg-muted">无</span>
-                          ) : (
-                            <>
-                              <b>{sceneLabel(session.scene)}</b>
-                              <small>{session.battle === null ? '探索中' : `第 ${session.battle.round} 回合`}</small>
-                            </>
-                          )}
-                        </td>
-                        <td>{timeLabel(session?.lastActionAt ?? profile.updatedAt)}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-              {visible.length === 0 ? <p className="rpg-empty rpg-empty--inline">没有匹配的玩家。</p> : null}
+        </section>
+      ) : (
+        <>
+          <div className="rpg-kpis">
+            <Stat label="玩家" value={String(players.length)} note={`今日活跃 ${totals.today}`} />
+            <Stat label="活跃对局" value={String(totals.active)} note="session 未过期" />
+            <Stat label="金币" value={String(totals.gold)} note="所有档案合计" />
+            <Stat label="Boss" value={String(totals.bosses)} note="已击败人数" />
+            <Stat label="阵亡" value={String(totals.defeated)} note="等待复活" />
+          </div>
+
+          <section className="rpg-board">
+            <div className="rpg-toolbar">
+              <label className="rpg-search">
+                <BotDeckIcon name="search" size={14} />
+                <input
+                  value={query}
+                  placeholder="搜索名字、ID、职业或武器"
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
+              <div className="rpg-segments" role="group" aria-label="排序方式">
+                {(Object.keys(METRIC_LABEL) as Metric[]).map((key) => (
+                  <button key={key} type="button" data-active={metric === key} onClick={() => setMetric(key)}>
+                    {METRIC_LABEL[key]}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="bd-btn bd-btn--sm"
+                disabled={visible.length === 0}
+                onClick={() => downloadCsv(visible)}
+              >
+                导出 CSV
+              </button>
             </div>
-            {selected === null ? (
-              <aside className="rpg-detail rpg-detail--hint">
-                <BotDeckIcon name="users" size={22} />
-                <b>选一个玩家</b>
-                <p>点表格里的任意一行，查看 HP / MP、任务进度和当前对局。</p>
-              </aside>
+
+            {loading && snapshot === null ? (
+              <p className="rpg-empty">正在读取玩家档案…</p>
+            ) : players.length === 0 ? (
+              <div className="rpg-empty">
+                <b>这个 Bot 还没有 RPG 档案。</b>
+                <p>在 QQ 里发一条 <code>/勇者</code> 创建角色，数据会写进当前项目的 <code>.hbot/hbot.db</code>，这里马上能看到。</p>
+                <code>/勇者 职业 战士</code>
+                <code>/勇者 战绩</code>
+              </div>
             ) : (
-              <Detail
-                player={selected}
-                clearing={clearingId === selected.senderId}
-                onClearSessions={() => void clearSessions(selected)}
-              />
+              <div className="rpg-layout">
+                <div className="rpg-table-wrap">
+                  <table className="rpg-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>玩家</th>
+                        <th>职业 / 等级</th>
+                        <th>经验</th>
+                        <th>金币</th>
+                        <th>任务</th>
+                        <th>对局</th>
+                        <th>最近</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visible.map((player, index) => {
+                        const profile = player.profile
+                        const stage = stageOf(profile)
+                        const session = activeSession(player)
+                        return (
+                          <tr
+                            key={player.senderId}
+                            data-selected={selectedId === player.senderId}
+                            onClick={() => setSelectedId(player.senderId)}
+                          >
+                            <td>{index + 1}</td>
+                            <td>
+                              <b>{profile.name}</b>
+                              <small>{shortId(player.senderId)}</small>
+                            </td>
+                            <td>
+                              <b>{classLabel(profile.classId)}</b>
+                              <small>Lv.{profile.level}</small>
+                            </td>
+                            <td>{profile.exp}</td>
+                            <td>{profile.gold}</td>
+                            <td>
+                              <span className="rpg-progress">
+                                <i style={{ width: `${stage.percent}%` }} />
+                              </span>
+                              <small>{stage.label}</small>
+                            </td>
+                            <td>
+                              {session === null ? (
+                                <span className="rpg-muted">无</span>
+                              ) : (
+                                <>
+                                  <b>{sceneLabel(session.scene)}</b>
+                                  <small>{session.battle === null ? '探索中' : `第 ${session.battle.round} 回合`}</small>
+                                </>
+                              )}
+                            </td>
+                            <td>{timeLabel(session?.lastActionAt ?? profile.updatedAt)}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                  {visible.length === 0 ? <p className="rpg-empty rpg-empty--inline">没有匹配的玩家。</p> : null}
+                </div>
+                {selected === null ? (
+                  <aside className="rpg-detail rpg-detail--hint">
+                    <BotDeckIcon name="users" size={22} />
+                    <b>选一个玩家</b>
+                    <p>点表格里的任意一行，查看 HP / MP、任务进度和当前对局。</p>
+                  </aside>
+                ) : (
+                  <Detail
+                    player={selected}
+                    clearing={clearingId === selected.senderId}
+                    onClearSessions={() => void clearSessions(selected)}
+                  />
+                )}
+              </div>
             )}
-          </div>
-        )}
-      </section>
+          </section>
+        </>
+      )}
     </div>
   )
 }

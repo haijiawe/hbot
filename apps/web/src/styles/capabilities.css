@@ -289,6 +289,19 @@
   margin-bottom: 14px;
 }
 
+.wb-channel-editor__section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.wb-channel-editor__section .wb-note {
+  margin: 0;
+}
+
 .wb-channel-editor__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -314,6 +327,13 @@
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.5;
+}
+
+/* 渠道 / 会话面已经嵌在 bd-card--embed 里：外层负责滚动，内层不再开第二个滚动区。 */
+.bd-card--embed > .wb-page--embedded {
+  flex: 0 0 auto;
+  min-height: auto;
+  overflow: visible;
 }
 
 .wb-note--ok {

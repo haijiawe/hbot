@@ -73,11 +73,7 @@ function formOf(profile: BotProfileView): ConnectionForm {
   }
 }
 
-function connectionOf(
-  fields: readonly string[],
-  form: ConnectionForm,
-  switchedPlatform: boolean,
-): BotConnectionInput {
+function connectionOf(fields: readonly string[], form: ConnectionForm, switchedPlatform: boolean): BotConnectionInput {
   const optional = (key: string): string | undefined => {
     if (!fields.includes(key)) {
       // 换平台时清掉旧平台的连接键，避免把 OneBot 的 url/token 留在 QQ 官方条目里；
@@ -100,20 +96,14 @@ function connectionOf(
     encryptKey: optional('encryptKey'),
     apiBase: optional('apiBase'),
     customBot: optional('customBot'),
-    account:
-      fields.length === 0
-        ? switchedPlatform
-          ? ''
-          : undefined
-        : textValue(form.account),
-    groups:
-      fields.length === 0
-        ? switchedPlatform
-          ? []
-          : undefined
-        : lines(form.groups),
+    account: fields.length === 0 ? (switchedPlatform ? '' : undefined) : textValue(form.account),
+    groups: fields.length === 0 ? (switchedPlatform ? [] : undefined) : lines(form.groups),
     port: fields.includes('port') && rawPort.length > 0 ? Number(rawPort) : undefined,
   }
+}
+
+function validPort(value: number): boolean {
+  return Number.isInteger(value) && value >= 1 && value <= 65535
 }
 
 export function ChannelEditor({
@@ -160,13 +150,11 @@ export function ChannelEditor({
 
   const platformOptions = useMemo((): { id: string; name: string; fields: readonly string[] }[] => {
     const native = (catalog ?? []).filter((entry) => entry.status === 'native')
-    const options: { id: string; name: string; fields: readonly string[] }[] = native.map(
-      (entry) => ({
-        id: entry.id,
-        name: entry.name,
-        fields: entry.connectionFields,
-      }),
-    )
+    const options: { id: string; name: string; fields: readonly string[] }[] = native.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      fields: entry.connectionFields,
+    }))
     if (profile !== null && !options.some((item) => item.id === profile.platform)) {
       options.unshift({
         id: profile.platform,
@@ -181,6 +169,14 @@ export function ChannelEditor({
     const option = platformOptions.find((item) => item.id === platform)
     return option?.fields ?? FALLBACK_PLATFORM_FIELDS[platform] ?? []
   }, [platform, platformOptions])
+
+  const plainFields = fields.filter(
+    (key) => key !== 'account' && key !== 'groups' && CONNECTION_FIELD_META[key]?.secret !== true,
+  )
+  const secretFields = fields.filter((key) => CONNECTION_FIELD_META[key]?.secret === true)
+  const rawPort = form.port.trim()
+  const portInvalid =
+    fields.includes('port') && rawPort.length > 0 && (!Number.isFinite(Number(rawPort)) || !validPort(Number(rawPort)))
 
   const set = (key: keyof ConnectionForm, value: string) => {
     setForm((current) => ({ ...current, [key]: value }))
@@ -197,13 +193,10 @@ export function ChannelEditor({
       setError('先选一个平台')
       return
     }
-    const rawPort = form.port.trim()
-    if (fields.includes('port') && rawPort.length > 0) {
-      const parsed = Number(rawPort)
-      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-        setError('端口必须是 1..65535 的整数，留空表示不设')
-        return
-      }
+    if (portInvalid) {
+      setError('端口必须是 1..65535 的整数，留空表示不设')
+      document.getElementById('channel-port')?.focus()
+      return
     }
     setSaving(true)
     setError(null)
@@ -248,12 +241,41 @@ export function ChannelEditor({
     )
   }
 
+  const renderField = (key: string) => {
+    const meta = CONNECTION_FIELD_META[key] ?? { label: key }
+    const inputId = `channel-${key}`
+    const portError = key === 'port' && portInvalid
+    return (
+      <label className="wb-field" key={key}>
+        <span>{meta.label}</span>
+        <input
+          id={inputId}
+          className="wb-input"
+          type={meta.numeric ? 'number' : meta.secret ? 'password' : 'text'}
+          min={meta.numeric ? 1 : undefined}
+          max={meta.numeric ? 65535 : undefined}
+          inputMode={meta.numeric ? 'numeric' : undefined}
+          value={form[key as keyof ConnectionForm]}
+          placeholder={meta.secret ? '留空 = 不修改' : (meta.placeholder ?? '')}
+          onChange={(event) => set(key as keyof ConnectionForm, event.target.value)}
+          disabled={saving}
+          autoComplete="off"
+          aria-invalid={portError ? true : undefined}
+          aria-describedby={portError ? 'channel-port-error' : undefined}
+        />
+        {portError ? (
+          <small className="wb-error" id="channel-port-error">
+            端口必须是 1–65535 的整数，留空表示不设
+          </small>
+        ) : null}
+      </label>
+    )
+  }
+
   return (
     <section className="wb-card wb-channel-editor" aria-label="编辑渠道">
       <div className="wb-card__title">编辑平台接入</div>
-      <p className="wb-note">
-        只改这条 Bot 的平台与连接参数，不动人设、模型和授权。密钥只写不读：留空表示保持原值。
-      </p>
+      <p className="wb-note">只改这条 Bot 的平台与连接参数，不动人设、模型和授权。密钥只写不读：留空表示保持原值。</p>
 
       {error !== null ? (
         <p className="wb-error" role="alert">
@@ -292,69 +314,56 @@ export function ChannelEditor({
         <p className="wb-note">local 不连接任何外部平台：这个 Bot 只能在本地试跑与正式对话里使用。</p>
       ) : (
         <>
-          <div className="wb-channel-editor__grid">
-            {fields.map((key) => {
-              const meta = CONNECTION_FIELD_META[key] ?? { label: key }
-              if (key === 'account' || key === 'groups') return null
-              return (
-                <label className="wb-field" key={key}>
-                  <span>{meta.label}</span>
-                  <input
-                    className="wb-input"
-                    type={key === 'port' ? 'number' : meta.secret ? 'password' : 'text'}
-                    value={form[key as keyof ConnectionForm]}
-                    placeholder={
-                      meta.secret
-                        ? '留空 = 不修改'
-                        : (meta.placeholder ?? '')
-                    }
-                    onChange={(event) => set(key as keyof ConnectionForm, event.target.value)}
-                    disabled={saving}
-                    autoComplete="off"
-                  />
-                </label>
-              )
-            })}
-          </div>
-          <div className="wb-channel-editor__grid">
-            <label className="wb-field">
-              <span>平台账号</span>
-              <input
-                className="wb-input"
-                value={form.account}
-                onChange={(event) => set('account', event.target.value)}
-                placeholder="展示 / 分组用，可空"
-                disabled={saving}
-              />
-            </label>
-            <label className="wb-field">
-              <span>分组 / 群号</span>
-              <textarea
-                className="wb-input"
-                rows={2}
-                value={form.groups}
-                onChange={(event) => set('groups', event.target.value)}
-                placeholder="每行一个，可空"
-                disabled={saving}
-              />
-            </label>
-          </div>
+          {plainFields.length > 0 ? (
+            <section className="wb-channel-editor__section" aria-label="连接参数">
+              <div className="wb-card__title">连接参数</div>
+              <p className="wb-note">地址、端口与平台身份；写进 bots.json，下一次启动生效。</p>
+              <div className="wb-channel-editor__grid">{plainFields.map(renderField)}</div>
+            </section>
+          ) : null}
+          {secretFields.length > 0 ? (
+            <section className="wb-channel-editor__section" aria-label="密钥">
+              <div className="wb-card__title">密钥（只写不读）</div>
+              <p className="wb-note">留空表示保持原值；保存后界面只显示状态，不回显正文。</p>
+              <div className="wb-channel-editor__grid">{secretFields.map(renderField)}</div>
+            </section>
+          ) : null}
+          <section className="wb-channel-editor__section" aria-label="账号与范围">
+            <div className="wb-card__title">账号与范围</div>
+            <p className="wb-note">只用于展示、分组和平台侧过滤，不影响能力声明或模型。</p>
+            <div className="wb-channel-editor__grid">
+              <label className="wb-field">
+                <span>平台账号</span>
+                <input
+                  className="wb-input"
+                  value={form.account}
+                  onChange={(event) => set('account', event.target.value)}
+                  placeholder="展示 / 分组用，可空"
+                  disabled={saving}
+                />
+              </label>
+              <label className="wb-field">
+                <span>分组 / 群号</span>
+                <textarea
+                  className="wb-input"
+                  rows={2}
+                  value={form.groups}
+                  onChange={(event) => set('groups', event.target.value)}
+                  placeholder="每行一个，可空"
+                  disabled={saving}
+                />
+              </label>
+            </div>
+          </section>
         </>
       )}
 
-      <p className="wb-note">
-        保存写入项目根 bots.json；连接参数在下一次启动这个 Bot 时生效。正在运行时先停止再启动。
-      </p>
+      <p className="wb-note">保存写入项目根 bots.json；连接参数在下一次启动这个 Bot 时生效。正在运行时先停止再启动。</p>
       <div className="wb-actions">
         <button type="button" className="wb-btn" onClick={onCancel} disabled={saving}>
           取消
         </button>
-        <button
-          type="button"
-          className="wb-btn wb-btn--primary"
-          onClick={() => void submit()}
-          disabled={saving}
-        >
+        <button type="button" className="wb-btn wb-btn--primary" onClick={() => void submit()} disabled={saving}>
           {saving ? '保存中…' : '保存渠道'}
         </button>
       </div>

@@ -135,9 +135,7 @@ describe('RpgPlayersSurface', () => {
     fireEvent.click(await screen.findByRole('button', { name: '清理对局' }))
 
     await waitFor(() =>
-      expect(clearPlayerSessions).toHaveBeenCalledWith('bot-1', 'u-ranger', [
-        'rpg:session:local:default:u-ranger',
-      ]),
+      expect(clearPlayerSessions).toHaveBeenCalledWith('bot-1', 'u-ranger', ['rpg:session:local:default:u-ranger']),
     )
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('只删除对局'))
     expect(await screen.findByText('已清理「雾林游侠」的 1 条对局。')).toBeTruthy()
@@ -181,5 +179,40 @@ describe('RpgPlayersSurface', () => {
     await waitFor(() => expect(screen.getByText('这个 Bot 还没有 RPG 档案。')).toBeTruthy())
     expect(screen.getByText('/勇者 职业 战士')).toBeTruthy()
     expect(screen.getByText('/勇者 战绩')).toBeTruthy()
+  })
+
+  it('没有 Bot 时不画全 0 KPI，只给登记入口', () => {
+    const onOpenCode = vi.fn()
+    render(<RpgPlayersSurface botId="" botName="" onOpenCode={onOpenCode} />)
+
+    expect(screen.getByText('这个项目还没有 Bot')).toBeTruthy()
+    expect(screen.queryByText('活跃对局')).toBeNull()
+    expect(listBotKv).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '打开 bots.json' }))
+    expect(onOpenCode).toHaveBeenCalledWith('bots.json')
+  })
+
+  it('切 Bot 后旧快照晚到，不覆盖新 Bot 的数据', async () => {
+    let resolveA: (value: BotKvSnapshotView) => void = () => undefined
+    let resolveB: (value: BotKvSnapshotView) => void = () => undefined
+    const a = new Promise<BotKvSnapshotView>((resolve) => {
+      resolveA = resolve
+    })
+    const b = new Promise<BotKvSnapshotView>((resolve) => {
+      resolveB = resolve
+    })
+    vi.mocked(listBotKv).mockImplementation((id) => (id === 'bot-a' ? a : b))
+
+    const { rerender } = render(<RpgPlayersSurface botId="bot-a" botName="A" />)
+    rerender(<RpgPlayersSurface botId="bot-b" botName="B" />)
+    await waitFor(() => expect(listBotKv).toHaveBeenCalledTimes(2))
+
+    resolveB(snapshot([PROFILES[1] as BotKvSnapshotView['entries'][number]]))
+    expect(await screen.findByText('灰烬法师')).toBeTruthy()
+
+    resolveA(snapshot([PROFILES[0] as BotKvSnapshotView['entries'][number]]))
+    await waitFor(() => expect(screen.queryByText('雾林游侠')).toBeNull())
+    expect(screen.getByText('灰烬法师')).toBeTruthy()
   })
 })

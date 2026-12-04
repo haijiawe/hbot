@@ -6,6 +6,26 @@
   line-height: 18px;
 }
 
+/* 会话行：名称在左、操作在右；展开的功能包面板必须独占下一行。 */
+.wb-item--stack {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.wb-item--stack .wb-item__main {
+  flex: 1 1 220px;
+}
+
+.wb-item--stack > .wb-btn {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.wb-item--stack > .wb-features {
+  flex: 1 0 100%;
+  margin-top: 6px;
+}
+
 .wb-features {
   margin-top: 10px;
   border-top: 1px solid var(--border);
@@ -175,7 +195,9 @@ details[open] > summary.wb-feature-group__title::before {
   height: 12px;
   border-radius: 50%;
   background: var(--fg-dim);
-  transition: transform 120ms ease, background 120ms ease;
+  transition:
+    transform 120ms ease,
+    background 120ms ease;
 }
 
 .wb-switch--on {

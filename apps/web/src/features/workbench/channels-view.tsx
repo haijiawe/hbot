@@ -22,6 +22,7 @@ import type { ChannelRow } from '../../lib/bots-file'
 import { useRunStore } from '../../stores/run-store'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { ChannelEditor } from './channel-editor'
+import { BoundaryNote } from './boundary-note'
 
 /** 一条渠道的标签文案与配色：三态必须一眼能分开。 */
 function stateTag(row: ChannelRow): { label: string; tone: string } {
@@ -86,7 +87,7 @@ export function ChannelsView() {
           : counts.total + ' 条声明' + (counts.problem > 0 ? '（' + counts.problem + ' 条起不来）' : '')
 
   return (
-    <div className="wb-page">
+    <div className="wb-page wb-page--embedded">
       <header className="wb-head">
         <div className="wb-eyebrow">CHANNELS</div>
         <h2 className="wb-title">渠道</h2>
@@ -102,6 +103,7 @@ export function ChannelsView() {
           </button>
         </div>
       </header>
+      {projectRoot === null ? null : <BoundaryNote active="channel" />}
       {projectRoot === null ? (
         <>
           <p className="wb-empty">先打开一个项目。</p>
@@ -151,9 +153,8 @@ export function ChannelsView() {
       ) : rows.length === 0 ? (
         <>
           <p className="wb-empty">
-            bots.json 里没有 bot 声明。新建项目会自动写一条 local 平台条目；接真平台时按平台目录填
-            onebot11 / qq_official / 飞书 / 钉钉 等字段；custom 要填 customBot，并在
-            .hbot/custom-bots/&lt;id&gt;/ 放清单。
+            bots.json 里没有 bot 声明。新建项目会自动写一条 local 平台条目；接真平台时按平台目录填 onebot11 /
+            qq_official / 飞书 / 钉钉 等字段；custom 要填 customBot，并在 .hbot/custom-bots/&lt;id&gt;/ 放清单。
           </p>
           <div className="wb-actions">
             <button className="wb-btn" type="button" onClick={() => void openFile('bots.json')}>
@@ -202,9 +203,7 @@ export function ChannelsView() {
                     {row.state === 'problem' && row.suggestion.length > 0 ? (
                       <span className="wb-item__meta">{row.suggestion}</span>
                     ) : null}
-                    {row.notes.length > 0 ? (
-                      <span className="wb-item__meta">{row.notes.join('；')}</span>
-                    ) : null}
+                    {row.notes.length > 0 ? <span className="wb-item__meta">{row.notes.join('；')}</span> : null}
                   </div>
                   <div className="wb-actions">
                     {row.id.length > 0 ? (

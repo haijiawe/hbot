@@ -3,7 +3,7 @@
  * 能力声明页：先看已声明，未声明收进可展开的明细；保存按钮打开编辑器前，页面必须先把“声明了什么”读对。
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseManifest } from '../../lib/bot-manifest'
 import { HBOT_JSON } from '../../lib/mock-state'
@@ -61,5 +61,18 @@ describe('CapabilitiesView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '重读清单' }))
     expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
+  it('两层页签共用一组命名，第一项是声明与授权', () => {
+    render(<CapabilitiesView />)
+
+    const tabs = screen.getByRole('navigation', { name: '能力分类' })
+    const first = within(tabs).getAllByRole('button')[0]
+    expect(first?.textContent).toBe('声明与授权')
+    expect(within(tabs).queryByText('声明 / 授权')).toBeNull()
+    expect(within(tabs).getByText('项目功能包')).toBeTruthy()
+    expect(within(tabs).getByText('Bot 默认')).toBeTruthy()
+
+    expect(screen.getByLabelText('配置归属与优先级')).toBeTruthy()
   })
 })

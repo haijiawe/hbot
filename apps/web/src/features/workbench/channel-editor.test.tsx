@@ -3,7 +3,7 @@
  * 渠道编辑器：只写连接块、空密钥不覆盖、外部哈希随保存带上。
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getBotProfile, getPlatformCatalog, updateBot } from '../../lib/hub-api'
 import type { BotProfileView } from '../../lib/ipc'
@@ -141,5 +141,62 @@ describe('ChannelEditor', () => {
     render(<ChannelEditor botId="bot-1" onSaved={() => {}} onCancel={() => {}} />)
     await waitFor(() => expect(screen.getByLabelText(/回调地址/)).toBeTruthy())
     expect(screen.getByRole('option', { name: /onebot11/ })).toBeTruthy()
+  })
+
+  it('把连接参数、密钥、账号与范围分成三段', async () => {
+    vi.mocked(getBotProfile).mockResolvedValue(PROFILE)
+    vi.mocked(getPlatformCatalog).mockResolvedValue([
+      {
+        id: 'onebot11',
+        name: 'OneBot 11',
+        status: 'native',
+        adapter: 'onebot11',
+        connectionFields: ['url', 'token', 'port'],
+        capabilities: [],
+        note: '',
+      },
+    ])
+
+    render(<ChannelEditor botId="bot-1" onSaved={() => {}} onCancel={() => {}} />)
+    await waitFor(() => expect(screen.getByRole('region', { name: '连接参数' })).toBeTruthy())
+
+    const connection = screen.getByRole('region', { name: '连接参数' })
+    expect(within(connection).getByLabelText(/回调地址/)).toBeTruthy()
+    expect(within(connection).getByLabelText(/本机监听端口/)).toBeTruthy()
+
+    const secret = screen.getByRole('region', { name: '密钥' })
+    expect(within(secret).getByLabelText(/Token/)).toBeTruthy()
+    expect(within(secret).queryByLabelText(/回调地址/)).toBeNull()
+
+    const scope = screen.getByRole('region', { name: '账号与范围' })
+    expect(within(scope).getByLabelText('平台账号')).toBeTruthy()
+    expect(within(scope).getByLabelText('分组 / 群号')).toBeTruthy()
+  })
+
+  it('端口越界就地标错并聚焦，不提交', async () => {
+    vi.mocked(getBotProfile).mockResolvedValue(PROFILE)
+    vi.mocked(getPlatformCatalog).mockResolvedValue([
+      {
+        id: 'onebot11',
+        name: 'OneBot 11',
+        status: 'native',
+        adapter: 'onebot11',
+        connectionFields: ['url', 'token', 'port'],
+        capabilities: [],
+        note: '',
+      },
+    ])
+
+    render(<ChannelEditor botId="bot-1" onSaved={() => {}} onCancel={() => {}} />)
+    await waitFor(() => expect(screen.getByLabelText(/本机监听端口/)).toBeTruthy())
+
+    const port = screen.getByLabelText(/本机监听端口/)
+    fireEvent.change(port, { target: { value: '70000' } })
+    expect(port.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '保存渠道' }))
+
+    expect(await screen.findByText('端口必须是 1..65535 的整数，留空表示不设')).toBeTruthy()
+    expect(updateBot).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(port)
   })
 })

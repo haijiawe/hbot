@@ -373,6 +373,8 @@ export function BotConfig({
     : profile.apiKeyStorage === 'corrupt'
       ? '密钥文件损坏，无法解密'
       : '未配置'
+  // 模型来源和密钥状态分开表达：只填模型也是 Bot 覆盖，只有全空才跟随宿主。
+  const modelOverride = [provider, model, baseUrl].some((value) => value.trim().length > 0)
 
   return (
     <section className="bd-card">
@@ -386,6 +388,7 @@ export function BotConfig({
           </p>
         </div>
         <div className="bd-config-head-tags">
+          <span className="bd-chip">{modelOverride ? 'Bot 覆盖模型' : '模型跟随宿主'}</span>
           {embedded && profile.projectName && profile.projectName !== profile.name ? (
             <span className="bd-chip">项目 · {profile.projectName}</span>
           ) : null}

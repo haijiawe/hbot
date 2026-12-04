@@ -1328,6 +1328,7 @@ export function StudioProjectPage({
           <RpgPlayersSurface
             botId={activeBot?.botId ?? ''}
             botName={activeBot?.name ?? ''}
+            onOpenCode={onOpenCode}
           />
         ) : null}
         {activeSurface === 'settings' ? (
