@@ -17,7 +17,7 @@ use crate::error::CodeError;
 use crate::group::GroupSlot;
 use hbot_core::{
     CreateJoinApprovalStrategy, GroupActionKind, GroupActionRequest, GroupBlacklistPage,
-    GroupJoinRequestPage, JoinApprovalGroupAction, JoinApprovalGroupOp,
+    GroupJoinRequestPage, GroupMemberPage, JoinApprovalGroupAction, JoinApprovalGroupOp,
     JoinApprovalStrategyCreated, JoinApprovalStrategyPage, JoinApprovalStrategyUpdated,
     JoinApprovalWhitelistResult, UpdateJoinApprovalStrategy, UpdateJoinApprovalWhitelist,
 };
@@ -102,6 +102,31 @@ pub(crate) fn install<'js>(
     .map_err(super::js_error)?;
     object
         .set("listBlacklist", blacklist)
+        .map_err(super::js_error)?;
+
+    let members_slot = Arc::clone(slot);
+    let members = Function::new(
+        ctx.clone(),
+        Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
+            let prepared = parse_page_query(options.0.as_ref(), "ctx.group.listMembers");
+            let slot = Arc::clone(&members_slot);
+            async move {
+                let query = match prepared {
+                    Ok(query) => query,
+                    Err(message) => return MembersReply(Err(message)).into_js(&handle),
+                };
+                let result = slot
+                    .list_members(&query.conversation, query.cursor.as_deref(), query.limit)
+                    .await
+                    .map_err(|error| error.to_string());
+                MembersReply(result).into_js(&handle)
+            }
+        }),
+    )
+    .and_then(|function| function.with_name("listMembers"))
+    .map_err(super::js_error)?;
+    object
+        .set("listMembers", members)
         .map_err(super::js_error)?;
 
     let list_strategies_slot = Arc::clone(slot);
@@ -771,6 +796,39 @@ impl<'js> BlacklistReply {
     }
 }
 
+/// 一次群成员列表查询的结果：成功是 `{ members, nextCursor }`，失败是 rejection。
+struct MembersReply(Result<GroupMemberPage, String>);
+
+impl<'js> MembersReply {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let page = match self.0 {
+            Ok(page) => page,
+            Err(message) => return Err(Exception::throw_message(ctx, &message)),
+        };
+        let out = Object::new(ctx.clone())?;
+        let members = Array::new(ctx.clone())?;
+        for (index, member) in page.members.iter().enumerate() {
+            let item = Object::new(ctx.clone())?;
+            item.set("user", member.user.as_str())?;
+            item.set("username", member.username.as_str())?;
+            item.set("role", member.role.as_str())?;
+            if let Some(bot) = member.bot {
+                item.set("bot", bot)?;
+            }
+            if let Some(union_id) = &member.union_id {
+                item.set("unionId", union_id.as_str())?;
+            }
+            if let Some(title) = &member.title {
+                item.set("title", title.as_str())?;
+            }
+            members.set(index, item)?;
+        }
+        out.set("members", members)?;
+        out.set("nextCursor", page.next_cursor.as_str())?;
+        Ok(out.into_value())
+    }
+}
+
 /// 一次入群自动审批策略列表查询的结果。
 struct StrategyPageReply(Result<JoinApprovalStrategyPage, String>);
 
@@ -913,6 +971,49 @@ mod tests {
         .expect_err("未知字段必须拒绝");
         assert!(error.contains("ctx.group.listBlacklist"));
         assert!(error.contains("options.page"));
+    }
+
+    #[test]
+    fn members_reply_only_emits_optional_fields_the_platform_gave() {
+        let page = GroupMemberPage {
+            members: vec![
+                hbot_core::GroupMember {
+                    user: "u1".to_owned(),
+                    username: "群主".to_owned(),
+                    role: hbot_core::GroupMemberRole::Owner,
+                    bot: Some(false),
+                    union_id: Some("union-1".to_owned()),
+                    title: None,
+                },
+                hbot_core::GroupMember {
+                    user: "u2".to_owned(),
+                    username: "成员".to_owned(),
+                    role: hbot_core::GroupMemberRole::Member,
+                    bot: None,
+                    union_id: None,
+                    title: Some("值班".to_owned()),
+                },
+            ],
+            next_cursor: "c2".to_owned(),
+        };
+        let runtime = Runtime::new().expect("runtime");
+        let context = Context::full(&runtime).expect("context");
+        context.with(|ctx| {
+            let value = MembersReply(Ok(page))
+                .into_js(&ctx)
+                .expect("成员页应转成 JS");
+            ctx.globals().set("out", value).expect("set out");
+            let user: String = ctx.eval("out.members[0].user").expect("user");
+            let next: String = ctx.eval("out.nextCursor").expect("cursor");
+            assert_eq!(user, "u1");
+            assert_eq!(next, "c2");
+            let first_has_title: bool = ctx.eval("'title' in out.members[0]").expect("title key");
+            let second_has_bot: bool = ctx.eval("'bot' in out.members[1]").expect("bot key");
+            let second_title: String = ctx.eval("out.members[1].title").expect("title");
+            assert!(!first_has_title, "平台没给 title 时不能编一个");
+            assert!(!second_has_bot, "平台没给 bot 时不能编一个");
+            assert_eq!(second_title, "值班");
+        });
     }
 
     fn eval<T>(source: &str, extract: impl FnOnce(&Value<'_>) -> T) -> T {

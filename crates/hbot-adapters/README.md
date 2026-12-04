@@ -22,14 +22,14 @@
 | `src/platforms/onebot/client.rs` | OneBot 11 的 WS 客户端：连接、echo 匹配、重连退避、收发 API |
 | `src/platforms/onebot/message.rs` | 消息段构造：文本 / 回复 / **附件**（`base64://` 段，5 MiB 上限） |
 | `src/platforms/onebot/normalize.rs` | 事件归一化（群 / 私聊、@、图片占位、入群申请 `flag` / `sub_type`） |
-| `src/platforms/qq/` | QQ 官方机器人：`auth`（token 缓存）、`client`、`http`、`normalize`（富媒体事件）、`send`（群/单聊/频道、富媒体、入群申请列表、精确审批、群黑名单增删与查询、入群自动审批策略） |
+| `src/platforms/qq/` | QQ 官方机器人：`auth`（token 缓存）、`client`、`http`、`normalize`（富媒体事件）、`send`（群/单聊/频道、富媒体、入群申请列表、精确审批、群黑名单增删与查询、群成员列表、入群自动审批策略） |
 | `src/platforms/local/mod.rs` | 本地试跑：不联网，`send` 写成 run log 行（`[reply] ` / `[attachment] `） |
 | `src/platforms/webhook/mod.rs` | 通用 HTTP 回调：HMAC-SHA256 入站/出站、5 分钟重放窗口、附件 base64 出站 |
 | `src/platforms/telegram/mod.rs` | Telegram Bot API long-poll + `sendMessage` + `sendPhoto` / `sendDocument`；入站图片/文件结构化元数据；群管禁言/踢人/撤回/全员禁言/头衔/入群审批 |
-| `src/platforms/feishu/mod.rs` | 飞书明文/Encrypt Key 加密事件回调 + `tenant_access_token` + 图片/文件上传与文本/图片/文件出站 |
-| `src/platforms/wecom/mod.rs` | 企业微信 AES-256-CBC 加密回调 + `media/upload` + 文本/图片/文件出站 + `appchat/update` 踢人 |
+| `src/platforms/feishu/mod.rs` | 飞书明文/Encrypt Key 加密事件回调 + `tenant_access_token` + 图片/文件上传与文本/图片/文件出站；群管踢人/撤回/管理员/全员禁言与成员列表 |
+| `src/platforms/wecom/mod.rs` | 企业微信 AES-256-CBC 加密回调 + `media/upload` + 文本/图片/文件出站 + `appchat/update` 踢人 + `appchat/get` 成员列表 |
 | `src/platforms/dingtalk/mod.rs` | 钉钉 Stream 模式 WS + 单聊 `senderStaffId` / `sessionWebhook` + 文本/图片/文件出站 |
-| `src/platforms/discord/mod.rs` | Discord Gateway v10 + 文本出站 + `payload_json + files[0]` 文件出站；群管 timeout / kick / 撤回 / 改昵称 |
+| `src/platforms/discord/mod.rs` | Discord Gateway v10 + 文本出站 + `payload_json + files[0]` 文件出站；群管 timeout / kick / 撤回 / 改昵称 / 成员列表 |
 | `src/platforms/attachment.rs` | 出站附件读取（绝对路径、普通文件、读前/读后 5 MiB）与 multipart 构造 |
 | `src/platforms/signing.rs` | SHA1/SHA256/HMAC/AES-256-CBC/百分号编码 |
 | `src/platforms/common.rs` | 健康状态、JSON POST、文本清洗等共用件 |
@@ -41,15 +41,15 @@
 
 ## 九个平台
 
-- **OneBot 11**：WS 长连接 + echo 对应请求；断线无限重连；支持文本、回复与附件（`base64://`）；群管 10 个动作，入群审批走 `set_group_add_request`，必须回传入站事件的 `flag` 与 `sub_type`。
-- **QQ 官方**：HTTP + 回调校验；群/单聊文本、主动消息、频道文本、频道图片（multipart `file_image`）、群/单聊富媒体（`/files` 上传 + `msg_type=7`）；入站附件元数据；群管禁言/解禁/踢人/撤回/入群审批/群黑名单增删，入群申请可用 `join_request_list` 分页拉取并用 `join_request_id` 精确审批，拒绝入群可带理由并拉黑；群黑名单可用 `GET member_blacklist` 分页查询（默认 20、最大 100），群黑名单接口是平台内邀能力（未授权 `11253`）；机器人级入群自动审批策略支持列表 / 创建 / 修改 / 删除 / 执行 / 白名单修改（`join_approval_strategy`，`is_enable` 转 `on`/`off`，执行无请求体）；频道音频/普通文件与频道键盘明确拒绝。
+- **OneBot 11**：WS 长连接 + echo 对应请求；断线无限重连；支持文本、回复与附件（`base64://`）；群管 10 个动作，入群审批走 `set_group_add_request`，必须回传入站事件的 `flag` 与 `sub_type`；群成员列表走 `get_group_member_list`，平台不分页，用十进制 offset 本地切片。
+- **QQ 官方**：HTTP + 回调校验；群/单聊文本、主动消息、频道文本、频道图片（multipart `file_image`）、群/单聊富媒体（`/files` 上传 + `msg_type=7`）；入站附件元数据；群管禁言/解禁/踢人/撤回/入群审批/群黑名单增删，入群申请可用 `join_request_list` 分页拉取并用 `join_request_id` 精确审批，拒绝入群可带理由并拉黑；群黑名单可用 `GET member_blacklist` 分页查询（默认 20、最大 100），群黑名单接口是平台内邀能力（未授权 `11253`）；群成员列表走 `GET /v2/groups/{group_openid}/members`（平台只有 `cursor`、没有 `limit`，每次最多 30 条；适配器用 `m:{offset}:{platformCursor}` 本地游标按调用方 `limit` 切片），同样是内邀能力；机器人级入群自动审批策略支持列表 / 创建 / 修改 / 删除 / 执行 / 白名单修改（`join_approval_strategy`，`is_enable` 转 `on`/`off`，执行无请求体）；频道音频/普通文件与频道键盘明确拒绝。
 - **local**：给“新建项目就能试跑”用的一档，不联网、不需要账号。
 - **webhook**：本机 HTTP 监听，入站/出站同一套 HMAC 签名；附件以 `attachment {kind,name,base64}` 发出，适合自建系统对接。
-- **telegram**：long-poll 入站；失败按 1/2/4…30s 退避；`reply_to` 转 `reply_to_message_id`；图片/文件走 `sendPhoto` / `sendDocument` multipart，入站媒体给结构化 `file_id` 元数据；群管支持 `restrictChatMember`、`banChatMember` + `unbanChatMember`、`deleteMessage`、`setChatPermissions`、`setChatAdministratorCustomTitle`、`approveChatJoinRequest` / `declineChatJoinRequest`（拒绝理由平台不支持）。
-- **feishu**：明文与 Encrypt Key 加密事件回调；加密时签名密钥和 AES key 都由 Encrypt Key 派生；上传图片/文件后按 `image/file` 发送，支持消息回复端点。
-- **wecom**：URL 验证与 XML 消息都用 AES-256-CBC；签名按 `sha1(sort(token,timestamp,nonce,encrypt))`；`media/upload` 后发图片/文件；群管 `kick` 走 `appchat/update` 的 `del_user_list`，只支持本应用创建的群聊。
+- **telegram**：long-poll 入站；失败按 1/2/4…30s 退避；`reply_to` 转 `reply_to_message_id`；图片/文件走 `sendPhoto` / `sendDocument` multipart，入站媒体给结构化 `file_id` 元数据；群管支持 `restrictChatMember`、`banChatMember` + `unbanChatMember`、`deleteMessage`、`setChatPermissions`、`setChatAdministratorCustomTitle`、`approveChatJoinRequest` / `declineChatJoinRequest`（拒绝理由平台不支持）；Bot API 没有群成员列表接口，`listMembers` 保持 `Unsupported`。
+- **feishu**：明文与 Encrypt Key 加密事件回调；加密时签名密钥和 AES key 都由 Encrypt Key 派生；上传图片/文件后按 `image/file` 发送，支持消息回复端点；群成员列表走 `GET chats/{chat_id}/members`（`page_token` + `has_more`，平台没有角色字段，统一 `unknown`）。
+- **wecom**：URL 验证与 XML 消息都用 AES-256-CBC；签名按 `sha1(sort(token,timestamp,nonce,encrypt))`；`media/upload` 后发图片/文件；群管 `kick` 走 `appchat/update` 的 `del_user_list`，成员列表走 `appchat/get`（owner 优先、userlist 去重，平台不分页），只支持本应用创建的群聊。
 - **dingtalk**：Stream 模式换 endpoint/ticket 后连 WS，收帧回 ACK；单聊用入站 `senderStaffId` 走 `batchSend`，`reply_to` 走 `sessionWebhook`。
-- **discord**：Gateway v10，Hello → Identify → 心跳；文本支持 `message_reference` 引用回复，附件用 `payload_json + files[0]` multipart；群管支持 timeout / kick / 撤回 / 改昵称（`nick`，≤32 字符）。
+- **discord**：Gateway v10，Hello → Identify → 心跳；文本支持 `message_reference` 引用回复，附件用 `payload_json + files[0]` multipart；群管支持 timeout / kick / 撤回 / 改昵称（`nick`，≤32 字符）；成员列表先反查频道所属 guild，再走 `GET /guilds/{guild_id}/members`（`after` 雪花 ID，满页才续页，需要 `GUILD_MEMBERS` 特权 intent）。
 
 ## 边界：能放什么 / 不能放什么
 

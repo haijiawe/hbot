@@ -42,6 +42,7 @@ pub mod debug;
 pub mod device;
 pub mod domain;
 pub mod errors;
+pub mod group_member;
 pub mod ids;
 pub mod join_approval;
 pub mod paths;
@@ -136,6 +137,10 @@ pub use domain::{
     OutboundMessage, OutboundState, Project, SandboxMode, Timestamp, ToolCall, ToolCallStatus,
 };
 pub use errors::HbotError;
+pub use group_member::{
+    DEFAULT_GROUP_MEMBER_LIMIT, GroupMember, GroupMemberFuture, GroupMemberPage, GroupMemberRole,
+    MAX_GROUP_MEMBER_CURSOR_BYTES, MAX_GROUP_MEMBER_LIMIT, validate_group_member_query,
+};
 pub use ids::{
     ApprovalId, BotId, BotSessionId, ConversationId, EditId, InboundId, JobId, MessageId,
     OutboundId, ProjectId, SearchId, SessionId, WaitId,

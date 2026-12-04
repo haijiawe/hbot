@@ -11,8 +11,8 @@ use std::sync::{Mutex, PoisonError};
 use hbot_bot::BotHandle;
 use hbot_core::{
     GroupActionError, GroupActionFuture, GroupActionRequest, GroupActionSink,
-    GroupApprovalStrategySink, GroupBlacklistFuture, GroupJoinRequestFuture, GroupQueryError,
-    GroupQuerySink, JoinApprovalStrategyCommand, JoinApprovalStrategyFuture,
+    GroupApprovalStrategySink, GroupBlacklistFuture, GroupJoinRequestFuture, GroupMemberFuture,
+    GroupQueryError, GroupQuerySink, JoinApprovalStrategyCommand, JoinApprovalStrategyFuture,
 };
 
 /// 晚绑定的群管端口。
@@ -95,6 +95,26 @@ impl GroupQuerySink for LateGroupSink {
             handle.list_blacklist(conversation, cursor, limit).await
         })
     }
+
+    fn list_members<'a>(
+        &'a self,
+        conversation: &'a str,
+        cursor: Option<&'a str>,
+        limit: u32,
+    ) -> GroupMemberFuture<'a> {
+        Box::pin(async move {
+            let handle = self
+                .handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+                .ok_or_else(|| GroupQueryError::Unavailable {
+                    reason: "群成员查询端口尚未绑定到运行中的 Bot（启动流程还没走到 supervisor）"
+                        .into(),
+                })?;
+            handle.list_members(conversation, cursor, limit).await
+        })
+    }
 }
 
 impl GroupApprovalStrategySink for LateGroupSink {
@@ -141,6 +161,10 @@ mod tests {
         ));
         assert!(matches!(
             sink.list_blacklist("30001", None, 20).await,
+            Err(GroupQueryError::Unavailable { .. })
+        ));
+        assert!(matches!(
+            sink.list_members("30001", None, 20).await,
             Err(GroupQueryError::Unavailable { .. })
         ));
     }

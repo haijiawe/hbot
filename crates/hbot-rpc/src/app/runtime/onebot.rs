@@ -59,7 +59,8 @@ use hbot_adapters::platforms::onebot::{
 use hbot_bot::supervisor::ADAPTER_EVENT_CAPACITY;
 use hbot_bot::{AdapterSubscription, BotAdapter, ConversationRef, OutboundEnvelope, PlatformEvent};
 use hbot_core::{
-    ConversationKind, GroupActionError, GroupActionKind, GroupActionRequest, HbotError,
+    ConversationKind, GroupActionError, GroupActionKind, GroupActionRequest, GroupMember,
+    GroupMemberPage, GroupMemberRole, GroupQueryError, HbotError,
 };
 use hbot_store::Bot;
 use tokio::sync::mpsc;
@@ -418,6 +419,46 @@ impl BotAdapter for OneBotAdapter {
             }
         }
     }
+
+    async fn list_members(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupMemberPage, GroupQueryError> {
+        let actions = lock(&self.actions)
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "onebot 适配器尚未订阅：群成员查询必须在 bot 运行中执行".into(),
+            })?;
+        let group_id = query_group_id(conversation)?;
+        let offset = member_offset(cursor)?;
+        let data = actions
+            .send(
+                "get_group_member_list",
+                serde_json::json!({ "group_id": group_id }),
+            )
+            .await
+            .map_err(|error| GroupQueryError::Failed {
+                message: error.to_string(),
+            })?;
+        let list = data.as_array().ok_or_else(|| GroupQueryError::Failed {
+            message: "onebot get_group_member_list 的 data 不是数组".into(),
+        })?;
+        let mut members = Vec::new();
+        for item in list.iter().skip(offset).take(limit as usize) {
+            members.push(parse_onebot_member(item)?);
+        }
+        let next_cursor = if offset.saturating_add(members.len()) < list.len() {
+            offset.saturating_add(members.len()).to_string()
+        } else {
+            String::new()
+        };
+        Ok(GroupMemberPage {
+            members,
+            next_cursor,
+        })
+    }
 }
 
 /// 通过 `bots.json` 里的地址造真 OneBot 适配器（生产路径）。
@@ -611,6 +652,68 @@ fn parse_group_id(conversation: &str) -> Result<i64, GroupActionError> {
         .map_err(|_| GroupActionError::Invalid {
             message: format!("OneBot 群管动作需要整数群号，收到 {conversation:?}"),
         })
+}
+
+/// 群成员查询的目标群号；错误形态换成查询错误，避免把“配置错”伪装成平台失败。
+fn query_group_id(conversation: &str) -> Result<i64, GroupQueryError> {
+    conversation
+        .trim()
+        .parse::<i64>()
+        .map_err(|_| GroupQueryError::Invalid {
+            message: format!("OneBot 群成员查询需要整数群号，收到 {conversation:?}"),
+        })
+}
+
+/// OneBot 没有平台分页，游标是本地十进制 offset；空串/缺省都是首页。
+fn member_offset(cursor: Option<&str>) -> Result<usize, GroupQueryError> {
+    match cursor.map(str::trim).filter(|cursor| !cursor.is_empty()) {
+        None => Ok(0),
+        Some(raw) => raw.parse::<usize>().map_err(|_| GroupQueryError::Invalid {
+            message: format!("OneBot 群成员游标必须是十进制 offset，收到 {raw:?}"),
+        }),
+    }
+}
+
+fn parse_onebot_member(item: &serde_json::Value) -> Result<GroupMember, GroupQueryError> {
+    let user = item
+        .get("user_id")
+        .and_then(|value| {
+            value
+                .as_i64()
+                .map(|id| id.to_string())
+                .or_else(|| value.as_str().map(str::to_owned))
+        })
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| GroupQueryError::Failed {
+            message: "onebot get_group_member_list 的成员缺少 user_id".into(),
+        })?;
+    let card = item
+        .get("card")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|card| !card.is_empty());
+    let nickname = item
+        .get("nickname")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|nickname| !nickname.is_empty());
+    Ok(GroupMember {
+        user,
+        username: card.or(nickname).unwrap_or_default().to_owned(),
+        role: GroupMemberRole::from_platform(
+            item.get("role")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(""),
+        ),
+        bot: None,
+        union_id: None,
+        title: item
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .map(str::to_owned),
+    })
 }
 
 /// 群管动作的目标用户：缺字段在契约层已经拒绝，这里只处理“不是整数”。
@@ -824,5 +927,50 @@ mod tests {
             Ok(_) => panic!("平台不匹配必须被拒绝"),
         };
         assert_eq!(error.code(), -32002);
+    }
+
+    #[test]
+    fn onebot_member_cursor_is_a_bounded_decimal_offset() {
+        assert_eq!(member_offset(None), Ok(0));
+        assert_eq!(member_offset(Some("")), Ok(0));
+        assert_eq!(member_offset(Some("30")), Ok(30));
+        assert!(matches!(
+            member_offset(Some("-1")),
+            Err(GroupQueryError::Invalid { .. })
+        ));
+        assert!(matches!(
+            member_offset(Some("abc")),
+            Err(GroupQueryError::Invalid { .. })
+        ));
+    }
+
+    #[test]
+    fn onebot_member_uses_card_then_nickname_and_keeps_unknown_role() {
+        let member = parse_onebot_member(&serde_json::json!({
+            "user_id": 43,
+            "nickname": "昵称",
+            "card": "群名片",
+            "role": "creator",
+            "title": "值班"
+        }))
+        .expect("成员应解析成功");
+        assert_eq!(member.user, "43");
+        assert_eq!(member.username, "群名片");
+        assert_eq!(member.role, GroupMemberRole::Unknown);
+        assert_eq!(member.title.as_deref(), Some("值班"));
+        assert_eq!(member.bot, None);
+
+        let fallback = parse_onebot_member(&serde_json::json!({
+            "user_id": "44",
+            "nickname": "只有昵称",
+            "card": ""
+        }))
+        .expect("成员应解析成功");
+        assert_eq!(fallback.username, "只有昵称");
+
+        assert!(matches!(
+            parse_onebot_member(&serde_json::json!({"nickname": "没有 ID"})),
+            Err(GroupQueryError::Failed { .. })
+        ));
     }
 }

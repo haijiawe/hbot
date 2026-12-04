@@ -62,6 +62,7 @@ use hbot_adapters::qq::{
 };
 use hbot_bot::supervisor::ADAPTER_EVENT_CAPACITY;
 use hbot_bot::{AdapterSubscription, BotAdapter, ConversationRef, OutboundEnvelope, PlatformEvent};
+use hbot_core::GroupMemberPage;
 use hbot_core::bot_action::{
     GroupActionError, GroupActionKind, GroupActionRequest, GroupBlacklistPage,
     GroupJoinRequestPage, GroupQueryError,
@@ -436,6 +437,14 @@ pub trait GroupAdmin: Send + Sync + 'static {
         limit: u32,
     ) -> Result<GroupBlacklistPage, AdapterError>;
 
+    /// 拉取一页群成员。
+    async fn list_group_members(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupMemberPage, AdapterError>;
+
     /// 机器人级入群自动审批策略命令。
     async fn join_approval_strategy(
         &self,
@@ -536,6 +545,15 @@ impl GroupAdmin for QqSender {
         limit: u32,
     ) -> Result<GroupBlacklistPage, AdapterError> {
         QqSender::list_group_blacklist(self, group_openid, cursor, limit).await
+    }
+
+    async fn list_group_members(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupMemberPage, AdapterError> {
+        QqSender::list_group_members(self, group_openid, cursor, limit).await
     }
 
     async fn join_approval_strategy(
@@ -966,6 +984,23 @@ impl BotAdapter for QqAdapter {
             })?;
         group
             .list_group_blacklist(conversation, cursor, limit)
+            .await
+            .map_err(query_failed)
+    }
+
+    async fn list_members(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupMemberPage, GroupQueryError> {
+        let group = lock(&self.group)
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "qq 官方适配器尚未订阅，群成员查询没有绑定".to_owned(),
+            })?;
+        group
+            .list_group_members(conversation, cursor, limit)
             .await
             .map_err(query_failed)
     }

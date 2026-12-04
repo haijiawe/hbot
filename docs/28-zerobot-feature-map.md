@@ -239,7 +239,7 @@
 ## 6. 为什么不按原样全量移植
 
 1. **平台动作不能交给项目代码直接打协议。** ZeroBot 的 Go 插件直接调 OneBot action；HBot 把群管做成宿主契约，项目代码只拿 `ctx.group.perform`。
-2. **不是所有平台都有同一套能力。** QQ 官方有 8 个群管动作（含 `approve_join` / `reject_join` / 群黑名单增删）并提供入群申请列表（`ctx.group.listJoinRequests`）、群黑名单列表（`ctx.group.listBlacklist`）与机器人级自动审批策略（`listJoinApprovalStrategies` / `createJoinApprovalStrategy` / `updateJoinApprovalStrategy` / `deleteJoinApprovalStrategy` / `executeJoinApprovalStrategy` / `updateJoinApprovalWhitelist`）；Telegram 有 8 个（含按 chat + user 的入群审批，不认 `requestId`），OneBot 10 个（含用 `flag` 的入群审批），Discord 5 个（含改昵称），飞书 4 个，企业微信 1 个（本应用群聊踢人）；钉钉/webhook/local/custom 当前明确 `HBOT_GROUP_UNSUPPORTED`。
+2. **不是所有平台都有同一套能力。** QQ 官方有 8 个群管动作（含 `approve_join` / `reject_join` / 群黑名单增删）并提供入群申请列表（`ctx.group.listJoinRequests`）、群黑名单列表（`ctx.group.listBlacklist`）、群成员列表（`ctx.group.listMembers`）与机器人级自动审批策略（`listJoinApprovalStrategies` / `createJoinApprovalStrategy` / `updateJoinApprovalStrategy` / `deleteJoinApprovalStrategy` / `executeJoinApprovalStrategy` / `updateJoinApprovalWhitelist`）；Telegram 有 8 个（含按 chat + user 的入群审批，不认 `requestId`，没有成员列表接口），OneBot 10 个（含用 `flag` 的入群审批，成员列表走 offset），Discord 5 个（含改昵称与成员列表），飞书 4 个（含成员列表），企业微信 1 个（本应用群聊踢人与成员列表）；钉钉/webhook/local/custom 当前明确 `HBOT_GROUP_UNSUPPORTED`。
 3. **很多插件依赖外部图片/音频/登录态。** 这些不是“写个 TS 文件”就能完成，需要平台 API、账号、素材与合规审核。
 4. **一部分功能本身越界。** NSFW、涩图、牛牛、群老婆、约炮、骂人、打劫、任意代码执行、任意 CQ 注入等，按项目边界不做。
 5. **全量照搬会制造假支持。** 没有真实平台账号和权限验收的适配器，只能写“目录可见”，不能画成可用。
@@ -249,7 +249,7 @@
 1. **把 `music` / `rss` / `weather` 做深**：订阅轮询、音频发送、真实第三方接口与失败重试；飞书、Discord 群管已补，但都还没有真实凭据验收。
 2. **补“文本型”高频包**：`wallet` / `drawlots` / `emozi` / `nihongo` / `crypter` / `hyaku` / `book_review` / `b14` / `base64gua` / `baseamasiro` / `hitokoto` / `nbnhhsh` / `vtb_quotation` 已落地，`mcfish` 已落地（部分）；公开只读的 B 站用户卡/视频信息、Steam 商店搜索、游戏王卡查/卡价、Minecraft 服务器状态、猫眼电影列表、月幕 Galgame 公开档案、原神玩家公开资料、合成 emoji 与动漫截图搜番也已落地。剩余文本型多需要外部内容源、AI 或平台事件。
 3. **AI 类**：群聊总结、聊天触发概率、图像生成；都走宿主 `ctx.ai`，不把密钥写进项目代码。
-4. **微信 / 钉钉 / 企微群管**：企业微信已接应用群踢人（`appchat/update`，仅限本应用创建的群聊）；钉钉与微信仍没有可直接映射的群成员动作，保持 `HBOT_GROUP_UNSUPPORTED`。后续先查平台 API 是否有成员级/群级动作，有则按同一契约补适配器；没有就不假装支持。
+4. **微信 / 钉钉 / 企微群管**：企业微信已接应用群踢人（`appchat/update`，仅限本应用创建的群聊）与成员列表（`appchat/get`）；钉钉与微信仍没有可直接映射的群成员动作，保持 `HBOT_GROUP_UNSUPPORTED`。后续先查平台 API 是否有成员级/群级动作，有则按同一契约补适配器；没有就不假装支持。
 5. **明确不做的清单保持不变**：NSFW/涩图/牛鬼蛇神/骂人/约炮/任意代码执行。
 
 ## 8. 来源

@@ -39,7 +39,7 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
-use hbot_core::{AttachmentKind, ConversationKind};
+use hbot_core::{AttachmentKind, ConversationKind, GroupMember, GroupMemberPage, GroupMemberRole};
 
 use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
@@ -474,6 +474,90 @@ impl DiscordClient {
             .ok_or_else(|| {
                 AdapterError::protocol("Discord 频道响应没有 guild_id，不能执行群管动作")
             })
+    }
+
+    /// 拉取一页公会成员。会话可以是频道 ID，也可以是合成会话 `guild:<guild_id>`；
+    /// 两者都先解析成 guild_id。`after` 是上一页最后一个用户的雪花 ID。
+    ///
+    /// 需要 `GUILD_MEMBERS` 特权意图；平台不返回群内角色语义，统一 `unknown`。
+    pub async fn list_members(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupMemberPage, AdapterError> {
+        if !(1..=1000).contains(&limit) {
+            return Err(AdapterError::protocol(
+                "discord guild member list limit must be in 1..=1000",
+            ));
+        }
+        let guild_id = self.guild_id_for_channel(conversation).await?;
+        let mut path = format!(
+            "/guilds/{}/members?limit={limit}",
+            percent_encode(&guild_id)
+        );
+        if let Some(after) = cursor.map(str::trim).filter(|after| !after.is_empty()) {
+            path.push_str("&after=");
+            path.push_str(&percent_encode(after));
+        }
+        let response = self.request("GET", &path, None).await?;
+        let value = parse_json(&response)?;
+        let list = value.as_array().ok_or_else(|| {
+            AdapterError::protocol("Discord guild member list response is not an array")
+        })?;
+        let mut members = Vec::with_capacity(list.len());
+        for item in list {
+            let user = item
+                .get("user")
+                .ok_or_else(|| AdapterError::protocol("Discord guild member is missing `user`"))?;
+            let user_id = user
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    AdapterError::protocol("Discord guild member user is missing `id`")
+                })?;
+            let display_name = item
+                .get("nick")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|nick| !nick.is_empty())
+                .or_else(|| {
+                    user.get("global_name")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                })
+                .or_else(|| {
+                    user.get("username")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                })
+                .unwrap_or(user_id);
+            members.push(GroupMember {
+                user: user_id.to_owned(),
+                username: display_name.to_owned(),
+                role: GroupMemberRole::Unknown,
+                bot: user.get("bot").and_then(Value::as_bool),
+                union_id: None,
+                title: None,
+            });
+        }
+        let next_cursor = if members.len() as u32 == limit {
+            members
+                .last()
+                .map(|member| member.user.clone())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        touch(&self.health);
+        Ok(GroupMemberPage {
+            members,
+            next_cursor,
+        })
     }
 
     /// Discord REST 的窄封装：只做鉴权、状态码和错误体截断，不猜平台语义。

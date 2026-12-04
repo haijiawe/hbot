@@ -64,10 +64,10 @@ use hbot_core::MessageKeyboard;
 use hbot_core::domain::ConversationKind;
 use hbot_core::{
     AttachmentKind, AttachmentRef, CreateJoinApprovalStrategy, GroupBlacklistPage,
-    GroupBlacklistUser, JoinApprovalStrategy, JoinApprovalStrategyCommand,
-    JoinApprovalStrategyCreated, JoinApprovalStrategyOutcome, JoinApprovalStrategyPage,
-    JoinApprovalStrategyUpdated, JoinApprovalWhitelistResult, UpdateJoinApprovalStrategy,
-    UpdateJoinApprovalWhitelist,
+    GroupBlacklistUser, GroupMember, GroupMemberPage, GroupMemberRole, JoinApprovalStrategy,
+    JoinApprovalStrategyCommand, JoinApprovalStrategyCreated, JoinApprovalStrategyOutcome,
+    JoinApprovalStrategyPage, JoinApprovalStrategyUpdated, JoinApprovalWhitelistResult,
+    UpdateJoinApprovalStrategy, UpdateJoinApprovalWhitelist,
 };
 use hbot_core::{GroupJoinRequest, GroupJoinRequestPage, GroupJoinReviewQa};
 use serde_json::{Map, Value, json};
@@ -559,6 +559,45 @@ impl QqSender {
         }
         let response = self.api.get_api_json(&path).await?;
         parse_blacklist_page(&response)
+    }
+
+    /// 群管：拉取一页群成员。
+    ///
+    /// 官方端点 `GET /v2/groups/{group_openid}/members`，`limit` 固定 1..=30，
+    /// 不支持 `limit` 查询参数；`next_cursor` 为空串表示末页。该接口目前也是
+    /// 平台内邀能力，未获白名单时平台返回 `11253`。
+    pub async fn list_group_members(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupMemberPage, AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group member list requires a group_openid",
+            ));
+        }
+        if !(1..=30).contains(&limit) {
+            return Err(AdapterError::protocol(
+                "qq group member list limit must be in 1..=30",
+            ));
+        }
+        // 官方接口只有 `cursor`，没有 `limit`，每次最多回 30 条；调用方的
+        // `limit` 由适配器本地切片，游标里同时带偏移和平台游标。
+        let (offset, platform_cursor) = parse_group_member_cursor(cursor)?;
+        let mut path = format!("/v2/groups/{group_openid}/members");
+        if let Some(platform_cursor) = platform_cursor {
+            path.push_str("?cursor=");
+            path.push_str(&percent_encode(platform_cursor));
+        }
+        let response = self.api.get_api_json(&path).await?;
+        let page = parse_group_member_page(&response)?;
+        Ok(slice_group_member_page(
+            page,
+            offset,
+            limit,
+            platform_cursor,
+        ))
     }
 
     /// 机器人级入群自动审批策略：列表 / 创建 / 修改 / 删除 / 执行 / 白名单。
@@ -1157,6 +1196,92 @@ fn parse_join_request(item: &Value) -> Result<GroupJoinRequest, AdapterError> {
             .and_then(|verify| optional_join_request_str(verify, "verify_message")),
         risk_tips: optional_join_request_str(item, "risk_tips"),
         review_qa,
+    })
+}
+
+/// QQ 的成员列表游标是适配器自己的：平台只有 `cursor`、没有 `limit`，
+/// 所以游标同时记录“当前平台页里的偏移”和“平台游标”。
+fn parse_group_member_cursor(cursor: Option<&str>) -> Result<(usize, Option<&str>), AdapterError> {
+    let Some(raw) = cursor.map(str::trim).filter(|cursor| !cursor.is_empty()) else {
+        return Ok((0, None));
+    };
+    let rest = raw
+        .strip_prefix("m:")
+        .ok_or_else(|| AdapterError::protocol("qq group member cursor is not an adapter cursor"))?;
+    let (offset, platform) = rest.split_once(':').ok_or_else(|| {
+        AdapterError::protocol("qq group member cursor is missing its offset separator")
+    })?;
+    let offset = offset
+        .parse::<usize>()
+        .map_err(|_| AdapterError::protocol("qq group member cursor has a non-numeric offset"))?;
+    Ok((offset, (!platform.is_empty()).then_some(platform)))
+}
+
+fn encode_group_member_cursor(offset: usize, platform_cursor: Option<&str>) -> String {
+    format!("m:{offset}:{}", platform_cursor.unwrap_or_default())
+}
+
+fn slice_group_member_page(
+    mut page: GroupMemberPage,
+    offset: usize,
+    limit: u32,
+    platform_cursor: Option<&str>,
+) -> GroupMemberPage {
+    let total = page.members.len();
+    let members: Vec<GroupMember> = page
+        .members
+        .into_iter()
+        .skip(offset)
+        .take(limit as usize)
+        .collect();
+    let consumed = offset.saturating_add(members.len());
+    let next_cursor = if consumed < total {
+        encode_group_member_cursor(consumed, platform_cursor)
+    } else if page.next_cursor.is_empty() {
+        String::new()
+    } else {
+        encode_group_member_cursor(0, Some(&page.next_cursor))
+    };
+    page.members = members;
+    page.next_cursor = next_cursor;
+    page
+}
+
+/// 解析群成员列表响应；缺 `members` 数组或成员 ID 时明确报协议错误。
+fn parse_group_member_page(response: &Value) -> Result<GroupMemberPage, AdapterError> {
+    let list = response
+        .get("members")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            AdapterError::protocol("qq group member list response is missing `members`")
+        })?;
+    let members = list
+        .iter()
+        .map(parse_group_member)
+        .collect::<Result<Vec<_>, _>>()?;
+    let next_cursor = response
+        .get("next_cursor")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Ok(GroupMemberPage {
+        members,
+        next_cursor,
+    })
+}
+
+fn parse_group_member(item: &Value) -> Result<GroupMember, AdapterError> {
+    Ok(GroupMember {
+        user: required_join_request_str(item, "member_openid")?,
+        username: optional_join_request_str(item, "username").unwrap_or_default(),
+        role: GroupMemberRole::from_platform(
+            item.get("member_role")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+        ),
+        bot: item.get("bot").and_then(Value::as_bool),
+        union_id: optional_join_request_str(item, "union_openid"),
+        title: None,
     })
 }
 

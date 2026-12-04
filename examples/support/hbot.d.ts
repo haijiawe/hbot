@@ -853,6 +853,43 @@ declare module 'hbot' {
     limit?: number;
   }
 
+  /** 群成员在群里的角色；平台没返回角色时是 `unknown`，不猜成 `member`。 */
+  export type GroupMemberRole = 'owner' | 'admin' | 'member' | 'unknown';
+
+  /** 群成员列表里的一个人。 */
+  export interface GroupMember {
+    /** 平台用户 ID。 */
+    readonly user: string;
+    /** 展示名：优先群名片/群昵称，退回平台昵称。 */
+    readonly username: string;
+    /** 群内角色。 */
+    readonly role: GroupMemberRole;
+    /** 是否机器人；平台没有该字段时省略。 */
+    readonly bot?: boolean;
+    /** 平台可选的跨应用统一 ID（QQ `union_openid`）。 */
+    readonly unionId?: string;
+    /** 群内专属头衔（OneBot `title`）。 */
+    readonly title?: string;
+  }
+
+  /** 一页群成员。 */
+  export interface GroupMemberPage {
+    /** 本页成员。 */
+    readonly members: ReadonlyArray<GroupMember>;
+    /** 下一页游标；空串表示末页。 */
+    readonly nextCursor: string;
+  }
+
+  /** `ctx.group.listMembers` 的参数。 */
+  export interface GroupMemberQuery {
+    /** 目标群号（平台侧会话 ID），**必填**。 */
+    conversationId: string;
+    /** 分页游标；首页省略。 */
+    cursor?: string;
+    /** 单页数量，1..30，默认 20。 */
+    limit?: number;
+  }
+
   /** 一条入群自动审批策略（机器人级）。 */
   export interface JoinApprovalStrategy {
     /** 平台生成的策略 ID。 */
@@ -1002,6 +1039,11 @@ declare module 'hbot' {
      * 平台没有查询接口时 reject `HBOT_GROUP_UNSUPPORTED`，不会返回空列表。
      */
     listBlacklist(options: GroupBlacklistQuery): Promise<GroupBlacklistPage>;
+    /**
+     * 拉取一页群成员；需要项目声明 `kick`（踢人前要选目标）。
+     * 平台没有成员列表接口时 reject `HBOT_GROUP_UNSUPPORTED`，不会返回空列表。
+     */
+    listMembers(options: GroupMemberQuery): Promise<GroupMemberPage>;
     /**
      * 查询机器人级入群自动审批策略；需要项目声明 `approve_join`。
      * 平台没有策略接口时 reject `HBOT_GROUP_UNSUPPORTED`。

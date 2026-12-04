@@ -8,7 +8,10 @@ use crate::app::runtime::config::BotConfig;
 use async_trait::async_trait;
 use hbot_adapters::platforms::feishu::{FeishuClient, FeishuConfig};
 use hbot_bot::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
-use hbot_core::{GroupActionError, GroupActionKind, GroupActionRequest, HbotError};
+use hbot_core::{
+    GroupActionError, GroupActionKind, GroupActionRequest, GroupMemberPage, GroupQueryError,
+    HbotError,
+};
 use hbot_store::Bot;
 
 /// 平台标识。
@@ -200,6 +203,28 @@ impl BotAdapter for FeishuAdapter {
                 })
             }
         }
+    }
+
+    async fn list_members(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupMemberPage, GroupQueryError> {
+        let client = self
+            .client
+            .lock()
+            .expect("feishu client lock")
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "飞书适配器尚未订阅，群成员查询没有绑定".to_owned(),
+            })?;
+        client
+            .list_members(conversation, cursor, limit)
+            .await
+            .map_err(|error| GroupQueryError::Failed {
+                message: error.to_string(),
+            })
     }
 }
 

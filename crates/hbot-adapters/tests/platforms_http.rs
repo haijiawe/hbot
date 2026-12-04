@@ -1063,6 +1063,51 @@ async fn feishu_group_actions_kick_recall_admin_and_moderation() {
 }
 
 #[tokio::test]
+async fn feishu_member_list_pages_and_filters_roles_to_unknown() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path.contains("/tenant_access_token/internal") {
+            r#"{"code":0,"tenant_access_token":"tok","expire":7200}"#.to_owned()
+        } else if path.contains("/members?") {
+            r#"{"code":0,"data":{"items":[{"member_id":"ou_1","name":"成员一"},{"member_id":"ou_2","name":""}],"page_token":"page-2","has_more":true}}"#.to_owned()
+        } else {
+            r#"{"code":0,"data":{}}"#.to_owned()
+        }
+    });
+    let mut config = FeishuConfig::new("cli_test", "secret", "verification-token", 0);
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = FeishuClient::start(config).await.expect("start feishu");
+
+    let page = client
+        .list_members("oc_chat", None, 20)
+        .await
+        .expect("member list");
+    assert_eq!(page.members.len(), 2);
+    assert_eq!(page.members[0].user, "ou_1");
+    assert_eq!(page.members[0].username, "成员一");
+    assert_eq!(page.members[0].role, hbot_core::GroupMemberRole::Unknown);
+    assert_eq!(page.members[1].username, "ou_2", "空名字退回 member_id");
+    assert_eq!(page.next_cursor, "page-2");
+
+    client
+        .list_members("oc_chat", Some("page-2"), 5)
+        .await
+        .expect("cursored member list");
+    let requests = captured.lock().expect("feishu capture").clone();
+    let paths: Vec<&str> = requests
+        .iter()
+        .filter_map(|request| request.headers.lines().next())
+        .filter(|line| line.contains("/members?"))
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            "GET /open-apis/im/v1/chats/oc_chat/members?member_id_type=open_id&page_size=20 HTTP/1.1",
+            "GET /open-apis/im/v1/chats/oc_chat/members?member_id_type=open_id&page_size=5&page_token=page-2 HTTP/1.1",
+        ]
+    );
+}
+
+#[tokio::test]
 async fn feishu_uploads_an_image_key_then_sends_an_image_message() {
     let (api_addr, captured) = api_server(|path, _body| {
         if path.contains("/tenant_access_token/internal") {
@@ -1206,6 +1251,50 @@ async fn wecom_removes_a_chat_member_via_appchat_update() {
     assert_eq!(body["chatid"], "chat-1");
     assert_eq!(body["del_user_list"], serde_json::json!(["user-1"]));
     assert!(body.get("add_user_list").is_none(), "踢人不能顺手加人");
+}
+
+#[tokio::test]
+async fn wecom_member_list_reads_appchat_and_marks_the_owner() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path.contains("/cgi-bin/gettoken") {
+            r#"{"errcode":0,"access_token":"tok","expires_in":7200}"#.to_owned()
+        } else if path.contains("/cgi-bin/appchat/get") {
+            r#"{"errcode":0,"chat_info":{"chatid":"chat-1","name":"值班群","owner":"owner-1","userlist":["owner-1","user-2"]}}"#.to_owned()
+        } else {
+            r#"{"errcode":0}"#.to_owned()
+        }
+    });
+    let mut config = WecomConfig::new(
+        "ww-corp",
+        1000002,
+        "secret",
+        "callback-token",
+        "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFA",
+        0,
+    );
+    config.api_base = format!("http://{api_addr}");
+    let (client, _events) = WecomClient::start(config).await.expect("start wecom");
+
+    let members = client
+        .list_chat_members("chat-1")
+        .await
+        .expect("appchat/get 应成功");
+    assert_eq!(members.len(), 2, "群主不能重复出现");
+    assert_eq!(members[0].user, "owner-1");
+    assert_eq!(members[0].role, hbot_core::GroupMemberRole::Owner);
+    assert_eq!(members[1].user, "user-2");
+    assert_eq!(members[1].role, hbot_core::GroupMemberRole::Member);
+
+    let requests = captured.lock().expect("wecom capture").clone();
+    let get = requests
+        .iter()
+        .find(|request| request.headers.contains("/cgi-bin/appchat/get"))
+        .expect("必须调用 appchat/get");
+    assert!(
+        get.headers.contains("chatid=chat-1"),
+        "必须把 chatid 放进 query：{}",
+        get.headers.lines().next().unwrap_or_default()
+    );
 }
 
 #[tokio::test]
@@ -1724,6 +1813,57 @@ async fn discord_group_actions_lookup_guild_then_timeout_kick_and_delete() {
         error,
         hbot_adapters::AdapterError::Protocol { .. }
     ));
+}
+
+#[tokio::test]
+async fn discord_member_list_resolves_guild_and_pages_with_after() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path == "/channels/chan-1" {
+            r#"{"guild_id":"guild-1"}"#.to_owned()
+        } else if path.starts_with("/guilds/guild-1/members?") {
+            r#"[
+                {"user":{"id":"100","username":"alice","global_name":"Alice","bot":false},"nick":"值班"},
+                {"user":{"id":"200","username":"bob","bot":true}}
+            ]"#
+            .to_owned()
+        } else {
+            "{}".to_owned()
+        }
+    });
+    let mut config = DiscordConfig::new("bot-token", "app-id");
+    config.api_base = format!("http://{api_addr}");
+    config.gateway_url = Some("ws://127.0.0.1:9".to_owned());
+    let (client, _events) = DiscordClient::start(config).await.expect("start discord");
+
+    let page = client
+        .list_members("chan-1", None, 2)
+        .await
+        .expect("member list");
+    assert_eq!(page.members.len(), 2);
+    assert_eq!(page.members[0].user, "100");
+    assert_eq!(page.members[0].username, "值班");
+    assert_eq!(page.members[0].bot, Some(false));
+    assert_eq!(page.members[1].username, "bob");
+    assert_eq!(page.members[1].bot, Some(true));
+    assert_eq!(page.next_cursor, "200", "满页时用最后一个用户 ID 续页");
+
+    client
+        .list_members("chan-1", Some("200"), 2)
+        .await
+        .expect("cursored member list");
+    let requests = captured.lock().expect("discord capture").clone();
+    let paths: Vec<&str> = requests
+        .iter()
+        .filter_map(|request| request.headers.lines().next())
+        .filter(|line| line.contains("/members?"))
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            "GET /guilds/guild-1/members?limit=2 HTTP/1.1",
+            "GET /guilds/guild-1/members?limit=2&after=200 HTTP/1.1",
+        ]
+    );
 }
 
 #[tokio::test]

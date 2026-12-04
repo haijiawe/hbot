@@ -486,6 +486,23 @@ pub trait GroupQuerySink: Send + Sync {
         cursor: Option<&'a str>,
         limit: u32,
     ) -> GroupBlacklistFuture<'a>;
+
+    /// 拉取一页群成员。
+    ///
+    /// 默认 `Unsupported`：没有成员列表接口的平台必须明确失败，不能返回空数组让
+    /// 调用方误以为“这个群一个人都没有”。
+    fn list_members<'a>(
+        &'a self,
+        _conversation: &'a str,
+        _cursor: Option<&'a str>,
+        _limit: u32,
+    ) -> crate::group_member::GroupMemberFuture<'a> {
+        Box::pin(async {
+            Err(GroupQueryError::Unsupported {
+                reason: "当前平台适配器没有实现群成员列表查询".into(),
+            })
+        })
+    }
 }
 
 /// 校验入群申请列表查询，返回生效的页大小。

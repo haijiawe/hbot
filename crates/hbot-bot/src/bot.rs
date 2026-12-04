@@ -97,6 +97,18 @@ impl BotHandle {
             .await
     }
 
+    /// 拉取一页群成员。
+    pub async fn list_members(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<hbot_core::GroupMemberPage, hbot_core::GroupQueryError> {
+        self.supervisor
+            .list_members(conversation, cursor, limit)
+            .await
+    }
+
     /// 执行一条入群自动审批策略命令。
     pub async fn join_approval_strategy(
         &self,

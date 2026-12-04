@@ -12,6 +12,7 @@ use serde_json::json;
 
 use hbot_adapters::qq::{QqClient, QqConfig, QqSender};
 use hbot_core::domain::{ConversationKind, Timestamp};
+use hbot_core::group_member::GroupMemberRole;
 use hbot_core::join_approval::{
     CreateJoinApprovalStrategy, JoinApprovalGroupAction, JoinApprovalGroupOp,
     JoinApprovalStrategyCommand, JoinApprovalStrategyOutcome, UpdateJoinApprovalStrategy,
@@ -853,6 +854,96 @@ async fn join_request_list_pages_and_maps_verify_info() {
             "/v2/groups/{}/join_request_list?limit=50&cursor=CURSOR-2",
             support::GROUP_OPENID
         )
+    );
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn group_member_list_pages_and_maps_roles() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let page = sender
+        .list_group_members(support::GROUP_OPENID, None, 30)
+        .await
+        .expect("group member list must succeed");
+    assert_eq!(page.members.len(), 2);
+    assert_eq!(
+        page.next_cursor, "m:0:CURSOR-2",
+        "游标必须带适配器偏移和平台游标"
+    );
+    assert_eq!(page.members[0].user, "MEMBER-1");
+    assert_eq!(page.members[0].username, "群主一");
+    assert_eq!(page.members[0].role, GroupMemberRole::Owner);
+    assert_eq!(page.members[0].union_id.as_deref(), Some("UNION-1"));
+    assert_eq!(page.members[0].bot, Some(false));
+    assert_eq!(page.members[1].user, "MEMBER-2");
+    assert_eq!(page.members[1].role, GroupMemberRole::Member);
+    assert_eq!(page.members[1].bot, Some(true));
+
+    sender
+        .list_group_members(support::GROUP_OPENID, Some("m:0:CURSOR-2"), 10)
+        .await
+        .expect("cursored member page must succeed");
+    let requests = platform.send_requests().await;
+    let paths: Vec<&str> = requests
+        .iter()
+        .filter(|request| request.method == "GET")
+        .map(|request| request.path.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            format!("/v2/groups/{}/members", support::GROUP_OPENID),
+            format!(
+                "/v2/groups/{}/members?cursor=CURSOR-2",
+                support::GROUP_OPENID
+            ),
+        ]
+    );
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn group_member_list_slices_a_platform_page_to_the_requested_limit() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let first = sender
+        .list_group_members(support::GROUP_OPENID, None, 1)
+        .await
+        .expect("first slice");
+    assert_eq!(first.members.len(), 1);
+    assert_eq!(first.members[0].user, "MEMBER-1");
+    assert_eq!(
+        first.next_cursor, "m:1:",
+        "同一平台页里还有成员时，游标要记住页内偏移"
+    );
+
+    let second = sender
+        .list_group_members(support::GROUP_OPENID, Some("m:1:"), 1)
+        .await
+        .expect("second slice");
+    assert_eq!(second.members.len(), 1);
+    assert_eq!(second.members[0].user, "MEMBER-2");
+    assert_eq!(
+        second.next_cursor, "m:0:CURSOR-2",
+        "当前平台页用完才接平台游标"
+    );
+
+    let requests = platform.send_requests().await;
+    let paths: Vec<&str> = requests
+        .iter()
+        .filter(|request| request.method == "GET")
+        .map(|request| request.path.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            format!("/v2/groups/{}/members", support::GROUP_OPENID),
+            format!("/v2/groups/{}/members", support::GROUP_OPENID),
+        ],
+        "页内切片会重取同一平台页，但不该带上下一个平台游标"
     );
     client.stop().await;
 }

@@ -408,6 +408,29 @@ async fn handle_http(mut stream: TcpStream, state: Arc<State>, gateway_url: Stri
                 "next_cursor": "CURSOR-2"
             }),
         ),
+        ("GET", path) if path.ends_with("/members") => (
+            200,
+            json!({
+                "members": [
+                    {
+                        "member_openid": "MEMBER-1",
+                        "username": "群主一",
+                        "member_role": "owner",
+                        "bot": false,
+                        "joined_at": "2026-12-01T10:00:00+08:00",
+                        "union_openid": "UNION-1"
+                    },
+                    {
+                        "member_openid": "MEMBER-2",
+                        "username": "成员二",
+                        "member_role": "member",
+                        "bot": true,
+                        "joined_at": "2026-12-02T10:00:00+08:00"
+                    }
+                ],
+                "next_cursor": "CURSOR-2"
+            }),
+        ),
         ("GET", path) if path.ends_with("/member_blacklist") => (
             200,
             json!({

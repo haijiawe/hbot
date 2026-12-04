@@ -366,7 +366,7 @@ async fn invalid_urls_are_rejected_before_starting() {
     assert!(OneBotClient::start(OneBotConfig::new("http://127.0.0.1:1")).is_err());
 }
 
-/// 群管七个动作的线上字段必须与 OneBot 11 一致：`action` 名与 `params` 的键名都是
+/// 群管动作与成员列表的线上字段必须与 OneBot 11 一致：`action` 名与 `params` 的键名都是
 /// 协议契约，改错一个 NapCat 就会静默不执行。这里用真实 WebSocket 走一遍动作队列。
 #[tokio::test]
 async fn group_actions_use_documented_onebot_wire_shapes() {
@@ -394,7 +394,13 @@ async fn group_actions_use_documented_onebot_wire_shapes() {
                 continue;
             };
             seen_tx.send(value.clone()).await.expect("record action");
-            let response = json!({ "status": "ok", "retcode": 0, "data": {}, "echo": echo });
+            let data =
+                if value.get("action").and_then(Value::as_str) == Some("get_group_member_list") {
+                    json!([{ "user_id": 20001, "nickname": "成员", "role": "member" }])
+                } else {
+                    json!({})
+                };
+            let response = json!({ "status": "ok", "retcode": 0, "data": data, "echo": echo });
             ws.send(WsMessage::text(response.to_string()))
                 .await
                 .expect("reply ok");
@@ -434,9 +440,14 @@ async fn group_actions_use_documented_onebot_wire_shapes() {
         .set_group_add_request("flag-2", "invite", false, Some("广告账号"))
         .await
         .expect("reject join");
+    let members = actions
+        .send("get_group_member_list", json!({ "group_id": 30001 }))
+        .await
+        .expect("member list");
+    assert_eq!(members.as_array().map(Vec::len), Some(1));
 
     let mut seen = Vec::new();
-    while seen.len() < 10 {
+    while seen.len() < 11 {
         let value = seen_rx.recv().await.expect("server saw action");
         seen.push(value);
     }
@@ -479,6 +490,7 @@ async fn group_actions_use_documented_onebot_wire_shapes() {
             "set_group_add_request",
             json!({ "flag": "flag-2", "sub_type": "invite", "approve": false, "reason": "广告账号" }),
         ),
+        ("get_group_member_list", json!({ "group_id": 30001 })),
     ];
     for (actual, (action, params)) in seen.iter().zip(expected) {
         assert_eq!(actual.get("action").and_then(Value::as_str), Some(action));

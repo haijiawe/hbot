@@ -10,10 +10,11 @@ use std::sync::{Arc, Mutex};
 use hbot_core::{
     CreateJoinApprovalStrategy, GroupActionError, GroupActionKind, GroupActionRequest,
     GroupActionSink, GroupApprovalStrategySink, GroupBlacklistPage, GroupJoinRequestPage,
-    GroupQueryError, GroupQuerySink, JoinApprovalStrategyCommand, JoinApprovalStrategyCreated,
-    JoinApprovalStrategyOutcome, JoinApprovalStrategyPage, JoinApprovalStrategyUpdated,
-    JoinApprovalWhitelistResult, UpdateJoinApprovalStrategy, UpdateJoinApprovalWhitelist,
-    validate_create_join_approval_strategy, validate_group_action, validate_group_blacklist_query,
+    GroupMemberPage, GroupQueryError, GroupQuerySink, JoinApprovalStrategyCommand,
+    JoinApprovalStrategyCreated, JoinApprovalStrategyOutcome, JoinApprovalStrategyPage,
+    JoinApprovalStrategyUpdated, JoinApprovalWhitelistResult, UpdateJoinApprovalStrategy,
+    UpdateJoinApprovalWhitelist, validate_create_join_approval_strategy, validate_group_action,
+    validate_group_blacklist_query, validate_group_member_query,
     validate_join_approval_strategy_id, validate_join_approval_strategy_query,
     validate_join_approval_whitelist, validate_join_request_query,
     validate_update_join_approval_strategy,
@@ -196,6 +197,35 @@ impl GroupSlot {
         sink.list_blacklist(conversation, cursor, limit).await
     }
 
+    /// 拉取一页群成员。
+    ///
+    /// 成员列表能枚举全群，所以只放给声明了 `kick` 的项目：踢人前要选目标，
+    /// 这是该动作的必要前置；只声明撤回/禁言的项目不该顺手拿到整份名单。
+    pub async fn list_members(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<GroupMemberPage, GroupQueryError> {
+        let declared = lock(&self.declared).clone();
+        if declared.is_empty() {
+            return Err(GroupQueryError::NotDeclared);
+        }
+        if !declared.contains(&GroupActionKind::Kick) {
+            return Err(GroupQueryError::Denied {
+                reason: "查询群成员列表需要先在 capabilities.group 声明 `kick`".into(),
+            });
+        }
+        let limit = validate_group_member_query(conversation, cursor, limit)?;
+        let sink = lock(&self.query_sink)
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "宿主没有装配群成员查询出口（当前平台适配器不支持，或运行在无头模式）"
+                    .into(),
+            })?;
+        sink.list_members(conversation, cursor, limit).await
+    }
+
     /// 查询机器人级入群自动审批策略列表。
     pub async fn list_join_approval_strategies(
         &self,
@@ -349,7 +379,7 @@ mod tests {
     use super::*;
     use hbot_core::{
         GroupActionFuture, GroupBlacklistFuture, GroupBlacklistUser, GroupJoinRequest,
-        GroupJoinRequestFuture,
+        GroupJoinRequestFuture, GroupMember, GroupMemberFuture, GroupMemberPage, GroupMemberRole,
     };
     use std::sync::Mutex;
 
@@ -372,6 +402,7 @@ mod tests {
     struct RecordingQuerySink {
         seen: Mutex<Vec<(String, Option<String>, u32)>>,
         seen_blacklist: Mutex<Vec<(String, Option<String>, u32)>>,
+        seen_members: Mutex<Vec<(String, Option<String>, u32)>>,
     }
 
     impl GroupQuerySink for RecordingQuerySink {
@@ -423,6 +454,31 @@ mod tests {
                         union_id: None,
                         banned_at: String::new(),
                         bot: false,
+                    }],
+                    next_cursor: String::new(),
+                })
+            })
+        }
+
+        fn list_members<'a>(
+            &'a self,
+            conversation: &'a str,
+            cursor: Option<&'a str>,
+            limit: u32,
+        ) -> GroupMemberFuture<'a> {
+            self.seen_members
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((conversation.to_owned(), cursor.map(str::to_owned), limit));
+            Box::pin(async {
+                Ok(GroupMemberPage {
+                    members: vec![GroupMember {
+                        user: "42".into(),
+                        username: "成员".into(),
+                        role: GroupMemberRole::Member,
+                        bot: Some(false),
+                        union_id: None,
+                        title: None,
                     }],
                     next_cursor: String::new(),
                 })
@@ -673,6 +729,63 @@ mod tests {
             Err(GroupQueryError::Invalid { .. })
         ));
         assert!(sink.seen_blacklist.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn member_query_requires_kick_and_a_declaration() {
+        let empty = GroupSlot::new(
+            Vec::new(),
+            None,
+            Some(Arc::new(RecordingQuerySink::default())),
+        );
+        assert_eq!(
+            empty.list_members("g1", None, None).await,
+            Err(GroupQueryError::NotDeclared)
+        );
+        let recall_only = GroupSlot::new(
+            vec![GroupActionKind::Recall],
+            None,
+            Some(Arc::new(RecordingQuerySink::default())),
+        );
+        assert!(matches!(
+            recall_only.list_members("g1", None, None).await,
+            Err(GroupQueryError::Denied { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn member_query_reaches_sink_with_default_limit() {
+        let sink = Arc::new(RecordingQuerySink::default());
+        let slot = GroupSlot::new(vec![GroupActionKind::Kick], None, Some(sink.clone()));
+        let page = slot
+            .list_members("g1", Some("0"), None)
+            .await
+            .expect("查询应当成功");
+        assert_eq!(page.members.len(), 1);
+        assert_eq!(
+            *sink.seen_members.lock().unwrap(),
+            vec![("g1".to_owned(), Some("0".to_owned()), 20)]
+        );
+    }
+
+    #[tokio::test]
+    async fn member_query_validates_before_touching_sink() {
+        let sink = Arc::new(RecordingQuerySink::default());
+        let slot = GroupSlot::new(vec![GroupActionKind::Kick], None, Some(sink.clone()));
+        assert!(matches!(
+            slot.list_members("g1", None, Some(31)).await,
+            Err(GroupQueryError::Invalid { .. })
+        ));
+        assert!(sink.seen_members.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn member_query_without_sink_is_unavailable() {
+        let slot = GroupSlot::new(vec![GroupActionKind::Kick], None, None);
+        assert!(matches!(
+            slot.list_members("g1", None, None).await,
+            Err(GroupQueryError::Unavailable { .. })
+        ));
     }
 
     #[tokio::test]

@@ -8,8 +8,11 @@ use crate::app::runtime::config::BotConfig;
 use async_trait::async_trait;
 use hbot_adapters::platforms::wecom::{WecomClient, WecomConfig};
 use hbot_bot::{AdapterHealth, AdapterSubscription, BotAdapter, OutboundEnvelope};
+use hbot_core::GroupMemberPage;
 use hbot_core::HbotError;
-use hbot_core::bot_action::{GroupActionError, GroupActionKind, GroupActionRequest};
+use hbot_core::bot_action::{
+    GroupActionError, GroupActionKind, GroupActionRequest, GroupQueryError,
+};
 use hbot_store::Bot;
 
 /// 平台标识。
@@ -163,6 +166,45 @@ impl BotAdapter for WecomAdapter {
                 reason: "企业微信适配器目前只映射了应用群踢人（appchat/update）".to_owned(),
             }),
         }
+    }
+
+    async fn list_members(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupMemberPage, GroupQueryError> {
+        let client = self
+            .client
+            .lock()
+            .expect("wecom client lock")
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "企业微信适配器尚未订阅，群成员查询没有绑定".to_owned(),
+            })?;
+        let all = client
+            .list_chat_members(conversation)
+            .await
+            .map_err(|error| GroupQueryError::Failed {
+                message: error.to_string(),
+            })?;
+        let offset = match cursor.map(str::trim).filter(|cursor| !cursor.is_empty()) {
+            None => 0,
+            Some(raw) => raw.parse::<usize>().map_err(|_| GroupQueryError::Invalid {
+                message: format!("企业微信群成员游标必须是十进制 offset，收到 {raw:?}"),
+            })?,
+        };
+        let total = all.len();
+        let members: Vec<_> = all.into_iter().skip(offset).take(limit as usize).collect();
+        let next_cursor = if offset.saturating_add(members.len()) < total {
+            offset.saturating_add(members.len()).to_string()
+        } else {
+            String::new()
+        };
+        Ok(GroupMemberPage {
+            members,
+            next_cursor,
+        })
     }
 }
 

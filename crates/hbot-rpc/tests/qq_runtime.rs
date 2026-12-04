@@ -32,6 +32,7 @@ use hbot_core::bot_action::{
     GroupActionKind, GroupActionRequest, GroupBlacklistPage, GroupBlacklistUser, GroupJoinRequest,
     GroupJoinRequestPage,
 };
+use hbot_core::group_member::{GroupMember, GroupMemberPage, GroupMemberRole};
 use hbot_core::join_approval::{
     JoinApprovalStrategy, JoinApprovalStrategyCommand, JoinApprovalStrategyCreated,
     JoinApprovalStrategyOutcome, JoinApprovalStrategyPage, JoinApprovalStrategyUpdated,
@@ -1108,6 +1109,39 @@ impl GroupAdmin for FakeGroup {
         })
     }
 
+    async fn list_group_members(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupMemberPage, AdapterError> {
+        self.calls.lock().expect("群管记录锁").push(format!(
+            "list_members:{group_openid}:{}:{limit}",
+            cursor.unwrap_or("")
+        ));
+        Ok(GroupMemberPage {
+            members: vec![
+                GroupMember {
+                    user: "MEMBER-1".into(),
+                    username: "群主".into(),
+                    role: GroupMemberRole::Owner,
+                    bot: Some(false),
+                    union_id: Some("UNION-1".into()),
+                    title: None,
+                },
+                GroupMember {
+                    user: "MEMBER-2".into(),
+                    username: "成员二".into(),
+                    role: GroupMemberRole::Member,
+                    bot: None,
+                    union_id: None,
+                    title: None,
+                },
+            ],
+            next_cursor: "MEMBERS-CURSOR-2".into(),
+        })
+    }
+
     async fn add_group_blacklist(
         &self,
         group_openid: &str,
@@ -1319,6 +1353,19 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
     assert_eq!(
         fake.calls.lock().expect("群管记录锁").last().cloned(),
         Some("list_blacklist:GROUP-OPENID:CURSOR-1:100".to_owned())
+    );
+
+    // 群成员列表同样走 GroupAdmin，不另开一条宿主侧通道。
+    let members = adapter
+        .list_members("GROUP-OPENID", Some("0"), 20)
+        .await
+        .expect("list_members 应该映射成功");
+    assert_eq!(members.members.len(), 2);
+    assert_eq!(members.members[0].role, GroupMemberRole::Owner);
+    assert_eq!(members.next_cursor, "MEMBERS-CURSOR-2");
+    assert_eq!(
+        fake.calls.lock().expect("群管记录锁").last().cloned(),
+        Some("list_members:GROUP-OPENID:0:20".to_owned())
     );
 
     // QQ 没有这些动作对应的官方接口：必须是 Unsupported，不是 Failed/成功。

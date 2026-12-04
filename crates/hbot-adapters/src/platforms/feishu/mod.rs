@@ -34,7 +34,7 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use hbot_core::{AttachmentKind, ConversationKind};
+use hbot_core::{AttachmentKind, ConversationKind, GroupMember, GroupMemberPage, GroupMemberRole};
 
 use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
@@ -42,7 +42,8 @@ use super::common::{
     post_json, post_multipart, shared_health, touch, truncate,
 };
 use super::signing::{
-    aes256_cbc_decrypt_with_iv, constant_time_eq, constant_time_hex_eq, sha256_hex, sha256_key,
+    aes256_cbc_decrypt_with_iv, constant_time_eq, constant_time_hex_eq, percent_encode, sha256_hex,
+    sha256_key,
 };
 use crate::error::AdapterError;
 use crate::http::{FetchOptions, http_request_full_with};
@@ -337,6 +338,82 @@ impl FeishuClient {
         .await?;
         touch(&self.health);
         Ok(())
+    }
+
+    /// 拉取一页群成员。飞书用 `page_token` 分页，`page_size` 上限 100；
+    /// 平台不返回成员角色，统一映射成 `unknown`，不猜成普通成员。
+    pub async fn list_members(
+        &self,
+        chat_id: &str,
+        page_token: Option<&str>,
+        page_size: u32,
+    ) -> Result<GroupMemberPage, AdapterError> {
+        if chat_id.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "feishu group member list requires a chat_id",
+            ));
+        }
+        if !(1..=100).contains(&page_size) {
+            return Err(AdapterError::protocol(
+                "feishu group member list page_size must be in 1..=100",
+            ));
+        }
+        let mut path = format!(
+            "/open-apis/im/v1/chats/{}/members?member_id_type=open_id&page_size={page_size}",
+            encode_path(chat_id)
+        );
+        if let Some(page_token) = page_token.map(str::trim).filter(|token| !token.is_empty()) {
+            path.push_str("&page_token=");
+            path.push_str(&percent_encode(page_token));
+        }
+        let value = self.request_json("GET", &path, None).await?;
+        let items = value
+            .pointer("/data/items")
+            .and_then(Value::as_array)
+            .ok_or_else(|| AdapterError::protocol("飞书群成员响应缺少 data.items 数组"))?;
+        let mut members = Vec::with_capacity(items.len());
+        for item in items {
+            let user = item
+                .get("member_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| AdapterError::protocol("飞书群成员响应缺少 member_id"))?;
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(user);
+            members.push(GroupMember {
+                user: user.to_owned(),
+                username: name.to_owned(),
+                role: GroupMemberRole::Unknown,
+                bot: None,
+                union_id: None,
+                title: None,
+            });
+        }
+        let next_cursor = if value
+            .pointer("/data/has_more")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            value
+                .pointer("/data/page_token")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|token| !token.is_empty())
+                .unwrap_or_default()
+                .to_owned()
+        } else {
+            String::new()
+        };
+        touch(&self.health);
+        Ok(GroupMemberPage {
+            members,
+            next_cursor,
+        })
     }
 
     async fn request_json(

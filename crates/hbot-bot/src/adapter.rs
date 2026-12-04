@@ -11,7 +11,7 @@
 use async_trait::async_trait;
 use hbot_core::{
     AttachmentRef, BotId, ConversationId, GroupActionError, GroupActionRequest, GroupBlacklistPage,
-    GroupJoinRequestPage, GroupQueryError, HbotError, JoinApprovalStrategyCommand,
+    GroupJoinRequestPage, GroupMemberPage, GroupQueryError, HbotError, JoinApprovalStrategyCommand,
     JoinApprovalStrategyOutcome, MessageKeyboard, OutboundId,
 };
 use tokio::sync::mpsc;
@@ -250,6 +250,21 @@ pub trait BotAdapter: Send + Sync + 'static {
     ) -> Result<GroupBlacklistPage, GroupQueryError> {
         Err(GroupQueryError::Unsupported {
             reason: format!("{} 适配器没有实现群黑名单查询", self.id()),
+        })
+    }
+
+    /// 拉取一页群成员。
+    ///
+    /// 与其它群查询同样的规则：平台没有成员列表接口时必须明确失败，不能返回空列表
+    /// 让调用方误以为“这个群一个人都没有”。
+    async fn list_members(
+        &self,
+        _conversation: &str,
+        _cursor: Option<&str>,
+        _limit: u32,
+    ) -> Result<GroupMemberPage, GroupQueryError> {
+        Err(GroupQueryError::Unsupported {
+            reason: format!("{} 适配器没有实现群成员列表查询", self.id()),
         })
     }
 

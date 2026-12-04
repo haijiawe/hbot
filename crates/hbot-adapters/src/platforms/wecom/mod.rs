@@ -30,7 +30,7 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use hbot_core::{AttachmentKind, ConversationKind};
+use hbot_core::{AttachmentKind, ConversationKind, GroupMember, GroupMemberRole};
 
 use super::attachment::{MultipartForm, OutboundFile};
 use super::common::{
@@ -346,6 +346,71 @@ impl WecomClient {
         check_wecom_code(&parse_json(&response)?)?;
         touch(&self.health);
         Ok(())
+    }
+
+    /// 读取应用群成员。企业微信 `appchat/get` 一次返回整份 `userlist`，没有分页；
+    /// 调用方（运行时适配器）再用 offset 游标切片。
+    pub async fn list_chat_members(&self, chat_id: &str) -> Result<Vec<GroupMember>, AdapterError> {
+        if chat_id.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "企业微信群成员查询需要非空的 chatid",
+            ));
+        }
+        let token = self.access_token().await?;
+        let url = format!(
+            "{}/cgi-bin/appchat/get?access_token={}&chatid={}",
+            self.api_base,
+            percent_encode(&token),
+            percent_encode(chat_id)
+        );
+        let response = get(&url, Vec::new(), self.timeout, MAX_BODY_BYTES).await?;
+        let value = parse_json(&response)?;
+        check_wecom_code(&value)?;
+        let chat = value
+            .get("chat_info")
+            .ok_or_else(|| AdapterError::protocol("企业微信 appchat/get 缺少 chat_info"))?;
+        let owner = chat
+            .get("owner")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|owner| !owner.is_empty());
+        let userlist = chat
+            .get("userlist")
+            .and_then(Value::as_array)
+            .ok_or_else(|| AdapterError::protocol("企业微信 appchat/get 缺少 userlist"))?;
+        let mut members = Vec::new();
+        if let Some(owner) = owner {
+            members.push(GroupMember {
+                user: owner.to_owned(),
+                username: owner.to_owned(),
+                role: GroupMemberRole::Owner,
+                bot: None,
+                union_id: None,
+                title: None,
+            });
+        }
+        for user in userlist {
+            let user = user
+                .as_str()
+                .map(str::trim)
+                .filter(|user| !user.is_empty())
+                .ok_or_else(|| {
+                    AdapterError::protocol("企业微信 appchat/get 的 userlist 含非字符串")
+                })?;
+            if Some(user) == owner {
+                continue;
+            }
+            members.push(GroupMember {
+                user: user.to_owned(),
+                username: user.to_owned(),
+                role: GroupMemberRole::Member,
+                bot: None,
+                union_id: None,
+                title: None,
+            });
+        }
+        touch(&self.health);
+        Ok(members)
     }
 
     async fn access_token(&self) -> Result<String, AdapterError> {
