@@ -5,6 +5,7 @@ import { createFile, defaultCreatePath, deleteFile, projectPathError, renameFile
 import { errorMessage } from '../../lib/format'
 import { useFocusTrap } from '../../lib/focus-trap'
 import { dirname } from '../../lib/paths'
+import '../../styles/command-palette.css'
 import { useWorkspaceStore } from '../../stores/workspace-store'
 import { FileTree } from './file-tree'
 
@@ -33,6 +34,7 @@ export function ExplorerView() {
   const [dialog, setDialog] = useState<ExplorerDialog | null>(null)
   const [busy, setBusy] = useState(false)
   const [dialogError, setDialogError] = useState<string | null>(null)
+  const [permanentArmed, setPermanentArmed] = useState(false)
   const dialogRef = useRef<HTMLFormElement | null>(null)
 
   useFocusTrap(dialogRef, {
@@ -41,11 +43,12 @@ export function ExplorerView() {
       if (busy) return
       setDialog(null)
       setDialogError(null)
+      setPermanentArmed(false)
     },
   })
 
-  // 目录被选中时，重命名/删除不可用：核心这两条命令只处理文件，UI 不拿活动文件
-  // 去顶替用户刚选中的目录，避免“我明明选了 src，却把另一个文件删了”。
+  // 目录被选中时，重命名/删除不可用：重命名核心只处理文件；删除虽然核心也能删目录，
+  // 但 UI 仍只对文件开放，避免选中目录后手滑删掉整棵子树。
   const currentFile = selected === null ? activePath : selected.kind === 'file' ? selected.path : null
   const createFolder = selected?.kind === 'dir' ? selected.path : dirname(activePath ?? '')
 
@@ -63,19 +66,21 @@ export function ExplorerView() {
   function openDelete(): void {
     if (currentFile === null) return
     setDialogError(null)
+    setPermanentArmed(false)
     setDialog({ mode: 'delete', path: currentFile })
   }
 
-  async function submit(): Promise<void> {
+  async function submit(permanent = false): Promise<void> {
     if (dialog === null || busy) return
     if (dialog.mode === 'delete') {
       setBusy(true)
       try {
-        await deleteFile(dialog.path)
+        await deleteFile(dialog.path, permanent)
         closeTab(dialog.path)
         setSelected(null)
         await loadTree()
         setDialog(null)
+        setPermanentArmed(false)
       } catch (error) {
         setDialogError(errorMessage(error))
       } finally {
@@ -210,7 +215,8 @@ export function ExplorerView() {
 
             {dialog.mode === 'delete' ? (
               <p className="explorer-dialog__note">
-                将把 <code>{dialog.path}</code> 移入回收站。永久删除尚未实现，这里不会假装备份。
+                将把 <code>{dialog.path}</code> 移入回收站，之后还能从{' '}
+                <code>.hbot/trash</code> 找回；永久删除会直接移除文件或目录，无法恢复。
               </p>
             ) : (
               <label className="project-dialog__field">
@@ -251,11 +257,30 @@ export function ExplorerView() {
                   if (busy) return
                   setDialog(null)
                   setDialogError(null)
+                  setPermanentArmed(false)
                 }}
                 disabled={busy}
               >
                 取消
               </button>
+              {dialog.mode === 'delete' ? (
+                <button
+                  type="button"
+                  className="button button--danger"
+                  onClick={() => {
+                    if (busy) return
+                    if (!permanentArmed) {
+                      setDialogError(null)
+                      setPermanentArmed(true)
+                      return
+                    }
+                    void submit(true)
+                  }}
+                  disabled={busy}
+                >
+                  {permanentArmed ? '确认永久删除' : '永久删除'}
+                </button>
+              ) : null}
               <button type="submit" className="button button--primary" disabled={busy}>
                 {busy ? '处理中…' : dialog.mode === 'delete' ? '移入回收站' : '确定'}
               </button>

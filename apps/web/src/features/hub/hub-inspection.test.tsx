@@ -7,7 +7,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { setInspectionSettings } from '../../lib/hub-api'
+import { getInspectionSnapshot, setInspectionSettings } from '../../lib/hub-api'
+import { useRunStore } from '../../stores/run-store'
 import { HubInspection } from './hub-inspection'
 
 const state = vi.hoisted(() => ({
@@ -67,6 +68,7 @@ vi.mock('../../lib/hub-api', () => ({
       hash: 'mock-hash',
     },
     recoveries: [],
+    notifications: [],
   })),
   setInspectionSettings: vi.fn(async () => ({
     errorThreshold: 1,
@@ -104,6 +106,7 @@ afterEach(() => {
   state.phase = 'open'
   state.acknowledgedAt = null
   state.silencedUntil = null
+  useRunStore.setState({ inspectionNotice: null })
 })
 
 describe('HubInspection 告警处置', () => {
@@ -144,5 +147,43 @@ describe('HubInspection 告警处置', () => {
         'mock-hash',
       ),
     )
+  })
+
+  it('消费最近通知事件，并渲染独立的通知投递记录', async () => {
+    const base = await getInspectionSnapshot()
+    vi.mocked(getInspectionSnapshot).mockResolvedValueOnce({
+      ...base,
+      notifications: [
+        {
+          botId: 'bot-1',
+          name: '演示 bot',
+          recoveryId: 'recovery-1',
+          attemptedAt: 1_700_000_000_000,
+          attempt: 2,
+          outcome: 'started',
+          channel: 'in_app',
+          state: 'delivered',
+          error: null,
+        },
+      ],
+    })
+    useRunStore.setState({
+      inspectionNotice: {
+        id: 1,
+        botId: 'bot-1',
+        botName: '演示 bot',
+        attempt: 2,
+        outcome: 'started',
+        error: null,
+        at: 1_700_000_000_000,
+      },
+    })
+
+    render(<HubInspection onNavigate={() => undefined} />)
+
+    expect(await screen.findByText(/最近一条巡检通知/)).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '通知投递记录' })).toBeTruthy()
+    expect(screen.getByText('已推送')).toBeTruthy()
+    expect(screen.getByText('站内')).toBeTruthy()
   })
 })

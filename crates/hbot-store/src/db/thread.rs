@@ -227,6 +227,25 @@ pub(super) fn store_loop(connection: Connection, receiver: Receiver<StoreOp>) {
                     repositories::alerts::list_recoveries(&connection, &project_id, limit),
                 );
             }
+            StoreOp::InsertInspectionNotification {
+                notification,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::alerts::insert_notification(&connection, &notification),
+                );
+            }
+            StoreOp::ListInspectionNotifications {
+                project_id,
+                limit,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::alerts::list_notifications(&connection, &project_id, limit),
+                );
+            }
             StoreOp::InsertDeviceSession { session, reply } => {
                 reply_send(
                     reply,

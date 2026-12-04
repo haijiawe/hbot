@@ -106,6 +106,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         name: "0016_bot_feature_defaults",
         sql: include_str!("migrations/0016_bot_feature_defaults.sql"),
     },
+    Migration {
+        version: 17,
+        name: "0017_inspection_notifications",
+        sql: include_str!("migrations/0017_inspection_notifications.sql"),
+    },
 ];
 
 /// 本二进制支持的最新版本。

@@ -5,7 +5,7 @@ mod support;
 use hbot_core::{ApprovalDecision, BotStatus};
 use hbot_rpc::dto::{
     AdapterView, DeviceSettings, HostSettingsPatch, InspectionAlertAction, InspectionAlertPhase,
-    InspectionBotView, InspectionSettingsView, InspectionSnapshot,
+    InspectionBotView, InspectionNotificationView, InspectionSettingsView, InspectionSnapshot,
 };
 use hbot_rpc::{
     AppInfo, BotRuntimeView, BotSummary, Command, DebugBreakpoint, DirEntry, FileContent, LogLevel,
@@ -953,6 +953,17 @@ fn inspection_snapshot_wire_shape_is_exact() {
         failing: 1,
         settings: InspectionSettingsView::default(),
         recoveries: Vec::new(),
+        notifications: vec![InspectionNotificationView {
+            bot_id: bot(),
+            name: "演示 bot".to_string(),
+            recovery_id: "recovery-1".to_string(),
+            attempted_at: at(),
+            attempt: 2,
+            outcome: "started".to_string(),
+            channel: "in_app".to_string(),
+            state: "delivered".to_string(),
+            error: None,
+        }],
     };
 
     let value = serde_json::to_value(&snapshot).expect("ser");
@@ -970,6 +981,7 @@ fn inspection_snapshot_wire_shape_is_exact() {
             "degraded",
             "failing",
             "generatedAt",
+            "notifications",
             "recoveries",
             "running",
             "settings",
@@ -1020,6 +1032,31 @@ fn inspection_snapshot_wire_shape_is_exact() {
     assert_eq!(bot["status"], json!("degraded"));
     assert_eq!(bot["alertPhase"], json!("acknowledged"));
     assert_eq!(bot["recentErrors"], json!(2));
+    let notification = &value["notifications"][0];
+    let mut notification_keys: Vec<&str> = notification
+        .as_object()
+        .expect("InspectionNotificationView 必须是对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    notification_keys.sort_unstable();
+    assert_eq!(
+        notification_keys,
+        [
+            "attempt",
+            "attemptedAt",
+            "botId",
+            "channel",
+            "error",
+            "name",
+            "outcome",
+            "recoveryId",
+            "state",
+        ],
+        "InspectionNotificationView 的键集是契约"
+    );
+    assert_eq!(notification["channel"], json!("in_app"));
+    assert_eq!(notification["state"], json!("delivered"));
     assert_eq!(value["window"], json!(200));
 
     assert_camel_case_keys(&value, "inspectionSnapshot");

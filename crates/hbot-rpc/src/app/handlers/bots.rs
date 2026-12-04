@@ -189,12 +189,14 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
                 Err(error) => failed(error),
             }
         }
-        Command::BotSessionCreate { bot_id, title } => {
-            match crate::app::bot_session::command_create(state, bot_id, title).await {
-                Ok(session) => ok_data(&session),
-                Err(error) => failed(error),
-            }
-        }
+        Command::BotSessionCreate {
+            bot_id,
+            title,
+            greeting,
+        } => match crate::app::bot_session::command_create(state, bot_id, title, greeting).await {
+            Ok(session) => ok_data(&session),
+            Err(error) => failed(error),
+        },
         Command::BotSessionGet { bot_id, session_id } => {
             match crate::app::bot_session::command_get(state, bot_id, session_id).await {
                 Ok(session) => ok_data(&session),

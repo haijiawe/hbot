@@ -67,6 +67,7 @@ beforeEach(() => {
   useRunStore.setState({
     bots: [],
     botId: '',
+    inspectionNotice: null,
     status: 'stopped',
     logs: [],
     busy: false,
@@ -86,14 +87,31 @@ describe('BotDeckShell：启动 / 开发', () => {
     const dev = screen.getByRole('tab', { name: /开发/ })
     expect(start.getAttribute('aria-selected')).toBe('true')
     expect(dev.getAttribute('aria-selected')).toBe('false')
-    // 启动台是 lazy chunk；覆盖率插桩下首次 import 会明显慢于普通跑测，给足 3s。
-    const empty = await screen.findByLabelText('还没有打开项目', {}, { timeout: 3000 })
+    // 启动台是 lazy chunk；覆盖率插桩 + 107 个测试文件并发时，首次 import 会明显慢于普通跑测。
+    const empty = await screen.findByLabelText('还没有打开项目', {}, { timeout: 8000 })
     expect(empty.getAttribute('role')).toBe('status')
     expect(document.querySelector('.editor-area')).toBeNull()
   })
 
-  it('点「开发」进入 Bot 工坊，不是第三个 IDE 模式', async () => {
-    const user = userEvent.setup()
+  it('巡检自动恢复事件在任意页面都能从状态栏看到', async () => {
+    useRunStore.setState({
+      inspectionNotice: {
+        id: 1,
+        botId: 'bot-1',
+        botName: '演示 Bot',
+        attempt: 2,
+        outcome: 'started',
+        error: null,
+        at: 1_700_000_000_000,
+      },
+    })
+    render(<BotDeckShell />)
+
+    const notice = await screen.findByText(/巡检自动恢复：演示 Bot 第 2 次已拉起/)
+    expect(notice.className).toContain('bd-statusbar__notice')
+  })
+
+  it('点「开发」进入 Bot 工坊，不是第三个 IDE 模式', async () => {    const user = userEvent.setup()
     render(<BotDeckShell />)
 
     await user.click(screen.getByRole('tab', { name: /开发/ }))

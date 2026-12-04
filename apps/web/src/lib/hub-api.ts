@@ -204,9 +204,13 @@ export function listBotSessions(botId: string): Promise<BotSessionSummary[]> {
   return dispatch({ type: 'bot.session-list', botId })
 }
 
-/** 新建一份正式会话；有角色卡时后端写入真实 first_mes。 */
-export function createBotSession(botId: string, title?: string | null): Promise<BotSessionView> {
-  return dispatch({ type: 'bot.session-create', botId, title })
+/** 新建一份正式会话；`greeting` 为空串时建空白会话，缺省则写角色卡 first_mes。 */
+export function createBotSession(
+  botId: string,
+  title?: string | null,
+  greeting?: string | null,
+): Promise<BotSessionView> {
+  return dispatch({ type: 'bot.session-create', botId, title, greeting })
 }
 
 /** 读取一份正式会话的完整轮次。 */

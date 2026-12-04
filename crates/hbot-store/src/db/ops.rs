@@ -1,8 +1,8 @@
 use super::*;
 
 use crate::models::{
-    BotFeatureDefaultRow, InspectionAlertState, InspectionRecovery, MessageBucket,
-    MetricsAggregate, NewInspectionRecovery, NewMetric,
+    BotFeatureDefaultRow, InspectionAlertState, InspectionNotification, InspectionRecovery,
+    MessageBucket, MetricsAggregate, NewInspectionNotification, NewInspectionRecovery, NewMetric,
 };
 
 /// 单次请求的回复通道（容量 1：一对一应答）。
@@ -175,6 +175,17 @@ pub(super) enum StoreOp {
         project_id: ProjectId,
         limit: u32,
         reply: Reply<Vec<InspectionRecovery>>,
+    },
+    /// 追加一条巡检通知投递记录。
+    InsertInspectionNotification {
+        notification: NewInspectionNotification,
+        reply: Reply<()>,
+    },
+    /// 读最近的巡检通知投递记录。
+    ListInspectionNotifications {
+        project_id: ProjectId,
+        limit: u32,
+        reply: Reply<Vec<InspectionNotification>>,
     },
     /// 插入一条设备会话，返回落库后的行（读回，不回显入参）。
     InsertDeviceSession {

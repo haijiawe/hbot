@@ -4,8 +4,8 @@
  * `file_create` / `file_rename` / `file_delete` 早就存在于核心，但 Web 侧一直把它
  * 登记为“未使用”。这里补上动作层后，Explorer 的新建/重命名/删除才有唯一入口。
  *
- * 删除只开放“移入回收站”（`toTrash: true`）：核心的永久删除还没有 workspace API，
- * 不在 UI 里造一个假按钮。
+ * 删除有两档：默认移入 `.hbot/trash`，也可显式永久删除；两条路都由核心的
+ * workspace 路径守卫处理，UI 不直接碰磁盘。
  */
 
 import type { ReadFileResult } from './ipc'
@@ -34,9 +34,9 @@ export async function renameFile(from: string, to: string): Promise<void> {
   await dispatch({ type: 'file.rename', from: normalizePath(from), to: normalizePath(to) })
 }
 
-/** 删除文件；只移入回收站，永久删除不在此入口开放。 */
-export async function deleteFile(path: string): Promise<void> {
-  await dispatch({ type: 'file.delete', path: normalizePath(path), toTrash: true })
+/** 删除文件；默认移入回收站，`permanent` 为真时永久删除。 */
+export async function deleteFile(path: string, permanent = false): Promise<void> {
+  await dispatch({ type: 'file.delete', path: normalizePath(path), toTrash: !permanent })
 }
 
 /** 新文件默认放在 `folder`（项目内目录，空串表示项目根）。 */

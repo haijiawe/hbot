@@ -34,4 +34,8 @@ completionTokens: number,
 /**
  * 助手轮次来源：`model` / `first_mes`；用户轮次为 `None`。
  */
-source: string | null, };
+source: string | null, 
+/**
+ * 平台侧发送者 ID；只有平台入站 user 轮有值，本地试聊和助手轮为 `None`。
+ */
+senderId: string | null, };

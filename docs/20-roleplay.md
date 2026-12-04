@@ -148,7 +148,7 @@ Bot 的 profile 里本来就有一个"角色卡来源 id"字段：
 | `post_history_instructions` | system 末尾的"生成要求" |
 | `extensions.depth_prompt` / `depth_prompt` | 深度提示：`{prompt, depth, role}`，按历史深度插入，见 §5 |
 | `creator_notes` | 作者备注；可编辑，不进提示词 |
-| `alternate_greetings` | 备选开场白；可编辑，当前不选开场 |
+| `alternate_greetings` | 备选开场白；可编辑，正式会话创建时可选，见 §7.1 |
 | `tags` | 标签；可编辑 |
 | `character_book.entries` | 卡内世界书（P4 仍只读） |
 | `extensions.regex_scripts` | 卡内正则改写，见 §7.6 |
@@ -511,7 +511,8 @@ P4 把驾驶舱从只读改成可编辑。写入仍遵守“一个 Bot = 一个�
 - PNG 角色卡拒绝编辑，避免破坏 PNG 内嵌 JSON 块。
 - 显式保存前把旧文件快照到 `.hbot/backups/roleplay/<botId>/<unixMs>-<uuid8>/`；文件在 `files/<项目内相对路径>`，清单为 `manifest.json`，每个 Bot 保留最近 20 份。第一次写新文件没有旧内容，`backupPath` 为 `null`，不伪造空备份。
 - 恢复前先检查 `is_running` / `is_reserved`；Bot 运行或启动中返回冲突，提示先停止。恢复会先把当前文件再快照一份（`section = restore`），然后只覆盖清单列出的文件，不删除快照之后新建的文件。
-- 备份只挂在显式 `bot_roleplay_save` / `bot_roleplay_restore` 上；`bot_chat` 自动写变量、宏写变量、角色扮演工具写记忆等运行时写入没有逐轮快照，避免每轮聊天产生备份。
+- 快照分两类：显式保存 / 恢复前各存一份；`bot_chat` 每轮在编译与工具执行前另存 `section = turn` 的快照（只在有记忆或变量时），避免把半轮状态当成上一轮。`ctx.ai` 的平台消息没有明确轮次边界，仍不逐条快照。
+- 新建正式会话时可选角色卡 `first_mes` 或任意一条 `alternate_greetings`，也可明确建空白会话；`bot_session_create.greeting` 只接受当前卡内原文，空串表示空白，不把任意文本伪装成角色卡开场白。
 
 当前边界：
 

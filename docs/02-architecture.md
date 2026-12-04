@@ -783,7 +783,7 @@ device.settings    { settings }                      // 宿主设置被改写/�
 | `Event::FileSearch` | `{ searchId, matches: [{ path, line, column, text }] }`，**没有** `query`/`hits`/`truncated` | 搜索结果是"命中的行"，截断信息对 UI 无用；`searchId` 已经能关联回请求 |
 | `search_start` 的 `data` | `null`（结果只经事件回） | 搜索可能很长，同步返回会逼 UI 等；事件里才有 `searchId` 可取消 |
 | `FileContent` | `{ content, hash }`，**没有** `path`/`size` | 路径是调用方的入参，重复回传只会分叉；大小由 UI 自己算 `content.length`（M0 不做换算） |
-| `file_delete { toTrash: false }` | `-32006 尚未实现` | `hbot-workspace` 目前只有 `delete_to_trash`；**不许**在命令层用 `std::fs::remove_file` 绕过路径守卫。等 workspace 长出 `delete_permanently` 再开 |
+| `file_delete { toTrash: false }` | `data: null`，文件/目录永久删除 | `hbot-workspace::delete_permanent` 复用同一套 `resolve_entry` 路径守卫；符号链接只删链接，不跟随。UI 侧必须二次确认 |
 
 > **已知不一致（待修，不算已完成）**：`apps/web/src/stores/workspace-store.ts` 仍在按旧 mock 的形状发
 > `workspace.tree` / `fs.read` / `fs.write`（期望 `{ content, version }`），与 Rust 侧 `file_list` /

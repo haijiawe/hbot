@@ -209,6 +209,33 @@ pub struct InspectionRecoveryView {
     pub notified: bool,
 }
 
+/// 一次站内通知投递的只读回放（来源是 `inspection_notifications` 真实行）。
+///
+/// `state = delivered` 只表示**事件总线接受了这条通知**（当时至少有一个订阅者），
+/// 不等于用户已经看到；`failed` 表示发送时没有订阅者，通知没有离开核心。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectionNotificationView {
+    /// Bot ID。
+    pub bot_id: BotId,
+    /// 展示名；Bot 已被删除时退回 id。
+    pub name: String,
+    /// 关联的恢复尝试 id。
+    pub recovery_id: String,
+    /// 投递时间。
+    pub attempted_at: Timestamp,
+    /// 本次事件里的第几次尝试。
+    pub attempt: u32,
+    /// 恢复结果 `started` / `failed`。
+    pub outcome: String,
+    /// 投递渠道；当前固定 `in_app`。
+    pub channel: String,
+    /// `delivered` / `failed`。
+    pub state: String,
+    /// 投递失败原因；成功为 `null`。
+    pub error: Option<String>,
+}
+
 /// 巡检里的一个 Bot（`inspection_snapshot` 的 `bots` 元素）。
 ///
 /// 所有指标都来自 `bot_runtime` 或最近 `run.log`；没有“心跳”字段，因为当前
@@ -292,6 +319,8 @@ pub struct InspectionSnapshot {
     pub settings: InspectionSettingsView,
     /// 最近的自动恢复记录；新的在前，最多 50 条。
     pub recoveries: Vec<InspectionRecoveryView>,
+    /// 最近的站内通知投递记录；新的在前，最多 50 条。只含开启通知后的真实发送。
+    pub notifications: Vec<InspectionNotificationView>,
 }
 
 /// 某个 bot 已登记的会话（`bot_conversations` 的 `data` 元素）。

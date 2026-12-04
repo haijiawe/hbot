@@ -312,6 +312,46 @@ pub struct InspectionRecovery {
     pub notified: bool,
 }
 
+/// 巡检自动恢复的一条站内通知投递记录（`inspection_notifications` 行）。
+///
+/// 与 [`InspectionRecovery`] 分表：恢复结果和“这条通知有没有送出去”是两件事，
+/// 一个布尔字段不能同时表达“没开通知”“没有订阅者”“已经广播”三种情况。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectionNotification {
+    pub id: String,
+    pub project_id: ProjectId,
+    pub bot_id: BotId,
+    /// 关联的恢复尝试 id。
+    pub recovery_id: String,
+    /// 尝试时刻（Unix 毫秒）。
+    pub attempted_at: i64,
+    /// 当前事件里的第几次尝试。
+    pub attempt: u32,
+    /// 恢复结果 `started` / `failed`。
+    pub outcome: String,
+    /// 投递渠道；当前固定 `in_app`。
+    pub channel: String,
+    /// `delivered` / `failed`。
+    pub state: String,
+    /// 投递失败原因；成功为 `None`。
+    pub error: Option<String>,
+}
+
+/// 写入一条巡检通知投递记录。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewInspectionNotification {
+    pub id: String,
+    pub project_id: ProjectId,
+    pub bot_id: BotId,
+    pub recovery_id: String,
+    pub attempted_at: i64,
+    pub attempt: u32,
+    pub outcome: String,
+    pub channel: String,
+    pub state: String,
+    pub error: Option<String>,
+}
+
 /// 写入一条巡检恢复尝试。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewInspectionRecovery {

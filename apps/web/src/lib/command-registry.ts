@@ -121,7 +121,11 @@ export const COMMAND_SPECS = {
   },
   'bot.chat': { wire: 'bot_chat', mode: 'data' },
   'bot.session-list': { wire: 'bot_session_list', mode: 'data' },
-  'bot.session-create': { wire: 'bot_session_create', mode: 'data', nullable: ['title'] },
+  'bot.session-create': {
+    wire: 'bot_session_create',
+    mode: 'data',
+    nullable: ['title', 'greeting'],
+  },
   'bot.session-get': { wire: 'bot_session_get', mode: 'data' },
   'bot.session-chat': { wire: 'bot_session_chat', mode: 'data' },
   'bot.session-regenerate': { wire: 'bot_session_regenerate', mode: 'data' },

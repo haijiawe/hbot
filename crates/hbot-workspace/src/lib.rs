@@ -5,7 +5,7 @@
 //! - [`Workspace`]：项目根 + 策略 + 路径守卫；所有文件 API 都是它的方法。
 //! - `project`：根解析与路径守卫（拒绝绝对路径、`..`、符号链接逃逸、`.git/`、`.hbot/`）。
 //! - `files`：读取、原子写入（同目录 tmp → fsync → rename）、列目录、建目录、
-//!   重命名、移入 `.hbot/trash`（不真删）。
+//!   重命名、移入 `.hbot/trash`、永久删除。
 //! - `search`：`ignore` + `grep-searcher` 的流式搜索，跳过二进制/非 UTF-8 并计数。
 //!
 //! 约定：错误统一用 [`hbot_core::HbotError`]；库代码不使用 `unwrap`/`expect`。

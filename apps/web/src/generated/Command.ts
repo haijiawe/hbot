@@ -444,7 +444,11 @@ botId: BotId,
 /**
  * 自定义标题；缺省为“新会话”。
  */
-title: string | null, } | { "type": "bot_session_get", 
+title: string | null, 
+/**
+ * 选中的开场白原文；`None` 走 `first_mes`，空串建空白会话。
+ */
+greeting: string | null, } | { "type": "bot_session_get", 
 /**
  * Bot ID。
  */

@@ -1,9 +1,9 @@
-# 23 Bot 正式会话（P5）设计与执行
+# 23 Bot 正式会话（P5 / P31）设计与执行
 
-- 状态：P5 已实现，真实桌面回归通过（2026-11-30）；Rust / Web 全量闸门通过。
-- 日期：2026-11-30
-- 关联：[21-bot-first-ui.md](21-bot-first-ui.md)、[22-bot-ui-audit.md](22-bot-ui-audit.md)、[20-roleplay.md](20-roleplay.md)、[14-per-bot-process.md](14-per-bot-process.md)
-- 一句话：**把启动页的“试聊”升级成写在项目里的正式会话；历史可恢复、可多会话、可改名删除，但不把 Bot 会话塞进 Agent 会话表。**
+- 状态：P5 已实现，真实桌面回归通过（2026-11-30）；P31 已扩展平台会话来源与发送者记录；Rust / Web 全量闸门通过。
+- 日期：2026-11-30（P5）/ 2026-12-04（P31）
+- 关联：[21-bot-first-ui.md](21-bot-first-ui.md)、[22-bot-ui-audit.md](22-bot-ui-audit.md)、[20-roleplay.md](20-roleplay.md)、[14-per-bot-process.md](14-per-bot-process.md)、[27-bot-lifecycle.md](27-bot-lifecycle.md)
+- 一句话：**把启动页的“试聊”升级成写在项目里的正式会话；历史可恢复、可多会话、可改名删除，但不把 Bot 会话塞进 Agent 会话表。P31 起，平台入站与成功出站也写进同一套正式会话，并带平台来源与每条 user 轮的发送者 ID。**
 
 ---
 
@@ -27,6 +27,7 @@ P5 的目标：
 **非目标（本轮不做）：**
 
 - 不把会话写进 Agent 的 `.hbot/agent_sessions/`，也不复用 `SessionId` 类型。
+- 不按平台用户拆会话：一个平台会话（私聊 / 群聊 / 频道）一份正式会话，群成员靠每条 user 轮的 `senderId` 区分（P31）。
 - 不做每会话独立的 `chat` 角色扮演变量；变量仍是 Bot 级，见 §8。
 - 不做云端同步、跨项目会话目录、全文搜索、导出、分支/swipe。
 - 不做会话自动备份；P4 的角色扮演备份不扩展到会话。
@@ -56,6 +57,11 @@ P5 的目标：
   "title": "新对话",
   "createdAt": 1760000000000,
   "updatedAt": 1760000000000,
+  "origin": {
+    "platform": "qq",
+    "kind": "group",
+    "conversationId": "group-openid"
+  },
   "turns": [
     {
       "role": "assistant",
@@ -65,6 +71,16 @@ P5 的目标：
       "promptTokens": 0,
       "completionTokens": 0,
       "source": "first_mes"
+    },
+    {
+      "role": "user",
+      "content": "晚上好",
+      "at": 1760000000001,
+      "model": null,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "source": "platform_user",
+      "senderId": "player-openid"
     }
   ]
 }
@@ -73,7 +89,9 @@ P5 的目标：
 约束：
 
 - `version` 当前只接受 `1`；更高版本明确报“会话版本不支持”，不猜字段。
+- `origin` 可选；旧文件没有该字段仍按本地试聊会话读取。有 `origin` 的文件是平台会话，`origin.kind` 只记录 `private` / `group` / `channel` / `unknown`，`conversationId` 存平台侧 `external_id`。
 - `role` 只允许 `user` / `assistant`。
+- `senderId` 可选，只出现在平台 user 轮；本地试聊轮和平台助手轮为 `null`。
 - `title` 去首尾空白，1–60 字符。
 - `turns` 只保存对话正文和回复元数据，不保存每轮的完整 `BotChatContextView`。原因：context 含 system 和全量历史，逐轮保存会让文件按 O(n²) 膨胀；实时回复的 context 仍在 `BotChatReply` 里给 UI 看，重载后只保留 model/token/source。这个取舍写进 UI 文案，不假装重载后还能看当轮提示词栈。
 - 写入走 `Workspace::write_internal_file`（临时文件 + rename），不直接覆盖。删除只删单个会话文件，随后尝试删除空的 Bot 目录；失败只留下空目录，不影响读取。
@@ -102,8 +120,9 @@ P5 的目标：
 
 ### 3.1 DTO
 
-- `BotSessionSummary`：`id`, `botId`, `title`, `createdAt`, `updatedAt`, `turnCount`, `lastRole`, `lastPreview`。
-- `BotSessionTurn`：`role`, `content`, `at`, `model?`, `promptTokens`, `completionTokens`, `source?`。
+- `BotSessionSummary`：`id`, `botId`, `title`, `createdAt`, `updatedAt`, `origin?`, `turnCount`, `lastRole`, `lastPreview`。
+- `BotSessionOrigin`：`platform`, `kind`, `conversationId`。
+- `BotSessionTurn`：`role`, `content`, `at`, `model?`, `promptTokens`, `completionTokens`, `source?`, `senderId?`。
 - `BotSessionView`：summary + `turns`。
 - `BotSessionReply`：`session: BotSessionView` + `reply: BotChatReply`。
 - `BotSessionDeleteResult`：`deleted: bool`。
@@ -147,6 +166,18 @@ P5 的目标：
 - 这样长会话仍可继续，且不会因为文件变长把单次请求无限放大。
 - UI 列表只显示摘要；打开会话时一次返回全文，不另做分页。单个会话达到数 MB 时再评估分页/虚拟化，本轮不预先造复杂度。
 
+### 3.4 平台会话写入与只读边界（P31）
+
+平台消息不再只停在 `.hbot/hbot.db` 的 `inbound` / `outbound`。正式会话现在同时是“平台聊天记录”的投影：
+
+- **一份平台会话一份文件**：以 `ConversationRef.external_id` 找会话，不按发送者拆。私聊里 `senderId` 是对方；群聊里所有成员进同一份，每条 user 轮带自己的 `senderId`。`origin.kind` 由 `ConversationKind` 映射为 `private` / `group` / `channel` / `unknown`。
+- **入站时机**：只在 `Inbound` 去重返回 `New` 之后、入队之前写。重复投递不会重复写日记；`admit` 成功但日记失败只 `warn`，不阻断入队。
+- **出站时机**：只在适配器发送成功且 `mark_outbound_sent` 成功之后写。失败、重试、死信都不写“已回复”，避免会话里出现平台没收到的话。
+- **轮次形状**：入站 user 轮 `source = "platform_user"`，带平台 `senderId`；成功出站 assistant 轮 `source = "platform_reply"`，`model = null`，没有 `senderId`。
+- **标题**：优先平台会话 `title`；没有就用 `平台 · external_id`，按空白折叠后截 60 字。
+- **只读**：平台会话在本地试聊面板只读展示。`bot_session_chat` / `bot_session_regenerate` 对带 `origin` 的会话返回 `-32002`，文案“这是平台会话，由 runtime 自动记录；请在平台或渠道会话里回复，不能从本地试聊继续”。重命名 / 删除仍保留为本地管理操作。
+- **已知缺口**：只记录有正文的入站 / 出站；图片、文件、语音等非文本消息暂不建正文轮，也不写占位。崩溃窗口落在 `admit` 成功与 journal 写入之间时，消息会重放但不会补日记。
+
 ---
 
 ## 4. UI 设计
@@ -154,7 +185,7 @@ P5 的目标：
 `BotChatPanel` 升级为正式会话面板，启动页、Bot 详情、角色扮演驾驶舱共用：
 
 - 顶部保留 `和这个 Bot 对话` 标题，新增会话工具条：
-  - `选择会话` 下拉（标题 + 最后更新时间）；
+  - `选择会话` 下拉（标题 + 最后更新时间；平台会话再追加 `· 私聊 / 群聊 / 频道`）；
   - `新对话`；
   - `重命名`（内联输入，Enter 保存，Esc 取消）；
   - `删除`（`window.confirm` 二次确认）。
@@ -162,6 +193,7 @@ P5 的目标：
   1. `bot_session_list`；
   2. 有会话选最近更新的一份；
   3. 没有会话自动 `bot_session_create`。
+- 平台会话：头部显示 `平台会话：<platform> · <kind>（<conversationId>）`；user 轮显示“玩家 / 平台用户 `<senderId>`”，assistant 轮显示“平台回复”；输入区替换为只读提示，重新生成禁用。从“渠道会话”切回“本地试聊”时重读会话列表，运行中新建的平台会话不需要刷新整页才能看到。
 - 发送 / 重新生成期间按钮禁用，避免同一会话并发写。
 - 开场白来自 Create 的真实角色卡；重载会话不会重复插入。
 - 空态、读取失败、发送失败分别显示；失败保留输入，不清空。

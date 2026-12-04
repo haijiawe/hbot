@@ -41,6 +41,7 @@ use tokio::task::JoinHandle;
 
 use crate::adapter::{BotAdapter, OutboundEnvelope};
 use crate::event::ConversationRef;
+use crate::journal::SessionJournal;
 use crate::store_ops::run_store;
 
 /// 出站配置。
@@ -230,6 +231,20 @@ impl Outbox {
         bot_id: BotId,
         config: OutboxConfig,
     ) -> Self {
+        Self::spawn_with_journal(store, ids, clock, adapter, bot_id, config, None)
+    }
+
+    /// 启动发送 worker，并挂一个旁路日记：只在发送成功且 `mark_outbound_sent`
+    /// 成功后写入，失败/重试/死信都不会留下“已回复”的假记录。
+    pub fn spawn_with_journal(
+        store: Arc<Store>,
+        ids: Arc<dyn IdGenerator>,
+        clock: Arc<dyn Clock>,
+        adapter: Arc<dyn BotAdapter>,
+        bot_id: BotId,
+        config: OutboxConfig,
+        journal: Option<Arc<dyn SessionJournal>>,
+    ) -> Self {
         let config = config.sanitized();
         let (tx, rx) = mpsc::channel::<OutboundEnvelope>(config.capacity);
         let (stop_tx, stop_rx) = watch::channel(false);
@@ -242,6 +257,7 @@ impl Outbox {
             Arc::clone(&counters),
             rx,
             stop_rx,
+            journal,
         ));
         Self {
             tx,
@@ -370,6 +386,7 @@ impl Outbox {
 }
 
 /// 单 worker 串行发送循环。
+#[allow(clippy::too_many_arguments)]
 async fn run_worker(
     store: Arc<Store>,
     clock: Arc<dyn Clock>,
@@ -378,6 +395,7 @@ async fn run_worker(
     counters: Arc<Counters>,
     mut rx: mpsc::Receiver<OutboundEnvelope>,
     mut stop: watch::Receiver<bool>,
+    journal: Option<Arc<dyn SessionJournal>>,
 ) {
     loop {
         let envelope = tokio::select! {
@@ -399,6 +417,7 @@ async fn run_worker(
             &counters,
             envelope,
             &mut stop,
+            journal.clone(),
         )
         .await;
     }
@@ -414,6 +433,7 @@ async fn deliver(
     counters: &Counters,
     envelope: OutboundEnvelope,
     stop: &mut watch::Receiver<bool>,
+    journal: Option<Arc<dyn SessionJournal>>,
 ) {
     let mut first_attempt = true;
     loop {
@@ -506,6 +526,16 @@ async fn deliver(
                     Ok(_) => {
                         counters.sent.fetch_add(1, Ordering::AcqRel);
                         tracing::debug!(outbound = %envelope.id, attempts, "outbound sent");
+                        if let Some(journal) = &journal
+                            && let Err(error) = journal.record_outbound(&envelope, at).await
+                        {
+                            // 日记是旁路证据：写失败不能把已发送的消息重发一遍。
+                            tracing::warn!(
+                                outbound = %envelope.id,
+                                %error,
+                                "outbound sent but session journal write failed"
+                            );
+                        }
                     }
                     Err(error) => {
                         counters.failed.fetch_add(1, Ordering::AcqRel);

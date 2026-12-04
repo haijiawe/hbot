@@ -2,3 +2,5 @@
 *.png binary
 *.ico binary
 *.icns binary
+# ts-rs 生成的接口字面量会在行尾留一个空格；生成物不能手改，否则 gen --check 失败。
+apps/web/src/generated/** whitespace=-blank-at-eol

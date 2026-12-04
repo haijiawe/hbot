@@ -9,11 +9,16 @@
 //! 写入只走 [`Workspace::write_internal_file`]：临时文件 + rename，且拒绝 `.hbot`
 //! 符号链接逃逸。读取/列目录/删除是核心自有状态，先 canonicalize 再确认仍在项目根内。
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use hbot_core::{BotId, BotSessionId, HbotError, Timestamp};
+use async_trait::async_trait;
+use hbot_bot::{ConversationRef, OutboundEnvelope, SessionJournal};
+use hbot_core::{
+    BotId, BotSessionId, ConversationKind, HbotError, IdGenerator, InboundMessage, Timestamp,
+};
 use hbot_roleplay::RegexTarget;
 use hbot_workspace::Workspace;
 use serde::{Deserialize, Serialize};
@@ -21,8 +26,8 @@ use serde::{Deserialize, Serialize};
 use crate::app::runtime::bots_doc;
 use crate::app::{AppState, bot_chat, roleplay};
 use crate::dto::{
-    BotChatMessage, BotChatReply, BotSessionDeleteResult, BotSessionReply, BotSessionSummary,
-    BotSessionTurn, BotSessionView, Event,
+    BotChatMessage, BotChatReply, BotSessionDeleteResult, BotSessionOrigin, BotSessionReply,
+    BotSessionSummary, BotSessionTurn, BotSessionView, Event,
 };
 
 /// 会话目录（相对项目根）。
@@ -54,6 +59,9 @@ pub(crate) struct SessionFile {
     pub created_at: Timestamp,
     /// 最后更新时间。
     pub updated_at: Timestamp,
+    /// 平台来源；本地试聊为 `None`。
+    #[serde(default)]
+    pub origin: Option<BotSessionOrigin>,
     /// 轮次（从旧到新）。
     pub turns: Vec<BotSessionTurn>,
 }
@@ -72,6 +80,7 @@ impl SessionFile {
             last_preview: last
                 .map(|turn| turn.content.chars().take(PREVIEW_CHARS).collect())
                 .unwrap_or_default(),
+            origin: self.origin.clone(),
         }
     }
 
@@ -86,6 +95,7 @@ impl SessionFile {
             turn_count: summary.turn_count,
             last_role: summary.last_role,
             last_preview: summary.last_preview,
+            origin: summary.origin,
             turns: self.turns.clone(),
         }
     }
@@ -177,13 +187,72 @@ pub fn read_session(
     Ok(file.view())
 }
 
+/// 新建会话时写入的开场白；`source` 只允许 `first_mes` / `alternate_greeting`。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SessionGreeting {
+    pub text: String,
+    pub source: &'static str,
+}
+
+impl SessionGreeting {
+    fn new(text: impl Into<String>, source: &'static str) -> Self {
+        Self {
+            text: text.into(),
+            source,
+        }
+    }
+}
+
+/// 把 UI 传来的开场白原文映射到角色卡里的真实条目。
+///
+/// - `None`：默认使用 `first_mes`；
+/// - `Some("")`：明确要空白会话，不写 assistant 轮次；
+/// - `Some(text)`：必须命中 `first_mes` 或某条非空 `alternate_greetings`。
+fn select_greeting(
+    runtime: Option<&roleplay::Runtime>,
+    requested: Option<&str>,
+) -> Result<Option<SessionGreeting>, HbotError> {
+    let requested = requested.map(str::trim);
+    let Some(runtime) = runtime else {
+        return match requested {
+            None | Some("") => Ok(None),
+            Some(_) => Err(HbotError::invalid(
+                "当前 Bot 没有可用的角色卡，不能写入角色卡开场白",
+            )),
+        };
+    };
+    let card = &runtime.card;
+    let first = card.first_mes.trim();
+    let picked = match requested {
+        None => (!first.is_empty()).then_some((first, "first_mes")),
+        Some("") => None,
+        Some(text) if text == first => Some((first, "first_mes")),
+        Some(text) => card
+            .alternate_greetings
+            .iter()
+            .map(|greeting| greeting.trim())
+            .find(|greeting| !greeting.is_empty() && *greeting == text)
+            .map(|greeting| (greeting, "alternate_greeting")),
+    };
+    match picked {
+        Some((text, source)) => Ok(Some(SessionGreeting::new(
+            runtime.rewrite(text, RegexTarget::Assistant),
+            source,
+        ))),
+        None if requested.is_some_and(|text| !text.is_empty()) => Err(HbotError::invalid(
+            "开场白不在当前角色卡里；请刷新角色卡后重试",
+        )),
+        None => Ok(None),
+    }
+}
+
 /// 新建一份会话；`greeting` 是已经过 `Assistant` 正则改写的真实开场白。
-pub fn create_session(
+pub(crate) fn create_session(
     workspace: &Workspace,
     bot_id: BotId,
     session_id: BotSessionId,
     title: Option<&str>,
-    greeting: Option<String>,
+    greeting: Option<SessionGreeting>,
     now: Timestamp,
 ) -> Result<BotSessionView, HbotError> {
     let title = match title {
@@ -191,15 +260,16 @@ pub fn create_session(
         _ => DEFAULT_TITLE.to_owned(),
     };
     let mut turns = Vec::new();
-    if let Some(greeting) = greeting.filter(|text| !text.trim().is_empty()) {
+    if let Some(greeting) = greeting.filter(|greeting| !greeting.text.trim().is_empty()) {
         turns.push(BotSessionTurn {
             role: "assistant".to_owned(),
-            content: greeting,
+            content: greeting.text,
             at: now,
-            model: Some("roleplay:first_mes".to_owned()),
+            model: Some(format!("roleplay:{}", greeting.source)),
             prompt_tokens: 0,
             completion_tokens: 0,
-            source: Some("first_mes".to_owned()),
+            source: Some(greeting.source.to_owned()),
+            sender_id: None,
         });
     }
     let file = SessionFile {
@@ -209,6 +279,7 @@ pub fn create_session(
         title,
         created_at: now,
         updated_at: now,
+        origin: None,
         turns,
     };
     file.validate()?;
@@ -276,6 +347,7 @@ pub(crate) fn append_exchange(
         prompt_tokens: 0,
         completion_tokens: 0,
         source: None,
+        sender_id: None,
     });
     file.turns.push(assistant_turn(reply, reply_at));
     if !had_user && title_is_default {
@@ -335,6 +407,272 @@ pub(crate) fn recent_messages(file: &SessionFile) -> Vec<BotChatMessage> {
         .collect()
 }
 
+/// 平台消息日记：把真实平台收发写进 `.hbot/bot_sessions/<bot>/`。
+///
+/// 一个平台会话一份文件，群聊里所有成员的消息进同一份，靠每条 user 轮的
+/// `senderId` 区分；不按用户拆会话，避免把群聊上下文切碎。
+#[derive(Clone)]
+pub struct PlatformSessionJournal {
+    workspace: Arc<Workspace>,
+    ids: Arc<dyn IdGenerator>,
+    bot_id: BotId,
+    platform: String,
+    known: Arc<Mutex<KnownSessions>>,
+    /// 同一 Bot 的平台日记串行读改写；文件写锁只保护单次 rename，不保护整段读改写。
+    write_lock: Arc<Mutex<()>>,
+}
+
+#[derive(Default)]
+struct KnownSessions {
+    /// 是否已经扫过磁盘上的旧会话；第一次写之前只扫一次。
+    loaded: bool,
+    /// 平台会话 ID -> 正式会话 ID。
+    ids: HashMap<String, BotSessionId>,
+}
+
+impl PlatformSessionJournal {
+    /// 构造一个 Bot 的平台消息日记。
+    pub fn new(
+        workspace: Arc<Workspace>,
+        ids: Arc<dyn IdGenerator>,
+        bot_id: BotId,
+        platform: impl Into<String>,
+    ) -> Self {
+        Self {
+            workspace,
+            ids,
+            bot_id,
+            platform: platform.into(),
+            known: Arc::new(Mutex::new(KnownSessions::default())),
+            write_lock: Arc::new(Mutex::new(())),
+        }
+    }
+
+    fn record_inbound_sync(
+        &self,
+        conversation: &ConversationRef,
+        sender_id: &str,
+        text: &str,
+        at: Timestamp,
+    ) -> Result<(), HbotError> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let session_id = self.session_for(conversation, at)?;
+        let mut file = self.load_or_create(conversation, session_id, at)?;
+        file.turns.push(BotSessionTurn {
+            role: "user".to_owned(),
+            content: text.to_owned(),
+            at,
+            model: None,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            source: Some("platform_user".to_owned()),
+            sender_id: Some(sender_id.to_owned()),
+        });
+        file.updated_at = at;
+        file.validate()?;
+        write_session_file(&self.workspace, &file)
+    }
+
+    fn record_outbound_sync(
+        &self,
+        conversation: &ConversationRef,
+        text: &str,
+        at: Timestamp,
+    ) -> Result<(), HbotError> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let session_id = self.session_for(conversation, at)?;
+        let mut file = self.load_or_create(conversation, session_id, at)?;
+        file.turns.push(BotSessionTurn {
+            role: "assistant".to_owned(),
+            content: text.to_owned(),
+            at,
+            model: None,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            source: Some("platform_reply".to_owned()),
+            sender_id: None,
+        });
+        file.updated_at = at;
+        file.validate()?;
+        write_session_file(&self.workspace, &file)
+    }
+
+    /// 找到或创建平台会话 ID；第一次调用时扫一遍磁盘，兼容启动前已有的会话。
+    fn session_for(
+        &self,
+        conversation: &ConversationRef,
+        at: Timestamp,
+    ) -> Result<BotSessionId, HbotError> {
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if !known.loaded {
+            for summary in list_sessions(&self.workspace, self.bot_id)? {
+                let Some(origin) = &summary.origin else {
+                    continue;
+                };
+                if origin.platform == self.platform
+                    && origin.conversation_id == conversation.external_id
+                {
+                    known
+                        .ids
+                        .entry(origin.conversation_id.clone())
+                        .or_insert(summary.id);
+                }
+            }
+            known.loaded = true;
+        }
+        if let Some(session_id) = known.ids.get(&conversation.external_id) {
+            return Ok(*session_id);
+        }
+
+        let session_id = self.ids.bot_session_id();
+        let file = self.new_file(conversation, session_id, at);
+        file.validate()?;
+        write_session_file(&self.workspace, &file)?;
+        known
+            .ids
+            .insert(conversation.external_id.clone(), session_id);
+        Ok(session_id)
+    }
+
+    /// 读取会话；文件被用户删掉时按同一 ID 补回一份空壳，后续照样能继续记录。
+    fn load_or_create(
+        &self,
+        conversation: &ConversationRef,
+        session_id: BotSessionId,
+        at: Timestamp,
+    ) -> Result<SessionFile, HbotError> {
+        let root = self.workspace.root();
+        let path = session_path(root, self.bot_id, session_id);
+        match read_session_file(root, &path, self.bot_id, Some(session_id)) {
+            Ok(file) => Ok(file),
+            Err(error) if is_not_found(&error) => {
+                let file = self.new_file(conversation, session_id, at);
+                file.validate()?;
+                write_session_file(&self.workspace, &file)?;
+                Ok(file)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn new_file(
+        &self,
+        conversation: &ConversationRef,
+        session_id: BotSessionId,
+        at: Timestamp,
+    ) -> SessionFile {
+        SessionFile {
+            version: SESSION_VERSION,
+            id: session_id,
+            bot_id: self.bot_id,
+            title: platform_title(&self.platform, conversation),
+            created_at: at,
+            updated_at: at,
+            origin: Some(BotSessionOrigin {
+                platform: self.platform.clone(),
+                kind: match conversation.kind {
+                    ConversationKind::Private => "private",
+                    ConversationKind::Group => "group",
+                    ConversationKind::Channel => "channel",
+                    ConversationKind::Unknown => "unknown",
+                }
+                .to_owned(),
+                conversation_id: conversation.external_id.clone(),
+            }),
+            turns: Vec::new(),
+        }
+    }
+}
+
+#[async_trait]
+impl SessionJournal for PlatformSessionJournal {
+    async fn record_inbound(
+        &self,
+        message: &InboundMessage,
+        conversation: &ConversationRef,
+    ) -> Result<(), HbotError> {
+        if message.bot_id != self.bot_id {
+            return Ok(());
+        }
+        let Some(text) = message
+            .payload
+            .get("text")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+        else {
+            // 非文本消息没有可读正文，留给渠道账本的原始 payload。
+            return Ok(());
+        };
+        let journal = self.clone();
+        let conversation = conversation.clone();
+        let sender_id = message.sender_id.clone();
+        let text = text.to_owned();
+        let at = message.received_at;
+        tokio::task::spawn_blocking(move || {
+            journal.record_inbound_sync(&conversation, &sender_id, &text, at)
+        })
+        .await
+        .map_err(|error| HbotError::internal(format!("平台会话日记任务失败：{error}")))?
+    }
+
+    async fn record_outbound(
+        &self,
+        envelope: &OutboundEnvelope,
+        at: Timestamp,
+    ) -> Result<(), HbotError> {
+        if envelope.bot_id != self.bot_id {
+            return Ok(());
+        }
+        let text = envelope.text.trim();
+        if text.is_empty() {
+            // 附件/键盘等非文本出站不进正文会话；渠道账本仍保留完整 outbound 行。
+            return Ok(());
+        }
+        let journal = self.clone();
+        let conversation = envelope.conversation.clone();
+        let text = text.to_owned();
+        tokio::task::spawn_blocking(move || journal.record_outbound_sync(&conversation, &text, at))
+            .await
+            .map_err(|error| HbotError::internal(format!("平台会话日记任务失败：{error}")))?
+    }
+}
+
+/// 平台会话标题：优先平台给的展示名，否则用“平台 · 会话 ID”；最多 60 字。
+fn platform_title(platform: &str, conversation: &ConversationRef) -> String {
+    let raw = conversation
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{platform} · {}", conversation.external_id));
+    let one_line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title: String = one_line.chars().take(MAX_TITLE_CHARS).collect();
+    let title = title.trim();
+    if title.is_empty() {
+        DEFAULT_TITLE.to_owned()
+    } else {
+        title.to_owned()
+    }
+}
+
+/// 本地试聊/重生成只能写没有平台来源的会话。
+fn ensure_local_session(file: &SessionFile) -> Result<(), HbotError> {
+    if file.origin.is_some() {
+        return Err(HbotError::invalid(
+            "这是平台会话，由 runtime 自动记录；请在平台或渠道会话里回复，不能从本地试聊继续",
+        ));
+    }
+    Ok(())
+}
+
 /// 命令层：列出。
 pub async fn command_list(
     state: &Arc<AppState>,
@@ -359,11 +697,12 @@ pub async fn command_get(
         .await
 }
 
-/// 命令层：新建；有角色卡时只写入真实 `first_mes`，不调模型。
+/// 命令层：新建；按角色卡写入 `first_mes` / 备选开场白，或按 `Some("")` 建空白会话。
 pub async fn command_create(
     state: &Arc<AppState>,
     bot_id: BotId,
     title: Option<String>,
+    greeting: Option<String>,
 ) -> Result<BotSessionView, HbotError> {
     let workspace = require_bot(state, bot_id).await?;
     let now = state.clock().now();
@@ -371,9 +710,7 @@ pub async fn command_create(
     let runtime = state
         .blocking(move || roleplay::load(&root, bot_id, now))
         .await?;
-    let greeting = runtime
-        .as_ref()
-        .map(|runtime| runtime.rewrite(runtime.card.first_mes.trim(), RegexTarget::Assistant));
+    let greeting = select_greeting(runtime.as_ref(), greeting.as_deref())?;
     let session_id = state.ids().bot_session_id();
     let workspace_for_write = Arc::clone(&workspace);
     state
@@ -434,6 +771,7 @@ pub async fn command_chat(
             .blocking(move || load_file(&workspace_for_read, bot_id, session_id))
             .await?
     };
+    ensure_local_session(&file)?;
     let mut messages = recent_messages(&file);
     messages.push(BotChatMessage {
         role: "user".to_owned(),
@@ -482,6 +820,7 @@ pub async fn command_regenerate(
             .blocking(move || load_file(&workspace_for_read, bot_id, session_id))
             .await?
     };
+    ensure_local_session(&file)?;
     let mut base = file.clone();
     let last = base
         .turns
@@ -565,6 +904,7 @@ fn assistant_turn(reply: &BotChatReply, at: Timestamp) -> BotSessionTurn {
         prompt_tokens: reply.prompt_tokens,
         completion_tokens: reply.completion_tokens,
         source: Some(reply.source.clone()),
+        sender_id: None,
     }
 }
 
@@ -738,7 +1078,7 @@ mod tests {
             bot_id,
             session_id,
             None,
-            Some("你好".to_owned()),
+            Some(SessionGreeting::new("你好", "first_mes")),
             now(100),
         )
         .expect("create");
@@ -850,6 +1190,7 @@ mod tests {
                 prompt_tokens: 0,
                 completion_tokens: 0,
                 source: None,
+                sender_id: None,
             });
             file.turns.push(assistant_turn(&reply, now(3)));
             file
@@ -869,6 +1210,7 @@ mod tests {
             title: DEFAULT_TITLE.to_owned(),
             created_at: now(0),
             updated_at: now(0),
+            origin: None,
             turns: (0..bot_chat::MAX_CHAT_MESSAGES + 10)
                 .map(|index| BotSessionTurn {
                     role: if index % 2 == 0 { "user" } else { "assistant" }.to_owned(),
@@ -878,6 +1220,7 @@ mod tests {
                     prompt_tokens: 0,
                     completion_tokens: 0,
                     source: None,
+                    sender_id: None,
                 })
                 .collect(),
         };
@@ -887,6 +1230,122 @@ mod tests {
         assert_eq!(
             messages.last().unwrap().content,
             format!("m{}", bot_chat::MAX_CHAT_MESSAGES + 9)
+        );
+    }
+
+    #[tokio::test]
+    async fn platform_journal_keeps_one_session_per_conversation_and_sender_per_turn() {
+        let (_dir, workspace, bot_id) = fixture("bot-session-platform");
+        let workspace = Arc::new(workspace);
+        let journal = PlatformSessionJournal::new(
+            Arc::clone(&workspace),
+            Arc::new(crate::app::ids::UuidIds),
+            bot_id,
+            "local",
+        );
+        let conversation =
+            ConversationRef::new("group-42", ConversationKind::Group).with_title("测试群");
+        let message = InboundMessage {
+            id: hbot_core::MessageId::from_uuid(uuid::Uuid::from_u128(0x11)),
+            bot_id,
+            conversation_id: hbot_core::ConversationId::from_uuid(uuid::Uuid::from_u128(0x22)),
+            external_id: "m-1".to_owned(),
+            sender_id: "player-7".to_owned(),
+            payload: serde_json::json!({ "text": "晚上好" }),
+            received_at: now(10),
+            processed_at: None,
+        };
+        journal
+            .record_inbound(&message, &conversation)
+            .await
+            .expect("record inbound");
+        let reply = OutboundEnvelope {
+            id: hbot_core::OutboundId::from_uuid(uuid::Uuid::from_u128(0x33)),
+            bot_id,
+            conversation_id: message.conversation_id,
+            conversation: conversation.clone(),
+            text: "晚上好，玩家 7".to_owned(),
+            reply_to: Some("m-1".to_owned()),
+            attachment: None,
+            keyboard: None,
+            attempts: 0,
+        };
+        journal
+            .record_outbound(&reply, now(11))
+            .await
+            .expect("record outbound");
+
+        let listed = list_sessions(&workspace, bot_id).expect("list");
+        assert_eq!(listed.len(), 1, "同一群会话只能有一份正式会话");
+        let origin = listed[0].origin.as_ref().expect("platform origin");
+        assert_eq!(origin.platform, "local");
+        assert_eq!(origin.kind, "group");
+        assert_eq!(origin.conversation_id, "group-42");
+        assert_eq!(listed[0].title, "测试群");
+        assert_eq!(listed[0].turn_count, 2);
+
+        let view = read_session(&workspace, bot_id, listed[0].id).expect("read");
+        assert_eq!(view.turns[0].role, "user");
+        assert_eq!(view.turns[0].sender_id.as_deref(), Some("player-7"));
+        assert_eq!(view.turns[0].source.as_deref(), Some("platform_user"));
+        assert_eq!(view.turns[1].role, "assistant");
+        assert_eq!(view.turns[1].source.as_deref(), Some("platform_reply"));
+        assert!(
+            ensure_local_session(&load_file(&workspace, bot_id, listed[0].id).unwrap()).is_err()
+        );
+
+        let another = ConversationRef::new("private-9", ConversationKind::Private);
+        let other_message = InboundMessage {
+            external_id: "m-2".to_owned(),
+            sender_id: "player-8".to_owned(),
+            payload: serde_json::json!({ "text": "私聊" }),
+            received_at: now(12),
+            ..message
+        };
+        journal
+            .record_inbound(&other_message, &another)
+            .await
+            .expect("record second conversation");
+        let listed = list_sessions(&workspace, bot_id).expect("list after second");
+        assert_eq!(listed.len(), 2, "不同平台会话不能合并");
+    }
+
+    #[test]
+    fn platform_journal_serializes_concurrent_read_modify_write() {
+        let (_dir, workspace, bot_id) = fixture("bot-session-platform-concurrent");
+        let journal = Arc::new(PlatformSessionJournal::new(
+            Arc::new(workspace),
+            Arc::new(crate::app::ids::UuidIds),
+            bot_id,
+            "local",
+        ));
+        let conversation =
+            ConversationRef::new("group-concurrent", ConversationKind::Group).with_title("并发群");
+
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let journal = Arc::clone(&journal);
+                let conversation = conversation.clone();
+                scope.spawn(move || {
+                    for index in 0..10 {
+                        journal
+                            .record_inbound_sync(
+                                &conversation,
+                                &format!("player-{worker}"),
+                                &format!("消息 {worker}-{index}"),
+                                now(100 + index),
+                            )
+                            .expect("concurrent inbound");
+                    }
+                });
+            }
+        });
+
+        let listed = list_sessions(&journal.workspace, bot_id).expect("list");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            listed[0].turn_count, 40,
+            "并发入站不能丢轮次：读改写必须串行"
         );
     }
 }

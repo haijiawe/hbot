@@ -55,6 +55,7 @@ pub mod event;
 mod event_json;
 pub mod handler;
 mod ids;
+pub mod journal;
 pub mod outbox;
 pub mod queue;
 mod store_ops;
@@ -69,6 +70,7 @@ pub use event::{ConversationRef, PlatformEvent};
 pub use event_json::{EventSource, event_json};
 pub use handler::{HandlerExecutor, MessageCtx};
 pub use ids::conversation_id_for;
+pub use journal::SessionJournal;
 pub use outbox::{
     NoPendingOutbox, OutboundRequest, Outbox, OutboxConfig, OutboxStats, PendingOutbound,
     PendingOutboxSource,

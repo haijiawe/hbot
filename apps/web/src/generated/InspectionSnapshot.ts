@@ -9,6 +9,7 @@
  */
 
 import type { InspectionBotView } from "./InspectionBotView";
+import type { InspectionNotificationView } from "./InspectionNotificationView";
 import type { InspectionRecoveryView } from "./InspectionRecoveryView";
 import type { InspectionSettingsView } from "./InspectionSettingsView";
 import type { Timestamp } from "./Timestamp";
@@ -45,4 +46,8 @@ settings: InspectionSettingsView,
 /**
  * 最近的自动恢复记录；新的在前，最多 50 条。
  */
-recoveries: Array<InspectionRecoveryView>, };
+recoveries: Array<InspectionRecoveryView>, 
+/**
+ * 最近的站内通知投递记录；新的在前，最多 50 条。只含开启通知后的真实发送。
+ */
+notifications: Array<InspectionNotificationView>, };

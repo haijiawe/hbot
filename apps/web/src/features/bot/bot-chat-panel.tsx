@@ -4,8 +4,8 @@
  * 启动页、Bot 详情、角色扮演驾驶舱共用同一套 `bot_session_*` 链路：
  * - 会话写在当前项目的 `.hbot/bot_sessions/<bot>/`，刷新/重启后还能继续；
  * - 首次打开自动选最近会话，没有会话就新建一份；
- * - 有角色卡时开场白由后端按真实 first_mes 写入，刷新不会重复插入；
- * - 不接工具、不经过 Agent 会话，历史也不只活在这个组件里。
+ * - 有角色卡时开场白由后端按真实 first_mes 或选中的备选开场白写入；
+ * - 不经过 Agent 会话；角色扮演工具是否启用看 Bot 的 profile.tools。
  */
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -18,6 +18,7 @@ import {
   chatBotSession,
   createBotSession,
   deleteBotSession,
+  getBotRoleplay,
   getBotSession,
   listBotSessions,
   regenerateBotSession,
@@ -26,6 +27,7 @@ import {
 import { onEvent } from '../../lib/ipc'
 import type {
   BotChatContextView,
+  BotSessionOrigin,
   BotSessionSummary,
   BotSessionView,
 } from '../../lib/ipc'
@@ -47,6 +49,12 @@ interface ChatStream {
   user: string
   text: string
   at: number
+}
+
+/** 新对话可选的角色卡开场白；`text` 原样交给后端校验。 */
+interface GreetingChoice {
+  label: string
+  text: string
 }
 
 interface VirtualWindow {
@@ -182,6 +190,7 @@ export function BotChatPanel({
   const [session, setSession] = useState<BotSessionView | null>(null)
   const [input, setInput] = useState('')
   const [mode, setMode] = useState<'trial' | 'live'>('trial')
+  const lastMode = useRef<'trial' | 'live'>('trial')
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -192,6 +201,8 @@ export function BotChatPanel({
   const [copiedTurn, setCopiedTurn] = useState<number | null>(null)
   const [visibleCount, setVisibleCount] = useState(CHAT_PAGE_SIZE)
   const [stream, setStream] = useState<ChatStream | null>(null)
+  const [greetingChoices, setGreetingChoices] = useState<GreetingChoice[] | null>(null)
+  const [greetingLoading, setGreetingLoading] = useState(false)
   const logRef = useRef<HTMLDivElement>(null)
   const composeRef = useRef<HTMLTextAreaElement>(null)
   const copyTimer = useRef<number | null>(null)
@@ -274,6 +285,8 @@ export function BotChatPanel({
     setReplyContext(null)
     setRenaming(false)
     setStream(null)
+    setGreetingChoices(null)
+    setGreetingLoading(false)
     void (async () => {
       try {
         const list = await listBotSessions(botId)
@@ -305,6 +318,26 @@ export function BotChatPanel({
     }
   }, [botId])
 
+  // 平台消息会在运行中新建正式会话；从渠道会话切回时重读列表，避免只看到打开面板时的旧快照。
+  useEffect(() => {
+    if (lastMode.current === mode) return
+    lastMode.current = mode
+    if (mode !== 'trial') return
+    let cancelled = false
+    void listBotSessions(botId)
+      .then((list) => {
+        if (!cancelled) {
+          setSessions((current) => (list.length === 0 && current.length > 0 ? current : list))
+        }
+      })
+      .catch(() => {
+        // 初始加载已经会显示真实错误；这里的补充刷新失败不额外打断对话。
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [botId, mode])
+
   async function selectSession(sessionId: string): Promise<void> {
     if (busy || sessionId === activeId) return
     setActiveId(sessionId)
@@ -324,15 +357,16 @@ export function BotChatPanel({
     }
   }
 
-  async function newSession(): Promise<void> {
+  async function createSessionWithGreeting(greeting?: string): Promise<void> {
     if (busy) return
+    setGreetingChoices(null)
     setLoading(true)
     setError(null)
     setRenaming(false)
     setReplyContext(null)
     setStream(null)
     try {
-      const created = await createBotSession(botId)
+      const created = await createBotSession(botId, null, greeting)
       setSession(created)
       setActiveId(created.id)
       setSessions((current) => upsertSummary(current, summaryOf(created)))
@@ -340,6 +374,40 @@ export function BotChatPanel({
       setError(errorMessage(cause))
     } finally {
       setLoading(false)
+    }
+  }
+
+  /**
+   * 新对话先看角色卡有没有备选开场白。
+   *
+   * 没有备选时保持一键新建；有备选才展开选择器，避免每次新对话都多一步。
+   * `bot_roleplay` 读失败时不偷偷建默认会话，先让用户看到错误。
+   */
+  async function newSession(): Promise<void> {
+    if (busy || greetingLoading) return
+    setGreetingLoading(true)
+    setError(null)
+    try {
+      const roleplay = await getBotRoleplay(botId)
+      const card = roleplay.cardEdit
+      const choices: GreetingChoice[] = []
+      if (card) {
+        const first = card.firstMes.trim()
+        if (first !== '') choices.push({ label: '默认开场白', text: card.firstMes })
+        card.alternateGreetings.forEach((text, index) => {
+          if (text.trim() === '') return
+          choices.push({ label: `备选开场白 ${index + 1}`, text })
+        })
+      }
+      if (choices.length <= 1) {
+        await createSessionWithGreeting(choices[0]?.text ?? '')
+        return
+      }
+      setGreetingChoices(choices)
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setGreetingLoading(false)
     }
   }
 
@@ -454,6 +522,7 @@ export function BotChatPanel({
     promptTokens: 0,
     completionTokens: 0,
     source: null,
+    senderId: null,
   }
   const streamAssistantTurn: BotSessionView['turns'][number] = {
     role: 'assistant',
@@ -463,6 +532,7 @@ export function BotChatPanel({
     promptTokens: 0,
     completionTokens: 0,
     source: null,
+    senderId: null,
   }
   const turns: BotSessionView['turns'] =
     stream === null
@@ -476,6 +546,7 @@ export function BotChatPanel({
   const virtual = useVirtualTurns(visibleTurns, logRef, follow, `${activeId ?? 'none'}:${firstVisible}`)
   const renderedTurns = visibleTurns.slice(virtual.start, virtual.end)
   const lastTurn = turns.at(-1)
+  const platformSession = session?.origin != null
   const canRegenerate = !busy && lastTurn?.role === 'assistant' && turns.at(-2)?.role === 'user'
   const sessionOptions = sessions.length > 0 ? sessions : session ? [summaryOf(session)] : []
 
@@ -488,13 +559,15 @@ export function BotChatPanel({
             {botName ? `当前 Bot：${botName}。` : null}
             {mode === 'live'
               ? '读取 runtime 的 inbound / outbound 账本；这是平台真实收发记录，不是本地试聊，也不代表平台一定已连通。'
-              : '本地试聊写入项目 .hbot/bot_sessions，按角色卡或 bots.json 人设编译；不接工具、不经过 Agent 会话。'}
+              : platformSession && session?.origin
+                ? `平台会话：${originLabel(session.origin)}（${session.origin.conversationId}）。记录入站与已发送出站；每条入站消息保留平台发送者 ID。`
+                : '本地试聊写入项目 .hbot/bot_sessions，按角色卡或 bots.json 人设编译；不接工具、不经过 Agent 会话。'}
           </p>
         </div>
         <div className="bd-chat-card__actions">
           <Button
             size="sm"
-            disabled={!canRegenerate}
+            disabled={!canRegenerate || platformSession}
             onClick={() => void regenerate()}
           >
             <BotDeckIcon name="replay" size={12} />
@@ -543,14 +616,19 @@ export function BotChatPanel({
             {sessionOptions.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.title}
+                {item.origin ? ` · ${kindLabel(item.origin)}` : ''}
               </option>
             ))}
           </select>
         </label>
         <div className="bd-chat-sessions__actions">
-          <Button size="sm" disabled={busy} onClick={() => void newSession()}>
+          <Button
+            size="sm"
+            disabled={busy || greetingLoading}
+            onClick={() => void newSession()}
+          >
             <BotDeckIcon name="plus" size={12} />
-            新对话
+            {greetingLoading ? '读取开场白…' : '新对话'}
           </Button>
           <Button
             size="sm"
@@ -576,6 +654,36 @@ export function BotChatPanel({
           </Button>
         </div>
       </div>
+
+      {greetingChoices ? (
+        <div className="bd-chat-greetings" role="group" aria-label="选择开场白">
+          <div className="bd-chat-greetings__head">
+            <strong>选择开场白</strong>
+            <span>只影响这份新对话，不改角色卡。</span>
+          </div>
+          <div className="bd-chat-greetings__list">
+            {greetingChoices.map((choice, index) => (
+              <button
+                key={`${choice.label}-${index}`}
+                type="button"
+                className="bd-chat-greeting"
+                onClick={() => void createSessionWithGreeting(choice.text)}
+              >
+                <span>{choice.label}</span>
+                <small>{choice.text}</small>
+              </button>
+            ))}
+          </div>
+          <div className="bd-chat-greetings__actions">
+            <Button size="sm" onClick={() => void createSessionWithGreeting('')}>
+              空白对话
+            </Button>
+            <Button size="sm" onClick={() => setGreetingChoices(null)}>
+              取消
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {renaming ? (
         <form
@@ -669,7 +777,23 @@ export function BotChatPanel({
                     <VirtualTurn key={`${turn.role}-${index}-${turn.at}`} index={localIndex} measure={virtual.measure}>
                       <div className={'bd-chat-turn bd-chat-turn--' + turn.role}>
                         <div className="bd-chat-turn__head">
-                          <span className="bd-chat-role">{turn.role === 'user' ? '你' : 'Bot'}</span>
+                          <span className="bd-chat-turn__who">
+                            <span className="bd-chat-role">
+                              {turn.role === 'user'
+                                ? turn.senderId
+                                  ? '玩家'
+                                  : '你'
+                                : 'Bot'}
+                            </span>
+                            {turn.role === 'user' && turn.senderId ? (
+                              <small className="bd-chat-sender" title={turn.senderId}>
+                                平台用户 {turn.senderId}
+                              </small>
+                            ) : null}
+                            {turn.role === 'assistant' && !turn.model && platformSession ? (
+                              <small className="bd-chat-sender">平台回复</small>
+                            ) : null}
+                          </span>
                           <button
                             type="button"
                             className="bd-chat-copy"
@@ -690,7 +814,11 @@ export function BotChatPanel({
                         {turn.role === 'assistant' && turn.model ? (
                           <small>
                             {turn.model} · 输入 {turn.promptTokens} / 输出 {turn.completionTokens} tokens
-                            {turn.source === 'first_mes' ? ' · 角色卡开场白' : ''}
+                            {turn.source === 'first_mes'
+                              ? ' · 角色卡开场白'
+                              : turn.source === 'alternate_greeting'
+                                ? ' · 角色卡备选开场白'
+                                : ''}
                           </small>
                         ) : null}
                         {stream === null && index === turns.length - 1 && replyContext ? (
@@ -713,7 +841,7 @@ export function BotChatPanel({
         ) : null}
       </div>
       {error !== null ? <InlineError>{error}</InlineError> : null}
-      {session !== null ? (
+      {session !== null && !platformSession ? (
         <div className="bd-chat-compose">
           <textarea
             ref={composeRef}
@@ -737,6 +865,10 @@ export function BotChatPanel({
             {sending ? '发送中…' : '发送'}
           </Button>
         </div>
+      ) : session !== null ? (
+        <p className="bd-note">
+          这是平台会话：只读展示 runtime 记录的入站与已发送出站。回复请到平台或“渠道会话”，不能从这里发。
+        </p>
       ) : (
         <p className="bd-note">{loading ? '正在准备对话…' : '没有可用的对话；点“新对话”重试。'}</p>
       )}
@@ -756,7 +888,22 @@ function summaryOf(view: BotSessionView): BotSessionSummary {
     turnCount: view.turnCount,
     lastRole: view.lastRole,
     lastPreview: view.lastPreview,
+    origin: view.origin ?? null,
   }
+}
+
+function kindLabel(origin: BotSessionOrigin): string {
+  return origin.kind === 'group'
+    ? '群聊'
+    : origin.kind === 'private'
+      ? '私聊'
+      : origin.kind === 'channel'
+        ? '频道'
+        : '平台'
+}
+
+function originLabel(origin: BotSessionOrigin): string {
+  return `${origin.platform} · ${kindLabel(origin)}`
 }
 
 function upsertSummary(current: BotSessionSummary[], next: BotSessionSummary): BotSessionSummary[] {

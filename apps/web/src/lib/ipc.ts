@@ -43,6 +43,7 @@ import type {
   BotRoleplayTransferResult as BotRoleplayTransferResultDto,
   BotSecretStatusView as BotSecretStatusViewDto,
   BotSessionDeleteResult as BotSessionDeleteResultDto,
+  BotSessionOrigin as BotSessionOriginDto,
   BotSessionReply as BotSessionReplyDto,
   BotSessionSummary as BotSessionSummaryDto,
   BotSessionView as BotSessionViewDto,
@@ -249,6 +250,7 @@ export type BotChatContextMessageView = BotChatContextMessageViewDto
 /** 正式 Bot 会话的列表摘要 / 完整视图 / 回复结果。 */
 export type BotSessionSummary = BotSessionSummaryDto
 export type BotSessionView = BotSessionViewDto
+export type BotSessionOrigin = BotSessionOriginDto
 export type BotSessionReply = BotSessionReplyDto
 export type BotSessionDeleteResult = BotSessionDeleteResultDto
 
@@ -491,7 +493,7 @@ export interface CommandInputs {
   'file.create': { path: string; content: string }
   /** 重命名 / 移动文件（wire `file_rename`）。 */
   'file.rename': { from: string; to: string }
-  /** 删除文件（wire `file_delete`）；当前只把 `toTrash` 打开，永久删除没有实现。 */
+  /** 删除文件（wire `file_delete`）；`toTrash=false` 为永久删除。 */
   'file.delete': { path: string; toTrash: boolean }
   /**
    * 开始一次全局搜索。
@@ -576,8 +578,8 @@ export interface CommandInputs {
   'bot.chat': { botId: string; messages: BotChatMessageDto[] }
   /** 列出当前 Bot 的正式会话（wire `bot_session_list`）。 */
   'bot.session-list': { botId: string }
-  /** 新建一份正式会话（wire `bot_session_create`）；有角色卡时写入真实 first_mes。 */
-  'bot.session-create': { botId: string; title?: string | null }
+  /** 新建一份正式会话（wire `bot_session_create`）；`greeting` 空串建空白会话。 */
+  'bot.session-create': { botId: string; title?: string | null; greeting?: string | null }
   /** 读取一份正式会话（wire `bot_session_get`）。 */
   'bot.session-get': { botId: string; sessionId: string }
   /** 在正式会话里发一条消息（wire `bot_session_chat`）。 */

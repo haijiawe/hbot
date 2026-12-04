@@ -1,5 +1,7 @@
 use super::super::*;
-use crate::models::{InspectionRecovery, NewInspectionRecovery};
+use crate::models::{
+    InspectionNotification, InspectionRecovery, NewInspectionNotification, NewInspectionRecovery,
+};
 
 impl Store {
     /// 读整个项目的巡检告警状态；只存“确认/静默”时间点，不存日志内容。
@@ -43,6 +45,32 @@ impl Store {
     ) -> Result<Vec<InspectionRecovery>> {
         let project_id = *project_id;
         self.submit(|reply| StoreOp::ListInspectionRecoveries {
+            project_id,
+            limit,
+            reply,
+        })
+    }
+
+    /// 追加一条通知投递记录；写入失败由调用方处理。
+    pub fn insert_inspection_notification(
+        &self,
+        notification: &NewInspectionNotification,
+    ) -> Result<()> {
+        let notification = notification.clone();
+        self.submit(|reply| StoreOp::InsertInspectionNotification {
+            notification,
+            reply,
+        })
+    }
+
+    /// 读最近的通知投递记录（新的在前）。
+    pub fn list_inspection_notifications(
+        &self,
+        project_id: &ProjectId,
+        limit: u32,
+    ) -> Result<Vec<InspectionNotification>> {
+        let project_id = *project_id;
+        self.submit(|reply| StoreOp::ListInspectionNotifications {
             project_id,
             limit,
             reply,

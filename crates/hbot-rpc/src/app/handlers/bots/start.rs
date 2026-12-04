@@ -11,6 +11,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::app::AppState;
+use crate::app::bot_session::PlatformSessionJournal;
 use crate::app::bots::running_bot;
 use crate::app::runtime::AdapterPorts;
 use crate::app::runtime::config::read_bot_config;
@@ -187,6 +188,14 @@ pub(super) async fn start_inner(state: &Arc<AppState>, bot_id: BotId) -> Result<
     );
     // 续发来源：上次崩溃/关停留下的 pending outbound（按 bot 过滤，见 outbox_source）。
     deps.pending_outbox = Arc::new(StorePendingOutbox::new(Arc::clone(state.store())));
+    // 平台消息日记：正式会话是用户能读懂的一份记录，和渠道账本分表但同源。
+    // 入站在去重成功后写，出站在适配器发送成功并 mark sent 后写。
+    deps.journal = Some(Arc::new(PlatformSessionJournal::new(
+        state.workspace()?,
+        Arc::clone(state.ids()),
+        bot_id,
+        bot.platform.clone(),
+    )));
 
     let spec = BotSpec {
         bot_id,

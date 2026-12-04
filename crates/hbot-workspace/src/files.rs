@@ -477,6 +477,29 @@ impl Workspace {
             Err(err) => Err(io_error(self.root(), "move to trash", &destination, err)),
         }
     }
+
+    /// 永久删除一个**已存在**的条目（文件、目录或符号链接本身）。
+    ///
+    /// 不跟随最后一段符号链接：链接只删链接，目标文件不动。目录递归删除；
+    /// 根目录、`.hbot/`、`.git/` 与越界路径在 [`Workspace::resolve_entry`] 已被拒绝。
+    pub fn delete_permanent(&self, rel: &Path) -> Result<(), HbotError> {
+        let source = self.resolve_entry(rel)?;
+        if source == self.root() {
+            return Err(HbotError::invalid("cannot delete the workspace root"));
+        }
+        let meta = fs::symlink_metadata(&source)
+            .map_err(|err| io_error(self.root(), "path", &source, err))?;
+
+        let _guard = self.lock_writes()?;
+        let removed = if meta.file_type().is_dir() {
+            fs::remove_dir_all(&source)
+        } else {
+            fs::remove_file(&source)
+        };
+        removed.map_err(|err| io_error(self.root(), "delete", &source, err))?;
+        sync_parent_dir(&source);
+        Ok(())
+    }
 }
 
 /// 同目录 tmp → 写入 → fsync → rename 覆盖；失败清理 tmp。
@@ -1093,6 +1116,76 @@ mod tests {
             .delete_to_trash(Path::new("../outside.txt"))
             .expect_err("escape must fail");
         assert!(matches!(escape, HbotError::Invalid { .. }));
+    }
+
+    #[test]
+    fn permanent_delete_removes_files_and_directories_but_not_protected_roots() {
+        let temp = TestDir::new("delete-permanent");
+        let workspace = temp.workspace();
+        temp.write("doomed.txt", "gone");
+        workspace
+            .delete_permanent(Path::new("doomed.txt"))
+            .expect("delete file");
+        assert!(!temp.path().join("doomed.txt").exists());
+
+        temp.write("dir/inner.txt", "inner");
+        workspace
+            .delete_permanent(Path::new("dir"))
+            .expect("delete dir");
+        assert!(!temp.path().join("dir").exists());
+
+        let root = workspace
+            .delete_permanent(Path::new(""))
+            .expect_err("root must not be deletable");
+        assert!(matches!(root, HbotError::Invalid { .. }));
+
+        let reserved = workspace
+            .delete_permanent(Path::new(".hbot/hbot.db"))
+            .expect_err(".hbot must stay reserved");
+        assert!(matches!(reserved, HbotError::Invalid { .. }));
+
+        let missing = workspace
+            .delete_permanent(Path::new("missing.txt"))
+            .expect_err("missing path must fail");
+        assert!(matches!(missing, HbotError::NotFound { .. }));
+    }
+
+    #[test]
+    fn permanent_delete_removes_the_symlink_not_its_target() {
+        let temp = TestDir::new("symlink-delete");
+        let workspace = temp.workspace();
+        temp.write("real/secret.txt", "keep me");
+        let make_link = |name: &str| -> std::io::Result<()> {
+            #[cfg(windows)]
+            {
+                std::os::windows::fs::symlink_file(
+                    temp.path().join("real").join("secret.txt"),
+                    temp.path().join(name),
+                )
+            }
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(
+                    temp.path().join("real").join("secret.txt"),
+                    temp.path().join(name),
+                )
+            }
+            #[cfg(not(any(windows, unix)))]
+            {
+                let _ = name;
+                Err(std::io::Error::other("unsupported platform"))
+            }
+        };
+        if make_link("link.txt").is_err() {
+            eprintln!("skipping symlink delete test: cannot create symlink (needs privileges)");
+            return;
+        }
+
+        workspace
+            .delete_permanent(Path::new("link.txt"))
+            .expect("delete symlink");
+        assert!(fs::symlink_metadata(temp.path().join("link.txt")).is_err());
+        assert!(temp.path().join("real").join("secret.txt").is_file());
     }
 
     #[test]

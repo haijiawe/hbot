@@ -15,7 +15,7 @@ use hbot_store::{InspectionAlertState, Store};
 
 use crate::app::handlers::bots::{collect_summaries, runtime_for_summary};
 use crate::app::inspection::{
-    InspectionSettingsPatch, read_settings, recovery_views, write_settings,
+    InspectionSettingsPatch, notification_views, read_settings, recovery_views, write_settings,
 };
 use crate::app::{AppState, store_failed};
 use crate::dto::{
@@ -28,6 +28,9 @@ const INSPECTION_LOG_WINDOW: u32 = 200;
 
 /// 快照里展示的最近恢复记录条数。
 const RECOVERY_HISTORY_LIMIT: u32 = 50;
+
+/// 快照里展示的最近通知投递记录条数。
+const NOTIFICATION_HISTORY_LIMIT: u32 = 50;
 
 /// 静默分钟数的上限：一天。超过一天不该用“静默”表达，应该直接修根因。
 const MAX_SILENCE_MINUTES: u32 = 1_440;
@@ -112,7 +115,7 @@ async fn inspection_snapshot(state: &AppState) -> Response {
     };
 
     let bot_ids: Vec<BotId> = summaries.iter().map(|summary| summary.bot_id).collect();
-    let (log_stats, alert_states, recoveries) = match state
+    let (log_stats, alert_states, recoveries, notifications) = match state
         .blocking(move || {
             let mut stats = HashMap::new();
             for bot_id in bot_ids {
@@ -151,7 +154,13 @@ async fn inspection_snapshot(state: &AppState) -> Response {
                     .map_err(store_failed)?,
                 None => Vec::new(),
             };
-            Ok((stats, states, recoveries))
+            let notifications = match project_id {
+                Some(project_id) => store
+                    .list_inspection_notifications(&project_id, NOTIFICATION_HISTORY_LIMIT)
+                    .map_err(store_failed)?,
+                None => Vec::new(),
+            };
+            Ok((stats, states, recoveries, notifications))
         })
         .await
     {
@@ -166,6 +175,7 @@ async fn inspection_snapshot(state: &AppState) -> Response {
         .map(|summary| (summary.bot_id, summary.name.clone()))
         .collect();
     let recovery_history = recovery_views(&recoveries, &names);
+    let notification_history = notification_views(&notifications, &names);
     let mut latest_recovery: HashMap<BotId, &crate::dto::InspectionRecoveryView> = HashMap::new();
     for recovery in &recovery_history {
         latest_recovery.entry(recovery.bot_id).or_insert(recovery);
@@ -268,6 +278,7 @@ async fn inspection_snapshot(state: &AppState) -> Response {
         failing,
         settings,
         recoveries: recovery_history,
+        notifications: notification_history,
     };
 
     match serde_json::to_value(snapshot) {

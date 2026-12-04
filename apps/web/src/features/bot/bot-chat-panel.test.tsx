@@ -9,12 +9,18 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BotChatReply, BotSessionSummary, BotSessionView } from '../../lib/ipc'
+import type {
+  BotChatReply,
+  BotRoleplayView,
+  BotSessionSummary,
+  BotSessionView,
+} from '../../lib/ipc'
 import { emitMockEvent } from '../../lib/mock-events'
 import {
   chatBotSession,
   createBotSession,
   deleteBotSession,
+  getBotRoleplay,
   getBotSession,
   listBotSessions,
   regenerateBotSession,
@@ -27,6 +33,7 @@ vi.mock('../../lib/hub-api', () => ({
   chatBotSession: vi.fn(),
   createBotSession: vi.fn(),
   deleteBotSession: vi.fn(),
+  getBotRoleplay: vi.fn(),
   getBotSession: vi.fn(),
   listBotSessions: vi.fn(),
   regenerateBotSession: vi.fn(),
@@ -37,6 +44,7 @@ vi.mock('../../lib/clipboard', () => ({ copyText: vi.fn() }))
 
 const mockedList = vi.mocked(listBotSessions)
 const mockedGet = vi.mocked(getBotSession)
+const mockedRoleplay = vi.mocked(getBotRoleplay)
 const mockedCreate = vi.mocked(createBotSession)
 const mockedChat = vi.mocked(chatBotSession)
 const mockedRegenerate = vi.mocked(regenerateBotSession)
@@ -91,6 +99,7 @@ function sessionView(overrides: Partial<BotSessionView> = {}): BotSessionView {
       promptTokens: 0,
       completionTokens: 0,
       source: greeting.source,
+      senderId: null,
     },
   ]
   const last = turns.at(-1)
@@ -100,6 +109,7 @@ function sessionView(overrides: Partial<BotSessionView> = {}): BotSessionView {
     title: '新对话',
     createdAt: 1,
     updatedAt: 2,
+    origin: null,
     ...overrides,
     turns,
     turnCount: turns.length,
@@ -118,13 +128,33 @@ function summaryOf(view: BotSessionView): BotSessionSummary {
     turnCount: view.turnCount,
     lastRole: view.lastRole,
     lastPreview: view.lastPreview,
+    origin: view.origin ?? null,
   }
+}
+
+function roleplayView(alternates: string[] = []): BotRoleplayView {
+  return {
+    cardEdit: {
+      name: '阿尔',
+      firstMes: '灯还亮着。',
+      description: '',
+      personality: '',
+      scenario: '',
+      mesExample: '',
+      systemPrompt: '',
+      postHistory: '',
+      creatorNotes: '',
+      tags: [],
+      alternateGreetings: alternates,
+    },
+  } as unknown as BotRoleplayView
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   mockedList.mockResolvedValue([])
   mockedGet.mockResolvedValue(sessionView())
+  mockedRoleplay.mockResolvedValue(roleplayView())
   mockedCreate.mockResolvedValue(sessionView())
   mockedChat.mockResolvedValue({ session: sessionView(), reply: modelReply })
   mockedRegenerate.mockResolvedValue({ session: sessionView(), reply: modelReply })
@@ -154,6 +184,46 @@ describe('BotChatPanel', () => {
     expect(document.activeElement).toBe(textarea)
   })
 
+  it('平台会话只读展示 senderId 与平台回复，不提供本地输入框', async () => {
+    const platform = sessionView({
+      title: '测试群',
+      origin: { platform: 'local', kind: 'group', conversationId: 'group-42' },
+      turns: [
+        {
+          role: 'user',
+          content: '晚上好',
+          at: 1,
+          model: null,
+          promptTokens: 0,
+          completionTokens: 0,
+          source: 'platform_user',
+          senderId: 'player-7',
+        },
+        {
+          role: 'assistant',
+          content: '晚上好，玩家 7',
+          at: 2,
+          model: null,
+          promptTokens: 0,
+          completionTokens: 0,
+          source: 'platform_reply',
+          senderId: null,
+        },
+      ],
+    })
+    mockedList.mockResolvedValue([summaryOf(platform)])
+    mockedGet.mockResolvedValue(platform)
+
+    render(<BotChatPanel botId="bot-1" botName="守夜人" />)
+
+    await screen.findByText('晚上好')
+    expect(screen.getByText('平台用户 player-7')).toBeTruthy()
+    expect(screen.getByText('平台回复')).toBeTruthy()
+    expect(screen.getByText(/平台会话：local · 群聊（group-42）/)).toBeTruthy()
+    expect(screen.queryByPlaceholderText('问它一句；Enter 发送，Shift+Enter 换行')).toBeNull()
+    expect(screen.getByRole('button', { name: '重新生成' }).hasAttribute('disabled')).toBe(true)
+  })
+
   it('长会话只先渲染最近 80 条，往前翻才补历史', async () => {
     const turns = Array.from({ length: 100 }, (_, index) => ({
       role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
@@ -163,6 +233,7 @@ describe('BotChatPanel', () => {
       promptTokens: 0,
       completionTokens: 0,
       source: null,
+      senderId: null,
     }))
     const long = sessionView({ turns })
     mockedList.mockResolvedValue([summaryOf(long)])
@@ -195,6 +266,7 @@ describe('BotChatPanel', () => {
           promptTokens: 0,
           completionTokens: 0,
           source: null,
+          senderId: null,
         },
         {
           role: 'assistant',
@@ -204,6 +276,7 @@ describe('BotChatPanel', () => {
           promptTokens: modelReply.promptTokens,
           completionTokens: modelReply.completionTokens,
           source: modelReply.source,
+          senderId: null,
         },
       ],
     })
@@ -255,6 +328,7 @@ describe('BotChatPanel', () => {
           promptTokens: 0,
           completionTokens: 0,
           source: null,
+          senderId: null,
         },
         {
           role: 'assistant',
@@ -264,6 +338,7 @@ describe('BotChatPanel', () => {
           promptTokens: modelReply.promptTokens,
           completionTokens: modelReply.completionTokens,
           source: modelReply.source,
+          senderId: null,
         },
       ],
     })
@@ -313,6 +388,57 @@ describe('BotChatPanel', () => {
     expect(mockedList).toHaveBeenCalledWith('bot-1')
     expect(mockedCreate).toHaveBeenCalledWith('bot-1')
     expect(screen.getByRole('option', { name: '第一份会话' })).toBeTruthy()
+  })
+
+  it('有备选开场白时先让用户选，再按选中的原文创建', async () => {
+    const initial = sessionView()
+    mockedList.mockResolvedValue([summaryOf(initial)])
+    mockedGet.mockResolvedValue(initial)
+    mockedRoleplay.mockResolvedValue(roleplayView(['海雾还没散。']))
+    mockedCreate.mockResolvedValue(sessionView({ id: 'session-2', title: '新对话' }))
+
+    render(<BotChatPanel botId="bot-1" />)
+    await screen.findByText('灯还亮着。')
+    fireEvent.click(screen.getByRole('button', { name: '新对话' }))
+
+    expect(await screen.findByRole('group', { name: '选择开场白' })).toBeTruthy()
+    expect(screen.getByText('默认开场白')).toBeTruthy()
+    fireEvent.click(screen.getByText('备选开场白 1'))
+
+    await waitFor(() =>
+      expect(mockedCreate).toHaveBeenCalledWith('bot-1', null, '海雾还没散。'),
+    )
+  })
+
+  it('选择器里的空白对话明确传空串，不偷偷回落到默认开场白', async () => {
+    const initial = sessionView()
+    mockedList.mockResolvedValue([summaryOf(initial)])
+    mockedGet.mockResolvedValue(initial)
+    mockedRoleplay.mockResolvedValue(roleplayView(['海雾还没散。']))
+    mockedCreate.mockResolvedValue(sessionView({ id: 'session-2', turns: [] }))
+
+    render(<BotChatPanel botId="bot-1" />)
+    await screen.findByText('灯还亮着。')
+    fireEvent.click(screen.getByRole('button', { name: '新对话' }))
+    fireEvent.click(await screen.findByRole('button', { name: '空白对话' }))
+
+    await waitFor(() => expect(mockedCreate).toHaveBeenCalledWith('bot-1', null, ''))
+  })
+
+  it('没有备选开场白时保持一键新建，不弹选择器', async () => {
+    const initial = sessionView()
+    mockedList.mockResolvedValue([summaryOf(initial)])
+    mockedGet.mockResolvedValue(initial)
+    mockedCreate.mockResolvedValue(sessionView({ id: 'session-2', title: '第二份会话' }))
+
+    render(<BotChatPanel botId="bot-1" />)
+    await screen.findByText('灯还亮着。')
+    fireEvent.click(screen.getByRole('button', { name: '新对话' }))
+
+    await waitFor(() =>
+      expect(mockedCreate).toHaveBeenCalledWith('bot-1', null, '灯还亮着。'),
+    )
+    expect(screen.queryByRole('group', { name: '选择开场白' })).toBeNull()
   })
 
   it('改名只改标题，并更新会话下拉里的选项', async () => {
@@ -381,6 +507,7 @@ describe('BotChatPanel', () => {
           promptTokens: 1,
           completionTokens: 2,
           source: 'model',
+          senderId: null,
         },
       ],
     })

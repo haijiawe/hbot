@@ -75,6 +75,7 @@ use crate::adapter::{AdapterHealth, AdapterSubscription, BotAdapter};
 use crate::dedupe::{Admission, Inbox};
 use crate::event::{ConversationRef, PlatformEvent};
 use crate::handler::{HandlerExecutor, MessageCtx};
+use crate::journal::SessionJournal;
 use crate::outbox::{
     NoPendingOutbox, OutboundRequest, Outbox, OutboxConfig, OutboxStats, PendingOutboxSource,
 };
@@ -162,6 +163,8 @@ pub struct SupervisorDeps {
     pub executor: Arc<dyn HandlerExecutor>,
     /// 恢复未发 outbound 的来源。
     pub pending_outbox: Arc<dyn PendingOutboxSource>,
+    /// 平台消息日记（旁路证据；默认不装）。
+    pub journal: Option<Arc<dyn SessionJournal>>,
     /// 会话队列配置。
     pub queue_config: QueueConfig,
     /// outbox 配置。
@@ -190,6 +193,7 @@ impl SupervisorDeps {
             adapter,
             executor,
             pending_outbox: Arc::new(NoPendingOutbox),
+            journal: None,
             queue_config: QueueConfig::default(),
             outbox_config: OutboxConfig::default(),
             failure_threshold: 3,
@@ -568,6 +572,16 @@ impl Supervisor {
             }
             Admission::New(message) => {
                 let message_id = message.id;
+                if let Some(journal) = &self.deps.journal
+                    && let Err(error) = journal.record_inbound(&message, &event.conversation).await
+                {
+                    tracing::warn!(
+                        bot = %self.spec.bot_id,
+                        message = %message_id,
+                        %error,
+                        "injected inbound persisted but session journal write failed"
+                    );
+                }
                 let ctx = MessageCtx::new(self.spec.bot_id, *message, event.conversation);
                 match queues.try_enqueue(ctx) {
                     Ok(()) => Ok(InjectOutcome::Queued { message_id }),
@@ -681,13 +695,14 @@ impl Supervisor {
         self.record_step(StartupStep::Subscribe);
 
         // 4. 恢复未发 outbox。先起 outbox worker，再把 pending 交回去。
-        let outbox = Arc::new(Outbox::spawn(
+        let outbox = Arc::new(Outbox::spawn_with_journal(
             Arc::clone(&self.deps.store),
             Arc::clone(&self.deps.ids),
             Arc::clone(&self.deps.clock),
             Arc::clone(&self.deps.adapter),
             bot_id,
             self.deps.outbox_config.clone(),
+            self.deps.journal.clone(),
         ));
         let pending = {
             let source = Arc::clone(&self.deps.pending_outbox);
@@ -735,6 +750,7 @@ impl Supervisor {
             stop_rx.clone(),
             Arc::clone(&self.inner),
             Arc::clone(&self.read_exit),
+            self.deps.journal.clone(),
         ));
         let watcher_task = tokio::spawn(degraded_watch(
             bot_id,
@@ -970,6 +986,7 @@ impl HandlerExecutor for RecordingHandler {
 /// 返回**退出原因**，并把它记进 `read_exit`：退出本身不是错误（正常停机也会退出），
 /// 但「为什么退出」决定了上层要不要按 `crash` 收尾。意外结束时顺手把状态改成
 /// `Degraded` —— 那一刻这个 bot 已经收不到任何新消息了，继续显示 `Running` 是撒谎。
+#[allow(clippy::too_many_arguments)]
 async fn read_loop(
     bot_id: BotId,
     mut subscription: AdapterSubscription,
@@ -978,6 +995,7 @@ async fn read_loop(
     mut stop: watch::Receiver<bool>,
     inner: Arc<Mutex<Inner>>,
     read_exit: Arc<ReadExitSlot>,
+    journal: Option<Arc<dyn SessionJournal>>,
 ) -> ReadLoopExit {
     let exit = loop {
         let event = tokio::select! {
@@ -1010,6 +1028,17 @@ async fn read_loop(
             }
             Admission::New(message) => {
                 let message_id = message.id;
+                if let Some(journal) = &journal
+                    && let Err(error) = journal.record_inbound(&message, &event.conversation).await
+                {
+                    // 入站已经落库，日记失败不能把这条消息丢掉或卡住队列。
+                    tracing::warn!(
+                        bot = %bot_id,
+                        message = %message_id,
+                        %error,
+                        "inbound persisted but session journal write failed"
+                    );
+                }
                 let ctx = MessageCtx::new(bot_id, *message, event.conversation);
                 match queues.enqueue(ctx, &mut stop).await {
                     Ok(()) => {}

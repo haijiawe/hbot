@@ -425,6 +425,20 @@ pub struct BotChatReply {
     pub context: Option<BotChatContextView>,
 }
 
+/// 正式会话的平台来源。
+///
+/// 只有由平台消息日记创建/维护的会话才有；本地试聊为 `None`。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotSessionOrigin {
+    /// 平台标识（`local` / `qq_official` / `onebot11`…）。
+    pub platform: String,
+    /// 平台会话类型：`private` / `group` / `channel` / `unknown`。
+    pub kind: String,
+    /// 平台侧会话 ID（群号、用户 ID、频道 ID…）。
+    pub conversation_id: String,
+}
+
 /// 一份正式 Bot 会话的列表摘要（不携带 turns）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -447,6 +461,9 @@ pub struct BotSessionSummary {
     /// 最后一条轮次正文的前 80 个字符；空会话为空串。
     #[serde(default)]
     pub last_preview: String,
+    /// 平台来源；本地试聊为 `None`。
+    #[serde(default)]
+    pub origin: Option<BotSessionOrigin>,
 }
 
 /// 正式会话中的一条轮次。
@@ -469,6 +486,9 @@ pub struct BotSessionTurn {
     /// 助手轮次来源：`model` / `first_mes`；用户轮次为 `None`。
     #[serde(default)]
     pub source: Option<String>,
+    /// 平台侧发送者 ID；只有平台入站 user 轮有值，本地试聊和助手轮为 `None`。
+    #[serde(default)]
+    pub sender_id: Option<String>,
 }
 
 /// 一份正式会话的完整视图。
@@ -493,6 +513,9 @@ pub struct BotSessionView {
     /// 最后一条轮次正文的前 80 个字符；空会话为空串。
     #[serde(default)]
     pub last_preview: String,
+    /// 平台来源；本地试聊为 `None`。
+    #[serde(default)]
+    pub origin: Option<BotSessionOrigin>,
     /// 完整轮次（从旧到新）。
     pub turns: Vec<BotSessionTurn>,
 }

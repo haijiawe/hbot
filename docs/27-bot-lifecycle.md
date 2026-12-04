@@ -1062,3 +1062,53 @@ B 阶段先挑一个不依赖登录态、不要求音频、也不下载字节的
 - **UI**：能力面新增第 3 个页签「Bot 默认」，显示 88 / 88、已改默认数、搜索、只看已改默认、开关、配置编辑与「恢复清单默认」；未改默认的行标「跟随清单」，改过的行标「Bot 默认」。会话页的「本会话覆盖」仍只列 `updatedAt !== null`，其余按 `botUpdatedAt` 分成「跟随 Bot 默认（N 个）」与「跟随清单默认（N 个）」；继承项显示当前生效开关，点「改为覆盖」写入的是 `feature.enabled`，不再回落到 `defaultEnabled`。
 - **验证**：`cargo test -p hbot-store --lib` 124 passed（含 `bot_feature_defaults_are_scoped_to_bot`）；`cargo test -p hbot-rpc --lib` 551 passed（含 `bot_feature_defaults_are_shared_and_session_overrides_fall_back` 与 `bot_feature_default_set_rejects_unknown_features_and_non_object_config`）；`cargo fmt --all -- --check`、`cargo run -p xtask -- gen --check`（155 个 TS + 3 个示例 `hbot.d.ts`）通过；`pnpm check` 95 文件 / 1058 tests、`vite build`、`check:budget`（entry 349,870 B；首屏 JS 390,601 B / gzip 124,861 B；CSS 59,279 B）与 `check:no-any` 全过；`hbot.exe` / `hbot-desktop.exe` 已重建。真实桌面验收了「Bot 默认」页签 88 / 88、已改默认 0；把 `ahsai` 的 Bot 默认关掉后行标变「Bot 默认」、计数变 1，再点「恢复清单默认」回到「跟随清单」与 0，状态已还原。
 - **边界**：Bot 默认不是项目级共享默认；同一项目内多个 Bot 各自维护默认。项目级共享若以后需要，要另加 project 层或迁移 key。真实桌面本次没有可用的渠道会话，因此「跟随 Bot 默认 / 跟随清单默认」的会话分组由 `conversation-features.test.tsx` 覆盖，未在真实窗口里点开验证。
+
+### 17.34 巡检通知投递记录与 Web 事件消费（2026-12-04）
+
+这一节把巡检自动恢复的“通知”从恢复行上的一个布尔拆成独立事实：**恢复是否成功**和**通知有没有送出去**分开记。之前 `inspection_recoveries.notified` 直接等于 `settings.notify`，即使 Web 没连、事件被广播总线丢掉，也会写成“已投递”。
+
+- **存储**：新增 `0017_inspection_notifications.sql`，表 `inspection_notifications` 字段为 `id / project_id / bot_id / recovery_id / attempted_at / attempt / outcome / channel / state / error`，按 `(project_id, attempted_at DESC)` 建索引。`hbot-store` 增加 `InspectionNotification` / `NewInspectionNotification`、`insert_inspection_notification`、`list_inspection_notifications`，与恢复表共用 db 线程；通知 id 为 `<recovery_id>:in_app`，一条恢复最多一条站内通知。
+- **投递判定**：`run_inspection_tick_once` 先算 `recovery_id`，再调用 `EventBus::send`；返回订阅者数 `> 0` 才算 `delivered`，返回 0 记 `failed`，错误为“没有事件订阅者（Web 未连接）”。恢复行的 `notified` 同步改成“事件真的被总线接收”，不再回显配置开关。`notify=false` 时不发事件、不写通知表，恢复行仍是 `notified=false`。
+- **快照**：`InspectionSnapshot.notifications` 输出最近 50 条 `InspectionNotificationView`（`botId / name / recoveryId / attemptedAt / attempt / outcome / channel / state / error`），Bot 名从当前列表取，Bot 已删则退回 id；契约根清单与 `xtask gen` 同步生成 `InspectionNotificationView.ts`。
+- **Web 消费**：`run-store` 新增 `inspectionNotice` 投影，`inspection.notice` 到达时按当前 Bot 列表补 `botName`、生成单调递增 `id`；切换项目清空，当前列表已加载但找不到该 Bot 的迟到事件不接收。状态栏对任意页面弹一次“巡检自动恢复：<Bot> 第 N 次已拉起/拉起失败”；巡检页显示最近一条通知，并在新通知到达时立即回读快照，不等 5 秒轮询。
+- **UI**：巡检页新增「通知投递记录」表，列时间 / Bot / 第几次 / 恢复结果 / 渠道 / 投递状态 / 原因；`delivered` 显示“已推送”、`failed` 显示“未送达”。空态明确写“只记开启站内通知后的真实发送”，避免把配置开关当成送达。
+- **边界**：`delivered` 只表示事件总线当时至少有一个订阅者，不代表用户已读；Web 连接慢/断线导致的丢包仍可能发生在“已推送”之后。通知渠道当前只有 `in_app`，没有邮件/Webhook/IM 外发；恢复行 `notified` 的语义变更会让旧历史里由旧版本写入的 `true` 继续显示“已投递”，不做回溯修正。
+- **验证**：`hbot-store` 新增通知记录回环 + 重开测试；`hbot-rpc --test bot_runtime` 覆盖“有订阅者 = delivered”“无订阅者 = failed 且恢复行 notified=false”两条真实 tick 路径；`commands` 的 `InspectionSnapshot` 键集测试补 `notifications` 与 `InspectionNotificationView` 精确键集。Web 的 `run-store` 事件投影、巡检页通知表/最近通知、状态栏提示均有单测；全量闸门见本节交付记录。
+
+### 17.35 正式会话的备选开场白选择（2026-12-04）
+
+这一节补的是“角色卡已经有 `alternate_greetings`，但新建正式会话只会写 `first_mes`”的缺口。角色卡编辑器和摘要早就认识备选开场白，缺的是会话创建入口。
+
+- **契约**：`bot_session_create` 新增可选 `greeting`。`None` = 沿用 `first_mes`；空串 = 明确建空白会话；非空文本必须逐字命中当前角色卡的 `first_mes` 或某条非空 `alternate_greetings`。这样旧调用方不传字段仍保持原行为，同时不会把任意文本伪装成角色卡开场白。
+- **后端**：`bot_session::select_greeting` 在加载完角色卡后做选择与 `Assistant` 正则改写；命中 `first_mes` 记 `source=first_mes` / `model=roleplay:first_mes`，命中备选记 `source=alternate_greeting` / `model=roleplay:alternate_greeting`。没有角色卡时只允许缺省或空串；传了卡外文本返回 `-32002`，不落半份会话。
+- **Web**：正式会话面板点“新对话”时先读 `bot_roleplay` 的 `cardEdit`。只有一张默认开场白时仍是一键新建；存在备选开场白时展开“选择开场白”，列出默认 / 各条备选 / 空白对话 / 取消。选中后把原文交给后端校验，不把预览文本直接当权威结果。
+- **展示**：会话轮次的来源标记新增“角色卡备选开场白”；空串建出的会话没有任何 assistant 轮次，不会偷偷回落到 `first_mes`。
+- **边界**：选择器只覆盖当前角色卡的已有开场白，不支持临时输入自定义开场白；它只影响新建会话，不改角色卡，也不做 swipe / 分支。
+- **验证**：`hbot-rpc` 新增备选开场白、卡外文本拒绝、空串空白会话三条真实 `command_create` 测试；`hbot-web` 新增选择器、空白对话、无备选一键新建三条组件测试。全量复跑：`cargo test --workspace --tests` 130 targets / 2,600 passed / 31 ignored / 0 failed；`cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`cargo run -p xtask -- gen --check`（161 文件 + 3 示例）、`cargo run -p xtask -- deps`（0 违规）通过；Web `pnpm check` 107 文件 / 1,135 passed，首屏 JS 394,803 / 400,000 B，gzip 125,412 / 130,000 B，CSS 89,966 / 94,000 B。
+- **真实桌面验收**：本机 Tauri WebView2 打开 `ai-companion` 临时项目，角色卡含 1 条默认 + 2 条备选。点“新对话”出现三选一与“空白对话”；选备选二后会话 JSON 落 `turns[0].source = alternate_greeting`、`model = roleplay:alternate_greeting`；空白对话落 `turns: []`，没有回落到 `first_mes`。截图与临时项目在 `audit/ui-19/`（`/audit/` 已被 gitignore）。
+
+### 17.36 正式会话记录平台身份与真实收发（2026-12-04）
+
+这一节补的是“正式会话有正文，但不知道是谁在哪个平台会话里说的”。平台消息此前只进 `.hbot/hbot.db` 的 `inbound` / `outbound`，正式会话文件里的 turn 没有 `senderId`，摘要也没有会话来源，多平台用户无法区分。
+
+- **契约**：`BotSessionOrigin { platform, kind, conversationId }`；`BotSessionSummary.origin` / `BotSessionView.origin` 可选，`BotSessionTurn.senderId` 可选。旧 v1 会话文件没有新字段仍按本地会话读取，不升版本。
+- **写入端口**：`hbot-bot` 新增 `SessionJournal` trait，`SupervisorDeps.journal` 注入 `PlatformSessionJournal`。入站只在 `inbound` 去重返回 `New` 后、入队前写；重复投递不重复写，日记失败只 `warn`，不阻断入队。出站只在适配器发送成功且 `mark_outbound_sent` 成功后写；失败、重试、死信都不写“已回复”。
+- **会话形状**：一份平台会话一份正式会话文件，按 `ConversationRef.external_id` 找，不按用户拆；群聊所有成员进同一份，每条 user 轮带自己的 `senderId`。入站轮 `source=platform_user`，出站轮 `source=platform_reply`、`model=null`。
+- **标题**：优先平台会话 `title`；没有就用 `<platform> · <external_id>`，按空白折叠后截 60 字。
+- **只读边界**：`bot_session_chat` / `bot_session_regenerate` 对带 `origin` 的会话返回 `-32002`，文案“这是平台会话，由 runtime 自动记录；请在平台或渠道会话里回复，不能从本地试聊继续”。重命名 / 删除仍是本地管理操作。
+- **Web**：会话下拉给平台会话追加 `· 私聊 / 群聊 / 频道`；头部显示平台与会话 ID；user 轮显示“平台用户 <senderId>”，assistant 轮显示“平台回复”；输入区替换为只读提示，重新生成禁用。从“渠道会话”切回“本地试聊”时重读会话列表，运行中新建的平台会话不需要刷新整页。
+- **边界**：只记录有 `payload.text` 的入站 / 出站；图片、文件、语音等非文本消息暂不建正文轮，也不写占位。平台日记用独立 `write_lock` 串行“读文件 → 追加 → 写回”，避免同一 Bot 的入站与出站并发时丢轮次；这是进程内锁，不跨多个 runtime 进程。崩溃窗口落在 `admit` 成功与 journal 写入之间时，消息会重放但没有日记。
+- **验证**：`cargo check -p hbot-contract -p hbot-bot -p hbot-rpc` 通过；`cargo test -p hbot-rpc --lib bot_session::tests` 8/8，含 `platform_journal_keeps_one_session_per_conversation_and_sender_per_turn` 与 `platform_journal_serializes_concurrent_read_modify_write`；`cargo test --workspace --tests`、`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 文件 + 3 示例）、`cargo run -p xtask -- deps`（0 违规）通过；Web `pnpm check` 全过（107 文件 / 1,136 passed；首屏 JS 394,803 / 400,000 B，gzip 125,406 / 130,000 B，CSS 89,966 / 94,000 B）。
+- **真实桌面验收**：Tauri WebView2 打开 `audit/ui-19/project`，启动 `local` 平台 Bot，在“渠道会话”注入 `/设定 开启`；运行目录新增 `.hbot/bot_sessions/<bot>/1d11e83d-….json`，`origin = { platform: "local", kind: "private", conversationId: "local:default" }`，user 轮 `source=platform_user` / `senderId=inject`，assistant 轮 `source=platform_reply` / `model=null`，正文为“已开启本会话的陪伴回复。发 /设定 关闭 可以停。”。切回“本地试聊”并选中 `local · local:default` 后，头部显示平台会话来源，user 轮显示“平台用户 inject”，assistant 轮显示“平台回复”，输入框不存在且“重新生成”禁用。截图：`audit/ui-19/p31-live-injected.png`、`audit/ui-19/p31-platform-session.png`。
+
+### 17.37 文件永久删除与两档删除入口（2026-12-04）
+
+这一节补的是 `file_delete { toTrash: false }` 长期返回 `-32006 尚未实现` 的缺口。命令契约早就把 `toTrash` 定义成“回收站 / 永久删除”两档，Web 侧却只敢发 `true`，Explorer 弹窗还明确写“永久删除尚未实现”。
+
+- **Workspace**：新增 `Workspace::delete_permanent(rel)`。它复用 `resolve_entry` 的同一套路径守卫（拒绝绝对路径、`..`、`.git/`、`.hbot/`、根目录、符号链接逃逸），目录走 `remove_dir_all`，文件/符号链接走 `remove_file`；符号链接只删链接本身，不跟随目标。
+- **RPC**：`file_delete` 的 `to_trash=false` 改走 `delete_permanent`，成功后照常 `files.forget` 并发 `ProjectChanged { kind: Deleted }`；不再在命令层用 `std::fs` 绕过守卫，也不假装成功。
+- **Web**：删除弹窗同时提供“移入回收站”和“永久删除”。永久删除是危险按钮，第一次点击只把文案切成“确认永久删除”，第二次才发 `toTrash=false`；默认回车仍走回收站。`file-api.deleteFile(path, permanent)` 统一收口两档。
+- **样式修复**：Explorer 在代码子工作区里原先没有加载 `command-palette.css`，删除弹窗会掉进左侧栏、被视口裁掉。现在 `explorer-view.tsx` 显式引入该样式，弹窗回到居中遮罩层；实测 520×147.9，顶部 y=98.4。
+- **测试**：`hbot-workspace` 新增文件/目录删除、根目录与 `.hbot/` 拒绝、缺失路径、符号链接不跟随 2 条（本机没有创建符号链接权限，符号链接用例自动跳过；有权限的环境会实跑）；`hbot-rpc` 把“未实现”断言改成“真的删掉并只发一次 Deleted”；Explorer 组件测试新增“永久删除需二次确认”，并保留“默认只发 toTrash=true”。
+- **闸门**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --tests`（2,604 passed）、`cargo run -p xtask -- gen --check`（162 文件 + 3 示例）、`cargo run -p xtask -- deps`（0 违规）通过；Web `pnpm check` 全过（107 文件 / 1,137 passed，首屏 JS 394,806 / 400,000 B，gzip 125,407 / 130,000 B，CSS 89,966 / 94,000 B）。
+- **真实桌面验收**：Tauri WebView2 打开 `audit/ui-19/project`，在代码工作区新建 `p32-delete-me.txt`，删除弹窗点“永久删除”→“确认永久删除”；文件从磁盘消失，`.hbot/trash` 没有副本。另建 `p32-trash-me.txt` 走“移入回收站”，源文件消失，`.hbot/trash/1796362516540-p32-trash-me.txt` 保留副本。截图：`audit/ui-19/p32-delete-dialog-fixed.png`、`audit/ui-19/p32-delete-armed.png`、`audit/ui-19/p32-deleted.png`、`audit/ui-19/p32-trash-done.png`。

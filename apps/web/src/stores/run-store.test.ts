@@ -67,6 +67,7 @@ beforeEach(() => {
     logBotId: '',
     bots: [],
     runtimes: {},
+    inspectionNotice: null,
     status: 'stopped',
     logs: [],
     busy: false,
@@ -200,6 +201,28 @@ describe('runStore runtime', () => {
 
     expect(useRunStore.getState().runtimes['demo-bot']?.botId).toBe('demo-bot')
   })
+  it('inspection.notice 投影成最近通知，并保留 Bot 展示名与递增 id', () => {
+    useRunStore.setState({
+      bots: [{ botId: 'bot-1', name: '演示 Bot', platform: 'local', status: 'running', updatedAt: 1 }],
+    })
+    const event: CoreEvent = {
+      type: 'inspection.notice',
+      botId: 'bot-1',
+      attempt: 2,
+      outcome: 'started',
+      error: null,
+      at: 1_700_000_000_000,
+    }
+    ingest(event)
+    ingest({ ...event, attempt: 3, outcome: 'failed', error: '适配器没有起来' })
+
+    const notice = useRunStore.getState().inspectionNotice
+    expect(notice?.botName).toBe('演示 Bot')
+    expect(notice?.id).toBe(2)
+    expect(notice?.attempt).toBe(3)
+    expect(notice?.outcome).toBe('failed')
+    expect(notice?.error).toBe('适配器没有起来')
+  })
 })
 
 describe('runStore.resetProject', () => {
@@ -208,6 +231,15 @@ describe('runStore.resetProject', () => {
       bots: [{ botId: 'old', name: '旧 Bot', platform: 'local', status: 'running', updatedAt: 1 }],
       runtimes: { old: runtimeView('old') },
       botId: 'old',
+      inspectionNotice: {
+        id: 1,
+        botId: 'old',
+        botName: '旧 Bot',
+        attempt: 1,
+        outcome: 'started',
+        error: null,
+        at: 1,
+      },
       status: 'running',
       logs: [{ source: 'old', level: 'info', message: '旧日志', at: 1 }],
       hydrated: true,
@@ -220,6 +252,7 @@ describe('runStore.resetProject', () => {
     expect(state.bots).toEqual([])
     expect(state.runtimes).toEqual({})
     expect(state.botId).toBe('')
+    expect(state.inspectionNotice).toBeNull()
     expect(state.status).toBe('stopped')
     expect(state.logs).toEqual([])
     expect(state.hydrated).toBe(false)

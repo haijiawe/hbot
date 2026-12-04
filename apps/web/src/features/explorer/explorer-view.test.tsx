@@ -1,4 +1,4 @@
-/** Explorer 的三个写操作：新建、重命名、删除（移入回收站）。 */
+/** Explorer 的三个写操作：新建、重命名、删除（回收站/永久）。 */
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from '@testing-library/react'
@@ -87,7 +87,7 @@ describe('ExplorerView 写操作', () => {
     expect(loadTree).toHaveBeenCalledOnce()
   })
 
-  it('删除只发 toTrash=true，成功后关闭标签并刷新树', async () => {
+  it('删除默认只发 toTrash=true，成功后关闭标签并刷新树', async () => {
     fileApi.deleteFile.mockResolvedValue(undefined)
     const user = userEvent.setup()
     render(<ExplorerView />)
@@ -97,7 +97,23 @@ describe('ExplorerView 写操作', () => {
     expect(screen.getByRole('dialog', { name: '删除文件' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: '移入回收站' }))
 
-    expect(fileApi.deleteFile).toHaveBeenCalledWith('src/main.ts')
+    expect(fileApi.deleteFile).toHaveBeenCalledWith('src/main.ts', false)
+    expect(closeTab).toHaveBeenCalledWith('src/main.ts')
+    expect(loadTree).toHaveBeenCalledOnce()
+  })
+
+  it('永久删除需要二次确认，确认后才发 toTrash=false', async () => {
+    fileApi.deleteFile.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    render(<ExplorerView />)
+
+    await user.click(screen.getByRole('button', { name: '打开文件 src/main.ts' }))
+    await user.click(screen.getByRole('button', { name: '删除文件' }))
+    await user.click(screen.getByRole('button', { name: '永久删除' }))
+    expect(fileApi.deleteFile).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: '确认永久删除' }))
+    expect(fileApi.deleteFile).toHaveBeenCalledWith('src/main.ts', true)
     expect(closeTab).toHaveBeenCalledWith('src/main.ts')
     expect(loadTree).toHaveBeenCalledOnce()
   })

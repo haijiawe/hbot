@@ -35,6 +35,7 @@ fn write_card(root: &Path) -> PathBuf {
                 "personality": "寡言",
                 "scenario": "雨夜",
                 "first_mes": "灯还亮着。",
+                "alternate_greetings": ["海雾还没散。"],
                 "mes_example": "<START>\n{{user}}: 你好\n{{char}}: 嗯。",
                 "post_history_instructions": "不要替 {{user}} 说话",
                 "character_book": {"entries": [
@@ -51,6 +52,27 @@ fn write_card(root: &Path) -> PathBuf {
 fn write_sidecar(root: &Path, value: serde_json::Value) {
     let path = root.join(CONFIG_DIR).join(format!("{}.json", bot()));
     std::fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
+}
+
+async fn open_card_project(base: &Path, root: &Path) -> Arc<crate::AppState> {
+    write_card(root);
+    write_sidecar(root, json!({"character": "cards/grey-harbor.json"}));
+    std::fs::write(
+        root.join("bots.json"),
+        format!(
+            r#"{{"bots":[{{"id":"{}","platform":"local","name":"守夜人"}}]}}"#,
+            bot()
+        ),
+    )
+    .unwrap();
+    let state = crate::AppState::open(
+        base.join("data"),
+        Arc::new(SystemClock),
+        Arc::new(crate::UuidIds),
+    )
+    .unwrap();
+    state.open_project(root).await.unwrap();
+    Arc::new(state)
 }
 
 fn write_png_card(root: &Path) -> PathBuf {
@@ -1365,6 +1387,71 @@ async fn empty_chat_returns_the_card_greeting_without_a_model() {
     assert_eq!(reply.prompt_tokens, 0);
     assert_eq!(reply.completion_tokens, 0);
     assert!(reply.context.is_none());
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[tokio::test]
+async fn session_create_can_pick_an_alternate_greeting() {
+    let (base, root) = project();
+    let state = open_card_project(&base, &root).await;
+
+    let created = crate::app::bot_session::command_create(
+        &state,
+        bot(),
+        None,
+        Some("海雾还没散。".to_owned()),
+    )
+    .await
+    .expect("备选开场白应能建会话");
+    assert_eq!(created.turns.len(), 1);
+    assert_eq!(created.turns[0].content, "海雾还没散。");
+    assert_eq!(
+        created.turns[0].source.as_deref(),
+        Some("alternate_greeting")
+    );
+    assert_eq!(
+        created.turns[0].model.as_deref(),
+        Some("roleplay:alternate_greeting")
+    );
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[tokio::test]
+async fn session_create_rejects_a_greeting_not_on_the_card() {
+    let (base, root) = project();
+    let state = open_card_project(&base, &root).await;
+
+    let error = crate::app::bot_session::command_create(
+        &state,
+        bot(),
+        None,
+        Some("这句不在卡里。".to_owned()),
+    )
+    .await
+    .expect_err("任意文本不能被伪装成角色卡开场白");
+    assert!(
+        error.to_string().contains("开场白不在当前角色卡里"),
+        "错误应指出开场白不在卡里，实际：{error}"
+    );
+    assert!(
+        crate::app::bot_session::command_list(&state, bot())
+            .await
+            .expect("list")
+            .is_empty(),
+        "拒绝后不能留下半份会话"
+    );
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[tokio::test]
+async fn session_create_empty_greeting_starts_blank() {
+    let (base, root) = project();
+    let state = open_card_project(&base, &root).await;
+
+    let created = crate::app::bot_session::command_create(&state, bot(), None, Some(String::new()))
+        .await
+        .expect("空串应建空白会话");
+    assert!(created.turns.is_empty(), "空白会话不能偷偷写 first_mes");
     std::fs::remove_dir_all(base).ok();
 }
 

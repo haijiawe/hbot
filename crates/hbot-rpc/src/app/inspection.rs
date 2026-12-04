@@ -14,7 +14,10 @@ use hbot_core::{BotId, HbotError, Timestamp};
 use hbot_workspace::{Workspace, hash_bytes};
 use serde_json::Value;
 
-pub use crate::dto::{InspectionRecoveryView, InspectionSettingsPatch, InspectionSettingsView};
+pub use crate::dto::{
+    InspectionNotificationView, InspectionRecoveryView, InspectionSettingsPatch,
+    InspectionSettingsView,
+};
 
 /// 巡检设置的相对路径（固定在项目根下）。
 pub const SETTINGS_REL: &str = ".hbot/inspection.json";
@@ -287,6 +290,30 @@ pub fn recovery_views(
         .collect()
 }
 
+/// 把通知投递记录转成 UI 视图；`names` 里没有的 Bot 退回 id，不编造名字。
+pub fn notification_views(
+    notifications: &[hbot_store::InspectionNotification],
+    names: &std::collections::HashMap<BotId, String>,
+) -> Vec<InspectionNotificationView> {
+    notifications
+        .iter()
+        .map(|row| InspectionNotificationView {
+            bot_id: row.bot_id,
+            name: names
+                .get(&row.bot_id)
+                .cloned()
+                .unwrap_or_else(|| row.bot_id.to_string()),
+            recovery_id: row.recovery_id.clone(),
+            attempted_at: Timestamp::from_unix_millis(row.attempted_at),
+            attempt: row.attempt,
+            outcome: row.outcome.clone(),
+            channel: row.channel.clone(),
+            state: row.state.clone(),
+            error: row.error.clone(),
+        })
+        .collect()
+}
+
 /// 自动恢复 tick 的间隔；与冷却默认 60 秒配合，决定“最多一分钟试一次”。
 pub const TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -439,18 +466,21 @@ pub async fn run_tick(state: &std::sync::Arc<crate::app::AppState>) {
             Ok(()) => ("started".to_owned(), None),
             Err(failure) => ("failed".to_owned(), Some(failure.to_string())),
         };
-        let notified = settings.notify;
-        if notified {
-            let _ = state.events().send(crate::dto::Event::InspectionNotice {
+        let recovery_id = format!("{}:{now_ms}:{attempt}", summary.bot_id);
+        // 只有真的送进事件总线才算投递：`send` 返回 0 表示当前没有任何订阅者，
+        // 不能沿用“通知开关开着”这个配置值冒充成功。
+        let notified = settings.notify
+            && state.events().send(crate::dto::Event::InspectionNotice {
                 bot_id: summary.bot_id,
                 attempt,
                 outcome: outcome.clone(),
                 error: error.clone(),
                 at: now,
-            });
-        }
+            }) > 0;
+        let notify_error =
+            (settings.notify && !notified).then(|| "没有事件订阅者（Web 未连接）".to_owned());
         let row = hbot_store::NewInspectionRecovery {
-            id: format!("{}:{now_ms}:{attempt}", summary.bot_id),
+            id: recovery_id.clone(),
             project_id,
             bot_id: summary.bot_id,
             attempted_at: now_ms,
@@ -469,6 +499,34 @@ pub async fn run_tick(state: &std::sync::Arc<crate::app::AppState>) {
             .await
         {
             tracing::warn!(bot = %summary.bot_id, error = %failure, "巡检 tick：恢复记录落库失败");
+        }
+
+        if settings.notify {
+            let notification = hbot_store::NewInspectionNotification {
+                id: format!("{recovery_id}:in_app"),
+                project_id,
+                bot_id: summary.bot_id,
+                recovery_id,
+                attempted_at: now_ms,
+                attempt,
+                outcome: outcome.clone(),
+                channel: "in_app".to_owned(),
+                state: if notified { "delivered" } else { "failed" }.to_owned(),
+                error: notify_error,
+            };
+            let store = std::sync::Arc::clone(state.store());
+            if let Err(failure) = state
+                .blocking(move || {
+                    store
+                        .insert_inspection_notification(&notification)
+                        .map_err(|error| {
+                            hbot_core::HbotError::internal(format!("写通知记录失败：{error}"))
+                        })
+                })
+                .await
+            {
+                tracing::warn!(bot = %summary.bot_id, error = %failure, "巡检 tick：通知记录落库失败");
+            }
         }
 
         let mut memos = recovery_memos(state);

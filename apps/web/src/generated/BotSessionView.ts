@@ -6,6 +6,7 @@
 
 import type { BotId } from "./BotId";
 import type { BotSessionId } from "./BotSessionId";
+import type { BotSessionOrigin } from "./BotSessionOrigin";
 import type { BotSessionTurn } from "./BotSessionTurn";
 import type { Timestamp } from "./Timestamp";
 
@@ -42,6 +43,10 @@ lastRole: string | null,
  * 最后一条轮次正文的前 80 个字符；空会话为空串。
  */
 lastPreview: string, 
+/**
+ * 平台来源；本地试聊为 `None`。
+ */
+origin: BotSessionOrigin | null, 
 /**
  * 完整轮次（从旧到新）。
  */

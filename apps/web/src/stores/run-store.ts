@@ -24,8 +24,25 @@ export const MAX_LOG_LINES = 10_000
 /** 首屏从数据库补读的日志条数：够看清最近一次运行，又不至于一次拉太多。 */
 export const LOG_TAIL_LIMIT = 500
 
+export interface InspectionNoticeState {
+  id: number
+  botId: string
+  botName: string
+  attempt: number
+  outcome: string
+  error: string | null
+  at: number
+}
+
 export interface RunState {
   botId: string
+  /**
+   * 最近一条巡检自动恢复通知（`inspection.notice`）。
+   *
+   * 这是事件投影，不是巡检快照：状态栏和巡检页用它做即时提示；真正的投递历史仍以
+   * `inspection_snapshot.notifications` 为准。`id` 单调递增，供 UI 去重。
+   */
+  inspectionNotice: InspectionNoticeState | null
   /**
    * 日志视图的范围。空串 = 全部 Bot（含 Agent 行），非空 = 只看这一台。
    *
@@ -99,6 +116,7 @@ export const useRunStore = create<RunState>()((set, get) => ({
   logBotId: '',
   bots: [],
   runtimes: {},
+  inspectionNotice: null,
   status: 'stopped',
   logs: [],
   busy: false,
@@ -129,6 +147,7 @@ export const useRunStore = create<RunState>()((set, get) => ({
       runtimes: {},
       botId: '',
       logBotId: '',
+      inspectionNotice: null,
       status: 'stopped',
       logs: [],
       busy: false,
@@ -337,6 +356,25 @@ export const useRunStore = create<RunState>()((set, get) => ({
         // 只接当前项目列表里有的 bot：切项目后旧事件的迟到包不能把上一项目的卡片带回来。
         if (!state.bots.some((bot) => bot.botId === event.runtime.botId)) return
         set({ runtimes: { ...state.runtimes, [event.runtime.botId]: event.runtime } })
+        return
+      }
+
+      case 'inspection.notice': {
+        const state = get()
+        const bot = state.bots.find((row) => row.botId === event.botId)
+        // 切项目后旧事件迟到：当前列表已经加载但找不到这台，不把上一项目的通知带回来。
+        if (state.bots.length > 0 && !bot) return
+        set({
+          inspectionNotice: {
+            id: (state.inspectionNotice?.id ?? 0) + 1,
+            botId: event.botId,
+            botName: bot?.name ?? event.botId.slice(0, 8),
+            attempt: event.attempt,
+            outcome: event.outcome,
+            error: event.error,
+            at: event.at,
+          },
+        })
         return
       }
 

@@ -226,32 +226,27 @@ pub async fn rename(state: &AppState, from: String, to: String) -> Response {
 }
 
 /// `file_delete`。
+///
+/// `toTrash=true` 移入 `.hbot/trash`；`false` 永久删除。两条路都只走
+/// `hbot_workspace` 的路径守卫，不在命令层直接用 `std::fs`。
 pub async fn delete(state: &AppState, path: String, to_trash: bool) -> Response {
-    if !to_trash {
-        // 待补：永久删除需要 `hbot_workspace` 提供 API（如 `delete_permanent`），这里不写
-        // `std::fs::remove_file` 短路——路径守卫必须只有一份。
-        //
-        // 契约（`Command::FileDelete` 的 `toTrash`）说 `false` 是**永久删除**，但
-        // `hbot-workspace` 只提供 [`Workspace::delete_to_trash`]——"项目文件不真删"
-        // 是刻意的产品策略（见 `crates/hbot-workspace/src/lib.rs` 的模块文档：移入
-        // `.hbot/trash`，不真删）。在这里用 `std::fs` 补一个永久删除就是绕过路径守卫
-        // 与回收站，所以宁可不做：等 workspace 提供 `delete_permanent` 再接。
-        // **不假装成功**——UI 必须知道这次没删任何东西。
-        return unimplemented(
-            "file_delete（toTrash=false 永久删除：hbot-workspace 只提供移入回收站）",
-        );
-    }
     let workspace = match state.workspace() {
         Ok(workspace) => workspace,
         Err(error) => return failed(error),
     };
     let key = active_key(&path);
     let rel = PathBuf::from(&path);
-    match state
-        .blocking(move || workspace.delete_to_trash(&rel))
-        .await
-    {
-        Ok(_trashed) => {
+    let result = state
+        .blocking(move || {
+            if to_trash {
+                workspace.delete_to_trash(&rel).map(|_| ())
+            } else {
+                workspace.delete_permanent(&rel)
+            }
+        })
+        .await;
+    match result {
+        Ok(()) => {
             state.files_mut().forget(&key);
             state.events().send(Event::ProjectChanged {
                 path: key,
@@ -733,21 +728,27 @@ mod tests {
     }
 
     #[test]
-    fn permanent_delete_is_refused_instead_of_faked() {
+    fn permanent_delete_removes_the_file_and_reports_it() {
         let (_dir, state, _root) = temp_state_with_project();
         let rt = runtime();
         seed(&state, "a.txt", "one");
+        let mut rx = state.events().subscribe();
 
-        let code = expect_error(rt.block_on(delete(&state, "a.txt".to_owned(), false)));
+        assert!(expect_ok(rt.block_on(delete(&state, "a.txt".to_owned(), false))).is_none());
         assert_eq!(
-            code, -32006,
-            "永久删除没有 Workspace API：应报尚未实现，而不是假装删了"
+            expect_error(rt.block_on(read(&state, "a.txt".to_owned()))),
+            -32001,
+            "永久删除后文件不应再存在"
         );
-        assert_eq!(
-            expect_data(rt.block_on(read(&state, "a.txt".to_owned())))["content"],
-            "one",
-            "拒绝之后文件必须还在"
-        );
+
+        let mut deleted = 0;
+        while let Ok(event) = rx.try_recv() {
+            if let Event::ProjectChanged { kind, .. } = event {
+                assert_eq!(kind, FileChangeKind::Deleted);
+                deleted += 1;
+            }
+        }
+        assert_eq!(deleted, 1);
     }
 
     #[test]

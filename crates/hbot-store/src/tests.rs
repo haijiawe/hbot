@@ -12,8 +12,8 @@ use crate::error::StoreError;
 use crate::migrations;
 use crate::models::{
     BOT_STATUS_RUNNING, BOT_STATUS_STOPPED, Bot, Conversation, InspectionAlertState, NewAgentLog,
-    NewInspectionRecovery, NewLog, OUTBOUND_STATE_FAILED, OUTBOUND_STATE_PENDING,
-    OUTBOUND_STATE_SENT, is_valid_bot_status,
+    NewInspectionNotification, NewInspectionRecovery, NewLog, OUTBOUND_STATE_FAILED,
+    OUTBOUND_STATE_PENDING, OUTBOUND_STATE_SENT, is_valid_bot_status,
 };
 use crate::test_support::{
     TempDir, bot_id, bot_id_at, conversation_id, fixed_uuid, inbound_id, new_inbound,
@@ -133,6 +133,63 @@ fn inspection_recoveries_roundtrip_and_survive_reopen() {
         .list_inspection_recoveries(&project, 10)
         .expect("重开后读恢复记录");
     assert_eq!(rows.len(), 2, "恢复历史必须落盘");
+}
+
+/// 通知投递记录按恢复 id 独立保存：送达/失败都留证据，重开后仍在。
+#[test]
+fn inspection_notifications_roundtrip_and_survive_reopen() {
+    let dir = TempDir::new("inspection-notifications");
+    let project = project_id();
+    let bot = bot_id();
+    let delivered = NewInspectionNotification {
+        id: format!("{bot}:1700000000000:1:in_app"),
+        project_id: project,
+        bot_id: bot,
+        recovery_id: format!("{bot}:1700000000000:1"),
+        attempted_at: 1_700_000_000_000,
+        attempt: 1,
+        outcome: "started".to_owned(),
+        channel: "in_app".to_owned(),
+        state: "delivered".to_owned(),
+        error: None,
+    };
+    let failed = NewInspectionNotification {
+        id: format!("{bot}:1700000001000:2:in_app"),
+        project_id: project,
+        bot_id: bot,
+        recovery_id: format!("{bot}:1700000001000:2"),
+        attempted_at: 1_700_000_001_000,
+        attempt: 2,
+        outcome: "failed".to_owned(),
+        channel: "in_app".to_owned(),
+        state: "failed".to_owned(),
+        error: Some("没有事件订阅者".to_owned()),
+    };
+    {
+        let store = open_store(&dir);
+        store
+            .insert_inspection_notification(&delivered)
+            .expect("送达记录");
+        store
+            .insert_inspection_notification(&failed)
+            .expect("失败记录");
+        let rows = store
+            .list_inspection_notifications(&project, 10)
+            .expect("读通知记录");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].id, failed.id, "新的在前");
+        assert_eq!(rows[0].state, "failed");
+        assert_eq!(rows[0].error.as_deref(), Some("没有事件订阅者"));
+        assert_eq!(rows[1].state, "delivered");
+        assert_eq!(rows[1].recovery_id, delivered.recovery_id);
+    }
+
+    let reopened = Store::open(dir.db_path()).expect("reopen store");
+    let rows = reopened
+        .list_inspection_notifications(&project, 10)
+        .expect("重开后读通知记录");
+    assert_eq!(rows.len(), 2, "通知投递历史必须落盘");
+    assert!(rows.iter().all(|row| row.channel == "in_app"));
 }
 
 /// 迁移重复执行安全：多次打开只留一条记录，user_version 单调到最新。

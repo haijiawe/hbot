@@ -1358,6 +1358,7 @@ export function mockInspectionSnapshot(): InspectionSnapshot {
     failing: failing ? 1 : 0,
     settings,
     recoveries: [...mockState.inspectionRecoveries].sort((a, b) => b.attemptedAt - a.attemptedAt),
+    notifications: [],
   }
 }
 

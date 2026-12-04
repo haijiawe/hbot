@@ -6,6 +6,7 @@
 
 import type { BotId } from "./BotId";
 import type { BotSessionId } from "./BotSessionId";
+import type { BotSessionOrigin } from "./BotSessionOrigin";
 import type { Timestamp } from "./Timestamp";
 
 export type BotSessionSummary = { 
@@ -40,4 +41,8 @@ lastRole: string | null,
 /**
  * 最后一条轮次正文的前 80 个字符；空会话为空串。
  */
-lastPreview: string, };
+lastPreview: string, 
+/**
+ * 平台来源；本地试聊为 `None`。
+ */
+origin: BotSessionOrigin | null, };

@@ -97,6 +97,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   const refreshBots = useRunStore((state) => state.refresh)
   const resetBots = useRunStore((state) => state.resetProject)
   const runBotId = useRunStore((state) => state.botId)
+  const inspectionNotice = useRunStore((state) => state.inspectionNotice)
   const setDebugBotId = useDebugStore((state) => state.setBotId)
   const setDeviceBotId = useDeviceStore((state) => state.setBotId)
   const setTryRunBotId = useTryRunStore((state) => state.setBotId)
@@ -114,6 +115,7 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false)
   const noticeTimer = useRef<number | null>(null)
+  const shownInspectionNotice = useRef(0)
   const reopenAttempted = useRef(false)
   const urlSynced = useRef(false)
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth))
@@ -163,6 +165,18 @@ export function BotDeckShell({ journalStore }: BotDeckShellProps = {}) {
   useEffect(() => {
     applyTheme(theme)
   }, [theme])
+
+  // 巡检自动恢复是后台事件：不管用户停在哪一页，都用状态栏给一次可见反馈。
+  // `id` 单调递增，避免同一对象重渲染时重复弹提示。
+  useEffect(() => {
+    if (inspectionNotice === null || inspectionNotice.id <= shownInspectionNotice.current) return
+    shownInspectionNotice.current = inspectionNotice.id
+    const outcome = inspectionNotice.outcome === 'started' ? '已拉起' : '拉起失败'
+    notify(
+      `巡检自动恢复：${inspectionNotice.botName} 第 ${inspectionNotice.attempt} 次${outcome}` +
+        (inspectionNotice.error === null ? '' : `（${inspectionNotice.error}）`),
+    )
+  }, [inspectionNotice, notify])
 
   // 跟随系统时，系统换色只改 data-theme 不够：Monaco 读的是 store 的 theme。
   // 常驻监听而不是按当前偏好挂载：偏好可能在运行中从“固定浅/深”切到“跟随系统”，

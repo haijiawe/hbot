@@ -167,6 +167,7 @@ function mockSessionSummary(view: BotSessionView): BotSessionSummary {
     turnCount: view.turnCount,
     lastRole: view.lastRole,
     lastPreview: view.lastPreview,
+    origin: view.origin,
   }
 }
 
@@ -181,6 +182,7 @@ function sessionView(turns: BotSessionTurn[], title: string, createdAt: number):
     turnCount: turns.length,
     lastRole: last?.role ?? null,
     lastPreview: last ? last.content.slice(0, 80) : '',
+    origin: null,
     turns,
   }
 }
@@ -214,6 +216,7 @@ function pushMockExchange(session: BotSessionView, text: string): BotChatReply {
     promptTokens: 0,
     completionTokens: 0,
     source: null,
+    senderId: null,
   }
   const reply = mockSessionReply(text)
   const assistantTurn: BotSessionTurn = {
@@ -224,6 +227,7 @@ function pushMockExchange(session: BotSessionView, text: string): BotChatReply {
     promptTokens: reply.promptTokens,
     completionTokens: reply.completionTokens,
     source: reply.source,
+    senderId: null,
   }
   session.turns.push(userTurn, assistantTurn)
   session.updatedAt = now
@@ -286,7 +290,7 @@ export const MOCK_HANDLERS = {
   },
 
   'file.delete': (command) => {
-    // 永久删除在核心还没有实现；mock 也不提供第二档语义。
+    // mock 的内存文件表没有真实回收站；toTrash 两档都在这里从视图移除。
     mockDeleteFile(command.path)
     return null
   },
@@ -458,6 +462,7 @@ export const MOCK_HANDLERS = {
       promptTokens: reply.promptTokens,
       completionTokens: reply.completionTokens,
       source: reply.source,
+      senderId: null,
     }
     session.turns[session.turns.length - 1] = assistant
     session.updatedAt = assistant.at

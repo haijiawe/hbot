@@ -39,7 +39,7 @@
 | 平台接入 | 9 平台目录 + adapter action/control/events | 9 条目录全部 `native`；3 个原生平台 + 6 个新适配器（webhook / telegram / feishu / wecom / dingtalk / discord），六平台均支持出站附件 | 企业微信没有消息级原生引用；钉钉用 `sessionWebhook` 被动回复而非引用卡片；六平台真凭据 smoke 只备好 env-gated 用例，未用真实凭据跑过 |
 | 工坊项目 | brief/success/version/channels/limits/policy/surface 可编辑 | `StudioProjectView` 已扩到 brief/success/version/channels/limits/policy/plan/artifacts/checks；前六项可编辑并持久化 | 已对齐（批次 1B） |
 | 工作窗口 | plan/artifacts/checks/run ledger | 人工 plan/artifacts/checks 可编辑；新增只读自动汇总（Agent 工具步骤、发布/写文件制品、健康/评测检查） | 已对齐（批次 2A）；没有结构化 plan 事件，步骤来自工具历史 |
-| 巡检 | 阈值/实例覆盖/通知/投递记录/自动恢复 | 阈值/实例覆盖/通知开关/自动恢复状态机已落地；投递记录并入恢复行 `notified`，没有独立渠道表 | 部分对齐（批次 2B）；事件尚未被 Web 消费 |
+| 巡检 | 阈值/实例覆盖/通知/投递记录/自动恢复 | 阈值/实例覆盖/通知开关/自动恢复状态机 + 独立通知投递表（`0017`）+ Web 事件消费已落地 | 已对齐（批次 2B / P29）；投递只表示事件总线接收，没有 ack/重试，渠道仍只有站内 |
 | Agent 面板 | plan 步骤/usage/cost/review/next/ledger/restore | 流式/工具卡/审批/Diff/取消/会话恢复；新增 usage/费用估算/清理弹层；账本已有命令 | 部分对齐（批次 2C/2E）；cost 依赖用户自填单价，restore 只恢复已落盘会话 |
 | 全局日志 | 全部实例 + Bot 筛选 + 下载 | `全部 Bot` 合并视图 + 单 Bot 筛选 + 下载当前缓冲 | 已对齐（批次 2E）；下载不是数据库全量 |
 | 会话分页 | 参考本身是内存列表 | 后端 `agent_sessions_page/prune` 已有；UI 已接“更多”游标 + 清理弹层（先预演再删除） | 已对齐（批次 2E） |
@@ -59,11 +59,11 @@
 
 | 批次 | 已落地 | 已知边界 |
 |---|---|---|
-| 1A 文件树 CRUD | `file.create/rename/delete`、路径预检、目录保护、标签/缓冲区同步、Explorer lazy 分包 | 删除不再固定 `toTrash`；没有回收站撤销 |
+| 1A 文件树 CRUD | `file.create/rename/delete`、路径预检、目录保护、标签/缓冲区同步、Explorer lazy 分包；删除支持回收站与永久删除 | 永久删除需二次确认；没有回收站撤销 |
 | 1B 工坊元数据 | brief/success/version/channels/limits/policy 可编辑；`.hbot/studio.json` 原子写 + `baseHash` 冲突；`write_internal_file` 修复 `.hbot/` 不可写 | 保存返回 surface + hash，前端必须再 `getStudioProject()` |
 | 1C 每 Bot 模型端点 | `base_url`、DPAPI/文件 key、状态/清除/探针、Bot 级路由回落项目级 | 未用真实模型网络断言两 Bot 打各自端点；`bot_delete` 已补 key 清理 |
 | 2A 自动汇总 | Agent 工具步骤 30、制品 80、检查 40；评测摘要 `.hbot/evaluations.json` | “Agent plan”实为工具历史步骤，不是结构化 plan 事件 |
-| 2B 巡检 | 阈值/实例覆盖/通知/自动恢复 + `InspectionNotice` 事件 + `0013` 迁移 | 投递记录并入恢复行；Web 未消费事件；maxAttempts 语义仍需确认 |
+| 2B 巡检 | 阈值/实例覆盖/通知/自动恢复 + `InspectionNotice` 事件 + `0013` 迁移 | 独立投递表与 Web 消费已在 2026-12-04 补齐；maxAttempts 语义仍需确认 |
 | 2C usage/cost | 会话 token/回合累计、单价配置、面板费用估算 | 没有真实 provider 跑一轮验累计；restore 只恢复已落盘会话 |
 | 2D 能力中心 | 插件/平台/Agent 工具目录 + `agent_tool_list` | 只列本轮装配，不代表运行时授权；插件坏/停用不进表 |
 | 2E 日志/清理 | 全部 Bot 合并、下载当前缓冲、会话清理先预演再删 | 下载不是数据库全量；弹层确认删除副作用尚未端到端测试 |
@@ -170,7 +170,8 @@ hbot 的原则不变：**没有数据源就不画、没有执行就不声称跑�
 - Agent 账本：run ledger、usage/cost、restore；审批/审计仍按完整动作。
 - 巡检：阈值、实例覆盖、通知、投递记录、自动恢复状态机。
 - **进度（2026-11-27）**：平台 9 条目录、知识检索（只读 profile 登记的项目内文本，关键词打分 + CJK bigram，路径越界/不可读进 `sources.error`）、知识评测（`.hbot/eval/cases.json` 逐条真查、按 `expect` 片段判定）、Agent 运行账本（`source='agent'` 日志按会话短前缀聚合工具成功/失败、轮失败/取消与 token）已落地。
-- **补充（2026-11-29，批次 2A–2E）**：巡检阈值/实例覆盖/通知/自动恢复（10s tick 真实拉起、恢复记录表 `0013`）、会话 usage 累计与用户自填单价费用估算、能力中心四 tab + `agent_tool_list`、全局日志合并/下载、会话清理预演均已落地。仍缺：独立通知投递表、Web 消费 `InspectionNotice`、真实 provider 验 usage。
+- **补充（2026-11-29，批次 2A–2E）**：巡检阈值/实例覆盖/通知/自动恢复（10s tick 真实拉起、恢复记录表 `0013`）、会话 usage 累计与用户自填单价费用估算、能力中心四 tab + `agent_tool_list`、全局日志合并/下载、会话清理预演均已落地。仍缺：真实 provider 验 usage。
+- **补充（2026-12-04，巡检通知闭环）**：新增 `0017_inspection_notifications` 独立投递表，`delivered` / `failed` 由事件总线实际订阅者数决定；`InspectionSnapshot.notifications` 暴露最近 50 条，Web 状态栏和巡检页消费 `InspectionNotice` 并显示投递记录。
 - **补充（2026-11-29，批次 3A–3C）**：启动台 24 小时入站/出站消息曲线与平台分布、Bot `account/port/groups` 元数据与随项目自动启动、`app_info` 构建号/许可证与设置页关于块已落地。消息曲线只有 repository 单测，自动启动只有 `bots_doc` 单测。
 - **补充（2026-11-29，批次 4 与六项边界收口）**：webhook / telegram / feishu / wecom / dingtalk / discord 六个适配器真实落地并接入 `PlatformRouter`；`port` 对 webhook / 飞书 / 企业微信是真实监听端口。本轮再补：六平台出站附件、飞书 Encrypt Key 加密回调、钉钉单聊 `senderStaffId` + `sessionWebhook` 被动回复、Telegram 入站图片/文件结构化元数据。企业微信没有消息级原生引用，钉钉没有确认原生引用卡片，均按真实能力明确拒绝或走被动回复。
 

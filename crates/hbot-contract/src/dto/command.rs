@@ -543,7 +543,9 @@ pub enum Command {
 
     /// 新建一份正式会话（`bot_session_create`）。
     ///
-    /// 有角色卡 `first_mes` 时写入真实开场白；没有就建空会话。`data` 是
+    /// 不传 `greeting` 时使用角色卡 `first_mes`；传空串表示明确要空白会话；
+    /// 传非空文本时必须是当前角色卡的 `first_mes` 或某一条 `alternate_greetings`，
+    /// 避免把任意文本伪装成角色卡开场白。`data` 是
     /// [`BotSessionView`](super::BotSessionView)。
     BotSessionCreate {
         /// Bot ID。
@@ -551,6 +553,9 @@ pub enum Command {
         /// 自定义标题；缺省为“新会话”。
         #[serde(default)]
         title: Option<String>,
+        /// 选中的开场白原文；`None` 走 `first_mes`，空串建空白会话。
+        #[serde(default)]
+        greeting: Option<String>,
     },
 
     /// 读一份正式会话（`bot_session_get`）。

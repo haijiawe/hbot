@@ -7,7 +7,7 @@
  * 不把“按钮”伪装成恢复动作。
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { BOT_STATUS_LABEL, statusDotClass } from '../../lib/bot-action'
 import { getInspectionSnapshot, setInspectionAlert, setInspectionSettings } from '../../lib/hub-api'
@@ -21,6 +21,7 @@ import type {
 } from '../../lib/ipc'
 import { dispatch } from '../../lib/ipc'
 import { formatDuration, formatTime, platformLabel } from '../../lib/project-facts'
+import { useRunStore } from '../../stores/run-store'
 
 interface HubInspectionProps {
   onNavigate: (page: 'logs' | 'overview') => void
@@ -36,6 +37,8 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
   const [pendingBot, setPendingBot] = useState<string | null>(null)
   const [pendingAlert, setPendingAlert] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const inspectionNotice = useRunStore((state) => state.inspectionNotice)
+  const lastNoticeId = useRef(inspectionNotice?.id ?? 0)
 
   useEffect(() => {
     let active = true
@@ -63,7 +66,7 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
     }
   }, [])
 
-  const refresh = () => {
+  const refresh = useCallback(() => {
     setLoading(true)
     void getInspectionSnapshot()
       .then((next) => {
@@ -72,7 +75,15 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
       })
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
       .finally(() => setLoading(false))
-  }
+  }, [])
+
+  // 自动恢复通知到达时立刻回读一次，不等 5 秒轮询；投递记录和恢复行一起刷新。
+  // 挂载时已经带了旧通知（例如从别的页面切回来）不再重复请求，首屏 load 已经覆盖。
+  useEffect(() => {
+    if (inspectionNotice === null || inspectionNotice.id === lastNoticeId.current) return
+    lastNoticeId.current = inspectionNotice.id
+    refresh()
+  }, [inspectionNotice, refresh])
 
   /**
    * 对“没在跑”的 Bot 发起一次真实 `bot_start`（不是假恢复）。
@@ -202,6 +213,15 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
         <div className="bd-card bd-card--danger" role="alert">
           读取巡检快照失败：{error}
         </div>
+      ) : null}
+
+      {inspectionNotice !== null ? (
+        <p className="bd-note" role="status">
+          最近一条巡检通知：{inspectionNotice.botName} 第 {inspectionNotice.attempt} 次
+          {inspectionNotice.outcome === 'started' ? '已拉起' : '恢复失败'}
+          {inspectionNotice.error === null ? '。' : `（${inspectionNotice.error}）。`}
+          {formatTime(inspectionNotice.at)}
+        </p>
       ) : null}
 
       {snapshot === null ? (
@@ -454,6 +474,60 @@ export function HubInspection({ onNavigate }: HubInspectionProps) {
                         )}
                       </td>
                       <td data-label="站内通知">{row.notified ? '已投递' : '未投递'}</td>
+                      <td data-label="原因">{row.error ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          <section className="bd-card bd-table-card">
+            <div className="bd-section__head">
+              <div>
+                <h2>通知投递记录</h2>
+                <p>最多 50 条；只记开启「站内通知」后的真实发送，送达 = 事件总线当时有订阅者</p>
+              </div>
+            </div>
+            {snapshot.notifications.length === 0 ? (
+              <p className="bd-note" style={{ padding: '0 16px 14px' }}>
+                还没有通知投递记录。开启上方「站内通知」并触发自动恢复后，这里会分别记录
+                <code>delivered</code> 与没有订阅者的 <code>failed</code>，不再用一个布尔混在一起。
+              </p>
+            ) : (
+              <table className="bd-table">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>Bot</th>
+                    <th>第几次</th>
+                    <th>恢复结果</th>
+                    <th>渠道</th>
+                    <th>投递状态</th>
+                    <th>原因</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapshot.notifications.map((row, index) => (
+                    <tr key={`${row.recoveryId}:${row.attempt}:${index}`}>
+                      <td data-label="时间">{formatTime(row.attemptedAt)}</td>
+                      <td data-label="Bot">{row.name}</td>
+                      <td data-label="第几次">{row.attempt}</td>
+                      <td data-label="恢复结果">
+                        {row.outcome === 'started' ? (
+                          <span className="bd-num">已拉起</span>
+                        ) : (
+                          <span className="bd-num bd-num--bad">失败</span>
+                        )}
+                      </td>
+                      <td data-label="渠道">{row.channel === 'in_app' ? '站内' : row.channel}</td>
+                      <td data-label="投递状态">
+                        {row.state === 'delivered' ? (
+                          <span className="bd-num">已推送</span>
+                        ) : (
+                          <span className="bd-num bd-num--bad">未送达</span>
+                        )}
+                      </td>
                       <td data-label="原因">{row.error ?? '—'}</td>
                     </tr>
                   ))}
