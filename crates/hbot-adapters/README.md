@@ -29,7 +29,7 @@
 | `src/platforms/feishu/mod.rs` | 飞书明文/Encrypt Key 加密事件回调 + `tenant_access_token` + 图片/文件上传与文本/图片/文件出站 |
 | `src/platforms/wecom/mod.rs` | 企业微信 AES-256-CBC 加密回调 + `media/upload` + 文本/图片/文件出站 |
 | `src/platforms/dingtalk/mod.rs` | 钉钉 Stream 模式 WS + 单聊 `senderStaffId` / `sessionWebhook` + 文本/图片/文件出站 |
-| `src/platforms/discord/mod.rs` | Discord Gateway v10 + 文本出站 + `payload_json + files[0]` 文件出站 |
+| `src/platforms/discord/mod.rs` | Discord Gateway v10 + 文本出站 + `payload_json + files[0]` 文件出站；群管 timeout / kick / 撤回 / 改昵称 |
 | `src/platforms/attachment.rs` | 出站附件读取（绝对路径、普通文件、读前/读后 5 MiB）与 multipart 构造 |
 | `src/platforms/signing.rs` | SHA1/SHA256/HMAC/AES-256-CBC/百分号编码 |
 | `src/platforms/common.rs` | 健康状态、JSON POST、文本清洗等共用件 |
@@ -49,7 +49,7 @@
 - **feishu**：明文与 Encrypt Key 加密事件回调；加密时签名密钥和 AES key 都由 Encrypt Key 派生；上传图片/文件后按 `image/file` 发送，支持消息回复端点。
 - **wecom**：URL 验证与 XML 消息都用 AES-256-CBC；签名按 `sha1(sort(token,timestamp,nonce,encrypt))`；`media/upload` 后发图片/文件。
 - **dingtalk**：Stream 模式换 endpoint/ticket 后连 WS，收帧回 ACK；单聊用入站 `senderStaffId` 走 `batchSend`，`reply_to` 走 `sessionWebhook`。
-- **discord**：Gateway v10，Hello → Identify → 心跳；文本支持 `message_reference` 引用回复，附件用 `payload_json + files[0]` multipart。
+- **discord**：Gateway v10，Hello → Identify → 心跳；文本支持 `message_reference` 引用回复，附件用 `payload_json + files[0]` multipart；群管支持 timeout / kick / 撤回 / 改昵称（`nick`，≤32 字符）。
 
 ## 边界：能放什么 / 不能放什么
 

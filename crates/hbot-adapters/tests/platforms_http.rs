@@ -1615,6 +1615,10 @@ async fn discord_group_actions_lookup_guild_then_timeout_kick_and_delete() {
         .delete_message("chan-1", "msg-1")
         .await
         .expect("recall");
+    client
+        .modify_member_nick("chan-1", "user-1", "值班")
+        .await
+        .expect("set card");
 
     let requests = captured.lock().expect("discord capture").clone();
     let find = |method: &str, path: &str| {
@@ -1645,11 +1649,12 @@ async fn discord_group_actions_lookup_guild_then_timeout_kick_and_delete() {
     let unmute_requests: Vec<_> = requests
         .iter()
         .filter(|request| {
-            request
-                .headers
-                .lines()
-                .next()
-                .is_some_and(|line| line == "PATCH /guilds/guild-1/members/user-1 HTTP/1.1")
+            request.body.contains("communication_disabled_until")
+                && request
+                    .headers
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line == "PATCH /guilds/guild-1/members/user-1 HTTP/1.1")
         })
         .collect();
     assert_eq!(unmute_requests.len(), 2, "先 mute 再 unmute");
@@ -1659,11 +1664,26 @@ async fn discord_group_actions_lookup_guild_then_timeout_kick_and_delete() {
 
     find("DELETE", "/guilds/guild-1/members/user-1");
     find("DELETE", "/channels/chan-1/messages/msg-1");
+    let nick = requests
+        .iter()
+        .find(|request| request.body.contains("\"nick\""))
+        .expect("set_card 必须 PATCH nick");
+    let nick_body: serde_json::Value = serde_json::from_str(&nick.body).expect("nick JSON");
+    assert_eq!(nick_body["nick"], "值班");
 
     let error = client
         .timeout_member("chan-1", "user-1", MAX_DISCORD_MUTE_SECONDS + 1)
         .await
         .expect_err("超过 28 天的 timeout 必须被本地拒绝");
+    assert!(matches!(
+        error,
+        hbot_adapters::AdapterError::Protocol { .. }
+    ));
+
+    let error = client
+        .modify_member_nick("chan-1", "user-1", "123456789012345678901234567890123")
+        .await
+        .expect_err("超过 32 字符的昵称必须被本地拒绝");
     assert!(matches!(
         error,
         hbot_adapters::AdapterError::Protocol { .. }

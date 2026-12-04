@@ -850,8 +850,9 @@ export function mockPlatformCatalog() {
         'group:unmute',
         'group:kick',
         'group:recall',
+        'group:set_card',
       ],
-      note: '演示适配器：文本与图片/文件出站；支持 message_reference 引用；群管支持 timeout / kick / 撤回。',
+      note: '演示适配器：文本与图片/文件出站；支持 message_reference 引用；群管支持 timeout / kick / 撤回 / 改昵称。',
     },
     {
       id: 'custom',

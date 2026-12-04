@@ -176,12 +176,29 @@ impl BotAdapter for DiscordAdapter {
                     .await
                     .map_err(discord_failed)
             }
-            GroupActionKind::SetCard
-            | GroupActionKind::SetAdmin
+            GroupActionKind::SetCard => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "set_card 需要 user（Discord 成员 ID）".to_owned(),
+                    })?;
+                let nick = request
+                    .text
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: "set_card 需要 text（空串表示清除昵称）".to_owned(),
+                    })?;
+                client
+                    .modify_member_nick(&request.conversation, user, nick)
+                    .await
+                    .map_err(discord_failed)
+            }
+            GroupActionKind::SetAdmin
             | GroupActionKind::SetWholeBan
             | GroupActionKind::SetTitle => Err(GroupActionError::Unsupported {
                 action: request.action,
-                reason: "Discord 适配器没有映射该群管动作（名片/管理员/全员禁言/头衔）".to_owned(),
+                reason: "Discord 适配器没有映射该群管动作（管理员/全员禁言/头衔）".to_owned(),
             }),
             GroupActionKind::ApproveJoin | GroupActionKind::RejectJoin => {
                 Err(GroupActionError::Unsupported {

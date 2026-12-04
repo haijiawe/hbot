@@ -333,6 +333,34 @@ impl DiscordClient {
         Ok(())
     }
 
+    /// 修改成员在本服务器的昵称；空串表示清除昵称。
+    ///
+    /// Discord 的昵称上限是 32 个字符，和群管契约的 64 字节上限不是一回事；
+    /// 适配器按平台限制先拒一次，避免把“超长”发出去再让平台报错。
+    pub async fn modify_member_nick(
+        &self,
+        channel_id: &str,
+        user_id: &str,
+        nick: &str,
+    ) -> Result<(), AdapterError> {
+        if nick.chars().count() > 32 {
+            return Err(AdapterError::protocol("Discord 成员昵称最多 32 个字符"));
+        }
+        let guild_id = self.guild_id_for_channel(channel_id).await?;
+        self.request(
+            "PATCH",
+            &format!(
+                "/guilds/{}/members/{}",
+                percent_encode(&guild_id),
+                percent_encode(user_id)
+            ),
+            Some(&json!({ "nick": nick })),
+        )
+        .await?;
+        touch(&self.health);
+        Ok(())
+    }
+
     /// 踢出成员（不是封禁；Discord 的 kick 仍允许重新加入）。
     pub async fn kick_member(&self, channel_id: &str, user_id: &str) -> Result<(), AdapterError> {
         let guild_id = self.guild_id_for_channel(channel_id).await?;

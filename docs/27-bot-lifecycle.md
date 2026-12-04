@@ -1178,3 +1178,14 @@ B 阶段先挑一个不依赖登录态、不要求音频、也不下载字节的
 - **测试**：`platforms_http::telegram_group_actions_post_documented_bodies` 扩到 9 个请求，新增通过/拒绝两个 body 断言。
 - **文档**：`docs/07` 平台矩阵、`docs/28` 群管统计、`docs/bot-platform-docs/platforms/telegram.md`、`crates/hbot-adapters/README.md` 同步。
 - **边界**：真实 Telegram 群入群申请 E2E 未做；需要群开启“加入请求”且机器人是管理员。`reject_join` 的拒绝理由平台不支持。
+
+### 17.43 Discord 改昵称（2026-12-04）
+
+Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有现成的 `PATCH /guilds/{guild}/members/{user}` `nick` 字段。这一轮把它接上。
+
+- **客户端**：`DiscordClient::modify_member_nick` 先按频道反查 `guild_id`，再 `PATCH` 成员 `nick`；空串表示清除昵称；Discord 上限 32 字符，适配器在本地先拒。
+- **运行时**：`DiscordAdapter::group_action` 的 `SetCard` 从 `Unsupported` 改为真实调用；`set_admin` / `set_whole_ban` / `set_title` 仍明确不支持。
+- **能力目录**：Discord 群管标签从 4 个扩到 5 个，补 `group:set_card`；Web mock state 同步。
+- **测试**：`platforms_http::discord_group_actions_lookup_guild_then_timeout_kick_and_delete` 新增 `nick` body 断言和 33 字符本地拒绝；全量测试仍是 131 target、2,648 passed / 0 failed / 31 ignored。
+- **文档**：`docs/07` 矩阵、`docs/28` 群管统计、`docs/bot-platform-docs/platforms/discord.md`、`crates/hbot-adapters/README.md` 同步；Discord intents 文档从 37377 修正为 37379（含 `GUILD_MEMBERS`）。
+- **边界**：真实 Discord 改昵称 E2E 未做；需要 `MANAGE_NICKNAMES` 权限，且不能改服务器所有者。

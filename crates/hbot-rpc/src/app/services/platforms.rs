@@ -150,8 +150,9 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
                 "group:unmute",
                 "group:kick",
                 "group:recall",
+                "group:set_card",
             ],
-            "文本与图片/文件出站；Gateway Identify + 心跳；群管用频道反查 guild 后 timeout / kick / delete message；文本支持 message_reference 引用；附件用 payload_json + files[0]。",
+            "文本与图片/文件出站；Gateway Identify + 心跳；群管用频道反查 guild 后 timeout / kick / delete message / 改昵称；文本支持 message_reference 引用；附件用 payload_json + files[0]。",
         ),
         native(
             "webhook",
@@ -259,7 +260,7 @@ mod tests {
         assert_eq!(count("onebot11"), 8, "OneBot 应登记 8 个群管动作");
         assert_eq!(count("qq_official"), 6, "QQ 官方应登记 6 个群管动作");
         assert_eq!(count("telegram"), 8, "Telegram 应登记 8 个群管动作");
-        assert_eq!(count("discord"), 4, "Discord 应登记 4 个群管动作");
+        assert_eq!(count("discord"), 5, "Discord 应登记 5 个群管动作");
         assert_eq!(count("feishu"), 4, "飞书应登记 4 个群管动作");
         for id in ["local", "webhook", "wecom", "dingtalk", "custom"] {
             assert_eq!(count(id), 0, "{id} 不能假装支持群管");
