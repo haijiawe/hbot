@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use super::util::{is_synthetic_external_id, timeout_error};
+use super::util::{is_synthetic_external_id, passive_reply_id, timeout_error};
 use super::*;
 use crate::app::test_support::TempDir;
 use crate::dto::{Event, LogLevel};
@@ -597,6 +597,26 @@ fn synthetic_external_ids_are_recognised_by_shape() {
     assert!(!is_synthetic_external_id(
         "111-1794790031-06032ba7feff3e722"
     ));
+}
+
+#[test]
+fn group_events_never_carry_a_passive_reply_id() {
+    let env = Env::new("group-event-reply-to", GOOD_V1);
+    let ctx = env.ctx_with_payload(
+        "onebot-event-0123456789abcdef",
+        json!({
+            "text": "",
+            "eventType": "member_joined",
+            "actorId": "user-9",
+            "targetId": null,
+            "operatorId": null,
+        }),
+    );
+    assert_eq!(
+        passive_reply_id(&ctx),
+        None,
+        "群事件的 externalId 是事件幂等键，不能当成平台消息 id 去组引用"
+    );
 }
 
 /// 超时重映射必须保留 `hbot-code` 的 `HBOT_TIMEOUT` 机器标识。

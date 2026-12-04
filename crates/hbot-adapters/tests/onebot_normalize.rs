@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use hbot_adapters::platforms::onebot::{
     MessageType, OneBotEvent, fallback_external_id, fallback_fingerprint, normalize,
+    normalize_event,
 };
 use hbot_core::domain::{ConversationKind, Timestamp};
 use hbot_core::ids::{BotId, ConversationId, MessageId};
@@ -208,4 +209,123 @@ fn payload_json_and_inbound_carry_architecture_fields() {
     );
     assert!(inbound.processed_at.is_none());
     assert_eq!(inbound.payload["kind"], "group");
+}
+
+#[test]
+fn group_increase_normalizes_as_member_joined_event() {
+    let raw = serde_json::json!({
+        "post_type": "notice",
+        "notice_type": "group_increase",
+        "sub_type": "approve",
+        "time": 1731653600,
+        "self_id": 10000,
+        "user_id": 20009,
+        "group_id": 30001,
+        "operator_id": 20001
+    });
+    let event = parse(raw.clone());
+    let normalized = normalize_event(&event, raw, Timestamp::from_unix_millis(1))
+        .expect("group increase must normalize");
+    assert_eq!(
+        normalized.event_type.as_deref(),
+        Some(hbot_adapters::normalize::EVENT_MEMBER_JOINED)
+    );
+    assert_eq!(normalized.kind, ConversationKind::Group);
+    assert_eq!(normalized.conversation_external_id, "30001");
+    assert_eq!(normalized.sender_id, "20009");
+    assert_eq!(normalized.target_id, None);
+    assert_eq!(normalized.operator_id.as_deref(), Some("20001"));
+    assert!(normalized.external_id.starts_with("onebot-event-"));
+    let payload = normalized.payload_json();
+    assert_eq!(payload["eventType"], "member_joined");
+    assert_eq!(payload["actorId"], "20009");
+    assert_eq!(payload["operatorId"], "20001");
+}
+
+#[test]
+fn group_request_keeps_comment_and_is_stable_across_redelivery() {
+    let raw = serde_json::json!({
+        "post_type": "request",
+        "request_type": "group",
+        "sub_type": "add",
+        "time": 1731653610,
+        "self_id": 10000,
+        "user_id": 20010,
+        "group_id": 30001,
+        "comment": "答案：芝麻开门",
+        "flag": "abc"
+    });
+    let event = parse(raw.clone());
+    let first = normalize_event(&event, raw.clone(), Timestamp::from_unix_millis(1))
+        .expect("group request must normalize");
+    let second = normalize_event(&event, raw, Timestamp::from_unix_millis(2))
+        .expect("same event must normalize again");
+    assert_eq!(
+        first.event_type.as_deref(),
+        Some(hbot_adapters::normalize::EVENT_JOIN_REQUEST)
+    );
+    assert_eq!(first.text, "答案：芝麻开门");
+    assert_eq!(first.external_id, second.external_id);
+}
+
+#[test]
+fn poke_and_recall_expose_target_ids() {
+    let poke_raw = serde_json::json!({
+        "post_type": "notice",
+        "notice_type": "notify",
+        "sub_type": "poke",
+        "time": 1731653620,
+        "self_id": 10000,
+        "user_id": 20011,
+        "group_id": 30001,
+        "target_id": 10000
+    });
+    let poke = normalize_event(
+        &parse(poke_raw.clone()),
+        poke_raw,
+        Timestamp::from_unix_millis(1),
+    )
+    .expect("poke must normalize");
+    assert_eq!(
+        poke.event_type.as_deref(),
+        Some(hbot_adapters::normalize::EVENT_POKED)
+    );
+    assert_eq!(poke.target_id.as_deref(), Some("10000"));
+
+    let recall_raw = serde_json::json!({
+        "post_type": "notice",
+        "notice_type": "group_recall",
+        "time": 1731653630,
+        "self_id": 10000,
+        "user_id": 20012,
+        "group_id": 30001,
+        "message_id": 12345,
+        "operator_id": 20001
+    });
+    let recall = normalize_event(
+        &parse(recall_raw.clone()),
+        recall_raw,
+        Timestamp::from_unix_millis(1),
+    )
+    .expect("recall must normalize");
+    assert_eq!(
+        recall.event_type.as_deref(),
+        Some(hbot_adapters::normalize::EVENT_MESSAGE_RECALLED)
+    );
+    assert_eq!(recall.target_id.as_deref(), Some("12345"));
+}
+
+#[test]
+fn unsupported_group_notice_is_rejected_without_losing_the_connection() {
+    let raw = serde_json::json!({
+        "post_type": "notice",
+        "notice_type": "group_upload",
+        "time": 1731653640,
+        "self_id": 10000,
+        "user_id": 20013,
+        "group_id": 30001
+    });
+    let error = normalize_event(&parse(raw.clone()), raw, Timestamp::from_unix_millis(1))
+        .expect_err("group upload is not a v1 group event");
+    assert!(error.to_string().contains("unsupported group notice"));
 }

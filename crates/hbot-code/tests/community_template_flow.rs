@@ -1850,3 +1850,117 @@ fn every_preset_routes_its_starter_feature() {
         );
     }
 }
+
+fn dispatch_group_event(
+    sandbox: &Sandbox,
+    features: &[FeatureState],
+    conversation: &str,
+    event_type: &str,
+    actor: &str,
+    target: Option<&str>,
+) -> Vec<String> {
+    static NEXT_EVENT_ID: AtomicUsize = AtomicUsize::new(0);
+    let id = NEXT_EVENT_ID.fetch_add(1, Ordering::SeqCst);
+    let event = json!({
+        "botId": BOT,
+        "conversationId": conversation,
+        "senderId": actor,
+        "messageId": format!("evt-{id}"),
+        "externalId": format!("evt-{id}"),
+        "kind": "group",
+        "conversationExternalId": conversation,
+        "receivedAt": 1_700_000_000_000_i64 + i64::try_from(id).unwrap_or(0),
+        "text": "",
+        "raw": {},
+        "eventType": event_type,
+        "actorId": actor,
+        "targetId": target,
+        "operatorId": null,
+        "features": features,
+    });
+    let outcome = sandbox
+        .dispatch(&event)
+        .unwrap_or_else(|error| panic!("群事件 `{event_type}` 应成功：{error}"));
+    outcome.replies
+}
+
+#[test]
+fn admin_feature_auto_welcomes_and_records_group_events() {
+    let project = Project::preset("community-admin");
+    let compiled = compile_project(&project.0).expect("preset 应编译");
+    let features = all_enabled(compiled.features());
+    let sandbox = Sandbox::spawn_with_http(compiled, Limits::default(), HttpConfig::deny_all())
+        .expect("启动 isolate");
+    let state = Arc::new(MemoryState::default());
+    sandbox.set_state(state.clone(), state.clone());
+
+    let set = dispatch(
+        &sandbox,
+        &features,
+        "conv-events",
+        "u1",
+        "/设置欢迎 欢迎 {user} 来到本群",
+    );
+    assert!(
+        set.iter().any(|reply| reply.contains("欢迎语已更新")),
+        "设置欢迎应成功，实际：{set:?}"
+    );
+
+    let welcome = dispatch_group_event(
+        &sandbox,
+        &features,
+        "conv-events",
+        "member_joined",
+        "u-9",
+        None,
+    );
+    assert!(
+        welcome.iter().any(|reply| reply == "欢迎 u-9 来到本群"),
+        "入群事件应自动发送欢迎语，实际：{welcome:?}"
+    );
+
+    let request = dispatch_group_event(
+        &sandbox,
+        &features,
+        "conv-events",
+        "join_request",
+        "u-10",
+        None,
+    );
+    assert!(
+        request.iter().any(|reply| reply.contains("入群验证")),
+        "入群申请应返回验证说明，实际：{request:?}"
+    );
+
+    let _ = dispatch_group_event(
+        &sandbox,
+        &features,
+        "conv-events",
+        "message_recalled",
+        "u-9",
+        Some("message-42"),
+    );
+    let _ = dispatch_group_event(
+        &sandbox,
+        &features,
+        "conv-events",
+        "poked",
+        "u-11",
+        Some("bot-1"),
+    );
+    let log = state
+        .kv
+        .lock()
+        .expect("kv")
+        .get("admin:log:conv-events")
+        .cloned()
+        .expect("管理日志应写入");
+    let text = log.to_string();
+    assert!(
+        text.contains("message-42"),
+        "撤回事件应写入管理日志：{text}"
+    );
+    assert!(text.contains("u-9"), "撤回事件应记录发送者：{text}");
+    assert!(text.contains("戳一戳"), "戳一戳应写入管理日志：{text}");
+    assert!(text.contains("bot-1"), "戳一戳应记录目标：{text}");
+}

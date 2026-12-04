@@ -68,3 +68,18 @@ QQ 是官方 sitemap 的正文全量快照：424 个 URL，成功 423 个，唯�
 - `node docs/bot-platform-docs/scripts/build-agents.cjs`：重新生成 11 个 Agent。
 
 不做定时调度，手动执行；更新后必须检查页面数、索引行数、断链和 `last_updated` 变化，失败时保留旧快照并报告原因。
+
+## 运行时群事件覆盖（2026-12-04）
+
+平台文档是“协议知识”，不等于 runtime adapter 已实现。当前群事件只接了 OneBot 11：
+
+| 事件 | OneBot 11 | 其它 runtime adapter |
+|---|---|---|
+| 普通消息 | 已实现 | QQ 官方 / Telegram / Discord / 飞书 / 企业微信 / 钉钉 / Webhook / local |
+| 入群 `member_joined` | 已实现（`notice.group_increase`） | 未接 |
+| 退群 `member_left` | 已实现（`notice.group_decrease`） | 未接 |
+| 入群申请 `join_request` | 已实现（`request.group`，附言进 `ctx.text`） | 未接 |
+| 戳一戳 `poked` | 已实现（`notice.notify.poke`） | 未接 |
+| 撤回 `message_recalled` | 已实现（`notice.group_recall`） | 未接 |
+
+群事件复用消息入站管道，功能包在 `onMessage` 里用 `ctx.eventType` 分支；`ctx.actorId` / `ctx.targetId` / `ctx.operatorId` 带主体、目标和操作者。群事件是 **opt-in**：项目要在 `defineBot` 里写 `groupEvents: true`，否则 runtime 只投递普通消息（社区 preset 已经默认写 `true`）。尚未做：自动批准/拒绝入群申请（OneBot `set_group_add_request` 未接）、按关键词自动撤回、QQ 官方群事件、微信/抖音 native adapter。不要因为平台文档里写了某个事件，就在项目里假设 runtime 已经会推。

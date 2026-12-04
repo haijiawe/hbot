@@ -13,5 +13,5 @@
     "event",
     "breakrepeat"
   ],
-  "always": ["guard", "keyword", "breakrepeat"]
+  "always": ["guard", "keyword", "breakrepeat", "admin"]
 }

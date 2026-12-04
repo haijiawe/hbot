@@ -54,7 +54,7 @@ use hbot_core::Clock;
 use super::backoff::{Backoff, Jitter, NoJitter};
 use super::event::OneBotEvent;
 use super::message::outbound_json;
-use super::normalize::{NormalizedInbound, normalize};
+use super::normalize::{NormalizedInbound, normalize, normalize_event};
 use super::send::{ActionSender, BoxFuture};
 use crate::error::AdapterError;
 use crate::heartbeat::HeartbeatMetrics;
@@ -675,7 +675,7 @@ impl HeartbeatWatchdog {
 /// 一帧 WebSocket 文本的分类结果。
 #[derive(Debug)]
 pub enum Frame {
-    /// 消息事件（已归一化）。
+    /// 入站事件（普通消息或群事件，已归一化）。
     Event(Box<NormalizedInbound>),
     /// meta_event（heartbeat/lifecycle），用于心跳活性。
     Meta(Box<OneBotEvent>),
@@ -751,6 +751,14 @@ pub fn classify_frame(text: &str, clock: &dyn Clock) -> Frame {
                 reason: format!("message event rejected: {err}"),
             },
         },
+        super::event::PostType::Notice | super::event::PostType::Request => {
+            match normalize_event(&event, value, clock.now()) {
+                Ok(normalized) => Frame::Event(Box::new(normalized)),
+                Err(err) => Frame::Ignored {
+                    reason: format!("group event ignored: {err}"),
+                },
+            }
+        }
         super::event::PostType::MetaEvent => Frame::Meta(Box::new(event)),
         other => Frame::Ignored {
             reason: format!("post_type `{}` not handled by the adapter", other.as_str()),
@@ -1487,6 +1495,18 @@ mod tests {
             ),
             Frame::Ignored { .. }
         ));
+        let increase = r#"{"post_type":"notice","notice_type":"group_increase",
+            "time":1700000000,"self_id":10000,"user_id":42,"group_id":30001}"#;
+        match classify_frame(increase, &clock) {
+            Frame::Event(event) => {
+                assert_eq!(
+                    event.event_type.as_deref(),
+                    Some(crate::normalize::EVENT_MEMBER_JOINED)
+                );
+                assert_eq!(event.conversation_external_id, "30001");
+            }
+            other => panic!("expected group event, got {other:?}"),
+        }
         assert!(matches!(
             classify_frame(r#"{"post_type":"message"}"#, &clock),
             Frame::Ignored { .. }

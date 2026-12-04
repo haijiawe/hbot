@@ -1,7 +1,7 @@
 {
   "id": "admin",
   "name": "社群管理",
-  "description": "欢迎语、验证说明、管理日志与最近活跃概览；不自动踢人",
+  "description": "欢迎语（入群自动发）、验证说明、管理日志与最近活跃概览；不自动踢人、不自动批准入群申请",
   "defaultEnabled": true,
   "commands": ["欢迎", "设置欢迎", "验证", "管理日志", "活跃"],
   "capabilities": ["state.kv", "state.history"],

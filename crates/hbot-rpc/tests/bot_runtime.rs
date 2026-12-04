@@ -1895,3 +1895,122 @@ async fn bot_manifest_set_validates_types_and_writes_only_capability_blocks() {
 
     harness.shutdown().await;
 }
+
+const HANDLER_MESSAGE_ONLY: &str = r#"
+import { defineBot } from 'hbot';
+
+export default defineBot({
+  onMessage(ctx) {
+    ctx.reply('saw ' + (ctx.eventType ?? 'message'));
+  },
+});
+"#;
+
+/// 没写 `groupEvents: true` 的项目必须继续只收消息。适配器以前根本不把
+/// notice/request 上报到 runtime，老 handler 里无条件的 `ctx.reply` 不应该
+/// 因为这次底座升级突然对入群、戳一戳说话。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn group_events_are_opt_in_for_existing_handlers() {
+    let harness = Harness::new(
+        "group-event-opt-in",
+        HANDLER_MESSAGE_ONLY,
+        Some(&Harness::config_json()),
+        false,
+    )
+    .await;
+    assert_ok(&harness.start().await);
+
+    let event = PlatformEvent::new(
+        "evt-join-ignored",
+        ConversationRef::new(GROUP_EXTERNAL_ID, ConversationKind::Group),
+        "user-9",
+        serde_json::json!({
+            "text": "",
+            "senderId": "user-9",
+            "conversationExternalId": GROUP_EXTERNAL_ID,
+            "kind": "group",
+            "eventType": "member_joined",
+            "actorId": "user-9",
+            "raw": {},
+        }),
+    );
+    wait_for("适配器已订阅并接受群事件", || {
+        harness.factory.push(event.clone())
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    assert!(
+        harness.factory.sent().is_empty(),
+        "未 opt-in 的 handler 不应收到群事件，实际回复 {:?}",
+        harness.factory.sent()
+    );
+
+    harness.shutdown().await;
+}
+
+const HANDLER_GROUP_EVENT: &str = r#"
+import { defineBot } from 'hbot';
+
+export default defineBot({
+  groupEvents: true,
+  onMessage(ctx) {
+    if (ctx.eventType === 'member_joined') {
+      ctx.reply('welcome ' + ctx.actorId);
+      return;
+    }
+    if (ctx.text === 'ping') {
+      ctx.reply('pong');
+    }
+  },
+});
+"#;
+
+/// 群事件必须走完整的 supervisor → sandbox 链路，并在 ctx 上带 `eventType` / `actorId`。
+///
+/// 这不是适配器单测：事件从 `FakeFactory::push` 进订阅通道，经去重落库、会话队列、
+/// 真实 isolate，最后从适配器做出站。OneBot notice → `PlatformEvent` 的字段映射由
+/// `hbot-adapters` 的 `onebot_normalize` 覆盖。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn group_event_reaches_the_handler_and_can_reply() {
+    let harness = Harness::new(
+        "group-event",
+        HANDLER_GROUP_EVENT,
+        Some(&Harness::config_json()),
+        false,
+    )
+    .await;
+    assert_ok(&harness.start().await);
+
+    let event = PlatformEvent::new(
+        "evt-join-1",
+        ConversationRef::new(GROUP_EXTERNAL_ID, ConversationKind::Group),
+        "user-9",
+        serde_json::json!({
+            "text": "",
+            "senderId": "user-9",
+            "conversationExternalId": GROUP_EXTERNAL_ID,
+            "kind": "group",
+            "eventType": "member_joined",
+            "actorId": "user-9",
+            "targetId": null,
+            "operatorId": null,
+            "raw": {},
+        }),
+    );
+    wait_for("适配器已订阅并接受群事件", || {
+        harness.factory.push(event.clone())
+    })
+    .await;
+    wait_for("欢迎回复已发出", || {
+        !harness.factory.sent().is_empty()
+    })
+    .await;
+    assert_eq!(harness.factory.sent()[0], "welcome user-9");
+    assert_eq!(
+        harness.factory.sent_reply_to()[0],
+        None,
+        "群事件没有可引用的平台消息 id，回复必须是主动消息"
+    );
+
+    harness.shutdown().await;
+}

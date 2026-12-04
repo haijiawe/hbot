@@ -33,6 +33,11 @@ use super::compile::Worker;
 /// 这种非数字 id。形状识别同时保住三边：OneBot 真 message_id（i64，纯数字）、
 /// QQ 官方 id（`ROBOT1.0_…`）、兜底键（`数字-数字-16 位十六进制`）。
 pub(super) fn passive_reply_id(ctx: &MessageCtx) -> Option<String> {
+    // 群事件没有可引用的平台消息 ID：`external_id` 是事件幂等键（`onebot-event-…`），
+    // 拿它当 `reply_to` 会被平台判参数非法。欢迎语等主动回复必须走普通发送。
+    if !ctx.is_message() {
+        return None;
+    }
     let payload = ctx.payload();
     let injected = payload
         .get("injected")

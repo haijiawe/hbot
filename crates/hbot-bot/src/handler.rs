@@ -1,4 +1,4 @@
-//! 消息处理器抽象。
+//! 入站事件处理器抽象。
 //!
 //! supervisor / 会话队列**不认识**具体执行者：这一批还没有接 QuickJS（见
 //! `docs/04-implementation-plan.md` M1），所以这里只定义一个平台无关的
@@ -20,7 +20,7 @@ use hbot_core::{
 
 use crate::event::ConversationRef;
 
-/// 一条入站消息的执行上下文。
+/// 一条入站事件（消息或群事件）的执行上下文。
 ///
 /// 只带 handler 真正需要的东西：平台无关，不含平台原始事件（原始载荷在
 /// [`Self::payload`]，由适配器归一化）。`Clone` 是给队列内部的重试/背压循环用的。
@@ -72,6 +72,48 @@ impl MessageCtx {
     /// 归一化载荷。
     pub fn payload(&self) -> &serde_json::Value {
         &self.message.payload
+    }
+
+    /// 事件类型；普通消息是 `"message"`。
+    ///
+    /// 非消息事件（入群/退群/入群申请/戳一戳/撤回）复用同一条入站管道，
+    /// 通过这个字段区分。旧载荷没有 `eventType` 时按消息处理。
+    pub fn event_type(&self) -> &str {
+        self.message
+            .payload
+            .get("eventType")
+            .and_then(|value| value.as_str())
+            .unwrap_or("message")
+    }
+
+    /// 这条入站是不是普通聊天消息（`eventType == "message"`）。
+    pub fn is_message(&self) -> bool {
+        self.event_type() == "message"
+    }
+
+    /// 事件主体平台 ID；普通消息就是发送者。
+    pub fn actor_id(&self) -> &str {
+        self.message
+            .payload
+            .get("actorId")
+            .and_then(|value| value.as_str())
+            .unwrap_or(&self.message.sender_id)
+    }
+
+    /// 事件目标平台 ID（被戳的人、被撤回的消息等）。
+    pub fn target_id(&self) -> Option<&str> {
+        self.message
+            .payload
+            .get("targetId")
+            .and_then(|value| value.as_str())
+    }
+
+    /// 事件操作者平台 ID（如批准入群的管理员）。
+    pub fn operator_id(&self) -> Option<&str> {
+        self.message
+            .payload
+            .get("operatorId")
+            .and_then(|value| value.as_str())
     }
 
     /// 常见归一化形状 `{"text": "..."}` 的便捷读法。
@@ -154,5 +196,31 @@ mod tests {
     fn text_is_none_when_payload_is_not_text() {
         let ctx = ctx(serde_json::json!({ "image": "x.png" }));
         assert_eq!(ctx.text(), None);
+    }
+
+    #[test]
+    fn event_accessors_default_to_a_normal_message() {
+        let ctx = ctx(serde_json::json!({ "text": "hello" }));
+        assert_eq!(ctx.event_type(), "message");
+        assert!(ctx.is_message());
+        assert_eq!(ctx.actor_id(), "user-7");
+        assert_eq!(ctx.target_id(), None);
+        assert_eq!(ctx.operator_id(), None);
+    }
+
+    #[test]
+    fn group_event_accessors_read_the_normalized_fields() {
+        let ctx = ctx(serde_json::json!({
+            "text": "",
+            "eventType": "member_joined",
+            "actorId": "user-9",
+            "targetId": "message-1",
+            "operatorId": "admin-2",
+        }));
+        assert_eq!(ctx.event_type(), "member_joined");
+        assert!(!ctx.is_message());
+        assert_eq!(ctx.actor_id(), "user-9");
+        assert_eq!(ctx.target_id(), Some("message-1"));
+        assert_eq!(ctx.operator_id(), Some("admin-2"));
     }
 }

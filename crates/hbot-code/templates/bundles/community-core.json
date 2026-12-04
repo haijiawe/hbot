@@ -2,5 +2,5 @@
   "id": "community-core",
   "name": "社群治理",
   "features": ["system", "rules", "guard", "keyword", "chatcount", "admin", "poll", "event"],
-  "always": ["guard", "keyword"]
+  "always": ["guard", "keyword", "admin"]
 }

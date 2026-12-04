@@ -1,8 +1,10 @@
 // 社群管理：欢迎语、验证说明、管理日志与活跃概览。
 //
-// 这里刻意不自动踢人/禁言：入群事件还没有统一成功能包事件，破坏性动作也不该
-// 在脚手架里默认打开。需要群管动作时，在 preset 声明的 `group.*` 能力下另写
-// 显式命令，并先跑目标平台的适配器冒烟。
+// 这里刻意不自动踢人/不自动批准入群申请：群事件（OneBot 入群/退群/申请/戳一戳/
+// 撤回）已经统一成 `eventType != 'message'` 的入站事件，但破坏性动作和“代表管理员
+// 批准”都不该在脚手架里默认打开。欢迎语与验证说明只读本会话 KV，和 `/设置欢迎`
+// 是同一份数据；需要群管动作时，在 preset 声明的 `group.*` 能力下另写显式命令，
+// 并先跑目标平台的适配器冒烟。
 import { reply, type FeatureModule } from 'hbot';
 
 const LOG_LIMIT = 20;
@@ -42,6 +44,41 @@ export const adminFeature: FeatureModule = {
       const rows = rowsOf(await ctx.kv.get(logKey));
       rows.push({ at: ctx.receivedAt, text: text.slice(0, 160) });
       await ctx.kv.set(logKey, rows.slice(-LOG_LIMIT), { ttlMs: LOG_TTL_MS });
+    }
+
+    // 群事件复用 onMessage 进来：没有命令文本，按 `eventType` 分支。
+    // 欢迎语 / 验证说明都从本会话的 KV 读，和 `/设置欢迎` 是同一份数据。
+    // `?? 'message'`：旧事件 / 测试夹具可能没有这个字段，按普通消息处理。
+    const eventType = ctx.eventType ?? 'message';
+    if (eventType !== 'message') {
+      const actor = ctx.actorId || ctx.senderId;
+      if (eventType === 'member_joined') {
+        const saved = await ctx.kv.get(welcomeKey);
+        const welcome = typeof saved === 'string' && saved.length > 0 ? saved : DEFAULT_WELCOME;
+        reply(welcome.split('{user}').join(actor).split('{name}').join(actor));
+        await log('欢迎新成员 ' + actor);
+        return;
+      }
+      if (eventType === 'join_request') {
+        const verify = textOf(config, 'verifyText', '入群验证由平台侧或管理员处理；本 Bot 先记录，不自动踢人。');
+        reply(verify);
+        await log('入群申请：' + actor + (ctx.text ? '（' + ctx.text.slice(0, 80) + '）' : ''));
+        return;
+      }
+      if (eventType === 'message_recalled') {
+        await log('消息被撤回：' + (ctx.targetId ?? '未知消息') + '，发送者 ' + actor);
+        return;
+      }
+      if (eventType === 'member_left') {
+        await log('成员退群：' + actor);
+        return;
+      }
+      if (eventType === 'poked') {
+        await log('戳一戳：' + actor + ' → ' + (ctx.targetId ?? '未知目标'));
+        return;
+      }
+      // 其它群事件只记录，不自动回应，避免两个 Bot 互相刷屏。
+      return;
     }
 
     if (name === '设置欢迎') {

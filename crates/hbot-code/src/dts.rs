@@ -94,7 +94,9 @@ declare module 'hbot' {
     reply?: boolean;
   }
 
-  /** `onMessage` 收到的上下文：入站消息字段平铺 + 本次事件可用的宿主函数。 */
+  /** `onMessage` 收到的上下文：入站消息/群事件字段平铺 + 本次事件可用的宿主函数。
+   *  群事件只在 `defineBot({ groupEvents: true })` 时进入 `onMessage`，
+   *  用 `eventType != 'message'` 区分，见 `MessageCtx.eventType`。 */
   export interface MessageCtx {
     /** 机器人 id。 */
     botId: string;
@@ -115,6 +117,16 @@ declare module 'hbot' {
     externalId: string;
     /** 发送者平台 id。 */
     senderId: string;
+    /** 事件类型。普通聊天消息是 `'message'`；OneBot 群事件还可能是
+     *  `'member_joined'` / `'member_left'` / `'join_request'` / `'poked'` /
+     *  `'message_recalled'`。功能包应按它分支，不要靠文本是否为空猜事件。 */
+    eventType: string;
+    /** 事件主体平台 id。普通消息等于 `senderId`；入群/退群是当事人，戳一戳是发起者。 */
+    actorId: string;
+    /** 事件目标平台 id（被戳的人、被撤回的消息等）；没有时是 `null`。 */
+    targetId: string | null;
+    /** 事件操作者平台 id（如批准入群的管理员）；没有时是 `null`。 */
+    operatorId: string | null;
     /** 已归一化的纯文本，@、图片、表情都换成了占位符。
      *  没有文本的入站（例如纯图片）是空串 `''`，不会是 `null` 或 `undefined`。 */
     text: string;
@@ -325,7 +337,8 @@ declare module 'hbot' {
   /**
    * 入口配置。
    *
-   * `onMessage` 必填。`onSchedule` 可选（旧名 `onTimer`，两者是同一条执行路径的
+   * `onMessage` 必填。`groupEvents: true` 时非消息群事件也会进 `onMessage`；
+   * `onSchedule` 可选（旧名 `onTimer`，两者是同一条执行路径的
    * 两个名字，**只许写一个**，都写会被拒绝）：只有在 `hbot.json` 的
    * `capabilities.timer` 里声明了计划、并且确实定义了这个钩子，到点才会调到你；
    * 声明了却没定义的话，每次到点都会记一条说明缺钩子的错误日志。
@@ -334,6 +347,13 @@ declare module 'hbot' {
   export interface BotConfig {
     /** 收到消息时调用；可以返回 Promise。 */
     onMessage(ctx: MessageCtx): void | Promise<void>;
+    /**
+     * 是否把非消息群事件（入群/退群/入群申请/戳一戳/撤回/表情回应）也送进
+     * `onMessage`。缺省 `false`：老的「一条消息回一句」项目不会因为平台开始
+     * 上报通知就突然回复每一次戳一戳。显式写 `true` 后再用 `ctx.eventType`
+     * 分支；群事件没有平台消息 id，`ctx.reply` 会走主动消息而不是引用回复。
+     */
+    groupEvents?: boolean;
     /**
      * 定时计划到点时调用，`name` 是 `hbot.json` 里那条计划的 `name`。
      *
@@ -1761,6 +1781,10 @@ mod drift {
             "messageId",
             "externalId",
             "senderId",
+            "eventType",
+            "actorId",
+            "targetId",
+            "operatorId",
             "text",
             "attachments",
             "kind",

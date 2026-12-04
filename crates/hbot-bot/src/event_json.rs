@@ -46,8 +46,8 @@ pub struct EventSource<'a> {
 /// **这是唯一实现**：生产（`hbot-rpc` 的 `sandbox_handler`）与回放（`hbot-cli
 /// replay`）都调用它。字段名必须与 `hbot-code/src/dts.rs` 的 `HOST_DTS` 里
 /// `MessageCtx` 的声明一致（`botId` / `conversationId` / `messageId` / `externalId` /
-/// `senderId` / `text` / `kind` / `conversationExternalId` / `receivedAt` /
-/// `attachments` / `payload`）。
+/// `senderId` / `eventType` / `actorId` / `targetId` / `operatorId` / `text` / `kind` /
+/// `conversationExternalId` / `receivedAt` / `attachments` / `payload`）。
 ///
 /// `text` 的缺失值是**空串**而不是 `null`：`hbot.d.ts` 声明 `text: string`，
 /// 生成代码可以直接写 `ctx.text.length`（`docs/02-architecture.md` §6.3）。
@@ -63,6 +63,19 @@ pub fn event_json(source: &EventSource<'_>) -> serde_json::Value {
         "kind": kind_str(source.kind),
         "conversationExternalId": source.conversation_external_id,
         "receivedAt": source.received_at.unix_millis(),
+        // `eventType` 让功能包区分普通消息与群事件；旧载荷缺这个字段时按 `message`。
+        "eventType": source
+            .payload
+            .get("eventType")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("message"),
+        "actorId": source
+            .payload
+            .get("actorId")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(source.sender_id),
+        "targetId": source.payload.get("targetId").cloned().unwrap_or(serde_json::Value::Null),
+        "operatorId": source.payload.get("operatorId").cloned().unwrap_or(serde_json::Value::Null),
         // 归一化附件是 payload 的顶层字段（`NormalizedInbound::payload_json` 写入）；
         // 单独摊到 ctx 上，业务代码不用按平台猜 `payload.attachments` 的形状。
         // 没有附件时给空数组，而不是 `null`：hbot.d.ts 声明的是 `InboundAttachment[]`。
@@ -109,6 +122,10 @@ mod tests {
                 "kind": "group",
                 "conversationExternalId": "group-42",
                 "receivedAt": 1_700_000_000_123_i64,
+                "eventType": "message",
+                "actorId": "u-1",
+                "targetId": serde_json::Value::Null,
+                "operatorId": serde_json::Value::Null,
                 "attachments": [],
                 "payload": payload,
             })
@@ -121,6 +138,22 @@ mod tests {
         let event = event_json(&source(None, &payload));
 
         assert_eq!(event.get("text"), Some(&json!("")));
+    }
+
+    #[test]
+    fn group_event_type_and_actor_are_projected() {
+        let payload = json!({
+            "text": "",
+            "eventType": "member_joined",
+            "actorId": "u-9",
+            "targetId": null,
+            "operatorId": "admin-2",
+        });
+        let event = event_json(&source(Some(""), &payload));
+        assert_eq!(event["eventType"], "member_joined");
+        assert_eq!(event["actorId"], "u-9");
+        assert_eq!(event["targetId"], serde_json::Value::Null);
+        assert_eq!(event["operatorId"], "admin-2");
     }
 
     #[test]

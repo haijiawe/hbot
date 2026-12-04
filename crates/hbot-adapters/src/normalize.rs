@@ -64,6 +64,19 @@ pub struct InboundAttachment {
     pub height: Option<u64>,
 }
 
+/// 普通消息的事件类型；`NormalizedInbound::event_type` 为 `None` 时等价于它。
+pub const EVENT_MESSAGE: &str = "message";
+/// 新成员入群（OneBot `notice.group_increase`）。
+pub const EVENT_MEMBER_JOINED: &str = "member_joined";
+/// 成员退群/被踢（OneBot `notice.group_decrease`）。
+pub const EVENT_MEMBER_LEFT: &str = "member_left";
+/// 入群申请（OneBot `request.group`）。
+pub const EVENT_JOIN_REQUEST: &str = "join_request";
+/// 戳一戳（OneBot `notice.notify.poke`）。
+pub const EVENT_POKED: &str = "poked";
+/// 消息被撤回（OneBot `notice.group_recall`）。
+pub const EVENT_MESSAGE_RECALLED: &str = "message_recalled";
+
 /// 归一化后的入站消息：平台无关，交给 supervisor 落库 + 入队。
 #[derive(Clone, PartialEq)]
 pub struct NormalizedInbound {
@@ -87,7 +100,19 @@ pub struct NormalizedInbound {
     pub sender_id: String,
     /// 有损纯文本（OneBot 见 `platforms::onebot::message` 的有损表；
     /// QQ 官方平台只做 @ 前缀剥离，见 `platforms::qq::normalize`）。
+    ///
+    /// 非消息事件里可以承载事件说明（例如入群申请的 `comment`），没有就是空串。
     pub text: String,
+    /// 事件类型；普通消息是 `None`（运行时按 `message` 处理）。
+    ///
+    /// 非消息事件（入群/退群/撤回/戳一戳/入群申请）复用同一条入站管道：它们没有
+    /// 可执行的命令文本，但同样需要一个幂等键、会话和发送者。功能包用
+    /// `ctx.eventType` 区分，看到的值见 [`EVENT_MEMBER_JOINED`] 等常量。
+    pub event_type: Option<String>,
+    /// 事件的目标平台 ID（如被戳的人、被撤回的消息 id）；没有就是 `None`。
+    pub target_id: Option<String>,
+    /// 事件的操作者平台 ID（如批准入群的管理员）；没有就是 `None`。
+    pub operator_id: Option<String>,
     /// 被动回复应引用的平台消息 ID（OneBot 的 `reply` 段；QQ 的 `d.id`）。
     pub reply_to: Option<String>,
     /// 入站附件元数据；没有附件时为空。
@@ -125,6 +150,9 @@ impl fmt::Debug for NormalizedInbound {
             .field("kind", &self.kind)
             .field("sender_id", &redact_arg(&self.sender_id))
             .field("text", &redact_arg(&self.text))
+            .field("event_type", &self.event_type)
+            .field("target_id", &self.target_id.as_deref().map(redact_arg))
+            .field("operator_id", &self.operator_id.as_deref().map(redact_arg))
             .field("reply_to", &self.reply_to.as_deref().map(redact_arg))
             .field("attachments", &self.attachments)
             .field("platform_message_id", &self.platform_message_id)
@@ -149,6 +177,10 @@ impl NormalizedInbound {
             "replyTo": self.reply_to,
             "attachments": self.attachments,
             "botPlatformId": self.bot_platform_id,
+            "eventType": self.event_type.as_deref().unwrap_or(EVENT_MESSAGE),
+            "actorId": self.sender_id,
+            "targetId": self.target_id,
+            "operatorId": self.operator_id,
             "raw": self.raw,
         })
     }

@@ -5,6 +5,9 @@ use super::*;
 pub(super) struct Hooks {
     /// `onMessage`, always required.
     pub(super) message: Persistent<Function<'static>>,
+    /// `groupEvents`: 项目是否接收非消息的群事件。缺省 `false`，老的
+    /// `onMessage`-only 项目不会因为适配器开始上报入群/撤回而突然回复每一条通知。
+    pub(super) group_events: bool,
     /// `onSchedule`（旧名 `onTimer`），可选：没声明 `capabilities.timer` 的项目
     /// 没有理由定义它，而计划表晚于 isolate 出生装配时也不该要求重启。
     ///
@@ -123,6 +126,13 @@ pub(super) async fn bootstrap<'js>(
                 message: format!("{entry}: defineBot({{ ... }}) has no `onMessage` function"),
                 stack: None,
             })?;
+        // 群事件是 opt-in：`true` 才把非消息事件送进 `onMessage`。缺省 `false`
+        // 保住旧项目的行为——适配器以前从不上报 notice/request，老 handler 里
+        // 一句无条件的 `ctx.reply` 不应该突然对每个戳一戳都说话。
+        let group_events = config
+            .get::<_, Option<bool>>("groupEvents")
+            .map_err(js_error)?
+            .unwrap_or(false);
         // Optional, and validated here rather than in `defineBot`: a project may
         // declare `capabilities.timer` and define its hook in either order, and a
         // hook that is not callable is a programming error worth naming at boot,
@@ -188,6 +198,7 @@ pub(super) async fn bootstrap<'js>(
 
         Ok::<_, CodeError>(Hooks {
             message: Persistent::save(ctx, handler),
+            group_events,
             timer,
             job,
             resume,
@@ -201,6 +212,19 @@ pub(super) async fn bootstrap<'js>(
     deadline.disarm();
     let interrupted = deadline.take_interrupted();
     result.map_err(|error| classify(error, interrupted, limits))
+}
+
+/// 事件 JSON 是否是非消息群事件。缺 `eventType` 视为普通消息（旧宿主/测试载荷）。
+fn is_group_event(payload: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(payload)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("eventType")
+                .and_then(serde_json::Value::as_str)
+                .map(|kind| kind != "message")
+        })
+        .unwrap_or(false)
 }
 
 /// One handler invocation, with the deadline armed and host output captured.
@@ -220,9 +244,21 @@ pub(super) async fn run_event<'js>(
     session: &Arc<crate::session::SessionSlot>,
     sql: &Arc<crate::sql::SqlSlot>,
     feature: &Arc<crate::feature::FeatureSlot>,
+    group_events: bool,
     instrumented: bool,
     limits: Limits,
 ) -> RawEvent {
+    if !group_events && is_group_event(payload) {
+        return RawEvent {
+            logs: Vec::new(),
+            replies: Vec::new(),
+            keyboards: Vec::new(),
+            duration: Duration::ZERO,
+            interrupted: false,
+            result: Ok(()),
+        };
+    }
+
     deadline.reset();
     deadline.arm(limits.handler_timeout);
     output

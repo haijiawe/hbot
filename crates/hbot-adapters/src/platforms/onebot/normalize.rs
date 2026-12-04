@@ -49,8 +49,11 @@ use serde_json::Value;
 
 use hbot_core::domain::{ConversationKind, Timestamp};
 
-use super::event::{MessageType, OneBotEvent};
+use super::event::{MessageType, OneBotEvent, PostType};
 use crate::error::AdapterError;
+use crate::normalize::{
+    EVENT_JOIN_REQUEST, EVENT_MEMBER_JOINED, EVENT_MEMBER_LEFT, EVENT_MESSAGE_RECALLED, EVENT_POKED,
+};
 
 // `NormalizedInbound` 与 `conversation_kind_str` 是**平台共用**的（2026-11 新增 QQ
 // 官方适配器时从本文件移到 `crate::normalize`，移动而非复制）。这里原样再导出，
@@ -191,12 +194,139 @@ pub fn normalize(
         kind,
         sender_id,
         text,
+        event_type: None,
+        target_id: None,
+        operator_id: None,
         reply_to,
         attachments: event.attachments(),
         platform_message_id: event.message_id,
         raw,
         received_at,
     })
+}
+
+/// 归一化一条**非消息**群事件（notice/request）。
+///
+/// v1 支持五类：入群、退群、入群申请、戳一戳、撤回。它们复用消息入站管道，
+/// 因此同样带幂等键、群会话和主体发送者；功能包用 `ctx.eventType` 区分。
+///
+/// 不支持的事件（例如 `group_upload`）返回 [`AdapterError::Protocol`]；调用方
+/// 应当按“忽略这一帧”处理，而不是断开连接。
+pub fn normalize_event(
+    event: &OneBotEvent,
+    raw: Value,
+    received_at: Timestamp,
+) -> Result<NormalizedInbound, AdapterError> {
+    if event.is_message() {
+        return Err(AdapterError::protocol(
+            "normalize_event expects a notice/request event, got message",
+        ));
+    }
+    if event.user_id <= 0 {
+        return Err(AdapterError::protocol(
+            "group event without usable user_id (missing or non-numeric)",
+        ));
+    }
+    let group_id = event
+        .group_id
+        .filter(|id| *id > 0)
+        .ok_or_else(|| AdapterError::protocol("group event without usable group_id"))?;
+    let notice_type = event
+        .notice_type
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let request_type = event
+        .request_type
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let sub_type = event
+        .sub_type
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    let event_type = match event.post_type {
+        PostType::Notice => match notice_type.as_str() {
+            "group_increase" => EVENT_MEMBER_JOINED,
+            "group_decrease" => EVENT_MEMBER_LEFT,
+            "group_recall" => EVENT_MESSAGE_RECALLED,
+            "notify" if sub_type == "poke" => EVENT_POKED,
+            other => {
+                return Err(AdapterError::protocol(format!(
+                    "unsupported group notice `{other}`"
+                )));
+            }
+        },
+        PostType::Request if request_type == "group" => EVENT_JOIN_REQUEST,
+        other => {
+            return Err(AdapterError::protocol(format!(
+                "unsupported group event: post_type={} request_type={request_type}",
+                other.as_str()
+            )));
+        }
+    };
+
+    // 事件没有平台消息 ID；用整条原始 JSON 的哈希做幂等键。同一事件重投递是同一份
+    // JSON，键稳定；前缀也让它不会与数字形态的真 `message_id` 撞。
+    let fingerprint = fallback_fingerprint(&raw, None, "");
+    let external_id = format!("onebot-event-{:016x}", fnv1a_64(fingerprint.as_bytes()));
+    let target_id = event.target_id.map(|id| id.to_string()).or_else(|| {
+        // 撤回事件把被撤回的消息 id 放在 `message_id`。
+        (event_type == EVENT_MESSAGE_RECALLED)
+            .then(|| event.message_id.map(|id| id.to_string()))
+            .flatten()
+    });
+    let operator_id = raw_id(&raw, "operator_id");
+    let text = if event_type == EVENT_JOIN_REQUEST {
+        event
+            .comment
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .chars()
+            .take(500)
+            .collect()
+    } else {
+        String::new()
+    };
+    Ok(NormalizedInbound {
+        bot_platform_id: event.self_id,
+        external_id,
+        conversation_external_id: group_id.to_string(),
+        kind: ConversationKind::Group,
+        sender_id: event.user_id.to_string(),
+        text,
+        event_type: Some(event_type.to_owned()),
+        target_id,
+        operator_id,
+        reply_to: None,
+        attachments: Vec::new(),
+        platform_message_id: None,
+        raw,
+        received_at,
+    })
+}
+
+/// 从原始 JSON 取一个非零整数 ID（OneBot 方言允许数字或字符串）。
+fn raw_id(raw: &Value, key: &str) -> Option<String> {
+    match raw.get(key)? {
+        Value::Number(number) => number
+            .as_i64()
+            .filter(|id| *id > 0)
+            .map(|id| id.to_string()),
+        Value::String(text) => text
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|id| *id > 0)
+            .map(|id| id.to_string()),
+        _ => None,
+    }
 }
 
 /// 由 `message_type` 决定会话类型与会话外部 ID。

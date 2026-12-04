@@ -242,12 +242,15 @@ fn build(
 ) -> NormalizedInbound {
     NormalizedInbound {
         bot_platform_id: None,
-        reply_to: Some(message_id.clone()),
-        external_id: message_id,
+        external_id: message_id.clone(),
         conversation_external_id,
         kind,
         sender_id,
         text,
+        event_type: None,
+        target_id: None,
+        operator_id: None,
+        reply_to: Some(message_id),
         attachments: Vec::new(),
         platform_message_id: None,
         raw: sanitize_raw(&frame.raw),

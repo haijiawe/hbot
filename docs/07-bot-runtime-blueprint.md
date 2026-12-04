@@ -491,6 +491,7 @@ export default defineBot({
 import { defineBot } from 'hbot'
 
 export default defineBot({
+  groupEvents: true, // 可选；非消息群事件也进 onMessage，缺省 false 保持老项目行为
   async onStart(ctx) { /* 一次；失败 = bot 启动失败 */ },
   async onMessage(ctx) { /* 每条消息；已实现 */ },
   async onSchedule(ctx, name) { /* 具名计划触发；name 是声明里的名字（旧名 onTimer） */ },
@@ -498,7 +499,7 @@ export default defineBot({
 })
 ```
 
-现状：`onMessage` / `onSchedule`（旧名 `onTimer`，同一条执行路径）/ `onJob` / `onResume` / `onWebhook` / `onStart` / `onStop` 均已实现。细节见 §4.4 / §4.4.1 / §4.5 / §4.6 / §5.2 / §3.4 / §3.5。
+现状：`onMessage` / `onSchedule`（旧名 `onTimer`，同一条执行路径）/ `onJob` / `onResume` / `onWebhook` / `onStart` / `onStop` 均已实现。群事件**不新增钩子**：`groupEvents: true` 后复用 `onMessage`，用 `ctx.eventType` 区分；缺省不投递，避免老项目的无条件 `reply` 被入群/戳一戳通知刷屏。细节见 §4.4 / §4.4.1 / §4.5 / §4.6 / §5.2 / §3.4 / §3.5。
 
 **为什么钩子要少而固定**：每多一个钩子，宿主就多一条执行路径、多一份超时与取消语义。四个够覆盖四类 bot；不够再加要写 ADR。
 

@@ -51,6 +51,6 @@ pub use message::{
 };
 pub use normalize::{
     NormalizedInbound, fallback_external_id, fallback_fingerprint, fnv1a_64,
-    is_synthetic_external_id, normalize,
+    is_synthetic_external_id, normalize, normalize_event,
 };
 pub use send::{ActionSender, OutboundSender, RetryPolicy, SendAttempt, SendReceipt};

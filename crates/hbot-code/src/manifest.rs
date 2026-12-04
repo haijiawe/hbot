@@ -1322,6 +1322,15 @@ fn preset_main_skeleton(
     }
     let routed = routed.join(", ");
     let always = always.join(", ");
+    // 只有把群管包放进 always 的 preset 才需要群事件；其它 preset 保持默认 false，
+    // 不因为生成器统一升级就让客服/陪伴/直播类 handler 收到空文本通知。
+    let group_events = if bundle.always.iter().any(|feature| *feature == "admin") {
+        "  // 社区群管包（admin）要用入群/退群/戳一戳/撤回等事件；老项目不写\n\
+         // 这一项时宿主默认不投递群事件，避免“一条消息回一句”的 handler 被通知刷屏。\n\
+         groupEvents: true,\n"
+    } else {
+        ""
+    };
     Ok(format!(
         "// 由 `{presetId}` preset 生成：显式 import 选中的功能包，宿主只按 commands 路由。\n\
          // 新增玩法 = 新建 `src/features/<id>/` + 在这里 import；不要改成动态加载。\n\
@@ -1330,9 +1339,13 @@ fn preset_main_skeleton(
          const ROUTED: FeatureModule[] = [{routed}];\n\
          const ALWAYS: FeatureModule[] = [{always}];\n\n\
          export default defineBot({{\n\
+         {group_events}\
            async onMessage(ctx) {{\n\
              const text = (ctx.text ?? '').trim();\n\
-             if (text.length === 0 && (ctx.attachments?.length ?? 0) === 0) return;\n\n\
+             // 群事件（入群/退群/申请/戳一戳/撤回）没有文本，但仍要交给 always 包；\n\
+             // 只有普通消息才按“空文本无附件”提前返回。\n\
+             const isMessage = (ctx.eventType ?? 'message') === 'message';\n\
+             if (isMessage && text.length === 0 && (ctx.attachments?.length ?? 0) === 0) return;\n\n\
              // 命令已经被宿主路由到唯一一个功能包；这里只负责调用它。\n\
              if (ctx.command) {{\n\
                const feature = ROUTED.find((item) => item.id === ctx.command?.featureId);\n\
@@ -3296,6 +3309,15 @@ mod tests {
             let main = fs::read_to_string(scratch.0.join(ENTRY_MODULE)).expect("读 src/main.ts");
             assert!(main.contains("ROUTED"), "{preset_id} 应生成显式路由");
             assert!(main.contains("ALWAYS"), "{preset_id} 应生成 always 列表");
+            // 只有把 admin 放进 always 的社群 preset 才 opt-in 群事件；客服、
+            // 陪伴、直播等 preset 保持只收消息，避免旧 handler 被戳一戳刷屏。
+            let expects_group_events =
+                preset_id == "community-admin" || preset_id == "community-moderator";
+            assert_eq!(
+                main.contains("groupEvents: true"),
+                expects_group_events,
+                "{preset_id} 的 groupEvents opt-in 与 always 里的 admin 不一致"
+            );
         }
 
         let scratch = Scratch::new("preset-unknown");
@@ -3315,6 +3337,10 @@ mod tests {
         assert!(main.contains("requestHuman"), "chat 模板应带转人工路径");
         assert!(main.contains("ctx.notify"), "转人工应通知管理员");
         assert!(main.contains("handoff:"), "chat 模板应持久化人工状态");
+        assert!(
+            !main.contains("groupEvents"),
+            "chat 模板没有群管包，不能默认接收群事件，否则每条戳一戳都会进客服 handler"
+        );
 
         let manifest = fs::read_to_string(scratch.0.join(MANIFEST_FILE)).expect("读 hbot.json");
         assert!(

@@ -1112,3 +1112,19 @@ B 阶段先挑一个不依赖登录态、不要求音频、也不下载字节的
 - **测试**：`hbot-workspace` 新增文件/目录删除、根目录与 `.hbot/` 拒绝、缺失路径、符号链接不跟随 2 条（本机没有创建符号链接权限，符号链接用例自动跳过；有权限的环境会实跑）；`hbot-rpc` 把“未实现”断言改成“真的删掉并只发一次 Deleted”；Explorer 组件测试新增“永久删除需二次确认”，并保留“默认只发 toTrash=true”。
 - **闸门**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --tests`（2,604 passed）、`cargo run -p xtask -- gen --check`（162 文件 + 3 示例）、`cargo run -p xtask -- deps`（0 违规）通过；Web `pnpm check` 全过（107 文件 / 1,137 passed，首屏 JS 394,806 / 400,000 B，gzip 125,407 / 130,000 B，CSS 89,966 / 94,000 B）。
 - **真实桌面验收**：Tauri WebView2 打开 `audit/ui-19/project`，在代码工作区新建 `p32-delete-me.txt`，删除弹窗点“永久删除”→“确认永久删除”；文件从磁盘消失，`.hbot/trash` 没有副本。另建 `p32-trash-me.txt` 走“移入回收站”，源文件消失，`.hbot/trash/1796362516540-p32-trash-me.txt` 保留副本。截图：`audit/ui-19/p32-delete-dialog-fixed.png`、`audit/ui-19/p32-delete-armed.png`、`audit/ui-19/p32-deleted.png`、`audit/ui-19/p32-trash-done.png`。
+
+### 17.38 OneBot 群事件底座与 admin 自动欢迎（2026-12-04）
+
+17.37 之后的后台缺口是“只有消息、没有群事件”：OneBot 的 `notice` / `request` 在 `classify_frame` 里被当成 `Ignored`，所以欢迎语、入群验证、自动撤回、戳一戳回应都只能停在平台文档里。这一节把群事件接进既有入站管道，不新开第二条执行链路。
+
+- **归一化契约**：`NormalizedInbound` 新增 `event_type` / `target_id` / `operator_id`，事件类型常量是 `message` / `member_joined` / `member_left` / `join_request` / `poked` / `message_recalled`。普通消息的 `event_type` 仍是 `None`，序列化到 payload 时写 `eventType: "message"`，旧载荷缺字段也按消息处理。`payload_json` 还会写 `actorId`（事件主体）、`targetId`、`operatorId`；前者普通消息等于 `sender_id`。
+- **OneBot 事件源**：`classify_frame` 把 `post_type=notice/request` 交给 `normalize_event`，不发进消息归一化。v1 支持 `group_increase`、`group_decrease`、`group_recall`、`notify.poke`、`request.group`；入群申请附言进 `text`（截 500 字符），撤回事件把被撤回的 `message_id` 放进 `targetId`。私有 poke、好友申请、群邀请、其它 notice 仍然 `Ignored`，不拖垮连接。
+- **幂等键**：群事件没有平台消息 ID，用整条原始 JSON 做指纹，生成 `onebot-event-<hash>`。同一事件重投递是同一份 JSON，键稳定；也与数字形态的真 `message_id` 不会撞。
+- **运行时上下文**：`event_json` 在 `MessageCtx` 上摊平 `eventType` / `actorId` / `targetId` / `operatorId`；生产与 `hbot-cli replay` 共用这一个拼装点。群事件没有可引用的平台消息 id，`ctx.reply` 走主动发送，`reply_to` 为 `None`。
+- **opt-in**：项目必须写 `defineBot({ groupEvents: true })` 才会收到非消息事件，缺省 `false`。这不是多余开关：适配器以前从不上报 notice，老 handler 里一句无条件的 `ctx.reply('收到')` 不能因为底座升级突然对每次戳一戳、入群、撤回都说话。社区 preset 的生成模板在 `always` 含 `admin` 时写 `true`；客服/陪伴/直播等 preset 不写，保持只收消息。
+- **preset 路由**：主模板先判断 `eventType`，群事件不按“空文本无附件”提前返回，继续交给 `ALWAYS` 功能包；普通消息才保留原有空文本短路。`community-core` / `community-moderation-core` 把 `admin` 加进 `always`，否则 `/设置欢迎` 的路由包不会收到没有命令文本的入群事件。
+- **admin 功能包**：`member_joined` 读本会话 KV 的欢迎语（默认 `欢迎加入，先看 /规则；有问题发 /反馈。`），支持 `{user}` / `{name}` 占位；`join_request` 回配置里的验证说明并把申请附言记进管理日志；`message_recalled` / `member_left` / `poked` 只记日志，不自动踢人、不自动批准、不自动回戳。`/欢迎`、`/验证`、`/设置欢迎`、`/管理日志`、`/活跃` 仍在普通消息命令路径。
+- **测试**：`hbot-adapters` 覆盖 5 类事件的字段映射、私有 poke/未知 notice 被忽略、群事件指纹稳定；`hbot-bot` 覆盖事件 JSON 与 `eventType` 默认值；`hbot-rpc` 新增 `group_event_reaches_the_handler_and_can_reply`（fake adapter 走完整 supervisor/sandbox）和 `group_events_are_opt_in_for_existing_handlers`（未 opt-in 的 handler 800ms 内不产生出站）；`hbot-code` 的社区模板测试验证 admin 自动欢迎、申请说明与日志；新增 `onebot_group_event` 真实 WebSocket 测试，mock 协议端发 lifecycle + `notice.group_increase`，断言宿主用 `send_group_msg` 发回纯文本 `welcome 20009`、不带 `reply` 段。
+- **未做**：自动批准/拒绝入群申请（`set_group_add_request`）、按关键词自动撤回、QQ 官方群事件、微信/抖音 native adapter、飞书/Telegram/Discord 的群事件。`admin` 只在 OneBot 上有真实事件来源，其它平台即使写了群事件代码也不会被推到。
+- **边界**：群事件只进 admin 的会话 KV 管理日志，不写入 P31 的平台正式会话；`PlatformSessionJournal::record_inbound` 目前只收非空 `text`，群事件的欢迎出站可能单独形成 assistant 轮。要合并这两条账本，需要先决定“事件轮”在正式会话里的展示角色。
+- **闸门**：`cargo test --workspace --tests` 跑完 131 个 target，2,616 passed / 0 failed / 31 ignored；补上戳一戳日志断言后，`community_template_flow` 14 passed 单独复跑。`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`、`cargo run -p xtask -- deps` 均通过。Web `pnpm check` 107 files / 1,137 passed，首屏 JS `394,806 / 400,000 B`、gzip `125,407 / 130,000 B`、CSS `89,966 / 94,000 B`。

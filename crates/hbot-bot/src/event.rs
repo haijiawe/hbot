@@ -53,7 +53,10 @@ pub(crate) fn kind_str(kind: ConversationKind) -> &'static str {
     }
 }
 
-/// 适配器归一化后的一条入站消息。
+/// 适配器归一化后的一条入站事件（消息或群事件）。
+///
+/// 群事件复用同一条入站管道，事件类型在 `payload.eventType` 里；`payload` 对
+/// 宿主保持不透明，只有生成代码按自己的功能包契约解释。
 ///
 /// 不变量（`AGENTS.md` §4.1）：
 ///

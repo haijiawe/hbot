@@ -359,6 +359,7 @@ fn serve(
     };
     let hooks = boot?;
     let handler = hooks.message;
+    let group_events = hooks.group_events;
 
     // 启动阶段到此结束；先落 CPU 再解除 `Sandbox::spawn`，这样调用方拿到
     // sandbox 时计数器已经包含模块求值 / onStart，不会读到「还没加上」。
@@ -414,6 +415,7 @@ fn serve(
                                     session,
                                     sql,
                                     &event_feature,
+                                    group_events,
                                     instrumented,
                                     limits,
                                 )

@@ -193,6 +193,12 @@ pub struct OneBotEvent {
     /// 请求类型（`request_type`）。
     #[serde(default, deserialize_with = "de_opt_string_tolerant")]
     pub request_type: Option<String>,
+    /// 请求附言（`request` 事件：加群/加好友验证消息）。
+    #[serde(default, deserialize_with = "de_opt_string_tolerant")]
+    pub comment: Option<String>,
+    /// 请求 flag（`request` 事件：批准/拒绝时要回传，v1 只记录，不自动批准）。
+    #[serde(default, deserialize_with = "de_opt_string_tolerant")]
+    pub flag: Option<String>,
     /// 元事件类型（`meta_event_type`：`lifecycle` / `heartbeat`）。
     #[serde(default, deserialize_with = "de_opt_string_tolerant")]
     pub meta_event_type: Option<String>,

@@ -254,36 +254,48 @@ impl SandboxHandler {
         });
         let features = self.feature_states(&project, ctx).await?;
         if !features.is_empty() {
-            let command = hbot_code::route_command(ctx.text().unwrap_or(""), &features);
-            if let Some(command) = &command
-                && let Some(manifest) = project.features().get(&command.feature_id)
-            {
-                let decision = self.feature_limits.check(
-                    &command.feature_id,
-                    &ctx.conversation_id().to_string(),
-                    &ctx.message.sender_id,
-                    manifest.rate_limit,
-                    self.clock.now().unix_millis(),
-                );
-                if decision == hbot_code::RateDecision::Limited {
-                    let line = format!(
-                        "功能 `{}` 命令 `{}` 触发宿主限流，本条消息未进入功能包",
-                        command.feature_id, command.name
+            // 命令路由只对普通消息生效：群事件的 `text` 可能是入群申请附言，不能
+            // 因为附言恰好以某个命令开头就触发功能包。
+            if ctx.is_message() {
+                let command = hbot_code::route_command(ctx.text().unwrap_or(""), &features);
+                if let Some(command) = &command
+                    && let Some(manifest) = project.features().get(&command.feature_id)
+                {
+                    let decision = self.feature_limits.check(
+                        &command.feature_id,
+                        &ctx.conversation_id().to_string(),
+                        &ctx.message.sender_id,
+                        manifest.rate_limit,
+                        self.clock.now().unix_millis(),
                     );
-                    tracing::warn!(
-                        bot = %self.bot_id,
-                        feature = %command.feature_id,
-                        sender = %ctx.message.sender_id,
-                        "功能包命令触发限流"
-                    );
-                    self.record_logs(vec![line]).await;
-                    self.deliver_replies(
-                        ctx,
-                        vec![FEATURE_RATE_LIMIT_REPLY.to_owned()],
-                        vec![None],
-                    )
-                    .await?;
-                    return Ok(());
+                    if decision == hbot_code::RateDecision::Limited {
+                        let line = format!(
+                            "功能 `{}` 命令 `{}` 触发宿主限流，本条消息未进入功能包",
+                            command.feature_id, command.name
+                        );
+                        tracing::warn!(
+                            bot = %self.bot_id,
+                            feature = %command.feature_id,
+                            sender = %ctx.message.sender_id,
+                            "功能包命令触发限流"
+                        );
+                        self.record_logs(vec![line]).await;
+                        self.deliver_replies(
+                            ctx,
+                            vec![FEATURE_RATE_LIMIT_REPLY.to_owned()],
+                            vec![None],
+                        )
+                        .await?;
+                        return Ok(());
+                    }
+                }
+                if let Some(command) = command {
+                    event["command"] = serde_json::json!({
+                        "featureId": command.feature_id,
+                        "name": command.name,
+                        "args": command.args,
+                        "raw": command.raw,
+                    });
                 }
             }
             event["features"] = serde_json::to_value(&features).map_err(|error| {
@@ -292,21 +304,18 @@ impl SandboxHandler {
                     self.bot_id
                 ))
             })?;
-            if let Some(command) = command {
-                event["command"] = serde_json::json!({
-                    "featureId": command.feature_id,
-                    "name": command.name,
-                    "args": command.args,
-                    "raw": command.raw,
-                });
-            }
         }
         // **唤醒优先于 onMessage**：这条消息可能正是某个等待在等的那一句。
         //
         // 顺序不能反：先跑 `onMessage` 会让「用户在回答一个提问」与「用户发起新话题」
         // 走同一条路，而这两件事该做的事通常相反。命中之后就**不再**叫 `onMessage` ——
         // 一次唤醒只该唤醒一次（`claim_wait` 是一条 SQL，所以重投的消息也不会双唤醒）。
-        if let Some(hit) = self.claim_wait(ctx).await? {
+        //
+        // 群事件没有可回复的文本，不能唤醒等待；它们仍走同一次 dispatch，由功能包按
+        // `ctx.eventType` 分支处理。
+        if ctx.is_message()
+            && let Some(hit) = self.claim_wait(ctx).await?
+        {
             return self.resume(ctx, &event, hit).await;
         }
         let conversation_id = ctx.conversation_id();
