@@ -403,12 +403,13 @@ pub trait GroupAdmin: Send + Sync + 'static {
         member_openid: &str,
     ) -> Result<(), AdapterError>;
 
-    /// 拒绝一条入群申请；`reason` 为空时不带 `reject_reason`。
+    /// 拒绝一条入群申请；`reason` 为空时不带 `reject_reason`，`block=true` 时同时拉黑。
     async fn reject_join_request(
         &self,
         group_openid: &str,
         member_openid: &str,
         reason: Option<&str>,
+        block: bool,
     ) -> Result<(), AdapterError>;
 }
 
@@ -460,8 +461,9 @@ impl GroupAdmin for QqSender {
         group_openid: &str,
         member_openid: &str,
         reason: Option<&str>,
+        block: bool,
     ) -> Result<(), AdapterError> {
-        QqSender::reject_join_request(self, group_openid, member_openid, reason).await
+        QqSender::reject_join_request(self, group_openid, member_openid, reason, block).await
     }
 }
 
@@ -806,7 +808,12 @@ impl BotAdapter for QqAdapter {
                         message: "reject_join 需要 user（申请人 openid）".to_owned(),
                     })?;
                 group
-                    .reject_join_request(&request.conversation, user, request.text.as_deref())
+                    .reject_join_request(
+                        &request.conversation,
+                        user,
+                        request.text.as_deref(),
+                        request.add_to_member_blacklist.unwrap_or(false),
+                    )
                     .await
                     .map_err(group_failed)
             }

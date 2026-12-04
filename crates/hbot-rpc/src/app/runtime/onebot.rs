@@ -377,6 +377,11 @@ impl BotAdapter for OneBotAdapter {
                         ),
                     });
                 }
+                if request.add_to_member_blacklist == Some(true) {
+                    return Err(GroupActionError::Invalid {
+                        message: "OneBot 的 set_group_add_request 没有入群黑名单参数；reject_join 请去掉 addToMemberBlacklist".to_owned(),
+                    });
+                }
                 let approve = request.action == GroupActionKind::ApproveJoin;
                 let reason = if approve {
                     None

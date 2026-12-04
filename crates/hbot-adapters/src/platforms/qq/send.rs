@@ -522,15 +522,17 @@ impl QqSender {
         Ok(())
     }
 
-    /// 群管：拒绝一条入群申请，可带拒绝理由。
+    /// 群管：拒绝一条入群申请，可带拒绝理由并同时拉黑。
     ///
-    /// `reject_reason` 是平台可选字段；这里只在调用方给出非空文本时发送。是否同时
-    /// 加入群黑名单没有接到共用契约里，保持默认 `false`，不替调用方做额外处罚。
+    /// `reject_reason` 和 `add_to_member_blacklist` 都是平台可选字段；理由为空时
+    /// 不带 `reject_reason`，`block=false` 时不带 `add_to_member_blacklist`，保持
+    /// 平台默认（不拉黑），不替调用方做额外处罚。
     pub async fn reject_join_request(
         &self,
         group_openid: &str,
         member_openid: &str,
         reason: Option<&str>,
+        block: bool,
     ) -> Result<(), AdapterError> {
         if group_openid.trim().is_empty() {
             return Err(AdapterError::protocol(
@@ -545,6 +547,9 @@ impl QqSender {
         let mut body = serde_json::json!({ "op": "decline" });
         if let Some(reason) = reason.map(str::trim).filter(|reason| !reason.is_empty()) {
             body["reject_reason"] = serde_json::Value::String(reason.to_owned());
+        }
+        if block {
+            body["add_to_member_blacklist"] = serde_json::Value::Bool(true);
         }
         self.api
             .post_json(

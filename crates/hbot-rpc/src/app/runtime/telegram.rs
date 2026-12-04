@@ -214,6 +214,11 @@ impl BotAdapter for TelegramAdapter {
             }
             GroupActionKind::RejectJoin => {
                 let user = parse_telegram_user(request)?;
+                if request.add_to_member_blacklist == Some(true) {
+                    return Err(GroupActionError::Invalid {
+                        message: "Telegram 的 declineChatJoinRequest 没有入群黑名单参数；reject_join 请去掉 addToMemberBlacklist".to_owned(),
+                    });
+                }
                 if request.text.as_deref().is_some_and(|text| !text.is_empty()) {
                     return Err(GroupActionError::Invalid {
                         message:

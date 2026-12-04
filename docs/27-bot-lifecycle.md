@@ -1211,6 +1211,17 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **运行时**：`OneBotAdapter::group_action` 把 `ApproveJoin` / `RejectJoin` 从 `Unsupported` 改为真实调用；缺 `requestId` / `requestSubType` 或 `sub_type` 不是 `add` / `invite` 时本地 `Invalid`，平台错误走 `Failed`。
 - **能力目录**：OneBot 群管标签从 8 个扩到 10 个，补 `group:approve_join` / `group:reject_join`；Web mock state 与 `hbot.d.ts` 同步。
 - **测试**：`onebot_client::group_actions_use_documented_onebot_wire_shapes` 从 8 个请求扩到 10 个，断言批准不带 `reason`、拒绝带 `reason`；`onebot_normalize::group_request_keeps_comment_and_is_stable_across_redelivery` 断言 `requestId` / `requestSubType` 进入 payload；`hbot-core` 的入群审批测试补“带申请句柄可过、把句柄给 kick 被拒、空白句柄被拒”。
-- **边界**：OneBot 的 `flag` 只在申请事件里有，功能包必须把 `ctx.requestId` / `ctx.requestSubType` 原样回传，不能拿申请人 QQ 号代替；申请列表、自动审批策略、拒绝后拉黑仍未接。真实 OneBot 账号的“申请事件 → 批准/拒绝”E2E 未做。
+- **边界**：OneBot 的 `flag` 只在申请事件里有，功能包必须把 `ctx.requestId` / `ctx.requestSubType` 原样回传，不能拿申请人 QQ 号代替；申请列表、自动审批策略仍未接；OneBot 的 `set_group_add_request` 没有拉黑参数，传 `addToMemberBlacklist: true` 会明确 `Invalid`。真实 OneBot 账号的“申请事件 → 批准/拒绝”E2E 未做。
+- **闸门**：`cargo test --workspace --tests` 131 个 target，2,649 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
+
+### 17.46 QQ 拒绝入群时拉黑（2026-12-04）
+
+17.41 接 QQ 入群审批时只发了 `op=approve|decline` 和可选的 `reject_reason`；平台请求体还有 `add_to_member_blacklist`，契约里没有对应字段，所以“拒绝并拉黑”只能先拒绝、再调 `POST /v2/groups/{group_openid}/member_blacklist`，两步不是原子操作，中途失败会留下“已拒绝但没拉黑”的状态。
+
+- **契约**：`GroupActionRequest` 增加 `add_to_member_blacklist: Option<bool>`，`GroupActionOptions` 增加 `addToMemberBlacklist?: boolean`；只有 `reject_join` 接受该字段，`approve_join` / `kick` 等带它会 `HBOT_GROUP_INVALID`。`false` 表示保持平台默认，不发字段。
+- **QQ 客户端**：`QqSender::reject_join_request(..., block)` 在 `block=true` 时给请求体加 `"add_to_member_blacklist": true`；`false` 时不加，避免把“拒绝”升级成“拉黑”。
+- **运行时**：`QqAdapter::group_action` 把契约字段传给 `GroupAdmin` 端口；OneBot 与 Telegram 的 `reject_join` 收到 `true` 会本地 `Invalid`，不静默忽略，因为两者的拒绝接口没有黑名单参数。飞书 / Discord / 企业微信仍是明确的 `Unsupported`。
+- **测试**：`hbot-core` 的入群审批测试补“reject 可带拉黑、approve 带拉黑被拒、kick 带拉黑被拒”；`qq_send` 断言拒绝并拉黑的 body 同时含 `reject_reason` 与 `add_to_member_blacklist`；`qq_runtime` 的假群管端口记录 `block` 并断言映射。
+- **边界**：真实 QQ 群“拒绝并拉黑”E2E 未做；平台要求机器人是群管理员，且拉黑是群级黑名单，不会同步到其它群。独立的群黑名单查询/操作（`GET/POST /v2/groups/{group_openid}/member_blacklist`）仍未接；本字段只覆盖审批请求体里的原子拉黑。`join_request_id` 仍未接，因为 `GROUP_JOIN_REQUEST` 事件没有该字段，不能拿申请人 openid 冒充。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,649 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
 

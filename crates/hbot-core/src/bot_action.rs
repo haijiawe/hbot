@@ -129,6 +129,8 @@ pub struct GroupActionRequest {
     pub request_id: Option<String>,
     /// 平台入群申请子类型（OneBot 的 `add` / `invite`）；OneBot 审批必须给。
     pub request_sub_type: Option<String>,
+    /// 拒绝入群时是否同时加入群黑名单；仅 QQ 官方支持，其它平台收到 `true` 会明确拒绝。
+    pub add_to_member_blacklist: Option<bool>,
     /// 文本参数：名片、头衔、拒绝理由。
     pub text: Option<String>,
     /// 禁言秒数；`mute` 需要，`unmute` 不允许带非零值。
@@ -148,6 +150,7 @@ impl GroupActionRequest {
             message_id: None,
             request_id: None,
             request_sub_type: None,
+            add_to_member_blacklist: None,
             text: None,
             duration_seconds: None,
             enabled: None,
@@ -165,6 +168,13 @@ impl GroupActionRequest {
     #[must_use]
     pub fn with_request_sub_type(mut self, request_sub_type: impl Into<String>) -> Self {
         self.request_sub_type = Some(request_sub_type.into());
+        self
+    }
+
+    /// 拒绝入群时同时拉黑（仅 QQ 官方支持）。
+    #[must_use]
+    pub fn with_add_to_member_blacklist(mut self, blacklist: bool) -> Self {
+        self.add_to_member_blacklist = Some(blacklist);
         self
     }
 
@@ -333,6 +343,12 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
         && text.len() > MAX_GROUP_TEXT_BYTES
     {
         return Err(invalid("text 太长"));
+    }
+    if request.action != GroupActionKind::RejectJoin && request.add_to_member_blacklist.is_some() {
+        return Err(invalid(format!(
+            "{} 不接受 add_to_member_blacklist（只有 reject_join 可以拒绝并拉黑）",
+            request.action
+        )));
     }
 
     match request.action {
@@ -601,6 +617,21 @@ mod tests {
             .with_user("member-openid")
             .with_text("广告账号");
         assert!(validate_group_action(&reject).is_ok());
+
+        let reject_and_block = GroupActionRequest::new("g1", GroupActionKind::RejectJoin)
+            .with_user("member-openid")
+            .with_add_to_member_blacklist(true);
+        assert!(validate_group_action(&reject_and_block).is_ok());
+
+        let approve_and_block = GroupActionRequest::new("g1", GroupActionKind::ApproveJoin)
+            .with_user("member-openid")
+            .with_add_to_member_blacklist(true);
+        assert!(validate_group_action(&approve_and_block).is_err());
+
+        let kick_and_block = GroupActionRequest::new("g1", GroupActionKind::Kick)
+            .with_user("20010")
+            .with_add_to_member_blacklist(false);
+        assert!(validate_group_action(&kick_and_block).is_err());
 
         let missing_user = GroupActionRequest::new("g1", GroupActionKind::ApproveJoin);
         assert!(validate_group_action(&missing_user).is_err());

@@ -670,11 +670,11 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
         .await
         .expect("approve join must succeed");
     sender
-        .reject_join_request(support::GROUP_OPENID, "APPLICANT-2", Some("广告账号"))
+        .reject_join_request(support::GROUP_OPENID, "APPLICANT-2", Some("广告账号"), true)
         .await
         .expect("reject join must succeed");
     sender
-        .reject_join_request(support::GROUP_OPENID, "APPLICANT-3", None)
+        .reject_join_request(support::GROUP_OPENID, "APPLICANT-3", None, false)
         .await
         .expect("reject join without a reason must succeed");
 
@@ -740,7 +740,11 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
     );
     assert_eq!(
         requests[5].json(),
-        json!({ "op": "decline", "reject_reason": "广告账号" })
+        json!({
+            "op": "decline",
+            "reject_reason": "广告账号",
+            "add_to_member_blacklist": true
+        })
     );
 
     assert_eq!(requests[6].method, "POST");

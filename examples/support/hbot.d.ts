@@ -767,6 +767,8 @@ declare module 'hbot' {
     requestId?: string;
     /** 入群申请子类型（OneBot 的 `add` / `invite`）；OneBot 审批需要。 */
     requestSubType?: string;
+    /** 拒绝入群时是否同时加入群黑名单；只有 QQ 官方支持，其它平台传 `true` 会明确失败。 */
+    addToMemberBlacklist?: boolean;
     /** 名片（set_card）、头衔（set_title）或拒绝理由（reject_join）。 */
     text?: string;
     /** 禁言秒数；mute 需要，1..2592000（30 天）。 */

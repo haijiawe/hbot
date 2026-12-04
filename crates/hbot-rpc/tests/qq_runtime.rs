@@ -1038,9 +1038,10 @@ impl GroupAdmin for FakeGroup {
         group_openid: &str,
         member_openid: &str,
         reason: Option<&str>,
+        block: bool,
     ) -> Result<(), AdapterError> {
         self.calls.lock().expect("群管记录锁").push(format!(
-            "reject_join:{group_openid}:{member_openid}:{}",
+            "reject_join:{group_openid}:{member_openid}:{}:{block}",
             reason.unwrap_or("")
         ));
         Ok(())
@@ -1096,7 +1097,8 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
         .group_action(
             &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::RejectJoin)
                 .with_user("APPLICANT-2")
-                .with_text("广告账号"),
+                .with_text("广告账号")
+                .with_add_to_member_blacklist(true),
         )
         .await
         .expect("reject_join 应该映射成功");
@@ -1109,7 +1111,7 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
             "kick:GROUP-OPENID:MEMBER-OPENID".to_owned(),
             "recall:GROUP-OPENID:MSG-1".to_owned(),
             "approve_join:GROUP-OPENID:APPLICANT-1".to_owned(),
-            "reject_join:GROUP-OPENID:APPLICANT-2:广告账号".to_owned(),
+            "reject_join:GROUP-OPENID:APPLICANT-2:广告账号:true".to_owned(),
         ]
     );
 

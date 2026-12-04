@@ -85,12 +85,13 @@ fn parse_request(
                 | "messageId"
                 | "requestId"
                 | "requestSubType"
+                | "addToMemberBlacklist"
                 | "text"
                 | "durationSeconds"
                 | "enabled"
         ) {
             return Err(invalid(format!(
-                "ctx.group.perform 不认识 options.{key}；可用字段：conversationId / user / messageId / requestId / requestSubType / text / durationSeconds / enabled"
+                "ctx.group.perform 不认识 options.{key}；可用字段：conversationId / user / messageId / requestId / requestSubType / addToMemberBlacklist / text / durationSeconds / enabled"
             )));
         }
     }
@@ -100,6 +101,7 @@ fn parse_request(
     let message_id = get_optional_string(object, "messageId")?;
     let request_id = get_optional_string(object, "requestId")?;
     let request_sub_type = get_optional_string(object, "requestSubType")?;
+    let add_to_member_blacklist = get_optional_bool(object, "addToMemberBlacklist")?;
     let text = get_optional_string(object, "text")?;
     let duration_seconds = get_optional_u32(object, "durationSeconds")?;
     let enabled = get_optional_bool(object, "enabled")?;
@@ -111,6 +113,7 @@ fn parse_request(
         message_id,
         request_id,
         request_sub_type,
+        add_to_member_blacklist,
         text,
         duration_seconds,
         enabled,
