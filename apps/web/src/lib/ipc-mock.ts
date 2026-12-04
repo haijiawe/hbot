@@ -1,5 +1,5 @@
 /**
- * 浏览器 dev / 无 Tauri 时的内存后端：只保留命令分发和 111 条 handler。
+ * 浏览器 dev / 无 Tauri 时的内存后端：只保留命令分发和 117 条 handler。
  *
  * 可变状态、演示数据与纯读模型在 `mock-state.ts`；这里不持有第二份状态。
  * 这样改某个域的数据时不用在一份 1900 行文件里翻 handler，也避免状态初始化和
@@ -237,12 +237,25 @@ function pushMockExchange(session: BotSessionView, text: string): BotChatReply {
 }
 
 /**
- * 111 条 UI 命令的 mock 处理器。
+ * 117 条 UI 命令的 mock 处理器。
  *
  * `satisfies MockHandlers` 是编译期闸门：`CommandType` 新增一条命令时，这里没有
  * 对应 handler 会直接报错，而不是落到运行时的「未实现的命令」。`ipc-mock.ts`
  * 不再是 73 个 `case` 的 switch；行为实现仍留在本文件的内存状态旁边。
  */
+/** 浏览器 mock 的评测用例文件；只活在当前页面，不伪装成磁盘文件。 */
+let mockEvaluationCases: CommandOutputs['evaluation_cases_read'] = {
+  path: '.hbot/eval/cases.json',
+  cases: [],
+  hash: '',
+}
+
+/** 演示 KV 里实际存在的对局键；清掉后 `bot_kv_list` 不再返回它们。 */
+const MOCK_RPG_SESSION_KEYS = new Set<string>([
+  'rpg:session:demo-conversation:demo-ranger',
+])
+const clearedMockRpgSessions = new Set<string>()
+
 export const MOCK_HANDLERS = {
   'workspace.tree': () =>
     // 只有一条演示项目（见 `MockProject` 的注释）：无论 `project_open` 打开的是哪个
@@ -676,6 +689,31 @@ export const MOCK_HANDLERS = {
     return command.limit > 0 ? MOCK_JOBS.slice(0, command.limit) : MOCK_JOBS
   },
 
+  bot_job_retry: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_job_retry: 未知 bot（${command.botId}）`)
+    const job = MOCK_JOBS.find((item) => item.id === command.jobId)
+    if (!job) throw new Error(`bot_job_retry: 未知作业（${command.jobId}）`)
+    if (job.state !== 'failed' && job.state !== 'cancelled') {
+      throw new Error(`bot_job_retry: 作业当前状态是 ${job.state}，不能重试`)
+    }
+    job.state = 'pending'
+    job.attempts = 0
+    job.nextAt = Date.now()
+    job.lastError = null
+    return { ...job }
+  },
+
+  bot_job_cancel: (command) => {
+    if (command.botId !== BOT_ID) throw new Error(`bot_job_cancel: 未知 bot（${command.botId}）`)
+    const job = MOCK_JOBS.find((item) => item.id === command.jobId)
+    if (!job) throw new Error(`bot_job_cancel: 未知作业（${command.jobId}）`)
+    if (job.state !== 'pending') {
+      throw new Error(`bot_job_cancel: 作业当前状态是 ${job.state}，不能取消`)
+    }
+    job.state = 'cancelled'
+    return { ...job }
+  },
+
   bot_waits: (command) => {
     if (command.botId !== BOT_ID) throw new Error(`bot_waits: 未知 bot（${command.botId}）`)
     return command.limit > 0 ? MOCK_WAITS.slice(0, command.limit) : MOCK_WAITS
@@ -684,6 +722,52 @@ export const MOCK_HANDLERS = {
   bot_tickets: (command) => {
     if (command.botId !== BOT_ID) throw new Error(`bot_tickets: 未知 bot（${command.botId}）`)
     return command.limit > 0 ? MOCK_TICKETS.slice(0, command.limit) : MOCK_TICKETS
+  },
+
+  bot_ticket_set_status: (command) => {
+    if (command.botId !== BOT_ID) {
+      throw new Error(`bot_ticket_set_status: 未知 bot（${command.botId}）`)
+    }
+    if (!['open', 'closed', 'cancelled'].includes(command.status)) {
+      throw new Error(`bot_ticket_set_status: 未知状态（${command.status}）`)
+    }
+    const ticket = MOCK_TICKETS.find((item) => item.id === command.ticketId)
+    if (!ticket) throw new Error(`bot_ticket_set_status: 未知工单（${command.ticketId}）`)
+    if (ticket.status !== command.expectedStatus) {
+      throw new Error(
+        `bot_ticket_set_status: 工单状态已经变成 ${ticket.status}，请刷新后再操作`,
+      )
+    }
+    if (ticket.status === command.status) {
+      throw new Error('bot_ticket_set_status: 新状态与旧状态相同')
+    }
+    ticket.status = command.status
+    return { ...ticket }
+  },
+
+  bot_player_clear_sessions: (command) => {
+    if (command.botId !== BOT_ID) {
+      throw new Error(`bot_player_clear_sessions: 未知 bot（${command.botId}）`)
+    }
+    if (command.keys.length === 0 || command.keys.length > 128) {
+      throw new Error('bot_player_clear_sessions: keys 必须为 1..=128 条')
+    }
+    const suffix = `:${command.senderId}`
+    let cleared = 0
+    for (const key of new Set(command.keys)) {
+      if (
+        !key.startsWith('rpg:session:') ||
+        !key.endsWith(suffix) ||
+        !MOCK_RPG_SESSION_KEYS.has(key)
+      ) {
+        throw new Error(`bot_player_clear_sessions: 不是该玩家的演示对局（${key}）`)
+      }
+      if (!clearedMockRpgSessions.has(key)) {
+        clearedMockRpgSessions.add(key)
+        cleared += 1
+      }
+    }
+    return { cleared }
   },
 
   // 浏览器预览没有真实 bot_kv；给两条 RPG 演示档，形状与 qq-community-test 的
@@ -767,7 +851,10 @@ export const MOCK_HANDLERS = {
         expiresAt: null,
       },
     ]
-    const matched = entries.filter((entry) => entry.key.startsWith(command.prefix))
+    const matched = entries.filter(
+      (entry) =>
+        entry.key.startsWith(command.prefix) && !clearedMockRpgSessions.has(entry.key),
+    )
     return {
       entries: command.limit > 0 ? matched.slice(0, command.limit) : matched,
       truncated: false,
@@ -794,6 +881,17 @@ export const MOCK_HANDLERS = {
   platform_catalog: () => mockPlatformCatalog(),
 
   knowledge_search: (command) => mockKnowledgeSearch(command.botId, command.query, command.limit),
+
+  evaluation_cases_read: () => ({ ...mockEvaluationCases, cases: [...mockEvaluationCases.cases] }),
+
+  evaluation_cases_save: (command) => {
+    mockEvaluationCases = {
+      path: '.hbot/eval/cases.json',
+      cases: command.cases.map((item) => ({ ...item, expect: [...item.expect] })),
+      hash: `mock-eval-${mockEvaluationCases.cases.length + 1}-${command.cases.length}`,
+    }
+    return { ...mockEvaluationCases, cases: [...mockEvaluationCases.cases] }
+  },
 
   evaluation_run: (command) => {
     // 浏览器 mock 没有真实的评试用例文件；返回空报告而不是按序号造通过率。

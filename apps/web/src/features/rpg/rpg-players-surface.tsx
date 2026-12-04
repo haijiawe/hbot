@@ -1,15 +1,16 @@
 /**
- * 玩家数据：Bot 工坊里的 RPG 只读运营面。
+ * 玩家数据：Bot 工坊里的 RPG 运营面。
  *
  * 数据来自 `bot_kv` 的 `rpg:profile:` / `rpg:session:` 前缀，通过核心的
  * `bot_kv_list` 只读快照读取；不另起本地服务，也不在 UI 直接写 SQLite。
- * 删档仍走聊天命令 `/勇者 删除存档`，这个面只负责看。
+ * 唯一写操作是“清理对局”：只删该玩家明确列出的 `rpg:session:` 键，档案不动；
+ * 删档仍走聊天命令 `/勇者 删除存档`。
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BotDeckIcon } from '../../app/botdeck-icons'
 import { errorMessage } from '../../lib/format'
-import { listBotKv } from '../../lib/hub-api'
+import { clearPlayerSessions, listBotKv } from '../../lib/hub-api'
 import type { BotKvSnapshotView } from '../../lib/ipc'
 import '../../styles/rpg-players.css'
 
@@ -50,6 +51,7 @@ interface RpgBattle {
 }
 
 interface RpgSession {
+  key: string
   conversationId: string
   senderId: string
   scene: string
@@ -155,6 +157,7 @@ function parseBattle(value: unknown): RpgBattle | null {
 
 function parseSession(
   raw: string,
+  key: string,
   conversationId: string,
   senderId: string,
   expiresAt: number | null,
@@ -169,6 +172,7 @@ function parseSession(
   const value = record(parsed)
   if (value === null) return null
   return {
+    key,
     conversationId,
     senderId,
     scene: stringValue(value.scene, 'village'),
@@ -207,6 +211,7 @@ function buildPlayers(snapshot: BotKvSnapshotView | null, now: number): RpgPlaye
       if (split === null) continue
       const session = parseSession(
         entry.valueJson,
+        entry.key,
         split.conversationId,
         split.senderId,
         entry.expiresAt,
@@ -327,7 +332,15 @@ function Stat({ label, value, note }: { label: string; value: string; note: stri
   )
 }
 
-function Detail({ player }: { player: RpgPlayer }) {
+function Detail({
+  player,
+  clearing,
+  onClearSessions,
+}: {
+  player: RpgPlayer
+  clearing: boolean
+  onClearSessions: () => void
+}) {
   const profile = player.profile
   const session = activeSession(player) ?? player.latest
   const stage = stageOf(profile)
@@ -419,12 +432,30 @@ function Detail({ player }: { player: RpgPlayer }) {
             <h4>当前对局</h4>
             <p>{session === null ? '没有对局记录' : `场景 ${sceneLabel(session.scene)}`}</p>
           </div>
-          {session !== null ? (
-            <span className={session.expired ? 'rpg-badge' : 'rpg-badge rpg-badge--ok'}>
-              {session.expired ? '已过期' : '活跃'}
-            </span>
-          ) : null}
+          <div className="rpg-session__actions">
+            {session !== null ? (
+              <span className={session.expired ? 'rpg-badge' : 'rpg-badge rpg-badge--ok'}>
+                {session.expired ? '已过期' : '活跃'}
+              </span>
+            ) : null}
+            {player.sessions.length === 0 ? null : (
+              <button
+                type="button"
+                className="bd-btn bd-btn--sm"
+                disabled={clearing}
+                onClick={onClearSessions}
+              >
+                {clearing ? '清理中…' : '清理对局'}
+              </button>
+            )}
+          </div>
         </header>
+        {player.sessions.length === 0 ? null : (
+          <p className="rpg-muted">
+            清理会删除该玩家全部 {player.sessions.length} 条对局记录（含过期），
+            等级、金币和档案都保留。
+          </p>
+        )}
         {session === null ? null : (
           <>
             {session.battle === null ? (
@@ -454,7 +485,7 @@ function Detail({ player }: { player: RpgPlayer }) {
           <h4>全部对局</h4>
           <ul>
             {player.sessions.slice(0, 6).map((item) => (
-              <li key={`${item.conversationId}-${item.lastActionAt}`}>
+              <li key={item.key}>
                 <span>{sceneLabel(item.scene)}</span>
                 <small>
                   {shortId(item.conversationId)} · {timeLabel(item.lastActionAt)}
@@ -473,6 +504,9 @@ export function RpgPlayersSurface({ botId, botName }: { botId: string; botName: 
   const [snapshot, setSnapshot] = useState<BotKvSnapshotView | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [clearingId, setClearingId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [metric, setMetric] = useState<Metric>('level')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -499,10 +533,37 @@ export function RpgPlayersSurface({ botId, botName }: { botId: string; botName: 
   useEffect(() => {
     setSelectedId(null)
     setQuery('')
+    setActionError(null)
+    setNotice(null)
     void refresh()
     const timer = window.setInterval(() => void refresh(), 20_000)
     return () => window.clearInterval(timer)
   }, [refresh])
+
+  const clearSessions = useCallback(
+    async (player: RpgPlayer) => {
+      const keys = player.sessions.map((session) => session.key)
+      if (keys.length === 0) return
+      const confirmed = window.confirm(
+        `清理「${player.profile.name}」的 ${keys.length} 条对局记录？\n` +
+          '只删除对局，等级、金币和档案都会保留。',
+      )
+      if (!confirmed) return
+      setClearingId(player.senderId)
+      setActionError(null)
+      setNotice(null)
+      try {
+        const result = await clearPlayerSessions(botId, player.senderId, keys)
+        setNotice(`已清理「${player.profile.name}」的 ${result.cleared} 条对局。`)
+        await refresh()
+      } catch (reason) {
+        setActionError(errorMessage(reason))
+      } finally {
+        setClearingId(null)
+      }
+    },
+    [botId, refresh],
+  )
 
   const players = useMemo(() => buildPlayers(snapshot, now), [snapshot, now])
   const totals = useMemo(() => {
@@ -551,13 +612,13 @@ export function RpgPlayersSurface({ botId, botName }: { botId: string; botName: 
         <div>
           <span className="bd-eyebrow">
             <BotDeckIcon name="users" size={13} />
-            PLAYER DATA · READ ONLY
+            PLAYER DATA · OPS
           </span>
           <h2>玩家数据</h2>
           <p>
             {botId.length === 0
               ? '先选择一个 Bot；这个面直接读当前项目 `.hbot/hbot.db` 的 `bot_kv`。'
-              : `${botName} · 来自 rpg:profile / rpg:session，只读；删档用 /勇者 删除存档。`}
+              : `${botName} · 来自 rpg:profile / rpg:session；可清理卡住的对局，删档仍用 /勇者 删除存档。`}
           </p>
         </div>
         <div className="rpg-head__actions">
@@ -569,6 +630,16 @@ export function RpgPlayersSurface({ botId, botName }: { botId: string; botName: 
       </header>
 
       {error !== null ? <p className="bd-form-error">{error}</p> : null}
+      {actionError !== null ? (
+        <p className="bd-form-error" role="alert">
+          {actionError}
+        </p>
+      ) : null}
+      {notice !== null ? (
+        <p className="bd-inline-note" role="status">
+          {notice}
+        </p>
+      ) : null}
 
       <div className="rpg-kpis">
         <Stat label="玩家" value={String(players.length)} note={`今日活跃 ${totals.today}`} />
@@ -685,7 +756,11 @@ export function RpgPlayersSurface({ botId, botName }: { botId: string; botName: 
                 <p>点表格里的任意一行，查看 HP / MP、任务进度和当前对局。</p>
               </aside>
             ) : (
-              <Detail player={selected} />
+              <Detail
+                player={selected}
+                clearing={clearingId === selected.senderId}
+                onClearSessions={() => void clearSessions(selected)}
+              />
             )}
           </div>
         )}

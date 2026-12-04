@@ -23,9 +23,11 @@ import type { ConversationId } from "./ConversationId";
 import type { DebugBreakpoint } from "./DebugBreakpoint";
 import type { DeviceSettings } from "./DeviceSettings";
 import type { EditId } from "./EditId";
+import type { EvaluationCaseView } from "./EvaluationCaseView";
 import type { HostSettingsPatch } from "./HostSettingsPatch";
 import type { InspectionAlertAction } from "./InspectionAlertAction";
 import type { InspectionSettingsPatch } from "./InspectionSettingsPatch";
+import type { JobId } from "./JobId";
 import type { SearchId } from "./SearchId";
 import type { SessionId } from "./SessionId";
 import type { StepKind } from "./StepKind";
@@ -559,7 +561,15 @@ query: string,
 /**
  * 最多返回多少条命中（1..=20）。
  */
-limit: number, } | { "type": "evaluation_run", 
+limit: number, } | { "type": "evaluation_cases_read" } | { "type": "evaluation_cases_save", 
+/**
+ * 要写入的完整用例列表；至少一条，查询不能为空。
+ */
+cases: Array<EvaluationCaseView>, 
+/**
+ * 读取时拿到的哈希；首次创建传 `null`。
+ */
+baseHash: string | null, } | { "type": "evaluation_run", 
 /**
  * 要评测的 Bot。
  */
@@ -723,7 +733,23 @@ botId: BotId,
 /**
  * 最多返回多少条。
  */
-limit: number, } | { "type": "bot_waits", 
+limit: number, } | { "type": "bot_job_retry", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 作业行主键。
+ */
+jobId: JobId, } | { "type": "bot_job_cancel", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 作业行主键。
+ */
+jobId: JobId, } | { "type": "bot_waits", 
 /**
  * Bot ID。
  */
@@ -739,7 +765,35 @@ botId: BotId,
 /**
  * 最多返回多少条。
  */
-limit: number, } | { "type": "bot_kv_list", 
+limit: number, } | { "type": "bot_ticket_set_status", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 工单 ID（模板生成，不是 KV key）。
+ */
+ticketId: string, 
+/**
+ * 新状态：`open` / `closed` / `cancelled`。
+ */
+status: string, 
+/**
+ * 调用方读到的旧状态；与当前值不同就回冲突，不盲目覆盖。
+ */
+expectedStatus: string, } | { "type": "bot_player_clear_sessions", 
+/**
+ * Bot ID。
+ */
+botId: BotId, 
+/**
+ * 玩家 sender id；每个 key 必须以 `rpg:session:` 开头并以 `:<senderId>` 结尾。
+ */
+senderId: string, 
+/**
+ * 要清理的完整 KV key；最多 128 条，重复键按一次算。
+ */
+keys: Array<string>, } | { "type": "bot_kv_list", 
 /**
  * Bot ID。
  */

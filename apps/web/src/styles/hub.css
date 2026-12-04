@@ -1538,6 +1538,8 @@ html[data-theme='dark'] .bd-drawer-backdrop {
 .bd-ticket-list__head small { margin-left: auto; color: var(--bd-ink-3); }
 .bd-ticket-list p { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-line; }
 .bd-ticket-list small { color: var(--bd-ink-3); font-size: 11px; }
+.bd-ticket-list__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.bd-ticket-list__actions .bd-btn { min-height: 26px; padding: 2px 9px; font-size: 11px; }
 
 /* 知识评测。 */
 .bd-eval-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }

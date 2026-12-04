@@ -38,11 +38,11 @@ afterEach(() => {
 })
 
 describe('COMMAND_SPECS', () => {
-  it('覆盖 111 条命令，生成物里的 wire 命令全部有 UI 落点', () => {
+  it('覆盖 117 条命令，生成物里的 wire 命令全部有 UI 落点', () => {
     expect(ALL_WIRE_COMMANDS_COVERED).toBe(true)
     expect(COMMAND_INPUTS_MATCH_WIRE).toBe(true)
     expect(COMMAND_OUTPUTS_MATCH_WIRE).toBe(true)
-    expect(Object.keys(COMMAND_SPECS)).toHaveLength(111)
+    expect(Object.keys(COMMAND_SPECS)).toHaveLength(117)
     expect(UNUSED_WIRE_COMMANDS).toEqual([])
   })
 

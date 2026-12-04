@@ -205,6 +205,43 @@ pub(crate) fn cancel_pending_for_bot(conn: &Connection, bot_id: &BotId, now: i64
     Ok(u32::try_from(changed).unwrap_or(u32::MAX))
 }
 
+/// 人工重试一条**已结束**的作业：回到 pending，attempts 归零，清掉旧错误。
+///
+/// 只允许 `failed` / `cancelled`。`done` 不在这里重放：成功作业可能已经产生外部
+/// 副作用，重跑必须由业务另建一条新作业，而不是把历史成功记录改回待跑。
+pub(crate) fn retry_one(conn: &Connection, bot_id: &BotId, id: &JobId, now: i64) -> Result<bool> {
+    let changed = conn.execute(
+        RETRY_ONE_SQL,
+        params![
+            id.to_string(),
+            bot_id.to_string(),
+            STATE_PENDING,
+            now,
+            STATE_FAILED,
+            STATE_CANCELLED
+        ],
+    )?;
+    Ok(changed == 1)
+}
+
+/// 人工取消一条**还在排队**的作业；运行中的不在这里取消。
+///
+/// 运行中的作业没有可被数据库直接打断的取消令牌，假装改状态会让面板显示“已取消”
+/// 而 isolate 还在跑。运行中的取消入口只能是停 Bot。
+pub(crate) fn cancel_one(conn: &Connection, bot_id: &BotId, id: &JobId, now: i64) -> Result<bool> {
+    let changed = conn.execute(
+        CANCEL_ONE_SQL,
+        params![
+            id.to_string(),
+            bot_id.to_string(),
+            STATE_CANCELLED,
+            now,
+            STATE_PENDING
+        ],
+    )?;
+    Ok(changed == 1)
+}
+
 /// 重启恢复：把所有 running 行退回 pending（next_at = now），返回恢复了几条。
 ///
 /// 这是"至少一次"里 running 那一半的落地：进程崩在一次执行中间时，库里只有一行
@@ -283,6 +320,13 @@ const MARK_FAILED_SQL: &str =
 /// bot_stop 时取消未完成的作业。
 const CANCEL_SQL: &str =
     "UPDATE bot_jobs SET state = ?2, updated_at = ?3 WHERE bot_id = ?1 AND state IN (?4, ?5)";
+
+/// 人工重试一条终态作业：attempts 归零，旧错误清掉，下一次操作即可 claim。
+const RETRY_ONE_SQL: &str = "UPDATE bot_jobs SET state = ?3, attempts = 0, next_at = ?4, last_error = NULL, updated_at = ?4 WHERE id = ?1 AND bot_id = ?2 AND state IN (?5, ?6)";
+
+/// 人工取消一条排队作业；只碰 pending，运行中的由停 Bot 负责。
+const CANCEL_ONE_SQL: &str =
+    "UPDATE bot_jobs SET state = ?3, updated_at = ?4 WHERE id = ?1 AND bot_id = ?2 AND state = ?5";
 
 /// 重启时把 running 退回 pending。
 const RESUME_SQL: &str =
@@ -517,6 +561,91 @@ mod tests {
                 .len(),
             1,
             "到 next_at 那一刻就该被取走"
+        );
+    }
+
+    /// 人工重试：只接受 failed / cancelled，回到 pending 时 attempts 归零、旧错误清掉。
+    #[test]
+    fn manual_retry_only_accepts_terminal_failure_and_resets_attempts() {
+        let dir = TempDir::new("jobs-manual-retry");
+        let store = open_store(&dir);
+        store
+            .enqueue_job(&bot_id(), &new_job(7, "k", 1_000))
+            .expect("enqueue");
+        store.claim_due_jobs(1_000, 10).expect("claim");
+        store
+            .mark_job_failed(&job_id(7), "budget exceeded", 2_000)
+            .expect("mark failed");
+
+        assert!(
+            store
+                .retry_job(&bot_id(), &job_id(7), 3_000)
+                .expect("manual retry"),
+            "failed 作业应允许人工重试"
+        );
+        let row = store.get_job(&job_id(7)).expect("get").expect("row");
+        assert_eq!(row.state, STATE_PENDING);
+        assert_eq!(
+            row.attempts, 0,
+            "人工重试应重置 attempts，否则会被上限立刻再次判失败"
+        );
+        assert_eq!(row.next_at, 3_000);
+        assert_eq!(row.last_error, None, "旧错误不该挂在新一轮上");
+        assert_eq!(
+            store
+                .claim_due_jobs(3_000, 10)
+                .expect("claim after retry")
+                .len(),
+            1,
+            "重试后到点必须能再次被派发"
+        );
+
+        store.mark_job_done(&job_id(7), 4_000).expect("mark done");
+        assert!(
+            !store
+                .retry_job(&bot_id(), &job_id(7), 5_000)
+                .expect("retry done"),
+            "done 不应被人工重放：成功可能已产生外部副作用"
+        );
+    }
+
+    /// 人工取消：只取消本 bot 的 pending；别的 bot 和 running 都不能借这条路径改状态。
+    #[test]
+    fn manual_cancel_is_scoped_to_owner_and_pending_only() {
+        let dir = TempDir::new("jobs-manual-cancel");
+        let store = open_store(&dir);
+        let other = seed_extra_bot(&store, 99);
+        store
+            .enqueue_job(&bot_id(), &new_job(7, "k", 1_000))
+            .expect("enqueue");
+
+        assert!(
+            !store
+                .cancel_job(&other, &job_id(7), 2_000)
+                .expect("cross bot cancel"),
+            "不能取消别的 bot 的作业"
+        );
+        assert!(
+            store
+                .cancel_job(&bot_id(), &job_id(7), 2_000)
+                .expect("cancel pending"),
+            "排队中的作业应可人工取消"
+        );
+        let row = store.get_job(&job_id(7)).expect("get").expect("row");
+        assert_eq!(row.state, STATE_CANCELLED);
+
+        assert!(
+            store
+                .retry_job(&bot_id(), &job_id(7), 3_000)
+                .expect("retry cancelled"),
+            "已取消的作业也应允许重试"
+        );
+        store.claim_due_jobs(3_000, 10).expect("claim");
+        assert!(
+            !store
+                .cancel_job(&bot_id(), &job_id(7), 4_000)
+                .expect("cancel running"),
+            "运行中的作业不能在这里取消"
         );
     }
 

@@ -518,6 +518,28 @@ pub(super) fn store_loop(connection: Connection, receiver: Receiver<StoreOp>) {
                     repositories::jobs::mark_failed(&connection, &id, &error, now),
                 );
             }
+            StoreOp::RetryJob {
+                bot_id,
+                id,
+                now,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::jobs::retry_one(&connection, &bot_id, &id, now),
+                );
+            }
+            StoreOp::CancelJob {
+                bot_id,
+                id,
+                now,
+                reply,
+            } => {
+                reply_send(
+                    reply,
+                    repositories::jobs::cancel_one(&connection, &bot_id, &id, now),
+                );
+            }
             StoreOp::CancelJobsForBot { bot_id, now, reply } => {
                 reply_send(
                     reply,

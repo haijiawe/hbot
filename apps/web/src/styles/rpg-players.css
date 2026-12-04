@@ -427,6 +427,20 @@
   font-size: 9px;
 }
 
+.rpg-session__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rpg-session__actions .bd-btn {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 10px;
+}
+
 .rpg-battle {
   display: grid;
   gap: 2px;

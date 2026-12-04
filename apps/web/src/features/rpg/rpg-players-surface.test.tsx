@@ -7,9 +7,9 @@
  */
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BotKvSnapshotView } from '../../lib/ipc'
-import { listBotKv } from '../../lib/hub-api'
+import { clearPlayerSessions, listBotKv } from '../../lib/hub-api'
 import { RpgPlayersSurface } from './rpg-players-surface'
 
 vi.mock('../../lib/hub-api', async (importOriginal) => {
@@ -17,6 +17,7 @@ vi.mock('../../lib/hub-api', async (importOriginal) => {
   return {
     ...actual,
     listBotKv: vi.fn(),
+    clearPlayerSessions: vi.fn(),
   }
 })
 
@@ -92,8 +93,14 @@ function snapshot(entries: BotKvSnapshotView['entries'] = [...PROFILES, SESSION]
   return { entries, truncated: false }
 }
 
+beforeEach(() => {
+  vi.mocked(listBotKv).mockReset()
+  vi.mocked(clearPlayerSessions).mockReset()
+})
+
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
 
 describe('RpgPlayersSurface', () => {
@@ -115,6 +122,39 @@ describe('RpgPlayersSurface', () => {
     expect(screen.getByText('18/20')).toBeTruthy()
     expect(screen.getByText('5/6')).toBeTruthy()
     expect(screen.getAllByText(/第 2 回合/).length).toBeGreaterThan(0)
+  })
+
+  it('清理对局先确认，只传该玩家的 session key，并在成功后重新读取', async () => {
+    vi.mocked(listBotKv).mockResolvedValue(snapshot())
+    vi.mocked(clearPlayerSessions).mockResolvedValue({ cleared: 1 })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<RpgPlayersSurface botId="bot-1" botName="QQ 聊天助手" />)
+
+    await screen.findByText('雾林游侠')
+    fireEvent.click(screen.getAllByRole('row')[1] as HTMLElement)
+    fireEvent.click(await screen.findByRole('button', { name: '清理对局' }))
+
+    await waitFor(() =>
+      expect(clearPlayerSessions).toHaveBeenCalledWith('bot-1', 'u-ranger', [
+        'rpg:session:local:default:u-ranger',
+      ]),
+    )
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('只删除对局'))
+    expect(await screen.findByText('已清理「雾林游侠」的 1 条对局。')).toBeTruthy()
+    expect(listBotKv).toHaveBeenCalledTimes(2)
+  })
+
+  it('确认框取消时不发清理请求', async () => {
+    vi.mocked(listBotKv).mockResolvedValue(snapshot())
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<RpgPlayersSurface botId="bot-1" botName="QQ 聊天助手" />)
+
+    await screen.findByText('雾林游侠')
+    fireEvent.click(screen.getAllByRole('row')[1] as HTMLElement)
+    fireEvent.click(await screen.findByRole('button', { name: '清理对局' }))
+
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(clearPlayerSessions).not.toHaveBeenCalled()
   })
 
   it('搜索只留下匹配的玩家；清空搜索恢复', async () => {

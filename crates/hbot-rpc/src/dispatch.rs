@@ -195,8 +195,12 @@ impl Dispatcher {
             | Command::BotFeatureDefaultReset { .. }
             | Command::BotHistory { .. }
             | Command::BotJobs { .. }
+            | Command::BotJobRetry { .. }
+            | Command::BotJobCancel { .. }
             | Command::BotWaits { .. }
             | Command::BotTickets { .. }
+            | Command::BotTicketSetStatus { .. }
+            | Command::BotPlayerClearSessions { .. }
             | Command::BotKvList { .. }
             | Command::LogsTail { .. } => crate::app::handlers::bots::handle(state, command).await,
             Command::InspectionSnapshot
@@ -245,6 +249,8 @@ impl Dispatcher {
             }
             Command::PlatformCatalog
             | Command::KnowledgeSearch { .. }
+            | Command::EvaluationCasesRead
+            | Command::EvaluationCasesSave { .. }
             | Command::EvaluationRun { .. }
             | Command::AgentRunLedger { .. }
             | Command::AgentToolList => crate::app::handlers::catalog::handle(state, command).await,
@@ -369,6 +375,7 @@ mod tests {
     const APPROVAL: &str = "88888888-8888-4888-8888-888888888888";
     const EDIT: &str = "99999999-9999-4999-8999-999999999999";
     const SEARCH: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const JOB: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
     fn parse<T: FromStr>(raw: &str) -> T
     where
@@ -377,7 +384,7 @@ mod tests {
         T::from_str(raw).expect("测试 UUID 必须合法")
     }
 
-    /// 64 条命令各一条样例；与 `Command` 的变体一一对应。
+    /// 71 条命令各一条样例；与 `Command` 的变体一一对应。
     fn sample_commands() -> Vec<Command> {
         vec![
             Command::AppInfo,
@@ -513,9 +520,28 @@ mod tests {
                 bot_id: parse(BOT),
                 limit: 50,
             },
+            Command::BotJobRetry {
+                bot_id: parse(BOT),
+                job_id: parse(JOB),
+            },
+            Command::BotJobCancel {
+                bot_id: parse(BOT),
+                job_id: parse(JOB),
+            },
             Command::BotWaits {
                 bot_id: parse(BOT),
                 limit: 50,
+            },
+            Command::BotTicketSetStatus {
+                bot_id: parse(BOT),
+                ticket_id: "TDEMO001".to_owned(),
+                status: "closed".to_owned(),
+                expected_status: "open".to_owned(),
+            },
+            Command::BotPlayerClearSessions {
+                bot_id: parse(BOT),
+                sender_id: "u-demo".to_owned(),
+                keys: vec!["rpg:session:local:default:u-demo".to_owned()],
             },
             Command::DeviceStatus { bot_id: parse(BOT) },
             Command::DeviceGrant {
@@ -607,6 +633,11 @@ mod tests {
                 query: "退款".to_owned(),
                 limit: 5,
             },
+            Command::EvaluationCasesRead,
+            Command::EvaluationCasesSave {
+                cases: Vec::new(),
+                base_hash: None,
+            },
             Command::EvaluationRun {
                 bot_id: parse(BOT),
                 path: None,
@@ -632,7 +663,7 @@ mod tests {
         let commands = sample_commands();
         assert_eq!(
             commands.len(),
-            65,
+            71,
             "命令数与 Command 变体数不一致：新增/删除命令时同步这张表"
         );
         for command in commands {

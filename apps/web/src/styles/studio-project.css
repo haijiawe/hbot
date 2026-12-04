@@ -1075,3 +1075,33 @@ html[data-theme='dark'] .bd-surface-tabs button[data-active='true'] {
 .bd-role-confirm__body b {
   color: var(--bd-ink);
 }
+
+/* 评测用例编辑器：直接写 .hbot/eval/cases.json，不另造一套本地状态。 */
+.bd-eval-cases__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.bd-eval-cases__empty { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.bd-eval-cases { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 10px; }
+
+.bd-eval-case {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--bd-line);
+  border-radius: 8px;
+  background: var(--bd-surface);
+}
+
+.bd-eval-case__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--bd-ink-3); }
+
+.bd-eval-input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--bd-line);
+  border-radius: 6px;
+  background: var(--bd-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.bd-eval-input:focus { border-color: var(--bd-brand); outline: 2px solid color-mix(in srgb, var(--bd-brand) 22%, transparent); }

@@ -20,28 +20,29 @@ use crate::dto::{
     AppInfo, BotChatContextMessageView, BotChatContextVariableView, BotChatContextView,
     BotChatMessage, BotChatReply, BotConnectionInput, BotConnectionView, BotHistoryMessage,
     BotKnowledgeRef, BotKvEntryView, BotKvSnapshotView, BotManifestSaveResult, BotMemoryRecordView,
-    BotModelConfig, BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView,
-    BotRoleplayBackupList, BotRoleplayBackupView, BotRoleplayCardDraft, BotRoleplayCardEditView,
-    BotRoleplayCardView, BotRoleplayPreviewView, BotRoleplaySaveResult, BotRoleplaySection,
-    BotRoleplaySettingsView, BotRoleplayTransferKind, BotRoleplayTransferResult,
-    BotRoleplayVariablesView, BotRoleplayView, BotRoleplayWorldBookView,
+    BotModelConfig, BotModelTestView, BotPersona, BotPlayerClearResult, BotProcessView,
+    BotProfileConfig, BotProfileView, BotRoleplayBackupList, BotRoleplayBackupView,
+    BotRoleplayCardDraft, BotRoleplayCardEditView, BotRoleplayCardView, BotRoleplayPreviewView,
+    BotRoleplaySaveResult, BotRoleplaySection, BotRoleplaySettingsView, BotRoleplayTransferKind,
+    BotRoleplayTransferResult, BotRoleplayVariablesView, BotRoleplayView, BotRoleplayWorldBookView,
     BotRoleplayWorldEntryEditView, BotRoleplayWorldEntryView, BotRoleplayWorldSourceView,
     BotRuntimeEventView, BotRuntimeView, BotSecretStatusView, BotSessionDeleteResult,
     BotSessionReply, BotSessionSummary, BotSessionTurn, BotSessionView, BotSummary, BotToolPolicy,
     Command, ConversationSummary, DebugBreakpoint, DebugScope, DeployResult, DeviceSettings,
     DeviceStatus, Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile,
-    EvaluationCaseResult, EvaluationReport, Event, FeatureDefaultView, FeatureView, FileChangeKind,
-    FileContent, FixtureEntry, FixtureRunReport, HostProcessView, HostSettingsPatch,
-    HostSettingsView, InspectionAlertAction, InspectionAlertPhase, InspectionAutoRecoveryView,
-    InspectionBotView, InspectionRecoveryView, InspectionSettingsPatch, InspectionSettingsView,
-    InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult, KnowledgeSourceView,
-    LogLevel, MetricPoint, MetricsSummary, MetricsTimeline, PlatformCatalogEntry,
-    PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView, ProjectFeatureView,
-    ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry, ReplayReplyChange, ReplayReport,
-    Response, RiskLevel, RunLog, SavedFixture, SearchMatch, StackFrame, StepKind,
-    StudioAgentStepView, StudioArtifactItem, StudioCheckItem, StudioDerivedArtifactView,
-    StudioDerivedCheckView, StudioLimitItem, StudioManifestView, StudioPlanItem,
-    StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView, WaitView,
+    EvaluationCaseResult, EvaluationCaseView, EvaluationCasesView, EvaluationReport, Event,
+    FeatureDefaultView, FeatureView, FileChangeKind, FileContent, FixtureEntry, FixtureRunReport,
+    HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
+    InspectionAlertPhase, InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView,
+    InspectionSettingsPatch, InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit,
+    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, MetricPoint, MetricsSummary,
+    MetricsTimeline, PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult,
+    PluginToolView, PluginView, ProjectFeatureView, ProjectOpenResult, ProjectSummary, ReleaseView,
+    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
+    SearchMatch, StackFrame, StepKind, StudioAgentStepView, StudioArtifactItem, StudioCheckItem,
+    StudioDerivedArtifactView, StudioDerivedCheckView, StudioLimitItem, StudioManifestView,
+    StudioPlanItem, StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView,
+    WaitView,
 };
 
 /// 渲染结果：文件本身 + 它 import 的依赖（供悬空 import 检查）。
@@ -179,6 +180,9 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         KnowledgeSearchResult,
         EvaluationCaseResult,
         EvaluationReport,
+        // 评测用例编辑器：完整用例与读/存结果。
+        EvaluationCaseView,
+        EvaluationCasesView,
         // Agent 运行账本（按会话短前缀聚合日志）。
         AgentRunLedgerEntry,
         AgentRunLedger,
@@ -233,6 +237,8 @@ pub fn generated_files() -> Result<Vec<GeneratedFile>, TsGenError> {
         // `bot_kv_list` 的原始 KV 快照：项目自己的读模型（RPG 玩家数据等）用。
         BotKvEntryView,
         BotKvSnapshotView,
+        // `bot_player_clear_sessions` 的返回：只清对局，不动玩家档案。
+        BotPlayerClearResult,
     );
     // 宿主级设备设置（`device_settings_get` / `device_settings_set` 的载荷）。
     export!(DeviceSettings);

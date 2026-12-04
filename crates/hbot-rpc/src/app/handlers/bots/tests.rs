@@ -399,8 +399,14 @@ async fn bot_profile_set_changes_only_the_profile() {
     let root = state.project_root().expect("已打开项目");
     let raw = std::fs::read_to_string(root.join(BOTS_FILE)).expect("bots.json 应该已落盘");
     let doc: serde_json::Value = serde_json::from_str(&raw).expect("合法 JSON");
-    assert_eq!(doc["bots"][0]["profile"]["persona"]["name"], json!("新名字"));
-    assert_eq!(doc["bots"][0]["profile"]["systemPrompt"], json!("新的系统提示。"));
+    assert_eq!(
+        doc["bots"][0]["profile"]["persona"]["name"],
+        json!("新名字")
+    );
+    assert_eq!(
+        doc["bots"][0]["profile"]["systemPrompt"],
+        json!("新的系统提示。")
+    );
 }
 
 #[tokio::test]

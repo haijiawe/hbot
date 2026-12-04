@@ -605,6 +605,19 @@
   overflow-wrap: anywhere;
 }
 
+/* 作业卡上的写操作只保留两个低风险动作：重试终态、取消排队。 */
+.wb-task__actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wb-btn--tiny {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 /* 状态标签：ok / bad / neutral 三档，与 `jobOutcome` 一一对应。
  * 底色 16%→10%：16% 的混底把字压到 3.93（ok）/ 4.23（bad），10% + 文字档是 5.65 / 5.63。
  * 10% 是「还能看出是绿/红块」与「字读得清」的交点，别再往上加。 */

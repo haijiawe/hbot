@@ -118,6 +118,8 @@
 //! | `BotJobs` | `Vec<`[`JobView`]`>`（**新的在前**，最多 `limit` 条；终态行也回，UI 自己决定显不显示） |
 //! | `BotWaits` | `Vec<`[`WaitView`]`>`（同上；`pending` 与终态的行都在，`state` 是开放字符串） |
 //! | `BotTickets` | `Vec<`[`TicketView`]`>`（`bot_kv` 里 `ticket:` 前缀的只读快照；空数组合法） |
+//! | `BotTicketSetStatus` | [`TicketView`]（只改工单 KV 记录的 `status`，保留其余字段） |
+//! | `BotPlayerClearSessions` | [`BotPlayerClearResult`]（只删给定的 `rpg:session:` 键，不动档案） |
 //! | `BotKvList` | [`BotKvSnapshotView`]（按前缀的原始 KV 只读快照；`truncated` 表示被上限截断） |
 //! | `SettingsGet` / `SettingsSet` | [`HostSettingsView`]（`agent.json` 的安全投影；`apiKey` 只给存在性） |
 //! | `LogsTail` | `Vec<`[`RunLog`]`>` |
@@ -137,25 +139,26 @@ pub use common::{
     BotChatContextMessageView, BotChatContextVariableView, BotChatContextView, BotChatMessage,
     BotChatReply, BotConnectionInput, BotConnectionView, BotHistoryMessage, BotKnowledgeRef,
     BotKvEntryView, BotKvSnapshotView, BotManifestSaveResult, BotMemoryRecordView, BotModelConfig,
-    BotModelTestView, BotPersona, BotProcessView, BotProfileConfig, BotProfileView,
-    BotRoleplayBackupList, BotRoleplayBackupView, BotRoleplayCardDraft, BotRoleplayCardEditView,
-    BotRoleplayCardView, BotRoleplayPreviewView, BotRoleplaySaveResult, BotRoleplaySection,
-    BotRoleplaySettingsView, BotRoleplayTransferKind, BotRoleplayTransferResult,
-    BotRoleplayVariablesView, BotRoleplayView, BotRoleplayWorldBookView,
+    BotModelTestView, BotPersona, BotPlayerClearResult, BotProcessView, BotProfileConfig,
+    BotProfileView, BotRoleplayBackupList, BotRoleplayBackupView, BotRoleplayCardDraft,
+    BotRoleplayCardEditView, BotRoleplayCardView, BotRoleplayPreviewView, BotRoleplaySaveResult,
+    BotRoleplaySection, BotRoleplaySettingsView, BotRoleplayTransferKind,
+    BotRoleplayTransferResult, BotRoleplayVariablesView, BotRoleplayView, BotRoleplayWorldBookView,
     BotRoleplayWorldEntryEditView, BotRoleplayWorldEntryView, BotRoleplayWorldSourceView,
     BotRuntimeEventView, BotRuntimeView, BotSecretStatusView, BotSessionDeleteResult,
     BotSessionReply, BotSessionSummary, BotSessionTurn, BotSessionView, BotSummary, BotToolPolicy,
     ConversationSummary, DebugBreakpoint, DebugScope, DeployResult, DeviceSettings, DeviceStatus,
     Diagnostic, DiagnosticSeverity, DiffHunk, DirEntry, DirListing, EditFile, EvaluationCaseResult,
-    EvaluationReport, FeatureDefaultView, FeatureView, FileChangeKind, FileContent, FixtureEntry,
-    FixtureRunReport, HostProcessView, HostSettingsPatch, HostSettingsView, InspectionAlertAction,
-    InspectionAlertPhase, InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView,
-    InspectionSettingsPatch, InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit,
-    KnowledgeSearchResult, KnowledgeSourceView, LogLevel, MetricPoint, MetricsSummary,
-    MetricsTimeline, PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult,
-    PluginToolView, PluginView, ProjectFeatureView, ProjectOpenResult, ProjectSummary, ReleaseView,
-    ReplayEntry, ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture,
-    SearchMatch, StackFrame, StepKind, StudioAgentStepView, StudioArtifactItem, StudioCheckItem,
+    EvaluationCaseView, EvaluationCasesView, EvaluationReport, FeatureDefaultView, FeatureView,
+    FileChangeKind, FileContent, FixtureEntry, FixtureRunReport, HostProcessView,
+    HostSettingsPatch, HostSettingsView, InspectionAlertAction, InspectionAlertPhase,
+    InspectionAutoRecoveryView, InspectionBotView, InspectionRecoveryView, InspectionSettingsPatch,
+    InspectionSettingsView, InspectionSnapshot, JobView, KnowledgeHit, KnowledgeSearchResult,
+    KnowledgeSourceView, LogLevel, MetricPoint, MetricsSummary, MetricsTimeline,
+    PlatformCatalogEntry, PluginCatalogEntryView, PluginInvokeResult, PluginToolView, PluginView,
+    ProjectFeatureView, ProjectOpenResult, ProjectSummary, ReleaseView, ReplayEntry,
+    ReplayReplyChange, ReplayReport, Response, RiskLevel, RunLog, SavedFixture, SearchMatch,
+    StackFrame, StepKind, StudioAgentStepView, StudioArtifactItem, StudioCheckItem,
     StudioDerivedArtifactView, StudioDerivedCheckView, StudioLimitItem, StudioManifestView,
     StudioPlanItem, StudioProjectBotView, StudioProjectView, StudioSurfaceView, TicketView,
     WaitView,

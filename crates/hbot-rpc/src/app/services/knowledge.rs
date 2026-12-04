@@ -13,6 +13,7 @@ use hbot_core::{BotId, HbotError};
 use serde::Deserialize;
 
 use crate::app::runtime::bots_doc;
+use crate::dto::common::{EvaluationCaseView, EvaluationCasesView};
 use crate::dto::{
     BotKnowledgeRef, EvaluationCaseResult, EvaluationReport, KnowledgeHit, KnowledgeSearchResult,
     KnowledgeSourceView,
@@ -242,6 +243,74 @@ pub const DEFAULT_CASES_FILE: &str = ".hbot/eval/cases.json";
 
 /// 评测用例上限。
 pub const MAX_CASES: usize = 100;
+
+/// 读默认用例文件；不存在时返回空列表，方便编辑器从零新建。
+pub fn read_cases(root: &Path) -> Result<EvaluationCasesView, HbotError> {
+    let relative = DEFAULT_CASES_FILE;
+    let file = resolve_inside(root, relative)?;
+    let bytes = match std::fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(EvaluationCasesView {
+                path: relative.to_owned(),
+                cases: Vec::new(),
+                hash: String::new(),
+            });
+        }
+        Err(error) => {
+            return Err(HbotError::invalid(format!(
+                "读取评测用例 `{relative}` 失败：{error}"
+            )));
+        }
+    };
+    let cases: Vec<Case> = serde_json::from_slice(&bytes)
+        .map_err(|error| HbotError::invalid(format!("`{relative}` 不是合法用例 JSON：{error}")))?;
+    if cases.len() > MAX_CASES {
+        return Err(HbotError::invalid(format!(
+            "评测用例最多 {MAX_CASES} 条，收到 {}",
+            cases.len()
+        )));
+    }
+    Ok(EvaluationCasesView {
+        path: relative.to_owned(),
+        cases: cases
+            .into_iter()
+            .map(|case| EvaluationCaseView {
+                name: case.name,
+                query: case.query,
+                expect: case.expect,
+            })
+            .collect(),
+        hash: blake3::hash(&bytes).to_hex().to_string(),
+    })
+}
+
+/// 校验并序列化用例；不碰磁盘，写入由命令层走项目内部原子写。
+pub fn cases_json(cases: &[EvaluationCaseView]) -> Result<String, HbotError> {
+    if cases.is_empty() {
+        return Err(HbotError::invalid("评测用例不能为空：至少保留一条"));
+    }
+    if cases.len() > MAX_CASES {
+        return Err(HbotError::invalid(format!(
+            "评测用例最多 {MAX_CASES} 条，收到 {}",
+            cases.len()
+        )));
+    }
+    for (index, case) in cases.iter().enumerate() {
+        if case.query.trim().is_empty() {
+            return Err(HbotError::invalid(format!(
+                "第 {} 条用例的查询不能为空",
+                index + 1
+            )));
+        }
+    }
+    serde_json::to_string_pretty(cases)
+        .map(|mut text| {
+            text.push('\n');
+            text
+        })
+        .map_err(|error| HbotError::internal(format!("序列化评测用例失败：{error}")))
+}
 
 /// 跑一组用例；每条都走同一个 [`search`]，不按序号造 pass/fail。
 pub fn evaluate(
@@ -480,6 +549,39 @@ mod tests {
         assert!(!result.sources[0].exists);
         assert!(result.sources[0].error.is_some());
         assert!(result.hits.is_empty());
+    }
+
+    #[test]
+    fn cases_editor_reads_missing_as_empty_and_round_trips() {
+        let root = temp();
+        let empty = read_cases(&root).expect("missing cases is not an error");
+        assert!(empty.cases.is_empty());
+        assert!(empty.hash.is_empty());
+
+        let cases = vec![EvaluationCaseView {
+            name: "退款".to_owned(),
+            query: "退款多久到账".to_owned(),
+            expect: vec!["工作日".to_owned()],
+        }];
+        let text = cases_json(&cases).expect("validate");
+        std::fs::create_dir_all(root.join(".hbot/eval")).expect("eval");
+        std::fs::write(root.join(DEFAULT_CASES_FILE), text).expect("write cases");
+
+        let read = read_cases(&root).expect("read back");
+        assert_eq!(read.path, DEFAULT_CASES_FILE);
+        assert_eq!(read.cases, cases);
+        assert_eq!(read.hash.len(), 64, "返回 blake3 十六进制哈希");
+    }
+
+    #[test]
+    fn cases_editor_refuses_empty_files_and_blank_queries() {
+        assert!(cases_json(&[]).is_err());
+        let blank = vec![EvaluationCaseView {
+            name: String::new(),
+            query: "   ".to_owned(),
+            expect: Vec::new(),
+        }];
+        assert!(cases_json(&blank).is_err());
     }
 
     #[test]

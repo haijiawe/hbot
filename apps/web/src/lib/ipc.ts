@@ -82,6 +82,8 @@ import type {
   RunLog as RunLogDto,
   SavedFixture as SavedFixtureDto,
   StepKind as StepKindDto,
+  EvaluationCaseView as EvaluationCaseViewDto,
+  EvaluationCasesView as EvaluationCasesViewDto,
   EvaluationReport as EvaluationReportDto,
   KnowledgeSearchResult as KnowledgeSearchResultDto,
   PlatformCatalogEntry as PlatformCatalogEntryDto,
@@ -100,6 +102,7 @@ import type {
   StudioCheckItem as StudioCheckItemDto,
   TicketView as TicketViewDto,
   BotKvSnapshotView as BotKvSnapshotViewDto,
+  BotPlayerClearResult as BotPlayerClearResultDto,
   WaitView as WaitViewDto,
 } from '../generated'
 import { dispatchViaTauri, isTauriRuntime, subscribeCoreEvents } from './ipc-tauri'
@@ -317,6 +320,12 @@ export type KnowledgeSearchResult = KnowledgeSearchResultDto
 /** 知识评测报告（逐条真查知识源）。 */
 export type EvaluationReport = EvaluationReportDto
 
+/** 评测用例编辑器的一条用例。 */
+export type EvaluationCaseView = EvaluationCaseViewDto
+
+/** 评测用例文件内容 + 乐观并发哈希。 */
+export type EvaluationCasesView = EvaluationCasesViewDto
+
 /** Agent 运行账本（按日志里的会话短前缀聚合）。 */
 export type AgentRunLedger = AgentRunLedgerDto
 
@@ -416,6 +425,13 @@ export type TicketView = TicketViewDto
  * 解析并跳过坏行。`truncated` 只表示被上限截断，不是错误。
  */
 export type BotKvSnapshotView = BotKvSnapshotViewDto
+
+/**
+ * 清对局的结果（`bot_player_clear_sessions` 的 `data`；生成物，勿手改）。
+ *
+ * `cleared` 是实际删掉的 `rpg:session:` 键数；重复调用是 0，不是错误。
+ */
+export type BotPlayerClearResult = BotPlayerClearResultDto
 
 /**
  * 一条诊断（问题面板的一行）。
@@ -703,6 +719,18 @@ export interface CommandInputs {
    */
   bot_jobs: { botId: string; limit: number }
   /**
+   * 人工重试一条 failed / cancelled 作业（wire `bot_job_retry`）。
+   *
+   * 只把这一条改回排队、`attempts` 归零；`done` 不允许重放。
+   */
+  bot_job_retry: { botId: string; jobId: string }
+  /**
+   * 人工取消一条 pending 作业（wire `bot_job_cancel`）。
+   *
+   * 运行中的作业拒绝取消；要停的是 Bot 本身。
+   */
+  bot_job_cancel: { botId: string; jobId: string }
+  /**
    * 列出某个 bot 最近的**会话等待**（wire `bot_waits`）。口径与 `bot_jobs` 完全一致。
    */
   bot_waits: { botId: string; limit: number }
@@ -713,6 +741,24 @@ export interface CommandInputs {
    * `limit` 由核心夹到 200；坏 JSON 会被跳过，空数组是合法结果。
    */
   bot_tickets: { botId: string; limit: number }
+  /**
+   * 改一条工单的状态（wire `bot_ticket_set_status`）。
+   *
+   * `status` 只接受 `open` / `closed` / `cancelled`；`expectedStatus` 是操作前读到的
+   * 旧状态，用来挡住并发覆盖。成功后返回完整 `TicketView`。
+   */
+  bot_ticket_set_status: {
+    botId: string
+    ticketId: string
+    status: string
+    expectedStatus: string
+  }
+  /**
+   * 清理一个 RPG 玩家明确列出的对局记录（wire `bot_player_clear_sessions`）。
+   *
+   * 只删 `rpg:session:` 前缀且以 `:<senderId>` 结尾的键；玩家档案不动。幂等。
+   */
+  bot_player_clear_sessions: { botId: string; senderId: string; keys: string[] }
   /**
    * 按前缀读当前 Bot 的原始 KV 快照（wire `bot_kv_list`）。
    *
@@ -772,6 +818,13 @@ export interface CommandInputs {
     botId: string
     query: string
     limit: number
+  }
+  /** 读默认评测用例文件（wire `evaluation_cases_read`）。 */
+  evaluation_cases_read: Record<never, never>
+  /** 整体保存默认评测用例文件（wire `evaluation_cases_save`）。 */
+  evaluation_cases_save: {
+    cases: EvaluationCaseViewDto[]
+    baseHash: string | null
   }
   /** 跑知识评测用例（wire `evaluation_run`）；`path` 缺省为 `.hbot/eval/cases.json`。 */
   evaluation_run: {
@@ -1058,10 +1111,18 @@ export interface CommandOutputs {
   bot_inject: null
   /** 作业快照（新→旧）；**空数组是合法结果**。 */
   bot_jobs: JobViewDto[]
+  /** 重试后的这一条作业。 */
+  bot_job_retry: JobViewDto
+  /** 取消后的这一条作业。 */
+  bot_job_cancel: JobViewDto
   /** 等待快照（新→旧）；同样空数组合法。 */
   bot_waits: WaitViewDto[]
   /** 人工工单快照（新→旧）；来自 KV，不是核心表；空数组合法。 */
   bot_tickets: TicketViewDto[]
+  /** 改状态后的这一条工单。 */
+  bot_ticket_set_status: TicketViewDto
+  /** 实际清掉的对局数；0 表示这些键已经不在了（幂等）。 */
+  bot_player_clear_sessions: BotPlayerClearResultDto
   /** 按前缀的原始 KV 快照；坏行由 feature 层跳过，截断看 `truncated`。 */
   bot_kv_list: BotKvSnapshotViewDto
   /** 巡检快照（只读聚合）；`bots: []` 是合法结果（项目里还没有 bot）。 */
@@ -1078,6 +1139,8 @@ export interface CommandOutputs {
   studio_project_set: StudioSurfaceViewDto
   platform_catalog: PlatformCatalogEntryDto[]
   knowledge_search: KnowledgeSearchResultDto
+  evaluation_cases_read: EvaluationCasesViewDto
+  evaluation_cases_save: EvaluationCasesViewDto
   evaluation_run: EvaluationReportDto
   agent_run_ledger: AgentRunLedgerDto
   /** Agent 工具表只读视图；不含执行结果。 */

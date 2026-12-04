@@ -836,6 +836,62 @@ body.is-resizing {
   word-break: break-word;
 }
 
+/* Agent 消息允许 Markdown；这里只补面板内需要的最小排版。Bot 聊天有自己的一套
+   `bd-chat-markdown` 完整样式，Agent 入口不加载那份懒加载 CSS。 */
+.message__text .bd-chat-markdown { min-width: 0; color: inherit; }
+
+.message__text .bd-chat-markdown > :first-child { margin-top: 0; }
+
+.message__text .bd-chat-markdown > :last-child { margin-bottom: 0; }
+
+.message__text .bd-chat-markdown p { margin: 0 0 8px; white-space: pre-wrap; }
+
+.message__text .bd-chat-markdown h1,
+.message__text .bd-chat-markdown h2,
+.message__text .bd-chat-markdown h3,
+.message__text .bd-chat-markdown h4 { margin: 12px 0 6px; font-size: 1.05em; line-height: 1.4; }
+
+.message__text .bd-chat-markdown ul,
+.message__text .bd-chat-markdown ol { margin: 0 0 8px; padding-left: 20px; }
+
+.message__text .bd-chat-markdown li + li { margin-top: 2px; }
+
+.message__text .bd-chat-markdown code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.14);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.message__text .bd-chat-markdown pre {
+  max-width: 100%;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.1);
+}
+
+.message__text .bd-chat-markdown pre code { padding: 0; background: transparent; white-space: pre; }
+
+.message__text .bd-chat-markdown table {
+  display: block;
+  max-width: 100%;
+  margin: 0 0 8px;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.message__text .bd-chat-markdown th,
+.message__text .bd-chat-markdown td { padding: 4px 7px; border: 1px solid var(--border); text-align: left; }
+
+.message__text .bd-chat-markdown th { background: rgba(127, 127, 127, 0.1); font-weight: 600; }
+
+.message__text .bd-chat-markdown a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+.message__text .bd-chat-markdown hr { margin: 10px 0; border: 0; border-top: 1px solid var(--border); }
+
 .message__time {
   flex: 0 0 auto;
   font-size: 11px;

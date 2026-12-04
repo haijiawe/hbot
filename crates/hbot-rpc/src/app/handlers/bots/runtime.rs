@@ -1,22 +1,23 @@
 //! bot 运行态与会话/作业/等待视图，以及实时状态合成。
 //!
-//! 从 `bots.rs` 拆出；只读 `AppState` + store，不写任何状态。
+//! 从 `bots.rs` 拆出；读 `AppState` + store。作业重试/取消、工单状态与玩家对局清理
+//! 是这里仅有的写操作，均为明确状态守卫后的窄写；其余视图只读。
 
 use std::sync::Arc;
 
 use hbot_bot::BotSnapshot;
 use hbot_code::manifest;
-use hbot_core::{BotId, BotStatus, ConversationId, HbotError, Timestamp};
-use hbot_store::BOT_STATUS_DEGRADED;
+use hbot_core::{BotId, BotStatus, ConversationId, HbotError, JobId, Timestamp};
+use hbot_store::{BOT_STATUS_DEGRADED, JobRow};
 
 use crate::app::AppState;
 use crate::app::handlers::failed;
 use crate::app::runtime::onebot::PLATFORM;
 use crate::app::store_failed;
 use crate::dto::{
-    BotHistoryMessage, BotKvEntryView, BotKvSnapshotView, BotRuntimeView, BotSummary,
-    ConversationSummary, FeatureDefaultView, FeatureView, JobView, LogLevel, ProjectFeatureView,
-    Response, TicketView, WaitView,
+    BotHistoryMessage, BotKvEntryView, BotKvSnapshotView, BotPlayerClearResult, BotRuntimeView,
+    BotSummary, ConversationSummary, FeatureDefaultView, FeatureView, JobView, LogLevel,
+    ProjectFeatureView, Response, TicketView, WaitView,
 };
 
 use super::{MAX_BOT_KV_LIMIT, MAX_VIEW_LIMIT, project_name};
@@ -867,24 +868,115 @@ pub async fn bot_jobs(state: &AppState, bot_id: BotId, limit: usize) -> Response
         Err(error) => return failed(error),
     };
 
-    let views: Vec<JobView> = rows
-        .into_iter()
-        .map(|row| JobView {
-            id: row.id,
-            name: row.name,
-            state: row.state,
-            attempts: row.attempts,
-            budget_ms: row.budget_ms,
-            conversation: row.conversation,
-            next_at: row.next_at,
-            last_error: row.last_error,
-            created_at: row.created_at,
-        })
-        .collect();
+    let views: Vec<JobView> = rows.into_iter().map(job_view).collect();
 
     match serde_json::to_value(views) {
         Ok(value) => Response::with_data(value),
         Err(error) => failed(HbotError::internal(format!("bot_jobs 序列化失败：{error}"))),
+    }
+}
+
+fn job_view(row: JobRow) -> JobView {
+    JobView {
+        id: row.id,
+        name: row.name,
+        state: row.state,
+        attempts: row.attempts,
+        budget_ms: row.budget_ms,
+        conversation: row.conversation,
+        next_at: row.next_at,
+        last_error: row.last_error,
+        created_at: row.created_at,
+    }
+}
+
+fn job_response(row: JobRow) -> Response {
+    match serde_json::to_value(job_view(row)) {
+        Ok(value) => Response::with_data(value),
+        Err(error) => failed(HbotError::internal(format!("作业序列化失败：{error}"))),
+    }
+}
+
+/// 人工重试一条 failed / cancelled 作业；`done` 不重放。
+pub async fn bot_job_retry(state: &AppState, bot_id: BotId, job_id: JobId) -> Response {
+    let store = Arc::clone(state.store());
+    let now = state.clock().now().unix_millis();
+    let changed = state
+        .blocking(move || {
+            if store.get_bot(&bot_id).map_err(store_failed)?.is_none() {
+                return Err(HbotError::not_found("bot", bot_id.to_string()));
+            }
+            let changed = store
+                .retry_job(&bot_id, &job_id, now)
+                .map_err(store_failed)?;
+            if !changed {
+                return Err(retry_refusal(&store, &job_id));
+            }
+            store
+                .get_job(&job_id)
+                .map_err(store_failed)?
+                .ok_or_else(|| HbotError::not_found("job", job_id.to_string()))
+        })
+        .await;
+
+    match changed {
+        Ok(row) => job_response(row),
+        Err(error) => failed(error),
+    }
+}
+
+/// 人工取消一条 pending 作业；运行中的明确拒绝，交给停 Bot。
+pub async fn bot_job_cancel(state: &AppState, bot_id: BotId, job_id: JobId) -> Response {
+    let store = Arc::clone(state.store());
+    let now = state.clock().now().unix_millis();
+    let changed = state
+        .blocking(move || {
+            if store.get_bot(&bot_id).map_err(store_failed)?.is_none() {
+                return Err(HbotError::not_found("bot", bot_id.to_string()));
+            }
+            let changed = store
+                .cancel_job(&bot_id, &job_id, now)
+                .map_err(store_failed)?;
+            if !changed {
+                return Err(cancel_refusal(&store, &job_id));
+            }
+            store
+                .get_job(&job_id)
+                .map_err(store_failed)?
+                .ok_or_else(|| HbotError::not_found("job", job_id.to_string()))
+        })
+        .await;
+
+    match changed {
+        Ok(row) => job_response(row),
+        Err(error) => failed(error),
+    }
+}
+
+/// 重试失败时把“为什么不行”说成人话；不在一条泛化 `conflict` 里丢掉状态。
+fn retry_refusal(store: &hbot_store::Store, job_id: &JobId) -> HbotError {
+    match store.get_job(job_id) {
+        Ok(Some(row)) => match row.state.as_str() {
+            "running" => HbotError::invalid("作业正在运行，不能重试；要停止请先停 Bot"),
+            "pending" => HbotError::invalid("作业还在排队，不需要重试"),
+            "done" => HbotError::invalid("已成功完成的作业不允许重放；请新建作业"),
+            other => HbotError::conflict(format!("作业当前状态是 {other}，不能重试")),
+        },
+        Ok(None) => HbotError::not_found("job", job_id.to_string()),
+        Err(error) => HbotError::internal(format!("读取作业失败：{error}")),
+    }
+}
+
+/// 取消失败时同样区分“运行中”和“已经结束”。
+fn cancel_refusal(store: &hbot_store::Store, job_id: &JobId) -> HbotError {
+    match store.get_job(job_id) {
+        Ok(Some(row)) => match row.state.as_str() {
+            "running" => HbotError::invalid("作业正在运行，不能在这里取消；请先停 Bot"),
+            "pending" => HbotError::conflict("作业状态已变化，请刷新后重试"),
+            other => HbotError::invalid(format!("作业已经结束（{other}），不需要取消")),
+        },
+        Ok(None) => HbotError::not_found("job", job_id.to_string()),
+        Err(error) => HbotError::internal(format!("读取作业失败：{error}")),
     }
 }
 
@@ -976,15 +1068,7 @@ pub async fn bot_tickets(state: &AppState, bot_id: BotId, limit: usize) -> Respo
                 if record.id.trim().is_empty() {
                     continue;
                 }
-                out.push(TicketView {
-                    id: record.id,
-                    conversation_id: record.conversation_id,
-                    sender_id: record.sender_id,
-                    text: record.text,
-                    reason: record.reason,
-                    status: record.status,
-                    created_at: record.created_at,
-                });
+                out.push(ticket_view(record));
             }
             out.sort_by_key(|ticket| std::cmp::Reverse(ticket.created_at));
             // `list_kv` 的 limit 是按 key 截断，不能保证留下最新工单；所以先读全量
@@ -1003,6 +1087,178 @@ pub async fn bot_tickets(state: &AppState, bot_id: BotId, limit: usize) -> Respo
         Err(error) => failed(HbotError::internal(format!(
             "bot_tickets 序列化失败：{error}"
         ))),
+    }
+}
+
+fn ticket_view(record: TicketRecord) -> TicketView {
+    TicketView {
+        id: record.id,
+        conversation_id: record.conversation_id,
+        sender_id: record.sender_id,
+        text: record.text,
+        reason: record.reason,
+        status: record.status,
+        created_at: record.created_at,
+    }
+}
+
+fn is_ticket_status(value: &str) -> bool {
+    matches!(value, "open" | "closed" | "cancelled")
+}
+
+/// 改一条 `ticket:` KV 记录的状态，保留模板写入的其余字段与 TTL。
+///
+/// 工单不是核心表，所以这里只动约定字段 `status`；`expectedStatus` 是乐观并发闸，
+/// 两个运营同时点“结束”时后手会收到冲突，而不是把先手刚做的处理悄悄盖掉。
+pub async fn bot_ticket_set_status(
+    state: &AppState,
+    bot_id: BotId,
+    ticket_id: String,
+    status: String,
+    expected_status: String,
+) -> Response {
+    let ticket_id = ticket_id.trim().to_owned();
+    if ticket_id.is_empty() || ticket_id.len() > 128 {
+        return failed(HbotError::invalid(
+            "bot_ticket_set_status: ticketId 不能为空且最长 128",
+        ));
+    }
+    let status = status.trim().to_owned();
+    let expected_status = expected_status.trim().to_owned();
+    if !is_ticket_status(&status) || !is_ticket_status(&expected_status) {
+        return failed(HbotError::invalid(
+            "bot_ticket_set_status: status / expectedStatus 只接受 open、closed、cancelled",
+        ));
+    }
+    if status == expected_status {
+        return failed(HbotError::invalid(
+            "bot_ticket_set_status: 新状态与旧状态相同",
+        ));
+    }
+
+    let store = Arc::clone(state.store());
+    let now = state.clock().now().unix_millis();
+    let updated = state
+        .blocking(move || {
+            if store.get_bot(&bot_id).map_err(store_failed)?.is_none() {
+                return Err(HbotError::not_found("bot", bot_id.to_string()));
+            }
+            let rows = store
+                .list_kv_rows(&bot_id, Some("ticket:"), u32::MAX, now)
+                .map_err(store_failed)?;
+            let mut matched: Option<(String, Option<i64>, serde_json::Value)> = None;
+            for row in rows {
+                let Ok(value) = serde_json::from_str::<serde_json::Value>(&row.value_json) else {
+                    continue;
+                };
+                let Some(id) = value.get("id").and_then(serde_json::Value::as_str) else {
+                    continue;
+                };
+                if id != ticket_id {
+                    continue;
+                }
+                if matched.is_some() {
+                    return Err(HbotError::conflict(format!(
+                        "工单 {ticket_id} 在 KV 里命中多条记录，拒绝盲改"
+                    )));
+                }
+                matched = Some((row.key, row.expires_at, value));
+            }
+            let Some((key, expires_at, mut value)) = matched else {
+                return Err(HbotError::not_found("ticket", ticket_id));
+            };
+            let current = value
+                .get("status")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            if current != expected_status {
+                return Err(HbotError::conflict(format!(
+                    "工单状态已经变成 {current}，请刷新后再操作"
+                )));
+            }
+            let Some(object) = value.as_object_mut() else {
+                return Err(HbotError::invalid("工单记录不是 JSON 对象"));
+            };
+            object.insert("status".to_owned(), serde_json::Value::String(status));
+            let text = serde_json::to_string(&value)
+                .map_err(|error| HbotError::internal(format!("工单序列化失败：{error}")))?;
+            store
+                .set_kv(&bot_id, &key, &text, expires_at, now)
+                .map_err(store_failed)?;
+            let record = serde_json::from_value::<TicketRecord>(value)
+                .map_err(|error| HbotError::internal(format!("工单回读失败：{error}")))?;
+            Ok(ticket_view(record))
+        })
+        .await;
+
+    match updated {
+        Ok(ticket) => match serde_json::to_value(ticket) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "bot_ticket_set_status 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
+    }
+}
+
+/// 清理一个玩家明确列出的 `rpg:session:` 键；玩家档案不动。
+///
+/// 只接受带完整前缀且以 `:<senderId>` 结尾的键，避免这条命令变成任意 KV 删除；
+/// 重复键按一次算，已经消失的键不报错（幂等）。
+pub async fn bot_player_clear_sessions(
+    state: &AppState,
+    bot_id: BotId,
+    sender_id: String,
+    keys: Vec<String>,
+) -> Response {
+    let sender_id = sender_id.trim().to_owned();
+    if sender_id.is_empty() || sender_id.len() > 256 {
+        return failed(HbotError::invalid(
+            "bot_player_clear_sessions: senderId 不能为空且最长 256",
+        ));
+    }
+    if keys.is_empty() || keys.len() > 128 {
+        return failed(HbotError::invalid(
+            "bot_player_clear_sessions: keys 必须为 1..=128 条",
+        ));
+    }
+    let suffix = format!(":{sender_id}");
+    let mut unique = std::collections::BTreeSet::new();
+    for key in keys {
+        let key = key.trim();
+        if !key.starts_with("rpg:session:") || !key.ends_with(&suffix) || key.len() > 512 {
+            return failed(HbotError::invalid(format!(
+                "bot_player_clear_sessions: 不是该玩家的 rpg:session 键（{key}）"
+            )));
+        }
+        unique.insert(key.to_owned());
+    }
+
+    let store = Arc::clone(state.store());
+    let cleared = state
+        .blocking(move || {
+            if store.get_bot(&bot_id).map_err(store_failed)?.is_none() {
+                return Err(HbotError::not_found("bot", bot_id.to_string()));
+            }
+            let mut cleared = 0usize;
+            for key in unique {
+                if store.delete_kv(&bot_id, &key).map_err(store_failed)? {
+                    cleared += 1;
+                }
+            }
+            Ok(cleared)
+        })
+        .await;
+
+    match cleared {
+        Ok(cleared) => match serde_json::to_value(BotPlayerClearResult { cleared }) {
+            Ok(value) => Response::with_data(value),
+            Err(error) => failed(HbotError::internal(format!(
+                "bot_player_clear_sessions 序列化失败：{error}"
+            ))),
+        },
+        Err(error) => failed(error),
     }
 }
 

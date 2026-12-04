@@ -55,7 +55,8 @@ P5-02 的 390 截图也来自这条路径。
 | 能力中心 | 基本可用 | 来自真实 `hbot.json`，展示声明 / 授权 / 装配三层 |
 | 启动侧角色库 | 基本可用 | 角色卡可把说明填入 Agent 草稿，也可带 `manifestHash` 写回项目 `hbot.json` 的 `persona`；写回冲突显式报错 |
 | 设置 | 基本可用 | 主题 + 模型/沙箱表单（`settings_get/settings_set`）；布局只读值与设备设置仍分散在其他面 |
-| 作业看板 | 基本可用 | 来自 job snapshot |
+| 作业看板 | 基本可用 | 来自 job snapshot；可人工重试 `failed` / `cancelled`、取消 `pending`，`done` 不重放、`running` 只走停 Bot |
+| 工单 / 玩家运营 | 基本可用 | 工单可结束 / 撤销 / 重新打开（`expectedStatus` 并发保护，保留未知字段与 TTL）；RPG 玩家可清理卡住的对局（只删 `rpg:session:`，档案不动，删档仍走聊天命令） |
 | 设计文档 | 基本可用 | 来自现有 DocsView |
 
 对应证据：
@@ -95,7 +96,7 @@ P5-02 的 390 截图也来自这条路径。
 
 ## 3. 后端与契约缺口
 
-当前 `apps/web/src/generated` 是 **79** 个生成文件（`gen --check` 已核对一致），已没有“发布/StudioProject 无命令”的缺口：
+当前 `apps/web/src/generated` 是 **160** 个生成文件（`gen --check` 已核对一致），已没有“发布/StudioProject 无命令”的缺口：
 
 - `StudioProjectView`：`studio_project` 聚合项目根 / 文件数 / 清单摘要 / `manifestError` / Bot 摘要 + 运行态 / 上次工作面（`surface` / `studioHash` / `studioError`）；项目页首屏一次读回，失败回落到 store。`bots` 已用于项目页「Bot 登记」卡（快照摘要 + 宿主 PID / 隔离内存 / isolate 数 / 队列，实时 runtimes 覆盖）。切工作面经 `studio_surface_set` 写 `.hbot/studio.json`，下次打开项目恢复。
 - 发布：`release_publish` / `release_list` / `release_rollback` + `ReleaseView`；本地版本目录、blake3 制品哈希、回滚前重算；`release.json` 另记 `botsHash` / `botsCount`，只核对 Bot 登记身份（`id` / `name` / `platform`），不复制凭据；ADR-0010。
@@ -109,7 +110,7 @@ P5-02 的 390 截图也来自这条路径。
 `BotRuntimeView` 已有 `bot_runtime` 命令与 `bot.runtime` 事件，核心只填
 `BotSnapshot` / `started_at` / `OutboxStats` 真有的字段，并加 `host_pid = std::process::id()`（未运行 None，UI 明确写“与宿主同进程”）与 `isolateMemoryBytes` / `isolateCount`（QuickJS 堆与活 isolate 数；未运行 None，运行中未起 isolate 为 0）；单 Bot `cpuPercent` 由各 isolate 线程从启动到当前（含模块求值 / onStart / 命令）累计 CPU / uptime 计算（Windows 有采样，其它平台 null；UI 标“平均 CPU”），不再写“没有来源”。网络延迟仍没有来源；宿主 CPU/内存见 `host_process`，不是单 Bot 归属。`BotSummary` 仍只有 `botId / name / platform / status / updatedAt`。
 `crates/hbot-contract/src/dto/command.rs` 已有 `inspection_snapshot` / `inspection_alert_set` /
-`adapter_list` / `settings_get` / `settings_set` / `bot_profile` / `bot_create` / `bot_update` / `bot_delete` / `bot_profile_set` / `bot_persona_set` / `host_process` / `studio_project` / `studio_surface_set` / `platform_catalog` / `knowledge_search` / `evaluation_run` / `agent_run_ledger` / `release_publish` / `release_list` / `release_rollback` / `agent_sessions_page` / `agent_sessions_prune`（命令数 **65**）；模板建项走 `project_create.template`，角色写每 Bot `bots.json` profile（`bot_profile_set`；旧项目仍可用 `bot_persona_set` 写项目级 `hbot.json`），发布走本地版本库。
+`adapter_list` / `settings_get` / `settings_set` / `bot_profile` / `bot_create` / `bot_update` / `bot_delete` / `bot_profile_set` / `bot_persona_set` / `host_process` / `studio_project` / `studio_surface_set` / `platform_catalog` / `knowledge_search` / `evaluation_cases_read` / `evaluation_cases_save` / `evaluation_run` / `bot_job_retry` / `bot_job_cancel` / `bot_tickets` / `bot_ticket_set_status` / `bot_player_clear_sessions` / `bot_kv_list` / `agent_run_ledger` / `release_publish` / `release_list` / `release_rollback` / `agent_sessions_page` / `agent_sessions_prune`（命令数 **71**）；模板建项走 `project_create.template`，角色写每 Bot `bots.json` profile（`bot_profile_set`；旧项目仍可用 `bot_persona_set` 写项目级 `hbot.json`），发布走本地版本库。工单状态只改 `ticket:` KV 记录里的 `status` 并保留未知字段与 TTL；玩家清理只删调用方列出的 `rpg:session:` 键，不改档案。
 
 ## 4. 文档、验收与工程前置
 

@@ -340,6 +340,32 @@ pub struct EvaluationCaseResult {
     pub hits: Vec<KnowledgeHit>,
 }
 
+/// 一条可编辑的评测用例。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluationCaseView {
+    /// 用例名；空串时界面按查询原文显示。
+    #[serde(default)]
+    pub name: String,
+    /// 查询。
+    pub query: String,
+    /// 通过判据：命中片段需包含其中任意一项。
+    #[serde(default)]
+    pub expect: Vec<String>,
+}
+
+/// `evaluation_cases_read` / `evaluation_cases_save` 的结果。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluationCasesView {
+    /// 实际使用的项目内相对路径。
+    pub path: String,
+    /// 用例列表；文件不存在时为空。
+    pub cases: Vec<EvaluationCaseView>,
+    /// 文件内容的 blake3 哈希；文件不存在时为空串。
+    pub hash: String,
+}
+
 /// `evaluation_run` 的结果。
 ///
 /// 评测是**真跑**：逐条查询当前 Bot 的知识源，按 `expect` 片段判定，不按序号造结果。

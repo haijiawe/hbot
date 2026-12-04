@@ -17,6 +17,7 @@ import type {
   BotChatReply,
   BotConnectionInput,
   BotKvSnapshotView,
+  BotPlayerClearResult,
   BotPersona,
   BotProfileConfig,
   BotProfileView,
@@ -47,10 +48,13 @@ import type {
   ReleaseView,
   StudioProjectView,
   StudioSurfaceView,
+  TicketView,
   PlatformCatalogEntry,
   ProjectFeatureView,
   FeatureDefaultView,
   KnowledgeSearchResult,
+  EvaluationCaseView,
+  EvaluationCasesView,
   EvaluationReport,
   AgentRunLedger,
   AgentToolList,
@@ -83,6 +87,40 @@ export function listBotKv(
   limit = 20_000,
 ): Promise<BotKvSnapshotView> {
   return dispatch({ type: 'bot_kv_list', botId, prefix, limit })
+}
+
+/**
+ * 改一条人工工单的状态；`expectedStatus` 是操作前从快照里读到的旧值。
+ *
+ * 工单存在 `bot_kv` 的 `ticket:` 键里，不是核心表；核心只改 `status` 字段并保留
+ * 其余字段与 TTL。状态只接受 `open` / `closed` / `cancelled`。
+ */
+export function setTicketStatus(
+  botId: string,
+  ticketId: string,
+  status: string,
+  expectedStatus: string,
+): Promise<TicketView> {
+  return dispatch({
+    type: 'bot_ticket_set_status',
+    botId,
+    ticketId,
+    status,
+    expectedStatus,
+  })
+}
+
+/**
+ * 清理一个 RPG 玩家指定的对局记录（只删 `rpg:session:` 键，不动玩家档案）。
+ *
+ * 调用方传完整 key；核心会再校验前缀和 `:<senderId>` 后缀，避免误删别人的对局。
+ */
+export function clearPlayerSessions(
+  botId: string,
+  senderId: string,
+  keys: string[],
+): Promise<BotPlayerClearResult> {
+  return dispatch({ type: 'bot_player_clear_sessions', botId, senderId, keys })
 }
 
 /** 读取当前 Bot 的角色扮演只读视图；没有角色卡时返回空态，不补默认角色。 */
@@ -395,6 +433,19 @@ export function searchKnowledge(
   limit = 5,
 ): Promise<KnowledgeSearchResult> {
   return dispatch({ type: 'knowledge_search', botId, query, limit })
+}
+
+/** 读默认评测用例文件；文件不存在时返回空列表，不创建空文件。 */
+export function readEvaluationCases(): Promise<EvaluationCasesView> {
+  return dispatch({ type: 'evaluation_cases_read' })
+}
+
+/** 整体保存默认评测用例文件；`baseHash` 是读取时拿到的版本。 */
+export function saveEvaluationCases(
+  cases: EvaluationCaseView[],
+  baseHash: string | null,
+): Promise<EvaluationCasesView> {
+  return dispatch({ type: 'evaluation_cases_save', cases, baseHash })
 }
 
 /** 跑 `<path>` 里的知识评测用例（默认 `.hbot/eval/cases.json`）。 */

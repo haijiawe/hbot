@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 /**
- * 人工工单面板：只负责「看得见」，不提供接管按钮。
+ * 人工工单面板：看得见 + 只做状态收口。
  *
- * 这里故意不点任何交互 —— 只读是产品约束，不是暂时没写。
+ * 状态写入必须带操作前读到的 `expectedStatus`；这里钉住“结束 / 撤销 / 重新打开”
+ * 三个动作、成功后的回读信号，以及冲突错误不被吞掉。
  */
 
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  setTicketStatus: vi.fn(),
+  invalidate: vi.fn(),
+}))
 
 const tickets = vi.hoisted(() => [
   {
@@ -38,6 +44,10 @@ const tickets = vi.hoisted(() => [
   },
 ])
 
+vi.mock('../../lib/hub-api', () => ({
+  setTicketStatus: mocks.setTicketStatus,
+}))
+
 vi.mock('../../lib/job-snapshot', () => ({
   useJobSnapshot: () => ({
     botId: 'bot-1',
@@ -47,16 +57,28 @@ vi.mock('../../lib/job-snapshot', () => ({
     error: null,
     loaded: true,
   }),
+  invalidateJobSnapshot: mocks.invalidate,
 }))
 
 import { TicketsBoard } from './tickets-board'
 
+beforeEach(() => {
+  mocks.setTicketStatus.mockReset()
+  mocks.invalidate.mockReset()
+})
+
+afterEach(() => {
+  cleanup()
+})
+
 describe('TicketsBoard', () => {
-  it('列出工单、待接入计数与只读约束', () => {
+  it('列出工单、待接入计数与状态动作', () => {
     render(<TicketsBoard botId="bot-1" botName="客服 Bot" />)
 
     expect(screen.getByTestId('tickets-board')).toBeTruthy()
-    expect(screen.getByText('客服 Bot · 待接入 1 条；只读，不会改人工状态。')).toBeTruthy()
+    expect(
+      screen.getByText('客服 Bot · 待接入 1 条；结束、撤销或重新打开后会立即回读。'),
+    ).toBeTruthy()
     expect(screen.getByText('TDEMO001')).toBeTruthy()
     expect(screen.getByText('我要投诉，东西一直没发货')).toBeTruthy()
     expect(screen.getByText('TDEMO002')).toBeTruthy()
@@ -64,7 +86,57 @@ describe('TicketsBoard', () => {
     expect(screen.getByText('待接入')).toBeTruthy()
     expect(screen.getByText('已结束')).toBeTruthy()
     expect(screen.getByText('已撤销')).toBeTruthy()
-    expect(screen.queryAllByRole('button')).toHaveLength(0)
+
+    expect(screen.getByRole('button', { name: '标记结束' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '标记撤销' })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: '重新打开' })).toHaveLength(2)
+  })
+
+  it('结束工单带旧状态做并发保护，成功后请求回读', async () => {
+    mocks.setTicketStatus.mockResolvedValue({ ...tickets[0], status: 'closed' })
+    render(<TicketsBoard botId="bot-1" botName="客服 Bot" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '标记结束' }))
+
+    await waitFor(() =>
+      expect(mocks.setTicketStatus).toHaveBeenCalledWith('bot-1', 'TDEMO001', 'closed', 'open'),
+    )
+    expect(await screen.findByText('已把「TDEMO001」标记为已结束。')).toBeTruthy()
+    expect(mocks.invalidate).toHaveBeenCalledTimes(1)
+  })
+
+  it('撤销与重新打开走同一状态守卫', async () => {
+    mocks.setTicketStatus.mockResolvedValue({ ...tickets[2], status: 'open' })
+    render(<TicketsBoard botId="bot-1" botName="客服 Bot" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '标记撤销' }))
+    await waitFor(() =>
+      expect(mocks.setTicketStatus).toHaveBeenCalledWith('bot-1', 'TDEMO001', 'cancelled', 'open'),
+    )
+
+    mocks.setTicketStatus.mockResolvedValue({ ...tickets[2], status: 'open' })
+    const reopen = screen.getAllByRole('button', { name: '重新打开' })
+    const cancelledTicket = reopen[1]
+    if (!cancelledTicket) throw new Error('缺少已撤销工单的重新打开按钮')
+    fireEvent.click(cancelledTicket)
+    await waitFor(() =>
+      expect(mocks.setTicketStatus).toHaveBeenCalledWith('bot-1', 'RDEMO003', 'open', 'cancelled'),
+    )
+    expect(await screen.findByText('已重新打开「RDEMO003」。')).toBeTruthy()
+  })
+
+  it('并发冲突显示错误，不假装成功', async () => {
+    mocks.setTicketStatus.mockRejectedValue(new Error('工单状态已经变成 closed，请刷新后再操作'))
+    render(<TicketsBoard botId="bot-1" botName="客服 Bot" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '标记结束' }))
+
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      '工单状态已经变成 closed，请刷新后再操作',
+    )
+    expect(mocks.invalidate).not.toHaveBeenCalled()
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('没有选中 Bot 时不做假数据', () => {

@@ -6,10 +6,13 @@
 //! 每个命令的 `data` 形状见 [`super`] 的"命令 → data"表；`Command` 与
 //! [`super::Event`] 都不在这两个文件之外定义（唯一真源）。
 
-use hbot_core::{ApprovalDecision, ApprovalId, BotId, ConversationId, EditId, SearchId, SessionId};
+use hbot_core::{
+    ApprovalDecision, ApprovalId, BotId, ConversationId, EditId, JobId, SearchId, SessionId,
+};
 use serde::{Deserialize, Serialize};
 
 use super::{AgentSessionCursor, DebugBreakpoint, StepKind};
+use crate::dto::common::EvaluationCaseView;
 
 /// UI 发往核心的一条命令。
 ///
@@ -721,6 +724,24 @@ pub enum Command {
         limit: u32,
     },
 
+    /// 读默认评测用例文件 `.hbot/eval/cases.json`（`evaluation_cases_read`）。
+    ///
+    /// 文件不存在时返回空列表（编辑器可从零新建），不创建空文件。
+    /// `data` 是 [`EvaluationCasesView`](super::EvaluationCasesView)。
+    EvaluationCasesRead,
+
+    /// 整体保存默认评测用例文件（`evaluation_cases_save`）。
+    ///
+    /// 采用乐观并发：`base_hash` 与磁盘当前内容不一致时返回冲突。`data` 是
+    /// [`EvaluationCasesView`](super::EvaluationCasesView)。
+    EvaluationCasesSave {
+        /// 要写入的完整用例列表；至少一条，查询不能为空。
+        cases: Vec<EvaluationCaseView>,
+        /// 读取时拿到的哈希；首次创建传 `null`。
+        #[serde(default)]
+        base_hash: Option<String>,
+    },
+
     /// 跑一组知识评测用例（`evaluation_run`）。
     ///
     /// 用例文件是 `.hbot/eval/cases.json`（或命令给的 `path`），形状：
@@ -995,6 +1016,28 @@ pub enum Command {
         limit: usize,
     },
 
+    /// 人工重试一条 **failed / cancelled** 的后台作业。
+    ///
+    /// 只把这一条改回 `pending` 并把 `attempts` 归零；`done` 不允许重放。
+    /// `data` 是更新后的 [`JobView`](super::JobView)。
+    BotJobRetry {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 作业行主键。
+        job_id: JobId,
+    },
+
+    /// 人工取消一条 **pending** 的后台作业。
+    ///
+    /// 运行中的作业没有可用取消令牌，不能在这里假装取消；要停的是 Bot 本身。
+    /// `data` 是更新后的 [`JobView`](super::JobView)。
+    BotJobCancel {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 作业行主键。
+        job_id: JobId,
+    },
+
     /// 列最近的会话等待（`bot_waits` 表），**新的在前**。
     ///
     /// `data` 是 [`WaitView`](super::WaitView) 的数组。与 `BotJobs` 同口径：
@@ -1016,6 +1059,36 @@ pub enum Command {
         bot_id: BotId,
         /// 最多返回多少条。
         limit: usize,
+    },
+
+    /// 改一条人工工单的状态（`open` / `closed` / `cancelled`）。
+    ///
+    /// 工单不是核心表；这里只改 `ticket:` KV 记录里的 `status` 字段，保留其余字段与
+    /// 到期时间。`expectedStatus` 是调用方读到的旧状态，用来防止两个操作员互相覆盖。
+    /// `data` 是更新后的 [`TicketView`](super::TicketView)。
+    BotTicketSetStatus {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 工单 ID（模板生成，不是 KV key）。
+        ticket_id: String,
+        /// 新状态：`open` / `closed` / `cancelled`。
+        status: String,
+        /// 调用方读到的旧状态；与当前值不同就回冲突，不盲目覆盖。
+        expected_status: String,
+    },
+
+    /// 清理一个 RPG 玩家指定的对局记录（`rpg:session:` KV 键）。
+    ///
+    /// 只删调用方明确列出的、属于该玩家的 session 键；玩家档案（等级、金币等）不动。
+    /// 这是运营侧的“把玩家从卡住的对局里放出来”，不是删档。`data` 是
+    /// [`BotPlayerClearResult`](super::BotPlayerClearResult)。
+    BotPlayerClearSessions {
+        /// Bot ID。
+        bot_id: BotId,
+        /// 玩家 sender id；每个 key 必须以 `rpg:session:` 开头并以 `:<senderId>` 结尾。
+        sender_id: String,
+        /// 要清理的完整 KV key；最多 128 条，重复键按一次算。
+        keys: Vec<String>,
     },
 
     /// 读当前 Bot 的一段 KV 快照（按前缀，**只读**）。
@@ -1302,6 +1375,8 @@ impl Command {
             Self::StudioProjectSet { .. } => "studio_project_set",
             Self::PlatformCatalog => "platform_catalog",
             Self::KnowledgeSearch { .. } => "knowledge_search",
+            Self::EvaluationCasesRead => "evaluation_cases_read",
+            Self::EvaluationCasesSave { .. } => "evaluation_cases_save",
             Self::EvaluationRun { .. } => "evaluation_run",
             Self::AgentRunLedger { .. } => "agent_run_ledger",
             Self::AgentToolList => "agent_tool_list",
@@ -1329,8 +1404,12 @@ impl Command {
             Self::BotFeatureDefaultReset { .. } => "bot_feature_default_reset",
             Self::BotHistory { .. } => "bot_history",
             Self::BotJobs { .. } => "bot_jobs",
+            Self::BotJobRetry { .. } => "bot_job_retry",
+            Self::BotJobCancel { .. } => "bot_job_cancel",
             Self::BotWaits { .. } => "bot_waits",
             Self::BotTickets { .. } => "bot_tickets",
+            Self::BotTicketSetStatus { .. } => "bot_ticket_set_status",
+            Self::BotPlayerClearSessions { .. } => "bot_player_clear_sessions",
             Self::BotKvList { .. } => "bot_kv_list",
             Self::SettingsGet => "settings_get",
             Self::MetricsSummary => "metrics_summary",

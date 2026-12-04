@@ -1,11 +1,15 @@
-//! `platform_catalog` / `knowledge_search` / `evaluation_run` / `agent_run_ledger`。
+//! `platform_catalog` / `knowledge_search` / `evaluation_cases_*` / `evaluation_run` /
+//! `agent_run_ledger`。
+
+use std::path::Path;
 
 use hbot_agent::ToolRegistry;
 use hbot_core::{BotId, HbotError};
 
 use super::failed;
 use crate::app::AppState;
-use crate::app::services::platforms;
+use crate::app::services::{knowledge, platforms};
+use crate::dto::common::{EvaluationCaseView, EvaluationCasesView};
 use crate::dto::{AgentToolList, AgentToolView, Command, Response};
 
 /// 知识检索的返回上限。
@@ -23,6 +27,10 @@ pub async fn handle(state: &AppState, command: Command) -> Response {
             query,
             limit,
         } => knowledge_search(state, bot_id, query, limit).await,
+        Command::EvaluationCasesRead => evaluation_cases_read(state).await,
+        Command::EvaluationCasesSave { cases, base_hash } => {
+            evaluation_cases_save(state, cases, base_hash).await
+        }
         Command::EvaluationRun { bot_id, path } => evaluation(state, bot_id, path).await,
         Command::AgentRunLedger { limit } => ledger(state, limit).await,
         Command::AgentToolList => agent_tools(state).await,
@@ -42,6 +50,49 @@ async fn knowledge_search(state: &AppState, bot_id: BotId, query: String, limit:
     let knowledge = state.knowledge();
     let result = state
         .blocking(move || knowledge.search(&root, &bot_id, &query, limit))
+        .await;
+    finish(result)
+}
+
+async fn evaluation_cases_read(state: &AppState) -> Response {
+    let Some(root) = state.project_root() else {
+        return failed(HbotError::invalid(
+            "没有打开的项目：评测用例按项目根解析路径",
+        ));
+    };
+    let result = state.blocking(move || knowledge::read_cases(&root)).await;
+    finish(result)
+}
+async fn evaluation_cases_save(
+    state: &AppState,
+    cases: Vec<EvaluationCaseView>,
+    base_hash: Option<String>,
+) -> Response {
+    if state.project_root().is_none() {
+        return failed(HbotError::invalid(
+            "没有打开的项目：评测用例按项目根解析路径",
+        ));
+    }
+    let text = match knowledge::cases_json(&cases) {
+        Ok(text) => text,
+        Err(error) => return failed(error),
+    };
+    let workspace = match state.workspace() {
+        Ok(workspace) => workspace,
+        Err(error) => return failed(error),
+    };
+    let base_hash = base_hash.filter(|hash| !hash.is_empty());
+    let path = knowledge::DEFAULT_CASES_FILE;
+    let result = state
+        .blocking(move || {
+            let written =
+                workspace.write_internal_file(Path::new(path), &text, base_hash.as_deref())?;
+            Ok::<_, HbotError>(EvaluationCasesView {
+                path: path.to_owned(),
+                cases,
+                hash: written.hash,
+            })
+        })
         .await;
     finish(result)
 }

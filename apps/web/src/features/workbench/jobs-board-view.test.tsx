@@ -18,6 +18,8 @@ import { useWorkspaceStore } from '../../stores/workspace-store'
 import { JobsBoardView } from './jobs-board-view'
 
 let waits: WaitView[] = []
+/** `bot_jobs` 当前返回的行；写操作会原地改它，模拟后端重读。 */
+let jobs: JobView[] = []
 /** 非 null 时 `bot_jobs` 挂在这个 Promise 上（模拟"还没回来"）。 */
 let jobsGate: (() => Promise<JobView[]>) | null = null
 /** 非 null 时 `bot_jobs` 抛这个错误（模拟读失败）。 */
@@ -31,10 +33,22 @@ vi.mock('../../lib/ipc', async (importOriginal) => {
     if (command.type === 'bot_jobs') {
       if (jobsFailure !== null) throw new Error(jobsFailure)
       if (jobsGate !== null) return jobsGate()
-      return []
+      return jobs
     }
     if (command.type === 'bot_waits') return waits
     if (command.type === 'bot.list') return []
+    if (command.type === 'bot_job_retry' || command.type === 'bot_job_cancel') {
+      const job = jobs.find((item) => item.id === command.jobId)
+      if (!job) throw new Error('job not found')
+      if (command.type === 'bot_job_retry') {
+        job.state = 'pending'
+        job.attempts = 0
+        job.lastError = null
+      } else {
+        job.state = 'cancelled'
+      }
+      return { ...job }
+    }
     return null
   })
   return { ...actual, dispatch: stub }
@@ -65,8 +79,24 @@ function gate(): { promise: Promise<JobView[]>; release: (rows: JobView[]) => vo
   return { promise, release }
 }
 
+function job(overrides: Partial<JobView> = {}): JobView {
+  return {
+    id: 'j1' as JobView['id'],
+    name: 'digest',
+    state: 'pending',
+    attempts: 0,
+    budgetMs: 60_000,
+    conversation: null,
+    nextAt: 0,
+    lastError: null,
+    createdAt: 0,
+    ...overrides,
+  }
+}
+
 beforeEach(() => {
   waits = []
+  jobs = []
   jobsGate = null
   jobsFailure = null
   opened.length = 0
@@ -142,5 +172,35 @@ describe('JobsBoardView 三态（docs/pitfalls.md 153）', () => {
     const button = await screen.findByRole('button', { name: '打开 hbot.json' })
     fireEvent.click(button)
     expect(opened).toEqual(['hbot.json'])
+  })
+})
+
+describe('JobsBoardView 写操作', () => {
+  it('失败作业能重试，并在重读后回到排队列', async () => {
+    jobs = [job({ state: 'failed', attempts: 2, lastError: '超时' })]
+    render(<JobsBoardView />)
+
+    const button = await screen.findByRole('button', { name: '重试' })
+    fireEvent.click(button)
+
+    expect(await screen.findByText('已把「digest」重新排队。')).toBeTruthy()
+    expect(await screen.findByText('排队中', { selector: '.wb-tag' })).toBeTruthy()
+    expect(jobs[0]?.state).toBe('pending')
+    expect(jobs[0]?.attempts).toBe(0)
+  })
+
+  it('排队作业能取消，运行中不给取消按钮', async () => {
+    jobs = [
+      job({ id: 'j1' as JobView['id'], state: 'pending' }),
+      job({ id: 'j2' as JobView['id'], state: 'running', name: 'daily-report' }),
+    ]
+    render(<JobsBoardView />)
+
+    const button = await screen.findByRole('button', { name: '取消排队' })
+    fireEvent.click(button)
+
+    expect(await screen.findByText('已取消「digest」的排队。')).toBeTruthy()
+    expect(jobs.find((item) => item.id === 'j2')?.state).toBe('running')
+    expect(screen.queryByRole('button', { name: /取消/ })).toBeNull()
   })
 })

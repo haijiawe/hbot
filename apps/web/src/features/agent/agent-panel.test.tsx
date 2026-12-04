@@ -12,7 +12,7 @@
  * 4. **死分支已删**：`messages` 为空时不再渲染「还没有对话」空态（生产路径永远至少一条开场白）。
  */
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditFile } from '../../generated'
@@ -126,6 +126,31 @@ describe('Agent 栏：新会话按钮先禁用', () => {
     expect(state.edit?.status).toBe('pending')
     expect(state.error).toContain('改动')
     expect(screen.getByRole('alert').textContent).toContain('改动')
+  })
+})
+
+describe('Agent 栏：消息渲染', () => {
+  it('Agent 回复按 Markdown 渲染，代码块保留为 pre/code', async () => {
+    useAgentStore.setState({
+      messages: [
+        {
+          id: 'markdown-1',
+          role: 'agent',
+          text: '## 结果\n\n```ts\nconst answer = 42\n```',
+          at: 1_700_000_000_000,
+        },
+      ],
+    })
+
+    render(<AgentPanel />)
+
+    const code = await screen.findByText('const answer = 42', {}, { timeout: 5_000 })
+    expect(
+      within(code.closest('.bd-chat-markdown') as HTMLElement)
+        .getByRole('heading', { level: 2 })
+        .textContent,
+    ).toBe('结果')
+    expect(code.closest('pre')).not.toBeNull()
   })
 })
 

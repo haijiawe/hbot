@@ -35,6 +35,14 @@ import { acceptEditInEditor, undoEditInEditor } from './accept-edit'
 import { ApprovalCard } from './approval-card'
 import { DiffCard } from './diff-card'
 
+/**
+ * Agent 栏在首屏入口里，Markdown 渲染器（react-markdown 全家桶）不能静态进来，
+ * 否则首屏 JS 会多出一百多 kB。Bot 聊天是懒加载视图，静态引用不受这条约束。
+ */
+const ChatMarkdown = lazy(() =>
+  import('../bot/chat-markdown').then((module) => ({ default: module.ChatMarkdown })),
+)
+
 // 入口预算只够面板本体；弹层代码和样式在用户点开时才拉。
 const LazySessionPruneDialog = lazy(async () => ({
   default: (await import('./session-prune-dialog')).SessionPruneDialog,
@@ -420,7 +428,15 @@ export function AgentPanel() {
                   {formatClock(message.at)}
                 </time>
               </header>
-              <p className="message__text">{message.text}</p>
+              {message.role === 'agent' ? (
+                <div className="message__text">
+                  <Suspense fallback={<span>{message.text}</span>}>
+                    <ChatMarkdown content={message.text} />
+                  </Suspense>
+                </div>
+              ) : (
+                <p className="message__text">{message.text}</p>
+              )}
             </li>
           ))}
           {sending ? (

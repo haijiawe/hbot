@@ -157,3 +157,13 @@ pub struct BotKvSnapshotView {
     /// 是否因 `limit` 截断。
     pub truncated: bool,
 }
+
+/// `bot_player_clear_sessions` 的返回：实际删掉了几条对局记录。
+///
+/// `cleared = 0` 是幂等结果（键已经被别的路径删掉），不是错误；玩家档案始终不动。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BotPlayerClearResult {
+    /// 实际删除的 `rpg:session:` 键数量。
+    pub cleared: usize,
+}

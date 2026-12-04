@@ -397,6 +397,20 @@ pub(super) enum StoreOp {
         now: i64,
         reply: Reply<bool>,
     },
+    /// 人工重试一条 failed / cancelled 作业：回 pending、attempts 归零。
+    RetryJob {
+        bot_id: BotId,
+        id: JobId,
+        now: i64,
+        reply: Reply<bool>,
+    },
+    /// 人工取消一条 pending 作业（运行中的不在这里取消）。
+    CancelJob {
+        bot_id: BotId,
+        id: JobId,
+        now: i64,
+        reply: Reply<bool>,
+    },
     /// `bot_stop`：把这个 bot 的未完成作业全改成 `cancelled`，返回取消了几条。
     CancelJobsForBot {
         bot_id: BotId,

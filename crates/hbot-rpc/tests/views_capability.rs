@@ -97,6 +97,24 @@ impl Harness {
             .await
     }
 
+    async fn retry_job(&self, bot: BotId, job: JobId) -> Response {
+        self.dispatcher
+            .dispatch(Command::BotJobRetry {
+                bot_id: bot,
+                job_id: job,
+            })
+            .await
+    }
+
+    async fn cancel_job(&self, bot: BotId, job: JobId) -> Response {
+        self.dispatcher
+            .dispatch(Command::BotJobCancel {
+                bot_id: bot,
+                job_id: job,
+            })
+            .await
+    }
+
     async fn waits(&self, bot: BotId, limit: usize) -> Response {
         self.dispatcher
             .dispatch(Command::BotWaits { bot_id: bot, limit })
@@ -115,6 +133,33 @@ impl Harness {
                 bot_id: bot,
                 prefix: prefix.to_owned(),
                 limit,
+            })
+            .await
+    }
+
+    async fn set_ticket_status(
+        &self,
+        bot: BotId,
+        ticket_id: &str,
+        status: &str,
+        expected: &str,
+    ) -> Response {
+        self.dispatcher
+            .dispatch(Command::BotTicketSetStatus {
+                bot_id: bot,
+                ticket_id: ticket_id.to_owned(),
+                status: status.to_owned(),
+                expected_status: expected.to_owned(),
+            })
+            .await
+    }
+
+    async fn clear_sessions(&self, bot: BotId, sender_id: &str, keys: Vec<String>) -> Response {
+        self.dispatcher
+            .dispatch(Command::BotPlayerClearSessions {
+                bot_id: bot,
+                sender_id: sender_id.to_owned(),
+                keys,
             })
             .await
     }
@@ -284,6 +329,63 @@ async fn bot_jobs_lists_the_newest_first_and_caps_the_limit() {
 }
 
 #[tokio::test]
+async fn bot_job_cancel_and_retry_change_only_the_selected_row() {
+    let harness = Harness::new("job-actions");
+    let job = harness.enqueue(31, "manual", 1_000);
+
+    let cancelled = data_of(harness.cancel_job(harness.bot, job).await);
+    assert_eq!(cancelled["id"], json!(job.to_string()));
+    assert_eq!(cancelled["state"], json!("cancelled"));
+
+    let retried = data_of(harness.retry_job(harness.bot, job).await);
+    assert_eq!(retried["state"], json!("pending"));
+    assert_eq!(retried["attempts"], json!(0), "人工重试必须从零计次");
+    assert_eq!(retried["lastError"], Value::Null);
+
+    let row = harness
+        .store()
+        .get_job(&job)
+        .expect("读作业")
+        .expect("行存在");
+    assert_eq!(row.state, "pending");
+    assert_eq!(row.attempts, 0);
+}
+
+#[tokio::test]
+async fn bot_job_actions_refuse_wrong_state_and_unknown_rows() {
+    let harness = Harness::new("job-actions-refuse");
+    let job = harness.enqueue(32, "manual", 1_000);
+    harness.store().mark_job_done(&job, 2_000).expect("标成功");
+
+    let retry = harness.retry_job(harness.bot, job).await;
+    let Response::Error { error } = retry else {
+        panic!("done 作业不允许重试");
+    };
+    assert!(
+        error.message.contains("不允许重放"),
+        "错误必须说清 done 不能重放，实际：{}",
+        error.message
+    );
+
+    let cancel = harness.cancel_job(harness.bot, job).await;
+    let Response::Error { error } = cancel else {
+        panic!("done 作业不需要取消");
+    };
+    assert!(
+        error.message.contains("已经结束"),
+        "错误必须说清作业已经结束，实际：{}",
+        error.message
+    );
+
+    let unknown = JobId::from_uuid(uuid(999));
+    let missing = harness.cancel_job(harness.bot, unknown).await;
+    let Response::Error { error } = missing else {
+        panic!("未知作业必须报错");
+    };
+    assert_eq!(error.code, -32001, "未知作业是 not_found");
+}
+
+#[tokio::test]
 async fn bot_waits_shows_terminal_rows_with_the_reminder_fields() {
     let harness = Harness::new("waits");
     let older = harness.seed_conversation(11, "local:a", 1_000);
@@ -357,6 +459,246 @@ async fn bot_tickets_reads_the_kv_prefix_newest_first_and_caps_the_limit() {
     let capped = data_of(harness.tickets(harness.bot, 1).await);
     assert_eq!(rows(&capped).len(), 1);
     assert_eq!(rows(&capped)[0]["id"], json!("TNEW"));
+}
+
+#[tokio::test]
+async fn ticket_status_write_keeps_unknown_fields_ttl_and_rejects_stale_writes() {
+    let harness = Harness::new("ticket-status");
+    // 模板可能往工单里塞运营不认识的字段；写状态不能把它们洗掉。
+    let value = json!({
+        "id": "T1",
+        "conversationId": "local:a",
+        "senderId": "u1",
+        "text": "我要退款",
+        "reason": "命中高风险关键词",
+        "status": "open",
+        "createdAt": 1_000,
+        "risk": { "level": "p1", "tags": ["refund", "angry"] },
+    });
+    let expires_at = Some(10_000_000_000_000_i64);
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "ticket:local:a",
+            &value.to_string(),
+            expires_at,
+            1_000,
+        )
+        .expect("写工单");
+
+    let data = data_of(
+        harness
+            .set_ticket_status(harness.bot, "T1", "closed", "open")
+            .await,
+    );
+    assert_eq!(data["status"], json!("closed"));
+
+    let stored = harness
+        .store()
+        .get_kv(&harness.bot, "ticket:local:a", 2_000)
+        .expect("读工单")
+        .expect("工单还在");
+    let stored: Value = serde_json::from_str(&stored).expect("工单 JSON");
+    assert_eq!(stored["status"], json!("closed"));
+    assert_eq!(
+        stored["risk"],
+        json!({ "level": "p1", "tags": ["refund", "angry"] }),
+        "未知字段必须原样保留"
+    );
+    let row = harness
+        .store()
+        .list_kv_rows(&harness.bot, Some("ticket:"), 10, 2_000)
+        .expect("读 KV 行")
+        .remove(0);
+    assert_eq!(row.expires_at, expires_at, "TTL 不能被写状态洗掉");
+
+    // 先手已经改成 closed，后手仍拿着 open 来写：必须冲突，而不是把 closed 覆盖掉。
+    match harness
+        .set_ticket_status(harness.bot, "T1", "cancelled", "open")
+        .await
+    {
+        Response::Ok { data } => panic!("过期状态必须失败，实际：{data:?}"),
+        Response::Error { error } => {
+            assert_eq!(error.code, -32003);
+            assert!(error.message.contains("closed"), "错误里要说当前状态");
+        }
+    }
+
+    for (label, response) in [
+        (
+            "unknown ticket",
+            harness
+                .set_ticket_status(harness.bot, "NOPE", "closed", "open")
+                .await,
+        ),
+        (
+            "bad status",
+            harness
+                .set_ticket_status(harness.bot, "T1", "done", "closed")
+                .await,
+        ),
+        (
+            "same status",
+            harness
+                .set_ticket_status(harness.bot, "T1", "closed", "closed")
+                .await,
+        ),
+    ] {
+        match response {
+            Response::Ok { data } => panic!("{label} 必须失败，实际：{data:?}"),
+            Response::Error { error } => {
+                let expected = if label == "unknown ticket" {
+                    -32001
+                } else {
+                    -32002
+                };
+                assert_eq!(error.code, expected, "{label} 的 code");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn player_clear_sessions_only_deletes_the_named_sender_sessions() {
+    let harness = Harness::new("player-clear");
+    harness
+        .store()
+        .set_kv(
+            &harness.bot,
+            "rpg:profile:u1",
+            r#"{"name":"雾林游侠","level":4}"#,
+            None,
+            1_000,
+        )
+        .expect("写玩家档案");
+    for (key, scene) in [
+        ("rpg:session:local:default:u1", "forest"),
+        ("rpg:session:group:42:u1", "cave"),
+        ("rpg:session:local:default:u2", "forest"),
+    ] {
+        harness
+            .store()
+            .set_kv(
+                &harness.bot,
+                key,
+                &json!({ "scene": scene }).to_string(),
+                None,
+                1_000,
+            )
+            .expect("写对局");
+    }
+
+    let data = data_of(
+        harness
+            .clear_sessions(
+                harness.bot,
+                "u1",
+                vec![
+                    "rpg:session:local:default:u1".to_owned(),
+                    "rpg:session:group:42:u1".to_owned(),
+                    // 重复键按一次算。
+                    "rpg:session:local:default:u1".to_owned(),
+                ],
+            )
+            .await,
+    );
+    assert_eq!(data["cleared"], json!(2));
+    assert!(
+        harness
+            .store()
+            .get_kv(&harness.bot, "rpg:session:local:default:u1", 2_000)
+            .expect("读 u1 对局")
+            .is_none()
+    );
+    assert!(
+        harness
+            .store()
+            .get_kv(&harness.bot, "rpg:session:group:42:u1", 2_000)
+            .expect("读 u1 群对局")
+            .is_none()
+    );
+    assert!(
+        harness
+            .store()
+            .get_kv(&harness.bot, "rpg:profile:u1", 2_000)
+            .expect("读档案")
+            .is_some(),
+        "清对局不能删玩家档案"
+    );
+    assert!(
+        harness
+            .store()
+            .get_kv(&harness.bot, "rpg:session:local:default:u2", 2_000)
+            .expect("读 u2 对局")
+            .is_some(),
+        "不能顺手删别的玩家"
+    );
+
+    // 幂等：同样的键再来一次是 0，不是错误。
+    let again = data_of(
+        harness
+            .clear_sessions(
+                harness.bot,
+                "u1",
+                vec!["rpg:session:local:default:u1".to_owned()],
+            )
+            .await,
+    );
+    assert_eq!(again["cleared"], json!(0));
+
+    for (label, response) in [
+        (
+            "profile key",
+            harness
+                .clear_sessions(harness.bot, "u1", vec!["rpg:profile:u1".to_owned()])
+                .await,
+        ),
+        (
+            "other player",
+            harness
+                .clear_sessions(
+                    harness.bot,
+                    "u1",
+                    vec!["rpg:session:local:default:u2".to_owned()],
+                )
+                .await,
+        ),
+        (
+            "empty keys",
+            harness.clear_sessions(harness.bot, "u1", vec![]).await,
+        ),
+    ] {
+        match response {
+            Response::Ok { data } => panic!("{label} 必须失败，实际：{data:?}"),
+            Response::Error { error } => assert_eq!(error.code, -32002, "{label} 的 code"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn ticket_and_player_writes_reject_an_unknown_bot() {
+    let harness = Harness::new("writes-unknown");
+    let unknown = BotId::from_uuid(uuid::Uuid::parse_str(UNKNOWN_UUID).expect("uuid"));
+
+    match harness
+        .set_ticket_status(unknown, "T1", "closed", "open")
+        .await
+    {
+        Response::Ok { data } => panic!("未知 bot 必须失败，实际：{data:?}"),
+        Response::Error { error } => assert_eq!(error.code, -32001),
+    }
+    match harness
+        .clear_sessions(
+            unknown,
+            "u1",
+            vec!["rpg:session:local:default:u1".to_owned()],
+        )
+        .await
+    {
+        Response::Ok { data } => panic!("未知 bot 必须失败，实际：{data:?}"),
+        Response::Error { error } => assert_eq!(error.code, -32001),
+    }
 }
 
 #[tokio::test]

@@ -7,7 +7,8 @@
  *
  * 为什么单开一个"面"而不是塞进运行态面板：作业的规模一多，列表读不出"卡在哪一列"；
  * 分列之后"排队堆着不动"和"全在运行"是两种完全不同的故障，一眼能分开。
- * 读的是与运行态面同一条只读命令（`bot_jobs` / `bot_waits`），不新增契约、不改状态。
+ * 读的是与运行态面同一条快照命令（`bot_jobs` / `bot_waits`）；人工重试与取消排队
+ * 走单独的两条写命令，不混进快照命令。
  *
  * 条数必须三态（docs/pitfalls.md 153）：`jobs`/`waits` 首帧是 `[]`，直接数字就是
  * "0 条 · 0 在途"这句谎；只有读到过当前 bot 的快照（`loadedBotId === botId`）才显示数字，
@@ -186,7 +187,10 @@ export function JobsBoardSide() {
               <span className="wb-tag">{waits.length}</span>
             </li>
           </ul>
-          <p className="wb-note">这里是作业与等待的唯一面；只读快照，不改任何状态。</p>
+          <p className="wb-note">
+            主看板可重试失败/已取消的作业，也可取消还在排队的作业；运行中的作业只能停 Bot
+            才会中断。
+          </p>
         </>
       )}
     </div>
@@ -200,8 +204,28 @@ export function JobsBoardView() {
   const showProjectDialog = useWorkspaceStore((state) => state.showProjectDialog)
   const setSidebarView = useWorkspaceStore((state) => state.setSidebarView)
   const openFile = useWorkspaceStore((state) => state.openFile)
+  const [actionId, setActionId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const group = groupJobs(jobs)
   const bot = bots.find((item) => item.botId === botId)
+
+  const act = (job: JobView, kind: 'retry' | 'cancel'): void => {
+    setActionId(job.id)
+    setActionError(null)
+    setNotice(null)
+    const request =
+      kind === 'retry'
+        ? dispatch({ type: 'bot_job_retry', botId, jobId: job.id })
+        : dispatch({ type: 'bot_job_cancel', botId, jobId: job.id })
+    void request
+      .then((updated) => {
+        setNotice(kind === 'retry' ? `已把「${updated.name}」重新排队。` : `已取消「${updated.name}」的排队。`)
+        return load()
+      })
+      .catch((cause: unknown) => setActionError(errorMessage(cause)))
+      .finally(() => setActionId(null))
+  }
 
   return (
     <div className="wb-page">
@@ -259,6 +283,12 @@ export function JobsBoardView() {
               {error}
             </p>
           ) : null}
+          {actionError !== null ? (
+            <p className="wb-error" role="alert">
+              {actionError}
+            </p>
+          ) : null}
+          {notice !== null ? <p className="wb-note">{notice}</p> : null}
           {jobs.length === 0 ? (
             <>
               <p className="wb-empty">
@@ -297,6 +327,29 @@ export function JobsBoardView() {
                           <span>{job.conversation ?? '只记日志'}</span>
                         </div>
                         {job.lastError !== null ? <p className="wb-task__error">{job.lastError}</p> : null}
+                        {job.state === 'failed' || job.state === 'cancelled' ? (
+                          <div className="wb-task__actions">
+                            <button
+                              className="wb-btn wb-btn--tiny"
+                              type="button"
+                              onClick={() => act(job, 'retry')}
+                              disabled={actionId !== null}
+                            >
+                              {actionId === job.id ? '重试中…' : '重试'}
+                            </button>
+                          </div>
+                        ) : job.state === 'pending' ? (
+                          <div className="wb-task__actions">
+                            <button
+                              className="wb-btn wb-btn--tiny"
+                              type="button"
+                              onClick={() => act(job, 'cancel')}
+                              disabled={actionId !== null}
+                            >
+                              {actionId === job.id ? '取消中…' : '取消排队'}
+                            </button>
+                          </div>
+                        ) : null}
                       </article>
                     ))
                   )}

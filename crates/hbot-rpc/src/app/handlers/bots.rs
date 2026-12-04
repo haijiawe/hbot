@@ -55,8 +55,9 @@ use config::{
 };
 use runtime::{
     bot_conversations, bot_feature_default_reset, bot_feature_default_set, bot_feature_defaults,
-    bot_feature_reset, bot_feature_set, bot_features, bot_history, bot_jobs, bot_kv_list,
-    bot_runtime, bot_tickets, bot_waits, log_level, project_features,
+    bot_feature_reset, bot_feature_set, bot_features, bot_history, bot_job_cancel, bot_job_retry,
+    bot_jobs, bot_kv_list, bot_player_clear_sessions, bot_runtime, bot_ticket_set_status,
+    bot_tickets, bot_waits, log_level, project_features,
 };
 use secret::{model_test, secret_set, secret_status};
 use start::start_inner;
@@ -269,8 +270,21 @@ pub async fn handle(state: &Arc<AppState>, command: Command) -> Response {
             limit,
         } => bot_history(state, bot_id, conversation_id, limit).await,
         Command::BotJobs { bot_id, limit } => bot_jobs(state, bot_id, limit).await,
+        Command::BotJobRetry { bot_id, job_id } => bot_job_retry(state, bot_id, job_id).await,
+        Command::BotJobCancel { bot_id, job_id } => bot_job_cancel(state, bot_id, job_id).await,
         Command::BotWaits { bot_id, limit } => bot_waits(state, bot_id, limit).await,
         Command::BotTickets { bot_id, limit } => bot_tickets(state, bot_id, limit).await,
+        Command::BotTicketSetStatus {
+            bot_id,
+            ticket_id,
+            status,
+            expected_status,
+        } => bot_ticket_set_status(state, bot_id, ticket_id, status, expected_status).await,
+        Command::BotPlayerClearSessions {
+            bot_id,
+            sender_id,
+            keys,
+        } => bot_player_clear_sessions(state, bot_id, sender_id, keys).await,
         Command::BotKvList {
             bot_id,
             prefix,

@@ -5,7 +5,7 @@
  * 工作面全部保留；没有后端读模型的面显示“未接入”，不拿演示项目/假模板填空。
  */
 
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import '../../styles/hub-pages.css'
 import '../../styles/studio-project.css'
 import { BotDeckIcon } from '../../app/botdeck-icons'
@@ -18,12 +18,15 @@ import {
   getPlatformCatalog,
   getStudioProject,
   getAgentRunLedger,
+  readEvaluationCases,
   runEvaluation,
+  saveEvaluationCases,
   setStudioSurface,
 } from '../../lib/hub-api'
 import type { StudioProjectBotView } from '../../generated'
 import type {
   AgentRunLedger,
+  EvaluationCaseView,
   EvaluationReport,
   PlatformCatalogEntry,
   StudioProjectView,
@@ -868,12 +871,72 @@ function PlatformCatalogSection() {
   )
 }
 
-/** 评测面：知识评测（真跑用例）+ 历史回放/夹具。 */
+/** 评测面：用例编辑 + 知识评测（真跑用例）+ 历史回放/夹具。 */
 export function EvaluationSurface() {
   const botId = useRunStore((state) => state.botId)
   const [report, setReport] = useState<EvaluationReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [cases, setCases] = useState<EvaluationCaseView[]>([])
+  const [casesPath, setCasesPath] = useState('.hbot/eval/cases.json')
+  const [casesHash, setCasesHash] = useState<string | null>(null)
+  const [casesBusy, setCasesBusy] = useState(false)
+  const [casesError, setCasesError] = useState<string | null>(null)
+  const [casesNotice, setCasesNotice] = useState<string | null>(null)
+
+  const loadCases = useCallback((): void => {
+    setCasesBusy(true)
+    setCasesError(null)
+    setCasesNotice(null)
+    void readEvaluationCases()
+      .then((next) => {
+        if (!next || !Array.isArray(next.cases)) {
+          throw new Error('后端没有返回用例列表')
+        }
+        setCases(next.cases)
+        setCasesPath(next.path)
+        setCasesHash(next.hash.trim() === '' ? null : next.hash)
+      })
+      .catch((reason: unknown) => setCasesError(errorMessage(reason)))
+      .finally(() => setCasesBusy(false))
+  }, [])
+
+  useEffect(() => {
+    loadCases()
+  }, [loadCases])
+
+  const patchCase = (index: number, patch: Partial<EvaluationCaseView>): void => {
+    setCases((current) =>
+      current.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)),
+    )
+    setCasesNotice(null)
+  }
+
+  const addCase = (): void => {
+    setCases((current) => [...current, { name: '', query: '', expect: [] }])
+    setCasesNotice(null)
+  }
+
+  const removeCase = (index: number): void => {
+    setCases((current) => current.filter((_, itemIndex) => itemIndex !== index))
+    setCasesNotice(null)
+  }
+
+  const saveCases = (): void => {
+    setCasesBusy(true)
+    setCasesError(null)
+    setCasesNotice(null)
+    void saveEvaluationCases(cases, casesHash)
+      .then((next) => {
+        setCases(next.cases)
+        setCasesPath(next.path)
+        setCasesHash(next.hash.trim() === '' ? null : next.hash)
+        setCasesNotice(`已保存 ${next.cases.length} 条用例；下一次评测会读这份文件。`)
+        setReport(null)
+      })
+      .catch((reason: unknown) => setCasesError(errorMessage(reason)))
+      .finally(() => setCasesBusy(false))
+  }
 
   const run = (): void => {
     if (botId === null) {
@@ -890,6 +953,105 @@ export function EvaluationSurface() {
 
   return (
     <>
+      <section className="bd-card">
+        <header className="bd-card__head">
+          <div>
+            <h2>评测用例</h2>
+            <p>
+              直接编辑 <code>{casesPath}</code>；保存会走项目内部原子写，并带版本哈希防止覆盖别处的改动。
+              判据一行一个，命中段落包含任意一项才算通过。
+            </p>
+          </div>
+          <div className="bd-eval-cases__actions">
+            <button
+              type="button"
+              className="bd-btn bd-btn--ghost bd-btn--sm"
+              onClick={loadCases}
+              disabled={casesBusy}
+            >
+              重新读取
+            </button>
+            <button
+              type="button"
+              className="bd-btn bd-btn--primary bd-btn--sm"
+              onClick={saveCases}
+              disabled={casesBusy || cases.length === 0}
+            >
+              {casesBusy ? '保存中…' : '保存用例'}
+            </button>
+          </div>
+        </header>
+        {casesError !== null ? <p className="bd-form-error">{casesError}</p> : null}
+        {casesNotice !== null ? <p className="bd-inline-note">{casesNotice}</p> : null}
+        {cases.length === 0 ? (
+          <div className="bd-eval-cases__empty">
+            <p className="bd-inline-empty">还没有用例。新增一条后保存，就能给当前 Bot 真跑评测。</p>
+            <button type="button" className="bd-btn bd-btn--sm" onClick={addCase} disabled={casesBusy}>
+              新增用例
+            </button>
+          </div>
+        ) : (
+          <>
+            <ol className="bd-eval-cases">
+              {cases.map((item, index) => (
+                <li key={index} className="bd-eval-case">
+                  <div className="bd-eval-case__head">
+                    <span>用例 {index + 1}</span>
+                    <button
+                      type="button"
+                      className="bd-btn bd-btn--ghost bd-btn--sm"
+                      onClick={() => removeCase(index)}
+                      disabled={casesBusy}
+                    >
+                      删除
+                    </button>
+                  </div>
+                  <label className="bd-field">
+                    名称（可选）
+                    <input
+                      className="bd-eval-input"
+                      value={item.name}
+                      maxLength={80}
+                      placeholder="不填就用查询原文"
+                      onChange={(event) => patchCase(index, { name: event.target.value })}
+                    />
+                  </label>
+                  <label className="bd-field">
+                    查询
+                    <textarea
+                      className="bd-eval-input"
+                      rows={2}
+                      value={item.query}
+                      placeholder="用户会怎么问？"
+                      onChange={(event) => patchCase(index, { query: event.target.value })}
+                    />
+                  </label>
+                  <label className="bd-field">
+                    通过判据（一行一个）
+                    <textarea
+                      className="bd-eval-input"
+                      rows={2}
+                      value={item.expect.join('\n')}
+                      placeholder="例如：3 个工作日"
+                      onChange={(event) =>
+                        patchCase(index, {
+                          expect: event.target.value
+                            .split('\n')
+                            .map((line) => line.trim())
+                            .filter((line) => line.length > 0),
+                        })
+                      }
+                    />
+                  </label>
+                </li>
+              ))}
+            </ol>
+            <button type="button" className="bd-btn bd-btn--sm" onClick={addCase} disabled={casesBusy}>
+              新增用例
+            </button>
+          </>
+        )}
+      </section>
       <section className="bd-card">
         <header className="bd-card__head">
           <div>

@@ -86,6 +86,34 @@ impl Store {
         })
     }
 
+    /// 人工重试一条 `failed` / `cancelled` 作业：回 `pending`、`attempts` 归零、
+    /// 清掉旧错误，下一次 tick 即可重新派发；返回是否命中一行。
+    ///
+    /// `done` 不可重试：成功作业可能已经产生外部副作用，重放必须由业务另建一条作业。
+    pub fn retry_job(&self, bot_id: &BotId, id: &JobId, now: i64) -> Result<bool> {
+        let bot_id = *bot_id;
+        let id = *id;
+        self.submit(|reply| StoreOp::RetryJob {
+            bot_id,
+            id,
+            now,
+            reply,
+        })
+    }
+
+    /// 人工取消一条**排队中**（`pending`）的作业；运行中的不在这里取消，
+    /// 避免数据库显示已取消而 isolate 还在跑。
+    pub fn cancel_job(&self, bot_id: &BotId, id: &JobId, now: i64) -> Result<bool> {
+        let bot_id = *bot_id;
+        let id = *id;
+        self.submit(|reply| StoreOp::CancelJob {
+            bot_id,
+            id,
+            now,
+            reply,
+        })
+    }
+
     /// `bot_stop`：把这个 bot 的未完成作业（`pending` / `running`）全改成 `cancelled`，
     /// 返回取消了几条。终态不动 —— 已经成功的不该被改写成"取消"。
     pub fn cancel_jobs_for_bot(&self, bot_id: &BotId, now: i64) -> Result<u32> {
