@@ -7,8 +7,10 @@
 //! bots.qq.com/app/getAppAccessToken   → access_token（缓存、单飞、提前续期）
 //! api.sgroup.qq.com/gateway           → wss:// 网关地址
 //! api.sgroup.qq.com/websocket/        → op:10 Hello → Identify/Resume → op:0 事件
-//! api.sgroup.qq.com/v2/groups/{group_openid}/messages    ← 被动回复（群）
-//! api.sgroup.qq.com/v2/users/{user_openid}/messages      ← 被动回复（单聊）
+//! api.sgroup.qq.com/v2/groups/{group_openid}/messages    ← 被动/主动消息（群）
+//! api.sgroup.qq.com/v2/users/{user_openid}/messages      ← 被动/主动消息（单聊）
+//! api.sgroup.qq.com/v2/{groups,users}/{openid}/files     ← 富媒体上传（群/单聊）
+//! api.sgroup.qq.com/channels/{channel_id}/messages       ← 频道消息
 //! ```
 //!
 //! ```no_run
@@ -34,7 +36,7 @@
 //! | `normalize.rs` | 网关事件 → 共用 [`NormalizedInbound`]，`<@…>` 剥离，`auth_token` 脱敏 |
 //! | `auth.rs` | token 缓存、单飞、提前续期（[`AccessToken`]、[`probe_access_token`]） |
 //! | `api.rs` | OpenAPI 调用：`Authorization: QQBot …`、401/403 续期重试一次 |
-//! | `send.rs` | 被动回复（[`QqSender`]）：`msg_id` + 递增 `msg_seq`；主动推送明确拒绝 |
+//! | `send.rs` | 出站（[`QqSender`]）：群/单聊文本与主动消息、频道文本、群/单聊富媒体 |
 //! | `client.rs` | 网关客户端（[`QqClient`]）：连接、心跳看门狗、重连、事件分发 |
 //! | `http.rs` | 最小 HTTP/1.1 JSON 客户端（QQ 需要 POST，`crate::http` 是只读 GET） |
 //!
@@ -68,9 +70,10 @@
 //! **未核实**（代码里按「按协议/实测形状写，但不假装确定」处理）：
 //!
 //! 1. `intents` 各位的含义与权限：只确认 `1 << 25`（群 + C2C 消息）能收到两类消息事件，
-//!    其它位（频道 `GUILDS`、私域等）需要单独申请权限，声明了没权限的位会被平台拒绝
-//!    （close code 4914/4915 之类的说法**未核实**）。所以默认只开 `1 << 25`，扩位由
-//!    [`QqConfig::with_intents`] 显式指定。
+//!    其它位（频道 `GUILDS`、群成员事件等）需要单独申请权限，声明了没权限的位会被平台
+//!    拒绝（close code 4914/4915 之类的说法**未核实**）。所以 [`QqConfig::new`] 默认
+//!    只开 `1 << 25`；群成员事件由 `with_group_member_events(true)` 打开，运行时默认
+//!    打开、可用 `HBOT_QQ_GROUP_EVENTS=0` 关闭。
 //! 2. 频道 `AT_MESSAGE_CREATE` 的字段形状（`channel_id`/`guild_id`/`member` 等）**未核实**，
 //!    归一化里按「有 `channel_id` 就当 Channel 会话」尽力而为。
 //! 3. 限流行为：429 的具体阈值、`X-RateLimit-*` 响应头、`retry_after` 语义**未核实**。
@@ -78,9 +81,12 @@
 //! 4. 被动回复的有效期与次数上限：平台有「回复必须在若干分钟内 / 同一 `msg_id` 最多几条」的
 //!    限制，**具体数字未核实**。`msg_seq` 表因此做成有界 LRU（默认 512 条）。
 //! 5. Hello 之前是否可能先收到别的帧、`op:9` 之后是否需要 `op:2` 之外的字段**未核实**。
-//! 6. 主动推送（不带 `msg_id`）的限额**未核实**，因此本适配器**不实现**它：
-//!    见 [`QqSender::send_group_active`] / [`QqSender::send_c2c_active`]，恒返回
-//!    [`crate::AdapterError::Unsupported`]，不伪造成功。
+//! 6. 主动消息（不带 `msg_id`）的限额与权限**未核实**：适配器只发请求，不猜额度；
+//!    没有主动推送权限时平台错误会原样返回（例如 `40034105`），不会伪造成功。
+//! 7. 群成员事件的字段形状按官方快照实现；`GROUP_MEMBER_EVENT` 是特殊 intent，
+//!    未开通时网关会拒绝包含该位的 Identify。
+//! 8. 频道文本发送、群/单聊富媒体上传只在进程内假平台验证过请求形状，真实账号 E2E
+//!    尚未做；频道本地附件（平台只收公网图片 URL 或 multipart）和频道键盘未实现。
 
 pub mod client;
 pub mod config;
@@ -101,12 +107,13 @@ pub use config::{
 };
 pub use event::{
     EVENT_AT_MESSAGE_CREATE, EVENT_C2C_MESSAGE_CREATE, EVENT_GROUP_AT_MESSAGE_CREATE,
-    EVENT_GROUP_MESSAGE_CREATE, EVENT_READY, EVENT_RESUMED, GatewayFrame, OP_DISPATCH,
-    OP_HEARTBEAT, OP_HEARTBEAT_ACK, OP_HELLO, OP_IDENTIFY, OP_INVALID_SESSION, OP_RECONNECT,
-    OP_RESUME,
+    EVENT_GROUP_JOIN_REQUEST, EVENT_GROUP_MEMBER_ADD, EVENT_GROUP_MEMBER_REMOVE,
+    EVENT_GROUP_MESSAGE_CREATE, EVENT_READY, EVENT_RESUMED, GROUP_MEMBER_INTENT, GatewayFrame,
+    OP_DISPATCH, OP_HEARTBEAT, OP_HEARTBEAT_ACK, OP_HELLO, OP_IDENTIFY, OP_INVALID_SESSION,
+    OP_RECONNECT, OP_RESUME,
 };
 pub use keyboard::{QqMenuItem, keyboard_value, menu_value};
-pub use normalize::{is_bot_mentioned, normalize, strip_at_mentions};
+pub use normalize::{is_bot_mentioned, normalize, normalize_events, strip_at_mentions};
 pub use send::{QqSender, SendReceipt};
 
 pub use crate::normalize::NormalizedInbound;

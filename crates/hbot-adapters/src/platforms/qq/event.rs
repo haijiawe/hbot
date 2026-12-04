@@ -69,6 +69,20 @@ pub const EVENT_C2C_MESSAGE_CREATE: &str = "C2C_MESSAGE_CREATE";
 /// `conversation_kind = Channel` 语义一致，都没有在真网关上验证过。
 pub const EVENT_AT_MESSAGE_CREATE: &str = "AT_MESSAGE_CREATE";
 
+/// 群成员加入（`GROUP_MEMBER_EVENT` intent，`1 << 24`）。
+pub const EVENT_GROUP_MEMBER_ADD: &str = "GROUP_MEMBER_ADD";
+/// 群成员退出/被移出（同一个 intent）。
+pub const EVENT_GROUP_MEMBER_REMOVE: &str = "GROUP_MEMBER_REMOVE";
+/// 用户申请入群（同一个 intent；只有机器人是群管理员时才会收到）。
+pub const EVENT_GROUP_JOIN_REQUEST: &str = "GROUP_JOIN_REQUEST";
+
+/// 群成员事件 intent 位（`GROUP_MEMBER_EVENT`）。
+///
+/// 这是 QQ 开放平台的**特殊事件**，未在开放平台申请时把它放进 Identify 会被网关
+/// 直接关闭连接；默认值因此不含这一位，由 [`crate::platforms::qq::QqConfig`] 的
+/// 调用方按权限显式打开。
+pub const GROUP_MEMBER_INTENT: u64 = 1 << 24;
+
 /// 一个已解析的网关帧。
 #[derive(Clone, Debug, PartialEq)]
 pub struct GatewayFrame {

@@ -7,6 +7,7 @@ mod support;
 
 use std::time::Duration;
 
+use base64::Engine as _;
 use serde_json::json;
 
 use hbot_adapters::qq::{QqClient, QqConfig, QqSender};
@@ -57,8 +58,8 @@ async fn group_passive_reply_carries_msg_id_and_increments_msg_seq() {
         .send_group_passive(support::GROUP_OPENID, support::GROUP_MESSAGE_ID, "第一条")
         .await
         .expect("first reply must succeed");
-    assert_eq!(first.msg_seq, 1);
-    assert_eq!(first.reply_to, support::GROUP_MESSAGE_ID);
+    assert_eq!(first.msg_seq, Some(1));
+    assert_eq!(first.reply_to.as_deref(), Some(support::GROUP_MESSAGE_ID));
     assert_eq!(
         first.message_id.as_deref(),
         Some("MSG-OK"),
@@ -70,7 +71,8 @@ async fn group_passive_reply_carries_msg_id_and_increments_msg_seq() {
         .await
         .expect("second reply must succeed");
     assert_eq!(
-        second.msg_seq, 2,
+        second.msg_seq,
+        Some(2),
         "the same msg_id must get an increasing msg_seq"
     );
 
@@ -176,7 +178,7 @@ async fn c2c_passive_reply_uses_the_users_endpoint() {
         .send_c2c_passive(support::USER_OPENID, "ROBOT1.0_c2c", "私聊回复")
         .await
         .expect("c2c reply must succeed");
-    assert_eq!(receipt.msg_seq, 1);
+    assert_eq!(receipt.msg_seq, Some(1));
 
     let requests = platform.send_requests().await;
     assert_eq!(requests.len(), 1);
@@ -190,7 +192,7 @@ async fn c2c_passive_reply_uses_the_users_endpoint() {
 }
 
 #[tokio::test]
-async fn reply_routes_by_conversation_kind_and_refuses_channels() {
+async fn reply_routes_by_conversation_kind_including_channels() {
     let platform = FakePlatform::start(Options::default()).await;
     let (client, sender) = sender_for(&platform).await;
 
@@ -203,8 +205,17 @@ async fn reply_routes_by_conversation_kind_and_refuses_channels() {
         .await
         .expect("c2c reply must succeed");
 
+    let mut channel = group_inbound("CHANNEL-1", "MSG-C");
+    channel.kind = ConversationKind::Channel;
+    let receipt = sender
+        .reply(&channel, "频道回复")
+        .await
+        .expect("channel reply must use /channels/{channel_id}/messages");
+    assert_eq!(receipt.msg_seq, None, "频道接口没有 msg_seq");
+    assert_eq!(receipt.reply_to.as_deref(), Some("MSG-C"));
+
     let requests = platform.send_requests().await;
-    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.len(), 3);
     assert_eq!(
         requests[0].path,
         format!("/v2/groups/{}/messages", support::GROUP_OPENID)
@@ -213,66 +224,120 @@ async fn reply_routes_by_conversation_kind_and_refuses_channels() {
         requests[1].path,
         format!("/v2/users/{}/messages", support::USER_OPENID)
     );
-
-    // 频道消息的发送路径没在真网关验过 —— 明确拒绝，不猜端点。
-    let mut channel = group_inbound("CHANNEL-1", "MSG-C");
-    channel.kind = ConversationKind::Channel;
-    let error = sender
-        .reply(&channel, "频道回复")
-        .await
-        .expect_err("channel replies are not implemented");
-    assert!(matches!(
-        error,
-        hbot_adapters::AdapterError::Unsupported { .. }
-    ));
-    assert_eq!(
-        platform.send_requests().await.len(),
-        2,
-        "a refused reply must not hit the network"
+    assert_eq!(requests[2].path, "/channels/CHANNEL-1/messages");
+    assert_eq!(requests[2].json()["content"], "频道回复");
+    assert_eq!(requests[2].json()["msg_id"], "MSG-C");
+    assert!(
+        requests[2].json().get("msg_seq").is_none(),
+        "频道消息不能带 msg_seq"
     );
 
     client.stop().await;
 }
 
 #[tokio::test]
-async fn active_push_is_unsupported_and_makes_no_request() {
+async fn channel_active_message_omits_msg_id() {
     let platform = FakePlatform::start(Options::default()).await;
     let (client, sender) = sender_for(&platform).await;
 
-    let error = sender
+    let receipt = sender
+        .send_channel_active("CHANNEL-1", "频道主动消息")
+        .await
+        .expect("channel active message must reach the channel endpoint");
+    assert_eq!(receipt.msg_seq, None);
+    assert_eq!(receipt.reply_to, None);
+
+    let requests = platform.send_requests().await;
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].path, "/channels/CHANNEL-1/messages");
+    let body = requests[0].json();
+    assert_eq!(body["content"], "频道主动消息");
+    assert!(body.get("msg_id").is_none());
+    assert!(body.get("msg_seq").is_none());
+
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn active_messages_omit_msg_id_and_msg_seq() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let receipt = sender
         .send_group_active(support::GROUP_OPENID, "主动消息")
         .await
-        .expect_err("active push must not be faked");
-    assert!(matches!(
-        error,
-        hbot_adapters::AdapterError::Unsupported { .. }
-    ));
-    let error = sender
-        .send_c2c_active(support::USER_OPENID, "主动消息")
+        .expect("active group push must reach the API");
+    assert_eq!(receipt.msg_seq, None);
+    assert_eq!(receipt.reply_to, None);
+    sender
+        .send_c2c_active(support::USER_OPENID, "主动私聊")
         .await
-        .expect_err("active push must not be faked");
-    assert!(matches!(
-        error,
-        hbot_adapters::AdapterError::Unsupported { .. }
-    ));
+        .expect("active c2c push must reach the API");
 
-    // 回复缺 msg_id 也走同一条拒绝路径（不能退化成主动推送）。
-    let mut no_reply = group_inbound(support::GROUP_OPENID, "MSG-N");
-    no_reply.reply_to = None;
-    let error = sender
-        .reply(&no_reply, "野回复")
+    // 没有 msg_id 的入站事件（群成员事件）走主动消息，而不是被拒绝。
+    let mut member_event = group_inbound(support::GROUP_OPENID, "MSG-N");
+    member_event.reply_to = None;
+    sender
+        .reply(&member_event, "欢迎新成员")
         .await
-        .expect_err("a reply without msg_id must be refused");
-    assert!(matches!(
-        error,
-        hbot_adapters::AdapterError::Unsupported { .. }
-    ));
+        .expect("a member event without msg_id must use the active path");
 
+    let requests = platform.send_requests().await;
+    assert_eq!(requests.len(), 3);
+    for request in &requests {
+        let body = request.json();
+        assert!(
+            body.get("msg_id").is_none(),
+            "active message must not carry msg_id: {body}"
+        );
+        assert!(
+            body.get("msg_seq").is_none(),
+            "active message must not carry msg_seq: {body}"
+        );
+        assert_eq!(body["msg_type"], 0);
+    }
     assert_eq!(
-        platform.api_calls(),
-        0,
-        "unsupported paths must not reach the API"
+        requests[0].path,
+        format!("/v2/groups/{}/messages", support::GROUP_OPENID)
     );
+    assert_eq!(
+        requests[1].path,
+        format!("/v2/users/{}/messages", support::USER_OPENID)
+    );
+    assert_eq!(requests[2].json()["content"], "欢迎新成员");
+
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn active_messages_can_carry_inline_keyboards() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let keyboard = hbot_core::MessageKeyboard {
+        rows: vec![vec![hbot_core::KeyboardButton {
+            label: "帮助".to_owned(),
+            command: "/帮助".to_owned(),
+            enter: true,
+            reply: false,
+        }]],
+    };
+    sender
+        .send_group_active_with_keyboard(support::GROUP_OPENID, "带按钮的主动消息", Some(&keyboard))
+        .await
+        .expect("active group message with keyboard must reach the API");
+
+    let requests = platform.send_requests().await;
+    assert_eq!(requests.len(), 1);
+    let body = requests[0].json();
+    assert_eq!(body["msg_type"], 2, "有键盘时必须发 markdown：{body}");
+    assert_eq!(body["markdown"]["content"], "带按钮的主动消息");
+    assert_eq!(
+        body["keyboard"]["content"]["rows"][0]["buttons"][0]["render_data"]["label"],
+        "帮助"
+    );
+    assert!(body.get("msg_id").is_none(), "主动消息不能带 msg_id");
+    assert!(body.get("msg_seq").is_none(), "主动消息不能带 msg_seq");
 
     client.stop().await;
 }
@@ -400,6 +465,108 @@ async fn config_debug_output_redacts_the_secret() {
         "Debug must mark the secret as redacted: {rendered}"
     );
     let _ = Duration::from_secs(1);
+}
+
+#[tokio::test]
+async fn group_media_uploads_then_sends_msg_type_seven() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+    let path = std::env::temp_dir().join(format!(
+        "hbot-qq-media-{}-{}.png",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&path, b"qq-image-bytes").expect("write media file");
+    let attachment = hbot_core::AttachmentRef::new(
+        hbot_core::AttachmentKind::Image,
+        path.to_str().expect("path"),
+    );
+
+    let receipt = sender
+        .send_group_attachment(
+            support::GROUP_OPENID,
+            Some(support::GROUP_MESSAGE_ID),
+            "图片说明",
+            &attachment,
+        )
+        .await
+        .expect("group media send must succeed");
+    assert_eq!(receipt.msg_seq, Some(1));
+    assert_eq!(receipt.reply_to.as_deref(), Some(support::GROUP_MESSAGE_ID));
+
+    let requests = platform.send_requests().await;
+    assert_eq!(requests.len(), 2, "upload + send");
+    assert_eq!(
+        requests[0].path,
+        format!("/v2/groups/{}/files", support::GROUP_OPENID)
+    );
+    let upload = requests[0].json();
+    assert_eq!(upload["file_type"], 1);
+    assert_eq!(
+        upload["file_name"],
+        path.file_name().unwrap().to_str().unwrap()
+    );
+    assert_eq!(upload["srv_send_msg"], false);
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(upload["file_data"].as_str().expect("file_data"))
+        .expect("base64 decode");
+    assert_eq!(decoded, b"qq-image-bytes");
+
+    assert_eq!(
+        requests[1].path,
+        format!("/v2/groups/{}/messages", support::GROUP_OPENID)
+    );
+    let send = requests[1].json();
+    assert_eq!(send["msg_type"], 7);
+    assert_eq!(send["media"]["file_info"], "FILE-INFO");
+    assert_eq!(send["content"], "图片说明");
+    assert_eq!(send["msg_id"], support::GROUP_MESSAGE_ID);
+    assert_eq!(send["msg_seq"], 1);
+
+    let _ = std::fs::remove_file(path);
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn c2c_media_can_be_sent_as_an_active_file_message() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+    let path = std::env::temp_dir().join(format!(
+        "hbot-qq-media-{}-{}.bin",
+        std::process::id(),
+        hbot_adapters::platforms::common::now_millis()
+    ));
+    std::fs::write(&path, b"qq-file-bytes").expect("write media file");
+    let attachment = hbot_core::AttachmentRef::new(
+        hbot_core::AttachmentKind::File,
+        path.to_str().expect("path"),
+    );
+
+    sender
+        .send_c2c_attachment(support::USER_OPENID, None, "", &attachment)
+        .await
+        .expect("active c2c file message must succeed");
+
+    let requests = platform.send_requests().await;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[0].path,
+        format!("/v2/users/{}/files", support::USER_OPENID)
+    );
+    assert_eq!(requests[0].json()["file_type"], 4);
+    assert_eq!(
+        requests[1].path,
+        format!("/v2/users/{}/messages", support::USER_OPENID)
+    );
+    let send = requests[1].json();
+    assert_eq!(send["msg_type"], 7);
+    assert_eq!(send["media"]["file_info"], "FILE-INFO");
+    assert!(send.get("content").is_none(), "空正文不要生成 content");
+    assert!(send.get("msg_id").is_none());
+    assert!(send.get("msg_seq").is_none());
+
+    let _ = std::fs::remove_file(path);
+    client.stop().await;
 }
 
 #[tokio::test]

@@ -164,9 +164,9 @@ HBot 适配器的实测差异：
 - 频道消息支持 `content`、`embed`、`ark`、`image`/`file_image`、`markdown`，至少一个；被动回复用 `msg_id` 或 `event_id`，主动消息受频道频控。
 - 出站失败要保留平台 `code` / `message`，不要只报“发送失败”。
 
-## 6. 富媒体上传（平台有，HBot 适配器没做）
+## 6. 富媒体上传（适配器已接群/单聊出站）
 
-官方 v2 提供单聊/群聊富媒体上传，不是“QQ 官方没有媒体上传接口”。准确说法是：**平台有上传接口，HBot 适配器目前没有实现入站附件归一化和出站附件发送**。
+官方 v2 提供单聊/群聊富媒体上传。HBot 适配器已经实现**群聊/单聊出站附件**：附件先按二进制直传上传，拿到 `file_info` 后发 `msg_type=7`；入站附件归一化仍未做。
 
 | 场景 | 上传端点 | 预上传 | 分片完成 |
 |---|---|---|---|
@@ -296,16 +296,16 @@ item：
 | `40034006 消息内容违规` | 内容安全拦截 | 修改内容；不要重试同一文本 |
 | 日志出现 READY 缺时间戳警告 | 把 `op:0` 控制事件当消息 | 先按事件名分流，非消息事件直接 `Ok(None)` |
 | 群消息只收到 @ | 官方群机器人在非全量模式下只给 @ 消息 | 这是平台限制；要读全群用 OneBot/NapCat，不要误判为适配器 bug |
-| 附件发不出去 | HBot QQ 适配器没有媒体出站实现 | 平台有 `/files` 上传接口；要么补适配器，要么不要假装能发 |
+| 附件发不出去 | 检查附件是否超过 5 MiB、会话是否频道 | 群/单聊已接二进制直传；频道只支持公网图片 URL，本地附件明确拒绝 |
 
-## 11. HBot 适配器边界（2026-12-01）
+## 11. HBot 适配器边界（2026-12-04）
 
 - `platforms/qq/auth.rs`：token 单飞 + 缓存 + 提前续期；`expires_in` 按剩余时间算。
 - `platforms/qq/client.rs`：`GET /gateway` 拿 wss；Hello → Identify → 心跳；READY/RESUMED 分流。
-- `platforms/qq/normalize.rs`：只归一化单聊/群聊文本消息；`attachments` 恒为空；`GROUP_MESSAGE_CREATE` 与 `GROUP_AT_MESSAGE_CREATE` 都认。
-- `platforms/qq/send.rs`：只实现 `POST /v2/users/{openid}/messages` 与 `POST /v2/groups/{openid}/messages` 的文本被动回复；带 `msg_id` + 递增 `msg_seq`；主动推送、频道发送、富媒体发送都返回 `Unsupported`，不伪造成功。
+- `platforms/qq/normalize.rs`：归一化单聊/群聊/频道 @ 文本消息与群成员事件；`attachments` 恒为空，入站附件未做。
+- `platforms/qq/send.rs`：实现群/单聊文本被动回复、主动消息、频道文本消息（`/channels/{channel_id}/messages`），以及群/单聊富媒体上传 + `msg_type=7` 发送；群/单聊附件走二进制直传，5 MiB 上限。频道本地附件、频道键盘、附件+键盘组合明确报错，不静默丢弃。
 - 面板/菜单不在适配器里，属于开放平台管理 API；用 `api.bot.qq.com` 单独调用。
-- 平台能力面远大于适配器：富媒体、撤回、群管理、频道管理、互动回调都已有官方 API，但 HBot 还没有对应实现。写 Skill/文档时必须分开说“平台有”和“HBot 已接”。
+- 平台能力面远大于适配器：入群审批、频道管理、互动回调等已有官方 API，但 HBot 还没有对应实现。写 Skill/文档时必须分开说“平台有”和“HBot 已接”。
 
 ## 12. 验收清单
 

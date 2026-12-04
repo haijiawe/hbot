@@ -307,12 +307,14 @@ impl FakePlatform {
         self.state.requests.lock().await.clone()
     }
 
-    /// 发往 `/v2/...` 的请求（按到达顺序）。
+    /// 发往 QQ OpenAPI 的请求（按到达顺序）。
     pub async fn send_requests(&self) -> Vec<RecordedRequest> {
         self.requests()
             .await
             .into_iter()
-            .filter(|request| request.path.starts_with("/v2/"))
+            .filter(|request| {
+                request.path.starts_with("/v2/") || request.path.starts_with("/channels/")
+            })
             .collect()
     }
 
@@ -364,10 +366,12 @@ async fn handle_http(mut stream: TcpStream, state: Arc<State>, gateway_url: Stri
             (200, json!({"access_token": token, "expires_in": 7200}))
         }
         ("GET", "/gateway") => (200, json!({"url": gateway_url})),
-        ("POST", path) if path.starts_with("/v2/") => {
+        ("POST", path) if path.starts_with("/v2/") || path.starts_with("/channels/") => {
             let call = state.api_calls.fetch_add(1, Ordering::SeqCst) + 1;
             if state.options.always_401 || state.options.fail_401_at == Some(call) {
                 (401, json!({"code": 40001, "message": "invalid token"}))
+            } else if path.ends_with("/files") {
+                (200, json!({"file_info": "FILE-INFO", "ttl": 0}))
             } else {
                 (200, json!({"id": "MSG-OK", "timestamp": 1}))
             }

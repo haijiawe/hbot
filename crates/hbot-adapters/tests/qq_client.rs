@@ -109,6 +109,48 @@ async fn handshake_then_group_message_is_normalized_with_openids() {
 }
 
 #[tokio::test]
+async fn group_member_event_reaches_the_runtime_without_a_reply_id() {
+    let mut platform = FakePlatform::start(Options::default()).await;
+    let config =
+        config_with_ack_timeout(&platform, Duration::from_secs(5)).with_group_member_events(true);
+    let mut client = QqClient::start(config).expect("client starts");
+
+    let mut conn = platform.next_connection().await;
+    conn.send_json(&support::hello_frame(Duration::from_millis(300)))
+        .await;
+    let identify = conn.recv_json().await;
+    assert_eq!(identify["d"]["intents"], (1 << 25) | (1 << 24));
+
+    conn.send_json(&support::ready_frame("session-member", 1))
+        .await;
+    conn.send_json(&json!({
+        "op": 0,
+        "id": "EVENT-MEMBER-1",
+        "t": "GROUP_MEMBER_ADD",
+        "s": 2,
+        "d": {
+            "timestamp": 1_794_787_599,
+            "group_openid": support::GROUP_OPENID,
+            "member_openid": support::USER_OPENID,
+            "union_group_openid": ""
+        }
+    }))
+    .await;
+
+    let event = tokio::time::timeout(Duration::from_secs(5), client.next_event())
+        .await
+        .expect("成员事件必须到达")
+        .expect("事件通道不能关闭");
+    assert_eq!(event.event_type.as_deref(), Some("member_joined"));
+    assert_eq!(event.conversation_external_id, support::GROUP_OPENID);
+    assert_eq!(event.target_id.as_deref(), Some(support::USER_OPENID));
+    assert_eq!(event.reply_to, None);
+    assert_eq!(event.external_id, "qq-event-EVENT-MEMBER-1");
+
+    client.stop().await;
+}
+
+#[tokio::test]
 async fn heartbeats_follow_the_server_interval_and_carry_the_last_seq() {
     let mut platform = FakePlatform::start(Options::default()).await;
     let config = config_with_ack_timeout(&platform, Duration::from_secs(2));

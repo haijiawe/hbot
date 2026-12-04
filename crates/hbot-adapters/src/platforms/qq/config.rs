@@ -259,6 +259,20 @@ impl QqConfig {
         self
     }
 
+    /// 打开/关闭群成员事件（`GROUP_MEMBER_EVENT`，`1 << 24`）。
+    ///
+    /// 这是 QQ 开放平台的**特殊事件**：开放平台没有为该机器人开通权限时，把这一位
+    /// 放进 Identify 会被网关直接关闭连接。运行时默认通过
+    /// `HBOT_QQ_GROUP_EVENTS=0` 可以关掉它，用于平台未授权时的降级。
+    pub fn with_group_member_events(mut self, enabled: bool) -> Self {
+        if enabled {
+            self.intents |= crate::platforms::qq::event::GROUP_MEMBER_INTENT;
+        } else {
+            self.intents &= !crate::platforms::qq::event::GROUP_MEMBER_INTENT;
+        }
+        self
+    }
+
     /// 设置分片。
     pub fn with_shard(mut self, shard: [u32; 2]) -> Self {
         self.shard = shard;
@@ -484,5 +498,18 @@ mod tests {
         assert_eq!(config.gateway_url(), "http://127.0.0.1:9/gateway");
         let config = config.with_gateway_url("http://127.0.0.1:9/custom/gateway");
         assert_eq!(config.gateway_url(), "http://127.0.0.1:9/custom/gateway");
+    }
+
+    #[test]
+    fn group_member_events_add_the_special_intent_bit() {
+        let config = QqConfig::new("app", "secret");
+        assert_eq!(config.intents(), 1 << 25);
+        let config = config.with_group_member_events(true);
+        assert_eq!(config.intents(), (1 << 25) | (1 << 24));
+        assert_eq!(
+            config.clone().with_group_member_events(false).intents(),
+            1 << 25
+        );
+        assert!(config.validate().is_ok());
     }
 }

@@ -98,7 +98,7 @@ Agent 写代码；宿主只提供能力与约束；平台差异全部收在适�
 | **客服**（工单/知识库/转人工） | `message` `webhook` | `sql` `session` | `reply` `send` `http` | `ai` `notify` | **齐了** |
 | **玩游戏**（截图+键鼠） | `timer` | `sql` | `device` | `wasm`/`jobs` | **一半**：设备面、定时、`sql`、`jobs` 都有，缺 `wasm` |
 
-> 这张表就是「为什么现在只能写一种 bot」的准确回答：**不是语言不够，是宿主只开了 C1.message + C1.timer/onSchedule + C1.webhook + C1.lifecycle + C2.kv/history/session/sql + C3.reply/send/notify/http/file + C4.jobs + C5.ai + C6.device 这几个口子**。截至 2026-11-20，`docs/07` 列出的能力面已全部开到位（含附件出站 `ctx.sendImage` / `ctx.sendFile`，见 §3.4.1）；剩下的不是能力缺口，而是**平台覆盖**（macOS/Linux 设备面、手机宿主、QQ 官方接口的媒体上传），见 §11。
+> 这张表就是「为什么现在只能写一种 bot」的准确回答：**不是语言不够，是宿主只开了 C1.message + C1.timer/onSchedule + C1.webhook + C1.lifecycle + C2.kv/history/session/sql + C3.reply/send/notify/http/file + C4.jobs + C5.ai + C6.device 这几个口子**。截至 2026-12-04，`docs/07` 列出的能力面已全部开到位（含附件出站 `ctx.sendImage` / `ctx.sendFile`，见 §3.4.1）；剩下的不是能力缺口，而是**平台覆盖**（macOS/Linux 设备面、手机宿主、QQ 频道本地附件），见 §11。
 
 ### 3.2 能力怎么声明
 
@@ -210,7 +210,7 @@ export default defineBot({
 
 **实测**（`hbot-rpc` 的 `tests/send_capability.rs`，7 条，全走 `Dispatcher` 真派发 + 真库）：没声明 → `NOT_DECLARED`；声明后正文真的经 `replies` → `outbound` → `local` 适配器落成 `[reply] …` 日志行；库里查得到的会话不必给 `kind`；查不到又没给 `kind` → `NO_TARGET` 且**不留会话行**；显式 `kind: 'group'` 会补建 `conversations` 行且类型照调用点（不许猜成私聊）；只声明 `send` 时 `notify` 仍报 `NOT_DECLARED`；声明了 `notify` 目标后正文发到清单那个会话。存储层另有 1 条钉住幂等补建（第二次返回 `false` 且不覆盖已有行）。
 
-**还没做**：`ctx.send` 的返回值只到「交给出站队列」，平台侧回执由 sender 的重试与 `mark_outbound_sent` 记录、不回传 handler；`notify` 只有单一目标（管理员与工单分档未做）；附件已覆盖 Discord / 飞书 / OneBot / Telegram / 企微 / 钉钉 / webhook，QQ 官方接口没有媒体上传，要另开一条路（见 §3.4.1 末尾）。
+**还没做**：`ctx.send` 的返回值只到「交给出站队列」，平台侧回执由 sender 的重试与 `mark_outbound_sent` 记录、不回传 handler；`notify` 只有单一目标（管理员与工单分档未做）；附件已覆盖 Discord / 飞书 / OneBot / Telegram / 企微 / 钉钉 / webhook / QQ 官方群与单聊，QQ 频道仍只支持公网图片 URL，本地附件明确拒绝（见 §3.4.1 末尾）。
 
 ### 3.4.1 已落地：附件出站（`ctx.sendImage` / `ctx.sendAudio` / `ctx.sendFile`，2026-11-20；音频 2026-12-02）
 
@@ -258,7 +258,7 @@ export default defineBot({
 - 适配器 5 条：`image` 段带 `base64://iVBORw==`；`audio` 段是 `{"type":"record","data":{"file":"base64://SUQz"}}`；空正文只出附件段且 `file` 段带 `name`；文件不存在是错误而不是降级成纯文本；超限报上限。错误文案只带文件名，**不带目录**（坑 47）。
 - 存储 1 条：`kind = attachment` 与 `attachment_json` 在 `list_pending_outbound` 里原样往返，同批的纯文本行仍是 `kind = text` 且 `attachment_json` 为 `NULL`。
 
-**还没做**：QQ 官方接口（`platforms/qq`）没有媒体上传能力，附件在那里会明确报错而不是只发正文 —— 要落地得先确认它的上传接口与频率限制；多个附件、视频/表情分类不做（按 §3.4 决定 2 的理由）。飞书 `audio` 消息只接受 `opus`，宿主没有转码器，因此音频按文件发；企业微信/钉钉同样没有通用语音消息，按文件降级。这些降级都写在适配器注释里，能力面板不应把它们宣传成“原生语音”。
+**还没做**：QQ 官方已接群/单聊附件（二进制直传 `/files` + `msg_type=7`，5 MiB 上限），频道本地附件、附件+键盘组合仍明确拒绝；入站 QQ 附件未归一化。多个附件、视频/表情分类不做（按 §3.4 决定 2 的理由）。飞书 `audio` 消息只接受 `opus`，宿主没有转码器，因此音频按文件发；企业微信/钉钉同样没有通用语音消息，按文件降级。这些降级都写在适配器注释里，能力面板不应把它们宣传成“原生语音”。
 
 ### 3.4.2 已落地：入站附件（`ctx.attachments`，2026-12-02）
 
@@ -499,7 +499,7 @@ export default defineBot({
 })
 ```
 
-现状：`onMessage` / `onSchedule`（旧名 `onTimer`，同一条执行路径）/ `onJob` / `onResume` / `onWebhook` / `onStart` / `onStop` 均已实现。群事件**不新增钩子**：`groupEvents: true` 后复用 `onMessage`，用 `ctx.eventType` 区分；缺省不投递，避免老项目的无条件 `reply` 被入群/戳一戳通知刷屏。事件来源已覆盖 OneBot（入群/退群/申请/戳一戳/撤回）、Telegram（入群/退群/申请）、飞书（入群/退群/撤回）与通用 Webhook（显式 `eventType`）；QQ 官方、Discord 等受被动回复或特权 intent 限制，仍是消息子集。细节见 §4.4 / §4.4.1 / §4.5 / §4.6 / §5.2 / §3.4 / §3.5。
+现状：`onMessage` / `onSchedule`（旧名 `onTimer`，同一条执行路径）/ `onJob` / `onResume` / `onWebhook` / `onStart` / `onStop` 均已实现。群事件**不新增钩子**：`groupEvents: true` 后复用 `onMessage`，用 `ctx.eventType` 区分；缺省不投递，避免老项目的无条件 `reply` 被入群/戳一戳通知刷屏。事件来源已覆盖 OneBot（入群/退群/申请/戳一戳/撤回）、Telegram（入群/退群/申请）、飞书（入群/退群/撤回）、QQ 官方（入群/退群/入群申请）、Discord（入群/退群/撤回）与通用 Webhook（显式 `eventType`）；企业微信/钉钉仍只有消息，或经 Webhook 桥接。细节见 §4.4 / §4.4.1 / §4.5 / §4.6 / §5.2 / §3.4 / §3.5。
 
 **为什么钩子要少而固定**：每多一个钩子，宿主就多一条执行路径、多一份超时与取消语义。四个够覆盖四类 bot；不够再加要写 ADR。
 

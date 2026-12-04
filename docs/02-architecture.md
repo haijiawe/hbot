@@ -382,7 +382,7 @@ export default defineBot({
   |---|---|---|
   | `botId` / `conversationId` / `messageId` / `externalId` / `conversationExternalId` | `string` | 本地 ID 与平台外部 ID |
   | `senderId` | `string` | 发送者平台 ID |
-  | `eventType` | `string` | 事件类型：普通消息 `"message"`；群事件为 `"member_joined"` / `"member_left"` / `"join_request"` / `"poked"` / `"message_recalled"`。OneBot 来自 `notice` / `request`，Telegram 来自 `new_chat_members` / `left_chat_member` / `chat_join_request`，飞书来自群成员与撤回事件，Webhook 由桥接方显式写 `eventType`。旧载荷缺这个字段时运行时按 `"message"` 处理 |
+  | `eventType` | `string` | 事件类型：普通消息 `"message"`；群事件为 `"member_joined"` / `"member_left"` / `"join_request"` / `"poked"` / `"message_recalled"`。OneBot 来自 `notice` / `request`，Telegram 来自 `new_chat_members` / `left_chat_member` / `chat_join_request`，飞书来自群成员与撤回事件，QQ 官方来自 `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE` / `GROUP_JOIN_REQUEST`，Discord 来自 `GUILD_MEMBER_ADD` / `GUILD_MEMBER_REMOVE` / `MESSAGE_DELETE` / `MESSAGE_DELETE_BULK`，Webhook 由桥接方显式写 `eventType`。旧载荷缺这个字段时运行时按 `"message"` 处理 |
   | `actorId` | `string` | 事件主体平台 ID：普通消息等于 `senderId`；入群/退群是当事人，戳一戳是发起者 |
   | `targetId` | `string｜null` | 事件目标（被戳的人、被撤回的消息 id）；没有是 `null` |
   | `operatorId` | `string｜null` | 事件操作者（如批准入群的管理员）；没有是 `null` |
@@ -403,15 +403,19 @@ export default defineBot({
   > "名字不是纯 alnum"把它们与入站字段区分开；写成 `http: HttpApi;` 会被当成入站字段，两个 crate 同时红。
 
   **群事件（2026-12-04）**复用同一条入站管道：OneBot 的 `notice` / `request`、Telegram 的成员变更 /
-  `chat_join_request`、飞书的群成员增减 / 消息撤回、以及通用 Webhook 显式携带的 `eventType` 都被归一化成
+  `chat_join_request`、飞书的群成员增减 / 消息撤回、QQ 官方的 `GROUP_MEMBER_ADD` /
+  `GROUP_MEMBER_REMOVE` / `GROUP_JOIN_REQUEST`、Discord 的 `GUILD_MEMBER_ADD` /
+  `GUILD_MEMBER_REMOVE` / `MESSAGE_DELETE` / `MESSAGE_DELETE_BULK`，以及通用 Webhook
+  显式携带的 `eventType` 都被归一化成
   `eventType != "message"` 的入站行，仍然走去重、落库、会话队列和 `onMessage`。只有项目显式写
   `defineBot({ groupEvents: true })` 才会收到非消息事件（社区 preset 默认写 `true`），老项目
   保持“只收消息”，不会因为适配器开始上报通知就让一句无条件的 `reply` 对每次戳一戳说话。
   功能包用 `ctx.eventType` 分支；没有文本的群事件不会被“空文本提前返回”丢掉（preset 的
   `ALWAYS` 路由按 `eventType` 放行）。群事件没有平台消息 id，`reply` 一律走主动发送，
-  不能组被动引用。**平台边界**：Telegram / 飞书能主动发到会话，欢迎语可用；QQ 官方只允许带触发
-  消息 id 的被动回复，Discord 成员事件不带 `channel_id` 且需要 `GUILD_MEMBERS` 特权 intent，
-  WeCom / 钉钉回调也没有成员变更事件——这些平台目前只做消息，或经通用 Webhook 桥接成统一事件。
+  不能组被动引用。**平台边界**：Telegram / 飞书 / QQ 官方 / Discord 能主动发到会话，欢迎语可用；
+  QQ 官方要求开放平台开通 `GROUP_MEMBER_EVENT` 与主动推送权限，Discord 要求 `GUILD_MEMBERS`
+  特权 intent（成员事件没有 `channel_id`，适配器用 `GUILD_CREATE` 缓存系统频道）；
+  WeCom / 钉钉回调没有成员变更事件——这两个平台目前只做消息，或经通用 Webhook 桥接成统一事件。
 
 - **`onTimer(ctx, name)` 的 `ctx` 真实形状**：刻意比消息上下文窄，只有五项 —— `name`（计划名，声明里那个字符串）、`reply(text)`、`log(message)`、`sleep(ms)`、`ai`（`ctx.ai.complete`）。
   不挂 `kv` / `history` / `device`：定时器背后没有会话与 bot 身份，挂上只会得到「声明了却每次 `HBOT_STATE_INVALID`」的困惑，或者更糟 —— 沿用上一个事件的身份读到别人的消息。要持久状态的计划应建模成消息驱动的动作（`C4.jobs`）。

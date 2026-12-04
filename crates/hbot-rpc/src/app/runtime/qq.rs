@@ -28,15 +28,18 @@
 //!
 //! ## 已知边界（不要在这里假装支持）
 //!
-//! * **只支持被动回复**。QQ 官方平台要求回复必须带触发它的入站消息 ID（事件的 `d.id`），
-//!   主动推送需要另一套"模板/主动消息"配额，适配器没有实现
-//!   （`QqSender::send_group_active` / `send_c2c_active` 恒返回 `Unsupported`）。
-//!   所以 `OutboundEnvelope.reply_to` 为 `None` 时这里**返回真错误**（-32005 denied），
-//!   不伪造成功、不静默丢弃：伪造成功会让 outbound 行标成已发送，用户永远等不到消息，
-//!   而日志里一个字都没有。
+//! * **被动回复 + 主动消息**。普通消息回复仍必须带触发它的入站消息 ID（事件的 `d.id`），
+//!   由 `OutboundEnvelope.reply_to` 传给 `QqSender` 的 `msg_id`；`reply_to` 为 `None`
+//!   时走 `POST /v2/{groups|users}/{openid}/messages` 的主动消息（群事件欢迎、定时任务、
+//!   `ctx.notify`）。主动消息需要平台授予主动推送权限，没有权限时平台错误原样返回，
+//!   不伪造成功。
 //! * 会话类型只有 `Group`（群）与 `Private`（单聊 c2c）。`Channel` / `Unknown` 明确报错
 //!   —— QQ 官方的频道（`d.channel_id`）走的是另一套端点，适配器侧没有验证过，
 //!   这里不猜。
+//! * **群成员事件**（`GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE` /
+//!   `GROUP_JOIN_REQUEST`）在适配器侧已归一化为 `member_joined` / `member_left` /
+//!   `join_request`；运行时仍按 `groupEvents` 开关投递，写库、去重、会话队列与普通消息
+//!   共用同一条链路。
 //! * **启动前探测 token 放在 `subscribe()`**，不放在 `create()`：`create` 是
 //!   `AdapterFactory` 的同步端口，既有语义是"只校验配置、不碰网络"
 //!   （`tests/bot_runtime.rs::wss_is_supported_by_the_onebot_adapter` 钉了这条契约），
@@ -60,7 +63,7 @@ use hbot_adapters::qq::{
 use hbot_bot::supervisor::ADAPTER_EVENT_CAPACITY;
 use hbot_bot::{AdapterSubscription, BotAdapter, ConversationRef, OutboundEnvelope, PlatformEvent};
 use hbot_core::bot_action::{GroupActionError, GroupActionKind, GroupActionRequest};
-use hbot_core::{ConversationKind, HbotError, MessageKeyboard};
+use hbot_core::{AttachmentKind, ConversationKind, HbotError, MessageKeyboard};
 use hbot_store::Bot;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -78,13 +81,13 @@ pub const PLATFORM: &str = "qq_official";
 /// 慢一点是正常的，用 1 秒那种激进超时会把本来能用的 bot 判成配置错误。
 pub const PROBE_MIN_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 出站端口：把"被动回复"收窄成两条具体调用。
+/// 出站端口：把被动回复与主动消息收窄成四条具体调用。
 ///
 /// 为什么要有这一层（而不是直接 `QqSender`）：`QqSender::new` 是 `pub(crate)`，
 /// 外部拿不到一个能注入的实例，`send_group_passive` 又必然发 HTTPS。若 `QqAdapter`
 /// 直接持 `QqSender`，**"reply_to 传没传下去"就只能在真网络上验**。
 /// 抽象出这个 trait 后，集成测试可以实现一个记录参数、永远返回成功的假端口
-/// （`tests/qq_runtime.rs`），生产路径仍然只调 `QqSender` 的两个方法。
+/// （`tests/qq_runtime.rs`），生产路径仍然只调 `QqSender` 的对应方法。
 ///
 /// 刻意**不**把 `QqSender` 改成 trait 塞进 `hbot-adapters`：那是适配器库的公开 API，
 /// 测试缝属于运行时（谁需要可测谁付抽象成本）。
@@ -105,6 +108,62 @@ pub trait PassiveReply: Send + Sync + 'static {
         msg_id: &str,
         content: &str,
     ) -> Result<SendReceipt, AdapterError>;
+
+    /// 频道被动回复：`channel_id` + 入站消息 ID（`d.id`）。默认实现明确拒绝，
+    /// 避免测试端口把频道回复静默当成群消息。
+    async fn send_channel(
+        &self,
+        channel_id: &str,
+        msg_id: &str,
+        content: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        let _ = (channel_id, msg_id, content);
+        Err(AdapterError::unsupported(
+            "this qq reply port does not implement channel messages",
+        ))
+    }
+
+    /// 频道主动消息。默认实现同 [`Self::send_channel`]。
+    async fn send_channel_active(
+        &self,
+        channel_id: &str,
+        content: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        let _ = (channel_id, content);
+        Err(AdapterError::unsupported(
+            "this qq reply port does not implement active channel messages",
+        ))
+    }
+
+    /// 群聊富媒体（图片/音频/文件）。默认实现明确拒绝，不把附件静默丢掉。
+    async fn send_group_attachment(
+        &self,
+        group_openid: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        kind: AttachmentKind,
+        path: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        let _ = (group_openid, msg_id, content, kind, path);
+        Err(AdapterError::unsupported(
+            "this qq reply port does not implement group media messages",
+        ))
+    }
+
+    /// 单聊富媒体。默认实现同 [`Self::send_group_attachment`]。
+    async fn send_c2c_attachment(
+        &self,
+        user_openid: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        kind: AttachmentKind,
+        path: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        let _ = (user_openid, msg_id, content, kind, path);
+        Err(AdapterError::unsupported(
+            "this qq reply port does not implement c2c media messages",
+        ))
+    }
 
     /// 群被动回复 + 内嵌键盘。默认实现只在没有键盘时放行：
     /// 测试里的假端口不需要懂键盘，但也不能静默把按钮吞掉。
@@ -138,6 +197,33 @@ pub trait PassiveReply: Send + Sync + 'static {
         }
         self.send_c2c(user_openid, msg_id, content).await
     }
+
+    /// 群主动消息（群事件欢迎、定时任务、`ctx.notify`）。默认实现明确拒绝：
+    /// 假的测试端口不该因为没实现主动消息就把一条消息静默当成成功。
+    async fn send_group_active(
+        &self,
+        group_openid: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        let _ = (group_openid, content, keyboard);
+        Err(AdapterError::unsupported(
+            "this qq outbound port does not implement active group messages",
+        ))
+    }
+
+    /// 单聊主动消息。默认实现同 [`Self::send_group_active`]。
+    async fn send_c2c_active(
+        &self,
+        user_openid: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        let _ = (user_openid, content, keyboard);
+        Err(AdapterError::unsupported(
+            "this qq outbound port does not implement active c2c messages",
+        ))
+    }
 }
 
 #[async_trait]
@@ -160,6 +246,49 @@ impl PassiveReply for QqSender {
         self.send_c2c_passive(user_openid, msg_id, content).await
     }
 
+    async fn send_channel(
+        &self,
+        channel_id: &str,
+        msg_id: &str,
+        content: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_channel_passive(channel_id, msg_id, content).await
+    }
+
+    async fn send_channel_active(
+        &self,
+        channel_id: &str,
+        content: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_channel_active(channel_id, content).await
+    }
+
+    async fn send_group_attachment(
+        &self,
+        group_openid: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        kind: AttachmentKind,
+        path: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        let attachment = hbot_core::AttachmentRef::new(kind, path);
+        self.send_group_attachment(group_openid, msg_id, content, &attachment)
+            .await
+    }
+
+    async fn send_c2c_attachment(
+        &self,
+        user_openid: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        kind: AttachmentKind,
+        path: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        let attachment = hbot_core::AttachmentRef::new(kind, path);
+        self.send_c2c_attachment(user_openid, msg_id, content, &attachment)
+            .await
+    }
+
     async fn send_group_keyboard(
         &self,
         group_openid: &str,
@@ -179,6 +308,26 @@ impl PassiveReply for QqSender {
         keyboard: Option<&MessageKeyboard>,
     ) -> Result<SendReceipt, AdapterError> {
         self.send_c2c_passive_with_keyboard(user_openid, msg_id, content, keyboard)
+            .await
+    }
+
+    async fn send_group_active(
+        &self,
+        group_openid: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_group_active_with_keyboard(group_openid, content, keyboard)
+            .await
+    }
+
+    async fn send_c2c_active(
+        &self,
+        user_openid: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_c2c_active_with_keyboard(user_openid, content, keyboard)
             .await
     }
 }
@@ -255,7 +404,7 @@ impl GroupAdmin for QqSender {
     }
 }
 
-/// 一个 bot 的 QQ 官方适配器：一个读者任务 + 一个被动回复端口。
+/// 一个 bot 的 QQ 官方适配器：一个读者任务 + 一个出站端口。
 pub struct QqAdapter {
     /// 凭据与端点（`Debug` 已脱敏 `client_secret`）。只在这里活一次，日志不外带。
     config: QqConfig,
@@ -320,10 +469,10 @@ impl QqAdapter {
         Self::new(qq_config(config)?)
     }
 
-    /// 预置一个被动回复端口（**测试缝**，生产路径由 `subscribe()` 自己填）。
+    /// 预置一个出站端口（**测试缝**，生产路径由 `subscribe()` 自己填）。
     ///
     /// 有了它，"`reply_to` 有没有作为 `msg_id` 传下去"与"`reply_to` 为 `None` 时是不是
-    /// 返回 `Err`"都能在**不连真网络**的前提下验（`tests/qq_runtime.rs`）。
+    /// 走主动消息"都能在**不连真网络**的前提下验（`tests/qq_runtime.rs`）。
     #[doc(hidden)]
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_reply_port(
@@ -381,7 +530,7 @@ impl BotAdapter for QqAdapter {
     }
 
     fn health(&self) -> hbot_bot::AdapterHealth {
-        // 有被动回复端口 = `subscribe()` 已取到 token 并填好发送路径；网关连接由
+        // 有出站端口 = `subscribe()` 已取到 token 并填好发送路径；网关连接由
         // `QqClient` 自己监督重连，这里只报“发送路径是否就绪”。QQ 没有可读的
         // WS 连接数（客户端内部私有），所以 `connections` 保持 `None`，不用 1
         // 冒充“一条长连接”。
@@ -390,7 +539,7 @@ impl BotAdapter for QqAdapter {
             .as_ref()
             .and_then(|metrics| metrics.last_rtt_ms());
         if lock(&self.reply).is_some() {
-            hbot_bot::AdapterHealth::connected("被动回复端口就绪，网关由客户端监督重连")
+            hbot_bot::AdapterHealth::connected("出站端口就绪，网关由客户端监督重连")
                 .with_endpoint(endpoint)
                 .with_last_activity(*lock(&self.last_activity))
                 .with_connect_latency(*lock(&self.connect_latency))
@@ -469,12 +618,6 @@ impl BotAdapter for QqAdapter {
     }
 
     async fn send(&self, envelope: OutboundEnvelope) -> Result<(), HbotError> {
-        if envelope.attachment.is_some() {
-            return Err(HbotError::denied(
-                "qq 官方适配器没有媒体上传接口，附件（图片/音频/文件）不能发送；请改发正文或换有媒体 \
-                 能力的平台",
-            ));
-        }
         let reply = lock(&self.reply).clone().ok_or_else(|| {
             // 还没订阅就来发：这是**运行顺序错了**，不是用户配置问题。
             HbotError::internal(format!(
@@ -485,7 +628,7 @@ impl BotAdapter for QqAdapter {
 
         // `send` 只回 `()`：回执里的 message_id / msg_seq 属于适配器层，进程里没有
         // 第二个消费者（outbox 记录的是我们自己的 OutboundId）。
-        let sent = dispatch_passive_reply(reply.as_ref(), &envelope).await;
+        let sent = dispatch_outbound(reply.as_ref(), &envelope).await;
         match sent {
             Ok(_receipt) => {
                 *lock(&self.last_activity) = Some(Instant::now());
@@ -716,7 +859,16 @@ fn qq_config(config: &BotConfig) -> Result<QqConfig, HbotError> {
                  \"appId\" 与 \"clientSecret\"（QQ 开放平台机器人后台的 AppID / AppSecret）"
             ))
         })?;
-    Ok(QqConfig::new(app_id, client_secret))
+    Ok(QqConfig::new(app_id, client_secret).with_group_member_events(qq_group_events_enabled()))
+}
+
+/// 群成员事件默认打开；平台未给机器人开通 `GROUP_MEMBER_EVENT` intent 时，
+/// 设 `HBOT_QQ_GROUP_EVENTS=0` 可关掉这一位，避免网关因多声明无权限 intent 断开。
+fn qq_group_events_enabled() -> bool {
+    !matches!(
+        std::env::var("HBOT_QQ_GROUP_EVENTS").as_deref(),
+        Ok("0") | Ok("false") | Ok("off")
+    )
 }
 
 /// 探测用的配置：把连接与请求超时抬到不低于 [`PROBE_MIN_TIMEOUT`]。
@@ -830,42 +982,105 @@ fn probe_error(error: &AdapterError, reason: String) -> HbotError {
     }
 }
 
-/// QQ 官方被动回复的两个端点。
+/// QQ 官方消息的两个端点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PassiveTarget {
     Group,
     C2c,
+    Channel,
 }
 
 /// 选端点并调出去 —— **这就是"`reply_to` 有没有变成 `msg_id`"的测试缝**。
 ///
 /// 单独成函数（而不是塞在 `QqAdapter::send` 里）：集成测试可以拿一个假
 /// [`PassiveReply`] 直接验参数，不需要 `QqSender`（它 `pub(crate)` 且必然发 HTTPS）。
-async fn dispatch_passive_reply(
+async fn dispatch_outbound(
     reply: &dyn PassiveReply,
     envelope: &OutboundEnvelope,
 ) -> Result<SendReceipt, HbotError> {
-    let target = passive_target(envelope)?;
+    let target = outbound_target(envelope)?;
     let openid = envelope.conversation.external_id.trim();
     if openid.is_empty() {
         return Err(HbotError::invalid(
-            "qq 会话地址为空：没有 group_openid / user_openid 就无法被动回复",
+            "qq 会话地址为空：没有 group_openid / user_openid / channel_id 就无法发送",
         ));
     }
-    let msg_id = match envelope.reply_to.as_deref().map(str::trim) {
-        Some(msg_id) if !msg_id.is_empty() => msg_id,
-        _ => return Err(passive_required(envelope.conversation.kind)),
-    };
-    let sent = match target {
-        PassiveTarget::Group => {
+    // `None` 是主动消息（群事件欢迎、定时任务、`ctx.notify`）；`Some(空白)` 是
+    // 调用方给了 reply_to 但值坏了 —— 不能悄悄降级成主动消息，否则一条本该引用
+    // 触发事件的消息会跑到另一个语义里。
+    let reply_to = envelope.reply_to.as_deref().map(str::trim);
+    if matches!(reply_to, Some("")) {
+        return Err(blank_reply_to(envelope.conversation.kind));
+    }
+
+    if let Some(attachment) = &envelope.attachment {
+        if envelope.keyboard.is_some() {
+            return Err(HbotError::denied(
+                "qq 官方适配器不支持在同一条消息里同时发附件和内嵌键盘；请拆成两条",
+            ));
+        }
+        let sent = match target {
+            PassiveTarget::Group => {
+                reply
+                    .send_group_attachment(
+                        openid,
+                        reply_to,
+                        &envelope.text,
+                        attachment.kind,
+                        &attachment.path,
+                    )
+                    .await
+            }
+            PassiveTarget::C2c => {
+                reply
+                    .send_c2c_attachment(
+                        openid,
+                        reply_to,
+                        &envelope.text,
+                        attachment.kind,
+                        &attachment.path,
+                    )
+                    .await
+            }
+            PassiveTarget::Channel => {
+                return Err(HbotError::denied(
+                    "qq 频道暂不支持本地附件发送：频道接口只接受公网图片 URL，当前附件是宿主解析后的本地文件",
+                ));
+            }
+        };
+        return sent.map_err(HbotError::from);
+    }
+
+    if target == PassiveTarget::Channel && envelope.keyboard.is_some() {
+        return Err(HbotError::denied(
+            "qq 频道消息不支持内嵌键盘：频道接口没有 keyboard 字段",
+        ));
+    }
+
+    let sent = match (target, reply_to) {
+        (PassiveTarget::Group, None) => {
+            reply
+                .send_group_active(openid, &envelope.text, envelope.keyboard.as_ref())
+                .await
+        }
+        (PassiveTarget::C2c, None) => {
+            reply
+                .send_c2c_active(openid, &envelope.text, envelope.keyboard.as_ref())
+                .await
+        }
+        (PassiveTarget::Channel, None) => reply.send_channel_active(openid, &envelope.text).await,
+        (PassiveTarget::Group, Some(msg_id)) => {
             reply
                 .send_group_keyboard(openid, msg_id, &envelope.text, envelope.keyboard.as_ref())
                 .await
         }
-        PassiveTarget::C2c => {
+        (PassiveTarget::C2c, Some(msg_id)) => {
             reply
                 .send_c2c_keyboard(openid, msg_id, &envelope.text, envelope.keyboard.as_ref())
                 .await
+        }
+        (PassiveTarget::Channel, Some(msg_id)) => {
+            reply.send_channel(openid, msg_id, &envelope.text).await
         }
     };
     sent.map_err(HbotError::from)
@@ -881,35 +1096,32 @@ fn group_failed(error: AdapterError) -> GroupActionError {
     }
 }
 
-/// 会话类型 → 端点；QQ 官方只有群与单聊两个被动回复端点。
-fn passive_target(envelope: &OutboundEnvelope) -> Result<PassiveTarget, HbotError> {
+/// 会话类型 → 端点；QQ 官方有群、单聊与频道三个消息端点。
+fn outbound_target(envelope: &OutboundEnvelope) -> Result<PassiveTarget, HbotError> {
     match envelope.conversation.kind {
         ConversationKind::Group => Ok(PassiveTarget::Group),
         ConversationKind::Private => Ok(PassiveTarget::C2c),
+        ConversationKind::Channel => Ok(PassiveTarget::Channel),
         other => Err(HbotError::denied(format!(
-            "qq 官方适配器没有向 {} 会话发送的接口（QQ 官方平台目前只有群聊 group 与单聊 \
-             c2c 两个被动回复端点；频道消息走另一套端点，适配器侧没有验证过）",
+            "qq 官方适配器没有向 {} 会话发送的接口（QQ 官方平台支持群聊 group、单聊 c2c \
+             与频道 channel）",
             crate::app::runtime::conversation_kind_str(other)
         ))),
     }
 }
 
-/// `reply_to` 缺失时的错误。
+/// 调用方显式给了 `reply_to`、但值是空白时的错误。
 ///
-/// 为什么是 **-32005 denied** 而不是 -32006 internal 或"伪装成功"：
+/// 为什么是 **-32005 denied** 而不是悄悄走主动消息：
 ///
-/// * QQ 官方平台**只允许被动回复**，主动推送没有实现（`send_group_active` /
-///   `send_c2c_active` 恒 `Unsupported`）。这是"平台不允许/没实现这个动作"，
-///   正是 `AdapterError::Unsupported → HbotError::denied` 这条既有映射的语义；
-/// * 用 `internal` 会把用户往"程序有 bug"的方向带，而实际上缺的是**触发消息 ID**：
-///   `OutboundEnvelope.reply_to` 由 `sandbox_handler::passive_reply_id` 从入站
-///   `external_id` 透传（QQ 侧 `external_id == d.id`），为 `None` 只可能是注入消息
-///   （`payload.injected == true`）或没接上入站上下文；
+/// * `reply_to` 由 `sandbox_handler::passive_reply_id` 从入站 `external_id` 透传
+///   （QQ 侧 `external_id == d.id`）；空白只可能是上游把 ID 弄丢了。把"弄丢 ID"的
+///   消息改成主动推送，会绕过平台对触发事件的关联，也可能被平台限频/拒绝；
 /// * 绝不返回 `Ok`：那会把 outbound 行标成已发送，用户永远等不到消息，日志里也没有痕迹。
-fn passive_required(kind: ConversationKind) -> HbotError {
+fn blank_reply_to(kind: ConversationKind) -> HbotError {
     HbotError::denied(format!(
-        "qq 官方机器人只允许被动回复：这条发往 {} 会话的回复没有 reply_to（被动回复必须带上\
-         触发它的入站消息 ID，即事件的 d.id）；主动推送没有实现，这条消息没有发出去",
+        "qq 官方机器人发往 {} 会话的回复带了一个空 reply_to（触发它的入站消息 ID，即事件的 \
+         d.id）；空 ID 不能当主动消息发送，这条消息没有发出去",
         crate::app::runtime::conversation_kind_str(kind)
     ))
 }

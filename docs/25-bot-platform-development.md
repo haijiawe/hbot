@@ -71,17 +71,17 @@ QQ 是官方 sitemap 的正文全量快照：424 个 URL，成功 423 个，唯�
 
 ## 运行时群事件覆盖（2026-12-04）
 
-平台文档是“协议知识”，不等于 runtime adapter 已实现。当前已接 OneBot 11、Telegram、飞书与通用 Webhook：
+平台文档是“协议知识”，不等于 runtime adapter 已实现。当前已接 OneBot 11、Telegram、飞书、QQ 官方、Discord 与通用 Webhook：
 
 | 事件 | OneBot 11 | Telegram | 飞书 | Webhook | 其它 runtime adapter |
 |---|---|---|---|---|---|
-| 普通消息 | 已实现 | 已实现 | 已实现 | 已实现 | QQ 官方 / Discord / 企业微信 / 钉钉 / local |
-| 入群 `member_joined` | 已实现（`notice.group_increase`） | 已实现（`message.new_chat_members`，按人拆条） | 已实现（`im.chat.member.user.added_v1`，按人拆条） | 显式 `eventType` | 未接（QQ 官方事件无主动回复 id；Discord 需 `GUILD_MEMBERS` 且无 `channel_id`） |
-| 退群 `member_left` | 已实现（`notice.group_decrease`） | 已实现（`message.left_chat_member`） | 已实现（`im.chat.member.user.deleted_v1`） | 显式 `eventType` | 未接 |
-| 入群申请 `join_request` | 已实现（`request.group`，附言进 `ctx.text`） | 已实现（`chat_join_request`，需订阅该 update） | 平台无此事件 | 显式 `eventType` | 未接 |
+| 普通消息 | 已实现 | 已实现 | 已实现 | 已实现 | 企业微信 / 钉钉 / local |
+| 入群 `member_joined` | 已实现（`notice.group_increase`） | 已实现（`message.new_chat_members`，按人拆条） | 已实现（`im.chat.member.user.added_v1`，按人拆条） | 显式 `eventType` | QQ 官方：已实现（`GROUP_MEMBER_ADD`，主动消息；需 `GROUP_MEMBER_EVENT`）；Discord：已实现（`GUILD_MEMBER_ADD`，需 `GUILD_MEMBERS`，会话映射系统频道） |
+| 退群 `member_left` | 已实现（`notice.group_decrease`） | 已实现（`message.left_chat_member`） | 已实现（`im.chat.member.user.deleted_v1`） | 显式 `eventType` | QQ 官方：已实现（`GROUP_MEMBER_REMOVE`）；Discord：已实现（`GUILD_MEMBER_REMOVE`） |
+| 入群申请 `join_request` | 已实现（`request.group`，附言进 `ctx.text`） | 已实现（`chat_join_request`，适配器已订阅） | 平台无此事件 | 显式 `eventType` | QQ 官方：已实现（`GROUP_JOIN_REQUEST`，机器人需是群管理员）；Discord 无此事件 |
 | 戳一戳 `poked` | 已实现（`notice.notify.poke`） | 平台无此事件 | 平台无此事件 | 显式 `eventType` | 未接 |
-| 撤回 `message_recalled` | 已实现（`notice.group_recall`） | 平台无独立撤回事件 | 已实现（`im.message.recalled_v1`） | 显式 `eventType` | 未接 |
+| 撤回 `message_recalled` | 已实现（`notice.group_recall`） | 平台无独立撤回事件 | 已实现（`im.message.recalled_v1`） | 显式 `eventType` | QQ 官方无入站撤回事件（只有撤回 API）；Discord：已实现（`MESSAGE_DELETE` / `MESSAGE_DELETE_BULK`，`targetId` 是消息 ID） |
 
-群事件复用消息入站管道，功能包在 `onMessage` 里用 `ctx.eventType` 分支；`ctx.actorId` / `ctx.targetId` / `ctx.operatorId` 带主体、目标和操作者。群事件是 **opt-in**：项目要在 `defineBot` 里写 `groupEvents: true`，否则 runtime 只投递普通消息（社区 preset 已经默认写 `true`）。接线前提：飞书应用后台要订阅“用户进群 / 用户退群 / 消息撤回”事件；Telegram 不需要额外开关，适配器已经在 `getUpdates` 订阅 `message` 与 `chat_join_request`。飞书 v2 事件类型从 `header.event_type` 读取（兼容旧夹具的 `event.type`），一条成员事件带多个用户时按人拆成多条，机器人不处理的事件返回 200 + `ignored` 而不是 400，避免平台重投。通用 Webhook 的群事件只要带上 `eventType`，`text` 可为空，并可选 `targetId` / `operatorId`。
+群事件复用消息入站管道，功能包在 `onMessage` 里用 `ctx.eventType` 分支；`ctx.actorId` / `ctx.targetId` / `ctx.operatorId` 带主体、目标和操作者。群事件是 **opt-in**：项目要在 `defineBot` 里写 `groupEvents: true`，否则 runtime 只投递普通消息（社区 preset 已经默认写 `true`）。接线前提：飞书应用后台要订阅“用户进群 / 用户退群 / 消息撤回”事件；Telegram 不需要额外开关，适配器已经在 `getUpdates` 订阅 `message` 与 `chat_join_request`；QQ 官方要在开放平台为机器人申请 `GROUP_MEMBER_EVENT`（`1 << 24`），运行时默认打开这一位，未授权时可用 `HBOT_QQ_GROUP_EVENTS=0` 关掉，否则网关会因多声明无权限 intent 断开；QQ 成员事件没有 `msg_id`，自动欢迎走主动消息，需要平台授予主动推送权限（无权限时平台返回 `40034105`，不会伪造成功）。Discord 要在开发者后台开启 `GUILD_MEMBERS` 特权 intent，否则 Gateway 会以 `4014` 关闭；成员事件没有 `channel_id`，适配器用 `GUILD_CREATE` 缓存的系统频道（缺失时取第一个文本频道）作为会话，缓存缺失时退回合成的 `guild:<guild_id>` 并在发送时向 REST 解析。飞书 v2 事件类型从 `header.event_type` 读取（兼容旧夹具的 `event.type`），一条成员事件带多个用户时按人拆成多条，机器人不处理的事件返回 200 + `ignored` 而不是 400，避免平台重投。通用 Webhook 的群事件只要带上 `eventType`，`text` 可为空，并可选 `targetId` / `operatorId`。
 
-尚未做：自动批准/拒绝入群申请（OneBot `set_group_add_request` 未接）、按关键词自动撤回、QQ 官方群成员事件（被动回复模型要求触发消息 id，成员事件没有）、Discord 成员事件（`GUILD_MEMBERS` 特权 intent + 回群频道映射）、企业微信/钉钉成员变更、微信/抖音 native adapter。不要因为平台文档里写了某个事件，就在项目里假设 runtime 已经会推。
+尚未做：自动批准/拒绝入群申请（OneBot `set_group_add_request`、QQ 审批接口均未接）、按关键词自动撤回、企业微信/钉钉成员变更（平台机器人回调本身没有成员事件，只能走通用 Webhook 桥接）、微信/抖音 native adapter。不要因为平台文档里写了某个事件，就在项目里假设 runtime 已经会推。

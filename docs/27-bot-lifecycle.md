@@ -988,7 +988,7 @@ Discord 的群管不走 OneBot 那套 action；本轮只接 4 个边界清楚的
 - **契约**：`hbot-core` 的 `AttachmentKind` 新增 `Audio`，`as_str` / `parse` 用 `audio`；`AttachmentRequest` 的路径规则不变（项目根内相对路径或 `http(s)://`）。`sendAudio` 复用 `capabilities.send`，不另开 `capabilities.audio`。
 - **远程闸**：`hbot-rpc` 的 `resolve_remote_attachment` 对 `Audio` 要求响应 `Content-Type: audio/*` 且正文非空；音频扩展名补齐 `mp3` / `m4a` / `ogg` / `wav` / `aac` / `flac` / `webm` / `amr`。仍然不跟随 3xx、不绕过 `permissions.http`、统一 5 MiB 上限。
 - **TS 面**：`hbot.d.ts` 的 `MessageCtx`、模块顶层函数与默认导出都加了 `sendAudio`；`host_api` 的绑定表、`isolate/event.rs` 的 `ctx` 注入、`send_api` 的 `SEND_BINDING_KEYS` 同步更新，`cargo run -p xtask -- gen` 重新生成三个示例的 `hbot.d.ts`。
-- **平台矩阵**：Telegram 用原生 `sendAudio`（字段 `audio`）；OneBot 用 `record` 段，`file` 仍是 `base64://`；Discord、飞书、企业微信、钉钉没有通用语音消息，按**文件**发出（飞书 `audio` 只收 `opus`，宿主没有转码器，不伪装）；webhook 的 `attachment.kind` 增加 `audio`；QQ 官方没有媒体上传，附件会明确报 `-32005 denied`，不再静默只发正文。
+- **平台矩阵**：Telegram 用原生 `sendAudio`（字段 `audio`）；OneBot 用 `record` 段，`file` 仍是 `base64://`；Discord、飞书、企业微信、钉钉没有通用语音消息，按**文件**发出（飞书 `audio` 只收 `opus`，宿主没有转码器，不伪装）；webhook 的 `attachment.kind` 增加 `audio`；QQ 官方当时没有媒体上传，附件会明确报 `-32005 denied`，不再静默只发正文（P36 已补群/单聊附件与频道文本，入站与频道本地附件仍未做）。
 - **边界**：不做语音格式转换、波形/时长解析、多附件、视频/表情分类；`sendAudio` 只保证“按音频分类入队”，对方能否直接播放取决于平台与文件容器（例如 OneBot 实现可能只接受 amr/silk）。
 - **验证说明**：`hbot-core --lib` **209 passed**（`AttachmentKind` 往返含 `Audio`）；`hbot-code --lib` **252 passed**（新增 `send_audio` 槽位用例）；`hbot-adapters --lib` **126 passed**（新增 OneBot `record` 段用例）；`hbot-rpc --test send_capability` **13 passed / 1 ignored**（新增 `assets/voice.mp3` 到 local 适配器落 `[attachment] audio voice.mp3` 的端到端用例）。远程音频的 `Content-Type` 闸由同一函数实现，未单独跑公网音频 URL。
 
@@ -1137,7 +1137,22 @@ B 阶段先挑一个不依赖登录态、不要求音频、也不下载字节的
 - **飞书**：事件类型改从 `header.event_type` 读取（兼容旧夹具的 `event.type`）；`im.chat.member.user.added_v1` / `deleted_v1` 的 `users[]` 按人拆成多条，`operator_id` 进 `operatorId`；`im.message.recalled_v1` 把 `message_id` 进 `targetId`、`recall_time` 当 `receivedAt`。一条回调带多个用户时，`handle_request` 逐条投递，不再只取第一个。机器人没订阅或不处理的事件（如 `im.chat.member.bot.added_v1`）返回 200 + `ignored`，避免飞书按失败重投。
 - **Webhook**：群事件可以只带 `eventType`（`text` 可为空），并可选 `targetId` / `operatorId`；这是给企业微信、钉钉或自建桥接的统一入口，不代表这些平台原生支持成员事件。
 - **测试**：`hbot-adapters` 新增 Telegram 入群/退群/入群申请单测、`allowed_updates` 订阅断言、飞书真实 HTTP 回调签名 + 两人入群拆条 E2E、飞书 v2 `header.event_type` 单测、Webhook 无文本事件单测。`platforms_http` 的飞书测试用真实 TCP 监听、真实签名，不是纯函数。
-- **仍未做**：QQ 官方群成员事件（被动回复要求触发消息 id，成员事件没有，欢迎语发不出去）、Discord 成员事件（需要 `GUILD_MEMBERS` 特权 intent，且事件只有 `guild_id` 没有 `channel_id`，回群频道映射未定）、企业微信/钉钉原生成员事件、微信/抖音 native adapter。这些平台要么继续只做消息，要么经 Webhook 桥接。
-- **边界**：平台主动发送能力决定欢迎语是否可用；Telegram/飞书可用，QQ 官方不可用。群事件仍只进 admin 的会话 KV 管理日志，不写 P31 平台正式会话。
+- **仍未做（17.39 时点）**：QQ 官方群成员事件、Discord 成员事件、企业微信/钉钉原生成员事件、微信/抖音 native adapter。QQ 官方与 Discord 已由 §17.40 补齐；企业微信/钉钉仍只能经 Webhook 桥接。
+- **边界**：平台主动发送能力决定欢迎语是否可用；Telegram/飞书可用，QQ 官方在 17.39 时点不可用，§17.40 已补主动消息。群事件仍只进 admin 的会话 KV 管理日志，不写 P31 平台正式会话。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,624 passed / 0 failed / 31 ignored；`cargo test -p hbot-adapters` 的 136 个单测与 20 个 `platforms_http` 全过。`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 个文件 + 3 个 `hbot.d.ts`）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）均通过。Web `pnpm check` 107 files / 1,137 passed，首屏 JS `394,806 / 400,000 B`、gzip `125,407 / 130,000 B`、CSS `89,966 / 94,000 B`。
 - **未验证**：真实 Telegram / 飞书账号的“平台事件 → runtime → admin 欢迎”端到端没有跑；当前是适配器单测、飞书真实 HTTP 回调 loopback E2E、P33 的 fake adapter 运行时测试三段证据。
+
+### 17.40 群事件补齐 QQ 官方与 Discord（2026-12-04）
+
+17.39 剩下的两个硬边界是 QQ 官方成员事件没有 `msg_id`、Discord 成员事件没有 `channel_id` 且要特权 intent。这一节沿用同一份事件契约，补两个适配器的入站归一化，并把运行时出站从“只允许被动回复”放开到主动消息。
+
+- **QQ 官方入站**：`normalize_events` 识别 `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE` / `GROUP_JOIN_REQUEST`，分别映射 `member_joined` / `member_left` / `join_request`；`targetId` 是 `member_openid`，入群申请的 `operatorId` 取 `invited_by`，`text` 取 `verify_info.verify_message`（缺省用昵称）。成员事件没有 `d.id`，幂等键优先顶层事件 `id`、其次 `s` 序号；`reply_to = None`。时间取秒级 `d.timestamp`，入群申请兜底 `apply_at`。机器人账号的入群申请直接跳过（`bot: true`）。
+- **QQ 官方出站**：`QqSender::send_group_active` / `send_c2c_active` 从“恒 Unsupported”改为真实 `POST /v2/{groups|users}/{openid}/messages`，请求体 `{content,msg_type:0}`，不带 `msg_id` / `msg_seq`；带内联键盘时改发 `markdown + msg_type:2 + keyboard`，仍不带消息 ID。平台没有主动推送权限时错误码（如 `40034105`）原样返回，不伪造成功。`SendReceipt` 的 `msg_seq` / `reply_to` 改为 `Option`，主动消息为 `None`。
+- **运行时出站**：`dispatch_outbound` 按 `reply_to` 分流——`Some(id)` 走被动回复，`None` 走主动消息（群事件欢迎、定时任务、`ctx.notify`），`Some("")` 明确报 -32005 而不是悄悄降级成主动推送；`PassiveReply` 端口新增 `send_group_active` / `send_c2c_active`（默认拒绝，`QqSender` 覆盖），这样群事件没有 `d.id` 时也不会在运行时层被旧“只允许被动回复”逻辑挡住。
+- **QQ intent**：`QqConfig::with_group_member_events(bool)` 控制 `GROUP_MEMBER_EVENT (1<<24)`；`QqConfig::new` 仍保守只开 `1<<25`，运行时默认打开，`HBOT_QQ_GROUP_EVENTS=0` 可关闭，避免未授权机器人被网关断连。
+- **Discord 入站**：`INTENTS` 增加 `GUILD_MEMBERS (2)`；`normalize_events` 识别 `GUILD_MEMBER_ADD` / `GUILD_MEMBER_REMOVE` / `MESSAGE_DELETE` / `MESSAGE_DELETE_BULK`，成员事件映射 `member_joined` / `member_left`，删除事件映射 `message_recalled`（`targetId` 是被删消息 ID），`reply_to = None`，`user.bot=true` 的成员事件跳过。`GUILD_CREATE` 时缓存 `guild_id -> system_channel_id`（没有系统频道取第一个非 NSFW 文本频道），成员事件用该频道作为会话；缓存缺失时用 `guild:<guild_id>` 合成会话。
+- **Discord 出站**：`send_message` / `send_attachment` 遇到 `guild:<id>` 先 `GET /guilds/{id}` 取系统频道，再 `GET /guilds/{id}/channels` 兜底找文本频道；群管的 `guild_id_for_channel` 也接受合成会话，成员事件上可以直接 `kick` / `mute`。
+- **测试**：`hbot-adapters` 新增 QQ 三类成员事件单测、缺字段跳过与机器人申请跳过、QQ 网关成员事件端到端（断言 intents 与 `reply_to=None`）、QQ 主动消息请求体与主动键盘测试、`QqConfig` intent 位测试；Discord 成员事件单测、`MESSAGE_DELETE` / `MESSAGE_DELETE_BULK` 撤回事件单测、`GUILD_CREATE` 缓存频道端到端、`guild:` 合成会话发送测试、机器人成员跳过；`hbot-rpc` 的 `qq_runtime` 新增“无 `reply_to` 走主动端点、带键盘、空 `reply_to` 不降级”的集成测试；`platforms_http` 的 Discord Identify intent 断言改为含 `2`。
+- **仍未做**：QQ 入群申请的自动批准/拒绝（有 `join_request_id` 和审批接口，但需要群管理员权限与产品策略）、Discord 入群申请（平台无对应事件）、企业微信/钉钉原生成员事件、微信/抖音 native adapter。
+- **未验证**：QQ 官方与 Discord 都没有真实账号的“平台事件 → runtime → admin 欢迎”端到端；当前证据是真实网关/HTTP loopback、适配器单测与 runtime 出站集成测试。QQ 的 `GROUP_MEMBER_EVENT` 权限、Discord 的 `GUILD_MEMBERS` 后台开关必须由部署方开通；QQ 主动消息还需要平台授予主动推送权限。
+- **闸门**：`cargo test --workspace --tests` 跑完 131 个 target，2,639 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 个文件 + 3 个 `hbot.d.ts`）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）均通过。本轮没有改前端，Web 闸门沿用 §17.39 的结果。

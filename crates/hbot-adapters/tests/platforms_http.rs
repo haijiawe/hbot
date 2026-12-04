@@ -1408,7 +1408,58 @@ async fn discord_gateway_identifies_and_receives_a_message() {
         .expect("Identify 帧");
     assert_eq!(frame["op"], 2);
     assert_eq!(frame["d"]["token"], "bot-token");
-    assert_eq!(frame["d"]["intents"], 1 | 512 | 4096 | 32768);
+    assert_eq!(frame["d"]["intents"], 1 | 2 | 512 | 4096 | 32768);
+    drop(client);
+}
+
+#[tokio::test]
+async fn discord_gateway_member_event_uses_the_guild_create_channel_cache() {
+    use tokio_tungstenite::accept_async;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind discord gateway");
+    let addr = listener.local_addr().expect("gateway addr");
+
+    tokio::spawn(async move {
+        let Ok((stream, _)) = listener.accept().await else {
+            return;
+        };
+        let Ok(mut socket) = accept_async(stream).await else {
+            return;
+        };
+        let _ = socket
+            .send(Message::Text(
+                r#"{"op":10,"d":{"heartbeat_interval":45000}}"#.into(),
+            ))
+            .await;
+        let _ = socket.next().await;
+        let _ = socket
+            .send(Message::Text(
+                r#"{"op":0,"t":"GUILD_CREATE","s":1,"d":{"id":"guild-1","system_channel_id":"chan-system","channels":[]}}"#.into(),
+            ))
+            .await;
+        let _ = socket
+            .send(Message::Text(
+                r#"{"op":0,"t":"GUILD_MEMBER_ADD","s":2,"d":{"guild_id":"guild-1","joined_at":"2026-12-04T08:00:00.000000+00:00","user":{"id":"user-9","username":"new"}}}"#.into(),
+            ))
+            .await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    });
+
+    let mut config = DiscordConfig::new("bot-token", "app-id");
+    config.gateway_url = Some(format!("ws://{addr}"));
+    let (client, mut events) = DiscordClient::start(config).await.expect("start discord");
+
+    let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .expect("收到 Discord 成员事件前超时")
+        .expect("Discord 通道未关闭");
+    assert_eq!(event.event_type.as_deref(), Some("member_joined"));
+    assert_eq!(event.conversation_external_id, "chan-system");
+    assert_eq!(event.target_id.as_deref(), Some("user-9"));
+    assert_eq!(event.reply_to, None);
     drop(client);
 }
 
@@ -1478,6 +1529,46 @@ async fn discord_uploads_a_file_with_payload_json_and_message_reference() {
     assert!(send.body.contains("文件说明"));
     assert!(send.body.contains("discord-file-bytes"));
     let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn discord_member_event_conversation_resolves_to_the_guild_system_channel() {
+    let (api_addr, captured) = api_server(|path, _body| {
+        if path == "/guilds/guild-1" {
+            r#"{"id":"guild-1","system_channel_id":"chan-system","channels":[]}"#.to_owned()
+        } else if path == "/channels/chan-system/messages" {
+            r#"{"id":"m-welcome"}"#.to_owned()
+        } else {
+            "{}".to_owned()
+        }
+    });
+    let mut config = DiscordConfig::new("bot-token", "app-id");
+    config.api_base = format!("http://{api_addr}");
+    config.gateway_url = Some("ws://127.0.0.1:9".to_owned());
+    let (client, _events) = DiscordClient::start(config).await.expect("start discord");
+
+    client
+        .send_message("guild:guild-1", "欢迎新成员", None)
+        .await
+        .expect("成员事件的合成会话必须能解析到系统频道");
+
+    let requests = captured.lock().expect("discord capture").clone();
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.headers.contains("GET /guilds/guild-1 HTTP/1.1")),
+        "必须先解析 guild 的系统频道"
+    );
+    let send = requests
+        .iter()
+        .find(|request| request.headers.contains("/channels/chan-system/messages"))
+        .expect("必须发到系统频道");
+    let body: serde_json::Value = serde_json::from_str(&send.body).expect("send JSON");
+    assert_eq!(body["content"], "欢迎新成员");
+    assert!(
+        body.get("message_reference").is_none(),
+        "成员事件没有可回复的消息，不应带 message_reference"
+    );
 }
 
 #[tokio::test]

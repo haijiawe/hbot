@@ -355,12 +355,28 @@ async fn router_rejects_platform_mismatch_between_store_and_bots_json() {
 // 7/8. 被动回复：reply_to 必须变成 msg_id；缺失就是真错误
 // ---------------------------------------------------------------------------
 
+/// 附件调用：`(openid, msg_id, content, kind, path)`。
+type MediaCall = (
+    String,
+    Option<String>,
+    String,
+    hbot_core::AttachmentKind,
+    String,
+);
+
 /// 记录参数的假出站端口（生产路径是 `QqSender`，`pub(crate)` 且必然发 HTTPS）。
 #[derive(Default)]
 struct FakeReply {
     /// `(openid, msg_id, content)`。
     group: Mutex<Vec<(String, String, String)>>,
     c2c: Mutex<Vec<(String, String, String)>>,
+    channel: Mutex<Vec<(String, String, String)>>,
+    /// 主动消息：`(openid, content, keyboard)`。
+    active_group: Mutex<Vec<(String, String, Option<hbot_core::MessageKeyboard>)>>,
+    active_c2c: Mutex<Vec<(String, String, Option<hbot_core::MessageKeyboard>)>>,
+    active_channel: Mutex<Vec<(String, String)>>,
+    group_media: Mutex<Vec<MediaCall>>,
+    c2c_media: Mutex<Vec<MediaCall>>,
     /// 带键盘的调用单独记，证明键盘没有被默认实现吞掉。
     group_keyboards: Mutex<Vec<Option<hbot_core::MessageKeyboard>>>,
     c2c_keyboards: Mutex<Vec<Option<hbot_core::MessageKeyboard>>>,
@@ -375,6 +391,49 @@ impl FakeReply {
         self.c2c.lock().expect("单聊回复记录锁").clone()
     }
 
+    fn channel(&self) -> Vec<(String, String, String)> {
+        self.channel.lock().expect("频道回复记录锁").clone()
+    }
+
+    fn active_channel(&self) -> Vec<(String, String)> {
+        self.active_channel
+            .lock()
+            .expect("频道主动消息记录锁")
+            .clone()
+    }
+
+    fn group_media(
+        &self,
+    ) -> Vec<(
+        String,
+        Option<String>,
+        String,
+        hbot_core::AttachmentKind,
+        String,
+    )> {
+        self.group_media.lock().expect("群媒体记录锁").clone()
+    }
+
+    fn c2c_media(
+        &self,
+    ) -> Vec<(
+        String,
+        Option<String>,
+        String,
+        hbot_core::AttachmentKind,
+        String,
+    )> {
+        self.c2c_media.lock().expect("单聊媒体记录锁").clone()
+    }
+
+    fn active_group(&self) -> Vec<(String, String, Option<hbot_core::MessageKeyboard>)> {
+        self.active_group.lock().expect("群主动消息记录锁").clone()
+    }
+
+    fn active_c2c(&self) -> Vec<(String, String, Option<hbot_core::MessageKeyboard>)> {
+        self.active_c2c.lock().expect("单聊主动消息记录锁").clone()
+    }
+
     fn group_keyboards(&self) -> Vec<Option<hbot_core::MessageKeyboard>> {
         self.group_keyboards.lock().expect("群键盘记录锁").clone()
     }
@@ -387,8 +446,8 @@ impl FakeReply {
 fn receipt(msg_id: &str) -> hbot_adapters::qq::SendReceipt {
     hbot_adapters::qq::SendReceipt {
         message_id: Some("platform-message".to_owned()),
-        msg_seq: 1,
-        reply_to: msg_id.to_owned(),
+        msg_seq: Some(1),
+        reply_to: Some(msg_id.to_owned()),
     }
 }
 
@@ -420,6 +479,80 @@ impl PassiveReply for FakeReply {
             content.to_owned(),
         ));
         Ok(receipt(msg_id))
+    }
+
+    async fn send_channel(
+        &self,
+        channel_id: &str,
+        msg_id: &str,
+        content: &str,
+    ) -> Result<hbot_adapters::qq::SendReceipt, AdapterError> {
+        self.channel.lock().expect("频道回复记录锁").push((
+            channel_id.to_owned(),
+            msg_id.to_owned(),
+            content.to_owned(),
+        ));
+        Ok(receipt(msg_id))
+    }
+
+    async fn send_channel_active(
+        &self,
+        channel_id: &str,
+        content: &str,
+    ) -> Result<hbot_adapters::qq::SendReceipt, AdapterError> {
+        self.active_channel
+            .lock()
+            .expect("频道主动消息记录锁")
+            .push((channel_id.to_owned(), content.to_owned()));
+        Ok(hbot_adapters::qq::SendReceipt {
+            message_id: Some("active-channel".to_owned()),
+            msg_seq: None,
+            reply_to: None,
+        })
+    }
+
+    async fn send_group_attachment(
+        &self,
+        group_openid: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        kind: hbot_core::AttachmentKind,
+        path: &str,
+    ) -> Result<hbot_adapters::qq::SendReceipt, AdapterError> {
+        self.group_media.lock().expect("群媒体记录锁").push((
+            group_openid.to_owned(),
+            msg_id.map(str::to_owned),
+            content.to_owned(),
+            kind,
+            path.to_owned(),
+        ));
+        Ok(hbot_adapters::qq::SendReceipt {
+            message_id: Some("group-media".to_owned()),
+            msg_seq: msg_id.map(|_| 1),
+            reply_to: msg_id.map(str::to_owned),
+        })
+    }
+
+    async fn send_c2c_attachment(
+        &self,
+        user_openid: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        kind: hbot_core::AttachmentKind,
+        path: &str,
+    ) -> Result<hbot_adapters::qq::SendReceipt, AdapterError> {
+        self.c2c_media.lock().expect("单聊媒体记录锁").push((
+            user_openid.to_owned(),
+            msg_id.map(str::to_owned),
+            content.to_owned(),
+            kind,
+            path.to_owned(),
+        ));
+        Ok(hbot_adapters::qq::SendReceipt {
+            message_id: Some("c2c-media".to_owned()),
+            msg_seq: msg_id.map(|_| 1),
+            reply_to: msg_id.map(str::to_owned),
+        })
     }
 
     async fn send_group_keyboard(
@@ -458,6 +591,42 @@ impl PassiveReply for FakeReply {
             .expect("单聊键盘记录锁")
             .push(keyboard.cloned());
         Ok(receipt(msg_id))
+    }
+
+    async fn send_group_active(
+        &self,
+        group_openid: &str,
+        content: &str,
+        keyboard: Option<&hbot_core::MessageKeyboard>,
+    ) -> Result<hbot_adapters::qq::SendReceipt, AdapterError> {
+        self.active_group.lock().expect("群主动消息记录锁").push((
+            group_openid.to_owned(),
+            content.to_owned(),
+            keyboard.cloned(),
+        ));
+        Ok(hbot_adapters::qq::SendReceipt {
+            message_id: Some("active-message".to_owned()),
+            msg_seq: None,
+            reply_to: None,
+        })
+    }
+
+    async fn send_c2c_active(
+        &self,
+        user_openid: &str,
+        content: &str,
+        keyboard: Option<&hbot_core::MessageKeyboard>,
+    ) -> Result<hbot_adapters::qq::SendReceipt, AdapterError> {
+        self.active_c2c.lock().expect("单聊主动消息记录锁").push((
+            user_openid.to_owned(),
+            content.to_owned(),
+            keyboard.cloned(),
+        ));
+        Ok(hbot_adapters::qq::SendReceipt {
+            message_id: Some("active-message".to_owned()),
+            msg_seq: None,
+            reply_to: None,
+        })
     }
 }
 
@@ -577,23 +746,43 @@ async fn passive_reply_passes_the_inline_keyboard_to_the_platform_port() {
 }
 
 #[tokio::test]
-async fn passive_reply_without_reply_to_is_an_error() {
+async fn active_message_without_reply_to_uses_the_active_endpoint() {
     let fake = Arc::new(FakeReply::default());
     let adapter = fake_adapter(&fake);
 
-    // ① 没有 reply_to：QQ 官方只允许被动回复，主动推送没实现 → 真错误，不伪造成功。
-    let error = adapter
+    // ① 没有 reply_to：走主动消息端点，不能伪造 msg_id，也不能退回被动回复。
+    adapter
         .send(envelope(ConversationKind::Group, "group-openid-1", None))
         .await
-        .expect_err("reply_to 为 None 时必须报错，不许返回 Ok");
-    assert_eq!(error.code(), -32005, "平台不允许的动作是 denied：{error}");
-    assert!(
-        text_of(&error).contains("d.id") || text_of(&error).contains("reply_to"),
-        "错误要说清缺的是触发消息 ID：{error}"
+        .expect("群主动消息应该成功");
+    assert_eq!(
+        fake.active_group(),
+        vec![("group-openid-1".to_owned(), "pong".to_owned(), None)],
+        "没有 reply_to 时必须走 send_group_active"
     );
-    assert!(fake.group().is_empty(), "缺 msg_id 时不许调出去");
+    assert!(fake.group().is_empty(), "主动消息不该走被动回复端口");
 
-    // ② 空串 / 全空白按缺失处理（不要把空 msg_id 发给平台）。
+    let mut private_outbound = envelope(ConversationKind::Private, "user-openid-1", None);
+    private_outbound.keyboard = Some(hbot_core::MessageKeyboard {
+        rows: vec![vec![hbot_core::KeyboardButton {
+            label: "帮助".to_owned(),
+            command: "/帮助".to_owned(),
+            enter: true,
+            reply: false,
+        }]],
+    });
+    adapter
+        .send(private_outbound)
+        .await
+        .expect("单聊主动消息应该成功");
+    assert_eq!(fake.active_c2c().len(), 1, "单聊主动消息走 c2c 端点");
+    assert_eq!(
+        fake.active_c2c()[0].2.as_ref().expect("keyboard").rows[0][0].label,
+        "帮助",
+        "主动消息的键盘也必须原样传下去"
+    );
+
+    // ② 显式给了空串 / 全空白：不能悄悄降级成主动消息。
     for blank in ["", "   "] {
         let error = adapter
             .send(envelope(
@@ -604,33 +793,48 @@ async fn passive_reply_without_reply_to_is_an_error() {
             .await
             .expect_err("空 msg_id 必须报错");
         assert_eq!(error.code(), -32005, "{error}");
+        assert!(
+            text_of(&error).contains("reply_to"),
+            "错误要点名空 reply_to：{error}"
+        );
     }
-    assert!(fake.group().is_empty(), "空 msg_id 也不许调出去");
+    assert!(fake.active_group().len() == 1, "空 reply_to 不许发主动消息");
+    assert!(fake.group().is_empty(), "空 msg_id 也不许调被动回复");
 
-    // ③ 频道会话：QQ 官方适配器没有这个端点（另一套端点没验证过）→ 明确报错。
-    let error = adapter
+    // ③ 频道会话：走独立的 `/channels/{channel_id}/messages` 端口。
+    adapter
         .send(envelope(
             ConversationKind::Channel,
             "channel-1",
             Some("msg-789"),
         ))
         .await
-        .expect_err("频道会话没有被动回复端点");
-    assert_eq!(error.code(), -32005, "{error}");
-    assert!(
-        text_of(&error).contains("channel"),
-        "错误里要带会话类型：{error}"
+        .expect("频道被动回复应该成功");
+    assert_eq!(
+        fake.channel(),
+        vec![(
+            "channel-1".to_owned(),
+            "msg-789".to_owned(),
+            "pong".to_owned()
+        )],
+        "频道回复必须走 send_channel，且带上 d.id"
+    );
+
+    // 频道主动消息：没有 reply_to 时同样走频道端点。
+    adapter
+        .send(envelope(ConversationKind::Channel, "channel-1", None))
+        .await
+        .expect("频道主动消息应该成功");
+    assert_eq!(
+        fake.active_channel(),
+        vec![("channel-1".to_owned(), "pong".to_owned())]
     );
     assert!(fake.group().is_empty() && fake.c2c().is_empty());
 
     // ④ 还没订阅过（没有出站端口）：也是真错误（-32006），不是静默丢弃。
     let unsubscribed = QqAdapter::new(QqConfig::new("10001", FAKE_SECRET)).expect("合法凭据");
     let error = unsubscribed
-        .send(envelope(
-            ConversationKind::Group,
-            "group-openid-1",
-            Some("msg-123"),
-        ))
+        .send(envelope(ConversationKind::Group, "group-openid-1", None))
         .await
         .expect_err("没有出站端口时必须报错");
     assert_eq!(error.code(), -32006, "{error}");
@@ -638,6 +842,102 @@ async fn passive_reply_without_reply_to_is_an_error() {
         text_of(&error).contains("subscribe"),
         "要说清是还没订阅：{error}"
     );
+}
+
+#[tokio::test]
+async fn attachments_route_to_group_and_c2c_media_ports() {
+    let fake = Arc::new(FakeReply::default());
+    let adapter = fake_adapter(&fake);
+
+    let attachment =
+        hbot_core::AttachmentRef::new(hbot_core::AttachmentKind::Image, "C:\\tmp\\qq-media.png");
+    let mut group = envelope(ConversationKind::Group, "group-openid-1", Some("msg-123"));
+    group.attachment = Some(attachment.clone());
+    group.text = "图片说明".to_owned();
+    adapter
+        .send(group)
+        .await
+        .expect("群附件应走 send_group_attachment");
+    assert_eq!(
+        fake.group_media(),
+        vec![(
+            "group-openid-1".to_owned(),
+            Some("msg-123".to_owned()),
+            "图片说明".to_owned(),
+            hbot_core::AttachmentKind::Image,
+            "C:\\tmp\\qq-media.png".to_owned()
+        )]
+    );
+
+    let mut private = envelope(ConversationKind::Private, "user-openid-1", None);
+    private.attachment = Some(hbot_core::AttachmentRef::new(
+        hbot_core::AttachmentKind::File,
+        "C:\\tmp\\qq-media.bin",
+    ));
+    private.text = String::new();
+    adapter
+        .send(private)
+        .await
+        .expect("单聊主动附件应走 send_c2c_attachment");
+    assert_eq!(
+        fake.c2c_media(),
+        vec![(
+            "user-openid-1".to_owned(),
+            None,
+            String::new(),
+            hbot_core::AttachmentKind::File,
+            "C:\\tmp\\qq-media.bin".to_owned()
+        )]
+    );
+
+    let mut unsupported_channel = envelope(ConversationKind::Channel, "channel-1", Some("msg-1"));
+    unsupported_channel.attachment = Some(attachment.clone());
+    let error = adapter
+        .send(unsupported_channel)
+        .await
+        .expect_err("频道附件必须明确拒绝");
+    assert_eq!(error.code(), -32005, "{error}");
+    assert!(text_of(&error).contains("频道"), "{error}");
+
+    let mut keyboard_and_attachment =
+        envelope(ConversationKind::Group, "group-openid-1", Some("msg-123"));
+    keyboard_and_attachment.attachment = Some(attachment);
+    keyboard_and_attachment.keyboard = Some(hbot_core::MessageKeyboard {
+        rows: vec![vec![hbot_core::KeyboardButton {
+            label: "帮助".to_owned(),
+            command: "/帮助".to_owned(),
+            enter: true,
+            reply: false,
+        }]],
+    });
+    let error = adapter
+        .send(keyboard_and_attachment)
+        .await
+        .expect_err("附件 + 键盘必须明确拒绝");
+    assert_eq!(error.code(), -32005, "{error}");
+    assert!(text_of(&error).contains("键盘"), "{error}");
+}
+
+#[tokio::test]
+async fn channel_keyboard_is_rejected_instead_of_being_dropped() {
+    let fake = Arc::new(FakeReply::default());
+    let adapter = fake_adapter(&fake);
+    let mut outbound = envelope(ConversationKind::Channel, "channel-1", Some("msg-1"));
+    outbound.keyboard = Some(hbot_core::MessageKeyboard {
+        rows: vec![vec![hbot_core::KeyboardButton {
+            label: "帮助".to_owned(),
+            command: "/帮助".to_owned(),
+            enter: true,
+            reply: false,
+        }]],
+    });
+    let error = adapter
+        .send(outbound)
+        .await
+        .expect_err("频道键盘必须明确拒绝");
+    assert_eq!(error.code(), -32005, "{error}");
+    assert!(text_of(&error).contains("键盘"), "{error}");
+    assert!(fake.channel().is_empty());
 }
 
 // ---------------------------------------------------------------------------

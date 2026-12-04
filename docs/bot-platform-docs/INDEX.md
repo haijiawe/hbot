@@ -86,4 +86,4 @@ HBot 当前没有 Slack、个人微信、WhatsApp 适配器，也没有 `wechat_
 - Discord 抓的是官方仓库 `developers/` 下的 189 个 `.mdx`；API Reference 的交互式页面不在仓库 Markdown 中，需要时回官网查。
 - QQ 全量快照保留正文，不保证每个运行时 tab 都渲染成静态；关键字段以 `source` 原文为准。
 - 面板/菜单是开放平台管理 API，不在 QQ 适配器代码里；不要因为适配器没实现就以为平台没有。
-- QQ 平台有富媒体上传 API，但 HBot QQ 适配器目前没有附件入站/出站实现。
+- QQ 平台有富媒体上传 API；HBot QQ 适配器已接群/单聊出站附件，入站附件和频道本地附件仍未实现。

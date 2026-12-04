@@ -1,4 +1,4 @@
-//! 被动回复（[`QqSender`]）：`msg_seq` 维护 + 主动推送明确拒绝。
+//! 发送器（[`QqSender`]）：被动回复 `msg_seq` 维护 + 主动消息。
 //!
 //! # 被动回复的协议形状（实测确认可用的路径）
 //!
@@ -26,12 +26,28 @@
 //! 被动回复只在事件后的一小段时间内有效（**具体有效期未核实**），所以没必要为整个
 //! 进程生命周期保留每条消息的计数；有界也避免长跑进程无限占内存。
 //!
-//! # 主动推送：不实现，且不假装成功
+//! # 主动消息（群成员事件没有 `msg_id`）
 //!
-//! 不带 `msg_id` 的主动推送有严格限额（**具体额度未核实**），而且失败形态与被动回复
-//! 不同。本适配器**不实现**它：遇到主动推送路径直接返回
-//! [`crate::error::AdapterError::Unsupported`]，绝不伪造一个「成功」的
-//! [`SendReceipt`] —— 上层看到成功就会以为用户收到了消息。
+//! 群成员事件（入群/退群/入群申请）没有 `d.id`，不能被动回复。适配器支持不带
+//! `msg_id` 的主动消息：同一个 `POST /v2/{groups|users}/{openid}/messages` 端点，
+//! 请求体只有 `content` + `msg_type`，**没有 `msg_seq`**。
+//!
+//! 这条路依赖平台授予的**主动推送权限**，失败形态由平台错误码表达（例如
+//! `40034105 主动消息发送失败，无权限`、`40034100 主动消息发送超过频控限制`）；
+//! 适配器不把「没有权限」伪装成成功，也不在本地猜测频控额度。
+//!
+//! # 频道消息
+//!
+//! 频道文本走 `POST /channels/{channel_id}/messages`：被动回复带 `msg_id`，主动消息不带；
+//! 频道接口没有 `msg_seq`，也不能带内嵌键盘。频道只接受公网图片 URL 或 multipart
+//! `file_image`，本地附件路径无法直传，适配器明确报错而不是丢掉附件。
+//!
+//! # 群/单聊富媒体
+//!
+//! 先 `POST /v2/{groups|users}/{openid}/files` 二进制直传（`file_data` base64，
+//! `srv_send_msg=false`）拿 `file_info`，再发 `msg_type=7` + `media.file_info`。
+//! 平台直传上限 5 MiB；图片/语音/文件分别映射 `file_type=1/3/4`，视频没有独立
+//! 附件分类，mp4 按文件卡片发。附件与键盘不能同条发送，适配器明确拒绝。
 //!
 //! # 错误里不许有凭据
 //!
@@ -42,25 +58,29 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use hbot_core::MessageKeyboard;
 use hbot_core::domain::ConversationKind;
+use hbot_core::{AttachmentKind, AttachmentRef};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
 use crate::error::AdapterError;
 use crate::normalize::NormalizedInbound;
+use crate::platforms::attachment::OutboundFile;
 use crate::platforms::qq::api::ApiClient;
 use crate::platforms::qq::keyboard::{QqMenuItem, keyboard_value, menu_name_units, menu_value};
 
-/// 被动回复成功后的回执。
+/// 发送成功后的回执。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SendReceipt {
     /// 平台返回的新消息 ID（响应里的 `id`；平台没给时为 `None`）。
     pub message_id: Option<String>,
-    /// 本次用的 `msg_seq`（同一个 `msg_id` 下从 1 开始自增）。
-    pub msg_seq: u32,
-    /// 被动回复绑定的那条入站消息 ID（事件的 `d.id`）。
-    pub reply_to: String,
+    /// 本次用的 `msg_seq`（同一个 `msg_id` 下从 1 开始自增）；主动消息为 `None`。
+    pub msg_seq: Option<u32>,
+    /// 被动回复绑定的那条入站消息 ID（事件的 `d.id`）；主动消息为 `None`。
+    pub reply_to: Option<String>,
 }
 
 /// 带 token 的被动回复发送器。
@@ -136,44 +156,136 @@ impl QqSender {
             .await
     }
 
+    /// 频道被动回复：`POST /channels/{channel_id}/messages`。
+    ///
+    /// 频道的消息 ID（`AT_MESSAGE_CREATE.d.id`）直接作为 `msg_id`；频道接口没有
+    /// `msg_seq`，同一个 `msg_id` 不会像群/C2C 那样被 `(msg_id, msg_seq)` 去重。
+    pub async fn send_channel_passive(
+        &self,
+        channel_id: &str,
+        msg_id: &str,
+        content: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        if channel_id.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq channel passive reply requires a channel_id",
+            ));
+        }
+        if msg_id.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq channel passive reply requires the inbound message id (`d.id`)",
+            ));
+        }
+        if content.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq channel passive reply content must not be empty",
+            ));
+        }
+        let body = serde_json::json!({
+            "content": content,
+            "msg_id": msg_id,
+        });
+        let response = self
+            .api
+            .post_json(&format!("/channels/{channel_id}/messages"), &body)
+            .await?;
+        Ok(SendReceipt {
+            message_id: response
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            msg_seq: None,
+            reply_to: Some(msg_id.to_owned()),
+        })
+    }
+
+    /// 频道主动消息：`POST /channels/{channel_id}/messages`（不带 `msg_id`）。
+    ///
+    /// 频道主动消息有独立的每日频控；没有权限/超限时平台错误原样返回。
+    pub async fn send_channel_active(
+        &self,
+        channel_id: &str,
+        content: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        if channel_id.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq channel active message requires a channel_id",
+            ));
+        }
+        if content.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq channel active message content must not be empty",
+            ));
+        }
+        let body = serde_json::json!({ "content": content });
+        let response = self
+            .api
+            .post_json(&format!("/channels/{channel_id}/messages"), &body)
+            .await?;
+        Ok(SendReceipt {
+            message_id: response
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            msg_seq: None,
+            reply_to: None,
+        })
+    }
+
     /// 按归一化入站消息的会话类型自动选路径回复。
     ///
+    /// - 有 `reply_to`：走被动回复（带 `msg_id` + 自增 `msg_seq`）
+    /// - 没有 `reply_to`（群成员事件）：走主动消息（不带 `msg_id`，需要平台授权）
     /// - `kind == Group` → `/v2/groups/{conversation}/messages`
     /// - `kind == Private` → `/v2/users/{conversation}/messages`
-    /// - `kind == Channel` / `Unknown` → [`AdapterError::Unsupported`]（频道发送路径与
-    ///   凭据形态都未核实，不猜）
-    /// - 不会话 ID 或没有 `reply_to` → 同样是 `Unsupported`，不是「主动推送」
+    /// - `kind == Channel` → `/channels/{channel_id}/messages`（QQ 频道，`msg_id` 可选）
+    /// - `kind == Unknown` → [`AdapterError::Unsupported`]
+    /// - 会话 ID 为空 → `Unsupported`，不发请求
     pub async fn reply(
         &self,
         message: &NormalizedInbound,
         content: &str,
     ) -> Result<SendReceipt, AdapterError> {
-        let msg_id = message.reply_to.as_deref().ok_or_else(|| {
-            AdapterError::unsupported(
-                "qq passive reply requires the inbound message id (`d.id`); \
-                 active push without `msg_id` is not implemented",
-            )
-        })?;
         if message.conversation_external_id.trim().is_empty() {
             return Err(AdapterError::unsupported(
-                "qq passive reply requires a conversation openid",
+                "qq reply requires a conversation openid",
             ));
         }
+        let msg_id = message.reply_to.as_deref();
         match message.kind {
-            ConversationKind::Group => {
-                self.send_group_passive(&message.conversation_external_id, msg_id, content)
-                    .await
-            }
-            ConversationKind::Private => {
-                self.send_c2c_passive(&message.conversation_external_id, msg_id, content)
-                    .await
-            }
-            ConversationKind::Channel | ConversationKind::Unknown => {
-                Err(AdapterError::unsupported(
-                    "qq passive reply is only implemented for group and c2c messages; \
-                     channel messages need a different endpoint that has not been verified",
-                ))
-            }
+            ConversationKind::Group => match msg_id {
+                Some(msg_id) => {
+                    self.send_group_passive(&message.conversation_external_id, msg_id, content)
+                        .await
+                }
+                None => {
+                    self.send_group_active(&message.conversation_external_id, content)
+                        .await
+                }
+            },
+            ConversationKind::Private => match msg_id {
+                Some(msg_id) => {
+                    self.send_c2c_passive(&message.conversation_external_id, msg_id, content)
+                        .await
+                }
+                None => {
+                    self.send_c2c_active(&message.conversation_external_id, content)
+                        .await
+                }
+            },
+            ConversationKind::Channel => match msg_id {
+                Some(msg_id) => {
+                    self.send_channel_passive(&message.conversation_external_id, msg_id, content)
+                        .await
+                }
+                None => {
+                    self.send_channel_active(&message.conversation_external_id, content)
+                        .await
+                }
+            },
+            ConversationKind::Unknown => Err(AdapterError::unsupported(
+                "qq reply requires a known conversation kind (group, private, or channel)",
+            )),
         }
     }
 
@@ -318,29 +430,233 @@ impl QqSender {
         Ok(())
     }
 
-    /// 群主动推送：**不实现**。
+    /// 群聊富媒体：先上传到 `/v2/groups/{group_openid}/files`，再用
+    /// `msg_type=7` 发送 `media.file_info`。
     ///
-    /// 主动推送（不带 `msg_id`）有严格的限额且失败形态不同，本适配器刻意不提供。
-    /// 这里返回 `Unsupported` 而不是「看起来成功」的回执。
-    pub async fn send_group_active(
+    /// 附件由宿主预检为绝对路径；这里用 [`OutboundFile`] 再复核一次 5 MiB 上限，
+    /// 避免续发时文件变大后直接打爆平台请求。上传返回的 `file_info` 有 TTL：
+    /// 本方法上传后立即发送，不缓存。
+    pub async fn send_group_attachment(
         &self,
-        _group_openid: &str,
-        _content: &str,
+        group_openid: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        attachment: &AttachmentRef,
     ) -> Result<SendReceipt, AdapterError> {
-        Err(AdapterError::unsupported(
-            "qq active push (no `msg_id`) is not implemented; only passive replies are supported",
-        ))
+        let file = OutboundFile::read(attachment.kind, &attachment.path)?;
+        let file_info = self.upload_group_file(group_openid, &file).await?;
+        self.send_media("groups", group_openid, msg_id, content, &file_info)
+            .await
     }
 
-    /// 单聊主动推送：**不实现**（原因同 [`Self::send_group_active`]）。
+    /// 单聊富媒体：上传到 `/v2/users/{user_openid}/files`，再发送 `msg_type=7`。
+    pub async fn send_c2c_attachment(
+        &self,
+        user_openid: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        attachment: &AttachmentRef,
+    ) -> Result<SendReceipt, AdapterError> {
+        let file = OutboundFile::read(attachment.kind, &attachment.path)?;
+        let file_info = self.upload_c2c_file(user_openid, &file).await?;
+        self.send_media("users", user_openid, msg_id, content, &file_info)
+            .await
+    }
+
+    /// 群聊文件上传：返回后续发消息要透传的 `file_info`。
+    async fn upload_group_file(
+        &self,
+        group_openid: &str,
+        file: &OutboundFile,
+    ) -> Result<String, AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group media upload requires a group_openid",
+            ));
+        }
+        self.upload_file(&format!("/v2/groups/{group_openid}/files"), file)
+            .await
+    }
+
+    /// 单聊文件上传：返回后续发消息要透传的 `file_info`。
+    async fn upload_c2c_file(
+        &self,
+        user_openid: &str,
+        file: &OutboundFile,
+    ) -> Result<String, AdapterError> {
+        if user_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq c2c media upload requires a user_openid",
+            ));
+        }
+        self.upload_file(&format!("/v2/users/{user_openid}/files"), file)
+            .await
+    }
+
+    /// 上传公共实现：二进制直传（平台文档的 `file_data`），不依赖公网 URL。
+    async fn upload_file(&self, path: &str, file: &OutboundFile) -> Result<String, AdapterError> {
+        if file.bytes.is_empty() {
+            return Err(AdapterError::protocol("qq media upload file is empty"));
+        }
+        let body = serde_json::json!({
+            "file_type": qq_file_type(file.kind),
+            "file_name": file.filename,
+            "file_data": BASE64.encode(&file.bytes),
+            "srv_send_msg": false,
+        });
+        let response = self.api.post_json(path, &body).await?;
+        response
+            .get("file_info")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                AdapterError::protocol("qq media upload response is missing `file_info`")
+            })
+    }
+
+    /// 媒体消息公共实现：`msg_type=7`，正文作为 caption 可选。
+    async fn send_media(
+        &self,
+        scope: &str,
+        openid: &str,
+        msg_id: Option<&str>,
+        content: &str,
+        file_info: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        if openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq media message requires an openid",
+            ));
+        }
+        if file_info.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq media message requires a file_info",
+            ));
+        }
+        if let Some(msg_id) = msg_id
+            && msg_id.trim().is_empty()
+        {
+            return Err(AdapterError::protocol(
+                "qq media passive reply requires the inbound message id (`d.id`)",
+            ));
+        }
+        let mut body = serde_json::json!({
+            "msg_type": 7,
+            "media": { "file_info": file_info },
+        });
+        if !content.trim().is_empty() {
+            body["content"] = Value::String(content.to_owned());
+        }
+        let msg_seq = match msg_id {
+            Some(msg_id) => {
+                body["msg_id"] = Value::String(msg_id.to_owned());
+                let seq = self.seq.lock().await.next_seq(msg_id);
+                body["msg_seq"] = Value::from(seq);
+                Some(seq)
+            }
+            None => None,
+        };
+        let path = format!("/v2/{scope}/{openid}/messages");
+        let response = self.api.post_json(&path, &body).await?;
+        Ok(SendReceipt {
+            message_id: response
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            msg_seq,
+            reply_to: msg_id.map(str::to_owned),
+        })
+    }
+
+    /// 群主动消息：`POST /v2/groups/{group_openid}/messages`（不带 `msg_id`）。
+    ///
+    /// 平台必须给机器人主动推送权限；没有权限时这里会把平台错误原样返回，不会
+    /// 伪造成功回执。主动消息不使用 `msg_seq`。
+    pub async fn send_group_active(
+        &self,
+        group_openid: &str,
+        content: &str,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_group_active_with_keyboard(group_openid, content, None)
+            .await
+    }
+
+    /// 群主动消息 + 内嵌键盘。QQ 只在 markdown 消息上渲染按钮，所以有键盘时
+    /// 与被动回复一样发 `msg_type=2`，只是不带 `msg_id` / `msg_seq`。
+    pub async fn send_group_active_with_keyboard(
+        &self,
+        group_openid: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_active("groups", group_openid, content, keyboard)
+            .await
+    }
+
+    /// 单聊主动消息：`POST /v2/users/{openid}/messages`（不带 `msg_id`）。
     pub async fn send_c2c_active(
         &self,
-        _user_openid: &str,
-        _content: &str,
+        user_openid: &str,
+        content: &str,
     ) -> Result<SendReceipt, AdapterError> {
-        Err(AdapterError::unsupported(
-            "qq active push (no `msg_id`) is not implemented; only passive replies are supported",
-        ))
+        self.send_c2c_active_with_keyboard(user_openid, content, None)
+            .await
+    }
+
+    /// 单聊主动消息 + 内嵌键盘。
+    pub async fn send_c2c_active_with_keyboard(
+        &self,
+        user_openid: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        self.send_active("users", user_openid, content, keyboard)
+            .await
+    }
+
+    /// 主动消息的公共实现：没有 `msg_id`、没有 `msg_seq`。
+    async fn send_active(
+        &self,
+        scope: &str,
+        openid: &str,
+        content: &str,
+        keyboard: Option<&MessageKeyboard>,
+    ) -> Result<SendReceipt, AdapterError> {
+        if openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq active message requires an openid",
+            ));
+        }
+        if content.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq active message content must not be empty",
+            ));
+        }
+        let mut body = match keyboard {
+            Some(_) => serde_json::json!({
+                "markdown": { "content": content },
+                "msg_type": 2,
+            }),
+            None => serde_json::json!({
+                "content": content,
+                "msg_type": 0,
+            }),
+        };
+        if let Some(keyboard) = keyboard {
+            body["keyboard"] = keyboard_value(keyboard);
+        }
+        let path = format!("/v2/{scope}/{openid}/messages");
+        let response = self.api.post_json(&path, &body).await?;
+        Ok(SendReceipt {
+            message_id: response
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            msg_seq: None,
+            reply_to: None,
+        })
     }
 
     /// 真正发请求：拼路径、取 `msg_seq`、解析回执。
@@ -395,8 +711,8 @@ impl QqSender {
                 .get("id")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            msg_seq,
-            reply_to: msg_id.to_owned(),
+            msg_seq: Some(msg_seq),
+            reply_to: Some(msg_id.to_owned()),
         })
     }
 
@@ -425,6 +741,18 @@ impl QqSender {
 
 /// QQ 官方群禁言的平台上限：30 天（官方文档写明“最大禁言时长为 30 天”）。
 const MAX_GROUP_MUTE_SECONDS: u32 = 30 * 24 * 60 * 60;
+
+/// 平台无关附件分类 → QQ 富媒体 `file_type`。
+///
+/// QQ 没有独立的“视频”分类（项目侧也只有 image/audio/file）。`File` 统一按
+/// `file_type=4` 发文件卡片；即使它是 mp4，也不会被猜成视频消息。
+fn qq_file_type(kind: AttachmentKind) -> u8 {
+    match kind {
+        AttachmentKind::Image => 1,
+        AttachmentKind::Audio => 3,
+        AttachmentKind::File => 4,
+    }
+}
 
 /// `now + seconds` 的 RFC3339 UTC 文本（形如 `2026-12-31T12:00:00Z`）。
 ///

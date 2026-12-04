@@ -33,6 +33,21 @@
 //! | `raw` | 整帧 JSON（含 `op`/`t`/`s`/`d`，便于事后取证），**已脱敏** |
 //! | `bot_platform_id` / `platform_message_id` | 恒 `None`（QQ 侧没有本地整型 ID） |
 //!
+//! # 群成员事件
+//!
+//! `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE` / `GROUP_JOIN_REQUEST` 走
+//! [`normalize_events`]，不走 [`normalize`]：
+//!
+//! | 事件 | `event_type` | 会话 | `target_id` | `operator_id` | `reply_to` |
+//! |---|---|---|---|---|---|
+//! | `GROUP_MEMBER_ADD` | `member_joined` | `group_openid` | `member_openid` | 无 | `None` |
+//! | `GROUP_MEMBER_REMOVE` | `member_left` | `group_openid` | `member_openid` | 无 | `None` |
+//! | `GROUP_JOIN_REQUEST` | `join_request` | `group_openid` | 申请人 | `invited_by` | `None` |
+//!
+//! 成员事件没有 `d.id` / `msg_id`，不能被动回复；幂等键优先取顶层事件 `id`，
+//! 其次取 `s` 序号。`received_at` 取 `d.timestamp`（秒或 ISO8601），入群申请再兜底
+//! `d.apply_at`。
+//!
 //! # 事件名：两个都要认
 //!
 //! 实测（2026-11-16，真实群 + 真实私聊）群消息事件是 **`GROUP_MESSAGE_CREATE`**，
@@ -66,15 +81,52 @@ use crate::error::AdapterError;
 use crate::normalize::NormalizedInbound;
 use crate::platforms::qq::event::{
     EVENT_AT_MESSAGE_CREATE, EVENT_C2C_MESSAGE_CREATE, EVENT_GROUP_AT_MESSAGE_CREATE,
+    EVENT_GROUP_JOIN_REQUEST, EVENT_GROUP_MEMBER_ADD, EVENT_GROUP_MEMBER_REMOVE,
     EVENT_GROUP_MESSAGE_CREATE, GatewayFrame,
 };
+
+/// 从一帧网关消息里取出归一化入站事件（消息，或群成员事件）。
+///
+/// 消息事件走 [`normalize`]；群成员事件（`GROUP_MEMBER_ADD` /
+/// `GROUP_MEMBER_REMOVE` / `GROUP_JOIN_REQUEST`）单独组装：它们没有 `d.id`，
+/// 不能被动回复，事件幂等键取顶层 `id`（网关事件 ID）或 `s` 序号。
+///
+/// 坏帧/缺字段的成员事件只记 `warn!` 后跳过 —— 一条成员事件缺字段不该把整条
+/// 网关连接打掉；消息事件的字段错误仍由 [`normalize`] 返回错误，交由调用方记录。
+pub fn normalize_events(frame: &GatewayFrame, received_at: Timestamp) -> Vec<NormalizedInbound> {
+    if !frame.is_dispatch() {
+        return Vec::new();
+    }
+    let Some(event_name) = frame.event_name() else {
+        return Vec::new();
+    };
+    if is_message_event(event_name) {
+        return match normalize(frame, received_at) {
+            Ok(Some(message)) => vec![message],
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                tracing::warn!(event = event_name, error = %error, "qq gateway: skipping event that failed to normalize");
+                Vec::new()
+            }
+        };
+    }
+    let event = match event_name {
+        EVENT_GROUP_MEMBER_ADD => member_event(frame, MemberEventFields::joined(), received_at),
+        EVENT_GROUP_MEMBER_REMOVE => member_event(frame, MemberEventFields::left(), received_at),
+        EVENT_GROUP_JOIN_REQUEST => member_event(frame, MemberEventFields::request(), received_at),
+        _ => None,
+    };
+    event.into_iter().collect()
+}
 
 /// 从一帧网关消息里取出归一化入站消息。
 ///
 /// 返回 `Ok(None)` 的两种情况都是**正常**的：
 ///
 /// - 不是 `op:0` 事件帧（心跳、ACK、Hello、Reconnect…）；
-/// - 是事件帧但事件名与本适配器无关（`READY`、`RESUMED`、成员变更等）。
+/// - 是事件帧但事件名与本适配器无关（`READY`、`RESUMED`、`GROUP_ADD_ROBOT` 等）。
+///
+/// 群成员事件不走这个函数，见 [`normalize_events`]。
 ///
 /// 只有「是消息事件但缺关键字段（`d.id` / `group_openid`）」才报错 —— 那种帧无法
 /// 安全地转成会话消息，伪造一个 ID 会让去重和被动回复同时失效。
@@ -125,6 +177,149 @@ fn is_message_event(event_name: &str) -> bool {
             | EVENT_C2C_MESSAGE_CREATE
             | EVENT_AT_MESSAGE_CREATE
     )
+}
+
+/// 群成员事件的类型标签与正文来源。
+#[derive(Clone, Copy)]
+struct MemberEventFields {
+    event_type: &'static str,
+    is_request: bool,
+}
+
+impl MemberEventFields {
+    fn joined() -> Self {
+        Self {
+            event_type: "member_joined",
+            is_request: false,
+        }
+    }
+
+    fn left() -> Self {
+        Self {
+            event_type: "member_left",
+            is_request: false,
+        }
+    }
+
+    fn request() -> Self {
+        Self {
+            event_type: "join_request",
+            is_request: true,
+        }
+    }
+}
+
+/// 群成员加入/退出/入群申请。
+///
+/// QQ 的成员事件**没有 `d.id`**，也没有 `msg_id`；幂等键优先取顶层网关事件 `id`，
+/// 其次取 `s` 序号，最后用「事件名 + 群 + 成员」兜底。成员事件不能被动回复，
+/// `reply_to = None`，发送侧会走主动消息（需要平台授予主动推送权限）。
+fn member_event(
+    frame: &GatewayFrame,
+    fields: MemberEventFields,
+    fallback: Timestamp,
+) -> Option<NormalizedInbound> {
+    let data = &frame.data;
+    let group = match string_field(data, "group_openid") {
+        Some(group) => group,
+        None => {
+            tracing::warn!(
+                event = fields.event_type,
+                "qq member event is missing `d.group_openid`; skipping"
+            );
+            return None;
+        }
+    };
+    // `GROUP_MEMBER_REMOVE` 的 `member_openid` 才是当事人；`user_openid` 可能为空，
+    // 只在缺 `member_openid` 时兜底。
+    let member =
+        match string_field(data, "member_openid").or_else(|| string_field(data, "user_openid")) {
+            Some(member) => member,
+            None => {
+                tracing::warn!(
+                    event = fields.event_type,
+                    group,
+                    "qq member event is missing `d.member_openid`; skipping"
+                );
+                return None;
+            }
+        };
+    let external_id = member_event_id(frame, fields.event_type, &group, &member);
+    let mut text = String::new();
+    let mut operator_id = None;
+    if fields.is_request {
+        // 机器人账号的入群申请不欢迎、也不写管理日志。
+        if data.get("bot").and_then(Value::as_bool).unwrap_or(false) {
+            return None;
+        }
+        text = data
+            .get("verify_info")
+            .and_then(|info| string_field(info, "verify_message"))
+            .or_else(|| string_field(data, "username"))
+            .unwrap_or_default();
+        operator_id = string_field(data, "invited_by");
+    }
+    Some(NormalizedInbound {
+        bot_platform_id: None,
+        external_id,
+        conversation_external_id: group,
+        kind: ConversationKind::Group,
+        sender_id: member.clone(),
+        text,
+        event_type: Some(fields.event_type.to_owned()),
+        target_id: Some(member),
+        operator_id,
+        reply_to: None,
+        attachments: Vec::new(),
+        platform_message_id: None,
+        raw: sanitize_raw(&frame.raw),
+        received_at: member_event_time(data, fallback),
+    })
+}
+
+/// 成员事件幂等键：顶层事件 `id` > `s` 序号 > 事件名+群+成员。
+fn member_event_id(frame: &GatewayFrame, event_type: &str, group: &str, member: &str) -> String {
+    if let Some(id) = frame
+        .raw
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        return format!("qq-event-{id}");
+    }
+    if let Some(seq) = frame.seq {
+        return format!("qq-event-seq-{seq}");
+    }
+    format!("qq-event-{event_type}-{group}-{member}")
+}
+
+/// 成员事件时间：`d.timestamp`（秒或 ISO8601）优先，`d.apply_at` 兜底。
+fn member_event_time(data: &Value, fallback: Timestamp) -> Timestamp {
+    data.get("timestamp")
+        .and_then(timestamp_value)
+        .or_else(|| {
+            data.get("apply_at")
+                .and_then(Value::as_str)
+                .and_then(parse_iso8601_millis)
+                .map(Timestamp::from_unix_millis)
+        })
+        .unwrap_or(fallback)
+}
+
+/// 把 `timestamp` 字段的两种形态（Unix 秒整数 / ISO8601 字符串）统一成时间戳。
+fn timestamp_value(value: &Value) -> Option<Timestamp> {
+    if let Some(seconds) = value.as_i64() {
+        // QQ 成员事件给的是秒；大于 10^11 的按毫秒处理，避免把毫秒当秒放大 1000 倍。
+        return Some(if seconds.abs() > 100_000_000_000 {
+            Timestamp::from_unix_millis(seconds)
+        } else {
+            Timestamp::from_unix_millis(seconds * 1_000)
+        });
+    }
+    value
+        .as_str()
+        .and_then(|text| parse_iso8601_millis(text).map(Timestamp::from_unix_millis))
 }
 
 /// 这条消息是否 @ 了机器人。
@@ -674,7 +869,108 @@ mod tests {
                 None,
                 "expected `{text}` to be ignored"
             );
+            assert!(
+                normalize_events(&frame, at(1)).is_empty(),
+                "`{text}` must not produce a runtime event"
+            );
         }
+    }
+
+    #[test]
+    fn group_member_add_becomes_a_group_event_without_a_reply_target() {
+        let frame = GatewayFrame::parse(
+            r#"{"op":0,"id":"EVENT-ADD-1","t":"GROUP_MEMBER_ADD","s":9,"d":{
+                "timestamp":1794787599,
+                "group_openid":"GROUP-OPENID-A",
+                "member_openid":"MEMBER-OPENID-B",
+                "union_group_openid":""
+            }}"#,
+        )
+        .expect("valid frame");
+        let events = normalize_events(&frame, at(42));
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.event_type.as_deref(), Some("member_joined"));
+        assert_eq!(event.conversation_external_id, "GROUP-OPENID-A");
+        assert_eq!(event.kind, ConversationKind::Group);
+        assert_eq!(event.sender_id, "MEMBER-OPENID-B");
+        assert_eq!(event.target_id.as_deref(), Some("MEMBER-OPENID-B"));
+        assert_eq!(event.operator_id, None);
+        assert_eq!(event.reply_to, None, "member events cannot be replied to");
+        assert_eq!(event.external_id, "qq-event-EVENT-ADD-1");
+        // 秒级 timestamp -> 毫秒。
+        assert_eq!(event.received_at.unix_millis(), 1_794_787_599_000);
+        assert_eq!(event.raw["id"], Value::String("EVENT-ADD-1".to_owned()));
+    }
+
+    #[test]
+    fn group_member_remove_prefers_member_openid_over_the_optional_user_openid() {
+        let frame = GatewayFrame::parse(
+            r#"{"op":0,"t":"GROUP_MEMBER_REMOVE","s":10,"d":{
+                "timestamp":1794787600,
+                "group_openid":"GROUP-OPENID-A",
+                "member_openid":"MEMBER-OPENID-B",
+                "user_openid":""
+            }}"#,
+        )
+        .expect("valid frame");
+        let events = normalize_events(&frame, at(0));
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.event_type.as_deref(), Some("member_left"));
+        assert_eq!(event.target_id.as_deref(), Some("MEMBER-OPENID-B"));
+        assert_eq!(event.external_id, "qq-event-seq-10");
+        assert_eq!(event.received_at.unix_millis(), 1_794_787_600_000);
+    }
+
+    #[test]
+    fn group_join_request_carries_the_verification_message_and_inviter() {
+        let frame = GatewayFrame::parse(
+            r#"{"op":0,"t":"GROUP_JOIN_REQUEST","d":{
+                "group_openid":"GROUP-OPENID-A",
+                "join_request_id":"JOIN-1",
+                "member_openid":"MEMBER-OPENID-B",
+                "username":"墨白",
+                "apply_at":"2026-11-16T08:06:39+08:00",
+                "apply_source":"invited",
+                "invited_by":"INVITER-OPENID",
+                "verify_info":{"method":"verify_message","verify_message":"我是墨白"}
+            }}"#,
+        )
+        .expect("valid frame");
+        let events = normalize_events(&frame, at(0));
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.event_type.as_deref(), Some("join_request"));
+        assert_eq!(event.sender_id, "MEMBER-OPENID-B");
+        assert_eq!(event.target_id.as_deref(), Some("MEMBER-OPENID-B"));
+        assert_eq!(event.operator_id.as_deref(), Some("INVITER-OPENID"));
+        assert_eq!(event.text, "我是墨白");
+        assert_eq!(event.reply_to, None);
+        assert_eq!(event.received_at.unix_millis(), 1_794_787_599_000);
+    }
+
+    #[test]
+    fn malformed_member_events_are_skipped_instead_of_killing_the_gateway() {
+        let frame = GatewayFrame::parse(
+            r#"{"op":0,"t":"GROUP_MEMBER_ADD","d":{"group_openid":"GROUP-OPENID-A"}}"#,
+        )
+        .expect("valid frame");
+        assert!(normalize_events(&frame, at(1)).is_empty());
+    }
+
+    #[test]
+    fn bot_join_requests_are_not_welcomed() {
+        let frame = GatewayFrame::parse(
+            r#"{"op":0,"t":"GROUP_JOIN_REQUEST","d":{
+                "group_openid":"GROUP-OPENID-A",
+                "member_openid":"BOT-OPENID",
+                "bot":true,
+                "apply_source":"self_apply"
+            }}"#,
+        )
+        .expect("valid frame");
+        assert!(normalize_events(&frame, at(1)).is_empty());
     }
 
     #[test]

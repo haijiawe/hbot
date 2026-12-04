@@ -75,7 +75,7 @@ use crate::platforms::qq::event::{
     EVENT_READY, GatewayFrame, OP_DISPATCH, OP_HEARTBEAT, OP_HEARTBEAT_ACK, OP_HELLO,
     OP_INVALID_SESSION, OP_RECONNECT, heartbeat_payload, identify_payload, resume_payload,
 };
-use crate::platforms::qq::normalize::normalize;
+use crate::platforms::qq::normalize::normalize_events;
 use crate::platforms::qq::send::{QqSender, SendReceipt};
 
 /// 已升级的 WebSocket 流（ws 或 wss）。
@@ -441,17 +441,11 @@ async fn session(
                             && let Some(session_id) = frame.session_id() {
                                 state.session_id = Some(session_id.to_owned());
                             }
-                        match normalize(&frame, config.clock().now()) {
-                            Ok(Some(message)) => {
-                                // 有界通道：满则 await（背压），不丢消息。
-                                if events.send(message).await.is_err() {
-                                    tracing::warn!("qq event receiver dropped; stopping session");
-                                    return SessionOutcome::ended(None, had_activity);
-                                }
-                            }
-                            Ok(None) => {}
-                            Err(error) => {
-                                tracing::warn!(error = %error, "qq gateway: skipping event that failed to normalize");
+                        for event in normalize_events(&frame, config.clock().now()) {
+                            // 有界通道：满则 await（背压），不丢消息。
+                            if events.send(event).await.is_err() {
+                                tracing::warn!("qq event receiver dropped; stopping session");
+                                return SessionOutcome::ended(None, had_activity);
                             }
                         }
                     }

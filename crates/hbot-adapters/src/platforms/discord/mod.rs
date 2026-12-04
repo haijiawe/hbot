@@ -4,10 +4,20 @@
 //!
 //! `GET /api/v10/gateway/bot`（`Authorization: Bot <token>`）换网关地址，连
 //! WebSocket；等 `op:10 Hello` 后发 `op:2 Identify`，按 `heartbeat_interval`
-//! 发 `op:1` 心跳，`op:0 MESSAGE_CREATE` 归一化入队。
+//! 发 `op:1` 心跳，`op:0 MESSAGE_CREATE` / `MESSAGE_DELETE` /
+//! `MESSAGE_DELETE_BULK` / `GUILD_MEMBER_ADD` / `GUILD_MEMBER_REMOVE`
+//! 归一化入队。
 //!
-//! 意图：`GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT`
-//! （`MESSAGE_CONTENT` 是特权意图，需要在开发者后台开启，否则正文会是空串）。
+//! 意图：`GUILDS | GUILD_MEMBERS | GUILD_MESSAGES | DIRECT_MESSAGES |
+//! MESSAGE_CONTENT`（`GUILD_MEMBERS` 与 `MESSAGE_CONTENT` 都是特权意图，需要在
+//! 开发者后台开启；`GUILD_MEMBERS` 未开启时 Discord 会以 `4014` 关闭连接）。
+//!
+//! # 群成员事件没有 `channel_id`
+//!
+//! Discord 的 `GUILD_MEMBER_ADD` / `GUILD_MEMBER_REMOVE` 只带 `guild_id`，没有
+//! 可发送的频道。收到 `GUILD_CREATE` 时缓存 `guild_id -> system_channel_id`
+//! （没有系统频道时取第一个文本频道），成员事件的会话 ID 用这个频道；缓存里没有
+//! 时退回合成的 `guild:<guild_id>`，发送时再向 REST 解析一次。
 //!
 //! # 出站
 //!
@@ -15,6 +25,7 @@
 //! （`payload_json` + `files[0]`）。`reply_to` 非空时带
 //! `message_reference.message_id`。
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -46,9 +57,12 @@ pub const PLATFORM: &str = "discord";
 /// 默认 API 根。
 pub const DEFAULT_API_BASE: &str = "https://discord.com/api/v10";
 
-/// 需要的 Gateway Intents：GUILDS(1) + GUILD_MESSAGES(512) + DIRECT_MESSAGES(4096)
-/// + MESSAGE_CONTENT(32768)。
-pub const INTENTS: u64 = 1 | 512 | 4096 | 32768;
+/// 需要的 Gateway Intents：GUILDS(1) + GUILD_MEMBERS(2) + GUILD_MESSAGES(512)
+/// + DIRECT_MESSAGES(4096) + MESSAGE_CONTENT(32768)。
+///
+/// `GUILD_MEMBERS` 是特权意图：开发者后台没有开启时 Discord 会以 `4014` 关闭
+/// 连接。成员事件（入群/退群）必须要有它。
+pub const INTENTS: u64 = 1 | 2 | 512 | 4096 | 32768;
 
 /// Discord 单次 timeout 的上限（28 天）。
 ///
@@ -182,16 +196,20 @@ impl DiscordClient {
     }
 
     /// 发文本；`reply_to` 是 Discord 消息 ID。
+    ///
+    /// `channel_id` 可以是真实频道 ID，也可以是成员事件用的合成 `guild:<id>`；
+    /// 后者会解析成该 guild 的系统频道（或第一个文本频道）。
     pub async fn send_message(
         &self,
         channel_id: &str,
         text: &str,
         reply_to: Option<&str>,
     ) -> Result<(), AdapterError> {
+        let channel_id = self.resolve_channel(channel_id).await?;
         let url = format!(
             "{}/channels/{}/messages",
             self.api_base,
-            percent_encode(channel_id)
+            percent_encode(&channel_id)
         );
         let mut body = json!({ "content": text });
         if let Some(reply_to) = reply_to {
@@ -225,6 +243,7 @@ impl DiscordClient {
         reply_to: Option<&str>,
     ) -> Result<(), AdapterError> {
         let file = OutboundFile::read(kind, path)?;
+        let channel_id = self.resolve_channel(channel_id).await?;
         let mut payload = json!({
             "content": text,
             "attachments": [{"id": "0", "filename": file.filename.clone()}],
@@ -243,7 +262,7 @@ impl DiscordClient {
         let url = format!(
             "{}/channels/{}/messages",
             self.api_base,
-            percent_encode(channel_id)
+            percent_encode(&channel_id)
         );
         post_multipart(
             &url,
@@ -351,7 +370,66 @@ impl DiscordClient {
         Ok(())
     }
 
+    /// 把会话 ID 解析成可发送的频道 ID。
+    ///
+    /// 普通频道原样返回；成员事件用的 `guild:<guild_id>` 先取 guild 的
+    /// `system_channel_id`，没有系统频道时取第一个文本频道（`type == 0`）。
+    async fn resolve_channel(&self, channel_id: &str) -> Result<String, AdapterError> {
+        let Some(guild_id) = channel_id.strip_prefix("guild:") else {
+            return Ok(channel_id.to_owned());
+        };
+        if guild_id.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "Discord 合成会话缺少 guild_id，不能解析发送频道",
+            ));
+        }
+        let guild = self
+            .request(
+                "GET",
+                &format!("/guilds/{}", percent_encode(guild_id)),
+                None,
+            )
+            .await?;
+        let guild = parse_json(&guild)?;
+        if let Some(system_channel_id) = guild
+            .get("system_channel_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+        {
+            return Ok(system_channel_id.to_owned());
+        }
+        let channels = self
+            .request(
+                "GET",
+                &format!("/guilds/{}/channels", percent_encode(guild_id)),
+                None,
+            )
+            .await?;
+        let channels = parse_json(&channels)?;
+        channels
+            .as_array()
+            .and_then(|channels| {
+                channels.iter().find(|channel| {
+                    channel.get("type").and_then(Value::as_u64) == Some(0)
+                        && !channel
+                            .get("nsfw")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                })
+            })
+            .and_then(|channel| channel.get("id").and_then(Value::as_str))
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                AdapterError::protocol(format!(
+                    "Discord guild {guild_id} 没有系统频道，也找不到可发送的文本频道"
+                ))
+            })
+    }
+
     async fn guild_id_for_channel(&self, channel_id: &str) -> Result<String, AdapterError> {
+        if let Some(guild_id) = channel_id.strip_prefix("guild:") {
+            return Ok(guild_id.to_owned());
+        }
         let response = self
             .request(
                 "GET",
@@ -501,6 +579,8 @@ async fn read_gateway(
     let sequence = Arc::new(AtomicI64::new(0));
     let mut heartbeat: Option<tokio::time::Interval> = None;
     let mut identified = false;
+    // guild_id -> 可发送的文本频道；GUILD_CREATE 到达时刷新，供成员事件使用。
+    let mut guild_channels: HashMap<String, String> = HashMap::new();
     loop {
         let frame = if let Some(interval) = heartbeat.as_mut() {
             tokio::select! {
@@ -568,7 +648,12 @@ async fn read_gateway(
                     }
                     Some(11) => {}
                     Some(0) => {
-                        if let Some(event) = normalize_dispatch(&value) {
+                        if value.get("t").and_then(Value::as_str) == Some("GUILD_CREATE")
+                            && let Some(data) = value.get("d")
+                        {
+                            remember_guild(data, &mut guild_channels);
+                        }
+                        for event in normalize_events(&value, &guild_channels) {
                             touch(health);
                             if tx.send(event).await.is_err() {
                                 return Ok(());
@@ -594,8 +679,72 @@ async fn read_gateway(
     }
 }
 
-/// Gateway `op:0` 帧 → 归一化入站；非 `MESSAGE_CREATE` 或无正文返回 `None`。
+/// Gateway `op:0` 帧 → 归一化入站消息（只处理 `MESSAGE_CREATE`）。
 pub fn normalize_dispatch(frame: &Value) -> Option<NormalizedInbound> {
+    normalize_message(frame)
+}
+
+/// Gateway `op:0` 帧 → 0..n 条归一化入站事件。
+///
+/// `guild_channels` 是 `GUILD_CREATE` 缓存的 `guild_id -> 文本频道`；成员事件没有
+/// `channel_id`，优先用缓存里的频道，缓存缺失时用 `guild:<guild_id>` 合成会话。
+pub fn normalize_events(
+    frame: &Value,
+    guild_channels: &HashMap<String, String>,
+) -> Vec<NormalizedInbound> {
+    match frame.get("t").and_then(Value::as_str) {
+        Some("MESSAGE_CREATE") => normalize_message(frame).into_iter().collect(),
+        Some("GUILD_MEMBER_ADD") => member_event(frame, "member_joined", guild_channels)
+            .into_iter()
+            .collect(),
+        Some("GUILD_MEMBER_REMOVE") => member_event(frame, "member_left", guild_channels)
+            .into_iter()
+            .collect(),
+        Some("MESSAGE_DELETE") | Some("MESSAGE_DELETE_BULK") => recall_events(frame),
+        _ => Vec::new(),
+    }
+}
+
+/// `MESSAGE_DELETE` / `MESSAGE_DELETE_BULK` → `message_recalled` 事件。
+///
+/// Discord 的删除事件没有作者字段，也没有正文；`sender_id` 用 `unknown`，正文为空，
+/// `targetId` 放被撤回的消息 ID。单条与批量共用一条路径，批量事件拆成多条。
+fn recall_events(frame: &Value) -> Vec<NormalizedInbound> {
+    let Some(data) = frame.get("d") else {
+        return Vec::new();
+    };
+    let Some(channel_id) = data.get("channel_id").and_then(Value::as_str) else {
+        return Vec::new();
+    };
+    let kind = if data.get("guild_id").and_then(Value::as_str).is_some() {
+        ConversationKind::Group
+    } else {
+        ConversationKind::Private
+    };
+    let ids: Vec<&str> = match data.get("ids").and_then(Value::as_array) {
+        Some(ids) => ids.iter().filter_map(Value::as_str).collect(),
+        None => data.get("id").and_then(Value::as_str).into_iter().collect(),
+    };
+    ids.into_iter()
+        .map(|id| {
+            let mut event = normalized(
+                format!("dc-event-message_recalled-{channel_id}-{id}"),
+                channel_id.to_owned(),
+                kind,
+                "unknown",
+                "",
+                None,
+                frame.clone(),
+                None,
+            );
+            event.event_type = Some("message_recalled".to_owned());
+            event.target_id = Some(id.to_owned());
+            event
+        })
+        .collect()
+}
+
+fn normalize_message(frame: &Value) -> Option<NormalizedInbound> {
     if frame.get("t").and_then(Value::as_str) != Some("MESSAGE_CREATE") {
         return None;
     }
@@ -637,6 +786,86 @@ pub fn normalize_dispatch(frame: &Value) -> Option<NormalizedInbound> {
     ))
 }
 
+/// `GUILD_MEMBER_ADD` / `GUILD_MEMBER_REMOVE` → 群事件。
+///
+/// 两类事件都没有 `channel_id`：会话 ID 用 `GUILD_CREATE` 缓存里的文本频道，缺失时
+/// 用 `guild:<guild_id>`（发送侧会再向 REST 解析）。事件没有可回复的消息 ID，
+/// `reply_to = None`。
+fn member_event(
+    frame: &Value,
+    event_type: &str,
+    guild_channels: &HashMap<String, String>,
+) -> Option<NormalizedInbound> {
+    let data = frame.get("d")?;
+    let guild_id = data.get("guild_id").and_then(Value::as_str)?;
+    let user_id = data.pointer("/user/id").and_then(Value::as_str)?;
+    // 机器人自己的入群/退群不欢迎、不记录，避免自我循环。
+    if data
+        .pointer("/user/bot")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let conversation = guild_channels
+        .get(guild_id)
+        .cloned()
+        .unwrap_or_else(|| format!("guild:{guild_id}"));
+    let marker = data
+        .get("joined_at")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| {
+            frame
+                .get("s")
+                .and_then(Value::as_i64)
+                .map(|seq| seq.to_string())
+        })
+        .unwrap_or_else(|| "event".to_owned());
+    let external_id = format!("dc-event-{event_type}-{guild_id}-{user_id}-{marker}");
+    let mut event = normalized(
+        external_id,
+        conversation,
+        ConversationKind::Group,
+        user_id,
+        "",
+        None,
+        frame.clone(),
+        None,
+    );
+    event.event_type = Some(event_type.to_owned());
+    event.target_id = Some(user_id.to_owned());
+    Some(event)
+}
+
+/// 从 `GUILD_CREATE.d` 里记住 guild 的可发送文本频道。
+fn remember_guild(data: &Value, guild_channels: &mut HashMap<String, String>) {
+    let Some(guild_id) = data.get("id").and_then(Value::as_str) else {
+        return;
+    };
+    let channel_id = data
+        .get("system_channel_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .or_else(|| {
+            data.get("channels")
+                .and_then(Value::as_array)
+                .and_then(|channels| {
+                    channels.iter().find(|channel| {
+                        channel.get("type").and_then(Value::as_u64) == Some(0)
+                            && !channel
+                                .get("nsfw")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false)
+                    })
+                })
+                .and_then(|channel| channel.get("id").and_then(Value::as_str))
+        });
+    if let Some(channel_id) = channel_id {
+        guild_channels.insert(guild_id.to_owned(), channel_id.to_owned());
+    }
+}
+
 /// 当前时间毫秒（测试辅助）。
 pub fn now() -> i64 {
     now_millis()
@@ -644,9 +873,11 @@ pub fn now() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use serde_json::{Value, json};
 
-    use super::{INTENTS, normalize_dispatch};
+    use super::{INTENTS, normalize_dispatch, normalize_events, remember_guild};
     use hbot_core::ConversationKind;
 
     fn frame(data: Value) -> Value {
@@ -683,5 +914,123 @@ mod tests {
         );
         assert!(normalize_dispatch(&json!({"op":0,"t":"MESSAGE_UPDATE","d":{}})).is_none());
         assert_eq!(INTENTS & 32768, 32768);
+        assert_eq!(
+            INTENTS & 2,
+            2,
+            "GUILD_MEMBERS is required for member events"
+        );
+    }
+
+    #[test]
+    fn member_add_uses_the_cached_system_channel_and_has_no_reply_id() {
+        let mut guilds = HashMap::new();
+        guilds.insert("g-1".to_owned(), "c-system".to_owned());
+        let dispatch = json!({
+            "op": 0,
+            "t": "GUILD_MEMBER_ADD",
+            "s": 12,
+            "d": {
+                "guild_id": "g-1",
+                "joined_at": "2026-12-04T08:00:00.000000+00:00",
+                "user": {"id": "u-9", "username": "新成员"}
+            }
+        });
+        let events = normalize_events(&dispatch, &guilds);
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.event_type.as_deref(), Some("member_joined"));
+        assert_eq!(event.conversation_external_id, "c-system");
+        assert_eq!(event.kind, ConversationKind::Group);
+        assert_eq!(event.sender_id, "u-9");
+        assert_eq!(event.target_id.as_deref(), Some("u-9"));
+        assert_eq!(event.reply_to, None);
+        assert!(
+            event
+                .external_id
+                .starts_with("dc-event-member_joined-g-1-u-9-"),
+            "{}",
+            event.external_id
+        );
+    }
+
+    #[test]
+    fn member_remove_without_a_cached_channel_falls_back_to_a_guild_conversation() {
+        let dispatch = json!({
+            "op": 0,
+            "t": "GUILD_MEMBER_REMOVE",
+            "s": 13,
+            "d": {"guild_id": "g-2", "user": {"id": "u-7"}}
+        });
+        let events = normalize_events(&dispatch, &HashMap::new());
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.event_type.as_deref(), Some("member_left"));
+        assert_eq!(event.conversation_external_id, "guild:g-2");
+        assert_eq!(event.target_id.as_deref(), Some("u-7"));
+        assert_eq!(event.reply_to, None);
+    }
+
+    #[test]
+    fn bot_members_are_not_welcomed() {
+        let dispatch = json!({
+            "op": 0,
+            "t": "GUILD_MEMBER_ADD",
+            "s": 14,
+            "d": {"guild_id": "g-2", "user": {"id": "bot-1", "bot": true}}
+        });
+        assert!(normalize_events(&dispatch, &HashMap::new()).is_empty());
+    }
+
+    #[test]
+    fn message_delete_becomes_a_recalled_event() {
+        let single = json!({
+            "op": 0,
+            "t": "MESSAGE_DELETE",
+            "s": 15,
+            "d": {"id": "m-9", "channel_id": "c-1", "guild_id": "g-1"}
+        });
+        let events = normalize_events(&single, &HashMap::new());
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type.as_deref(), Some("message_recalled"));
+        assert_eq!(events[0].target_id.as_deref(), Some("m-9"));
+        assert_eq!(events[0].conversation_external_id, "c-1");
+        assert_eq!(events[0].kind, ConversationKind::Group);
+        assert_eq!(events[0].reply_to, None);
+
+        let bulk = json!({
+            "op": 0,
+            "t": "MESSAGE_DELETE_BULK",
+            "s": 16,
+            "d": {"ids": ["m-10", "m-11"], "channel_id": "c-2"}
+        });
+        let events = normalize_events(&bulk, &HashMap::new());
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].kind, ConversationKind::Private);
+        assert_eq!(events[0].target_id.as_deref(), Some("m-10"));
+        assert_eq!(events[1].target_id.as_deref(), Some("m-11"));
+    }
+
+    #[test]
+    fn guild_create_caches_system_channel_or_the_first_text_channel() {
+        let mut guilds = HashMap::new();
+        remember_guild(
+            &json!({"id": "g-1", "system_channel_id": "c-system", "channels": []}),
+            &mut guilds,
+        );
+        assert_eq!(guilds.get("g-1").map(String::as_str), Some("c-system"));
+
+        remember_guild(
+            &json!({
+                "id": "g-2",
+                "system_channel_id": null,
+                "channels": [
+                    {"id": "c-voice", "type": 2},
+                    {"id": "c-nsfw", "type": 0, "nsfw": true},
+                    {"id": "c-text", "type": 0, "nsfw": false}
+                ]
+            }),
+            &mut guilds,
+        );
+        assert_eq!(guilds.get("g-2").map(String::as_str), Some("c-text"));
     }
 }
