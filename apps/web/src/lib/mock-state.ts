@@ -791,6 +791,8 @@ export function mockPlatformCatalog() {
         'group:recall',
         'group:set_whole_ban',
         'group:set_title',
+        'group:approve_join',
+        'group:reject_join',
       ],
       note: '演示适配器：文本与图片/文件出站；long-poll 指数退避；入站媒体结构化 file_id。',
     },

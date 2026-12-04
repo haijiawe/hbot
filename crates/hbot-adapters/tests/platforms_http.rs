@@ -276,6 +276,8 @@ fn telegram_server() -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
                 || path.contains("/deleteMessage")
                 || path.contains("/setChatPermissions")
                 || path.contains("/setChatAdministratorCustomTitle")
+                || path.contains("/approveChatJoinRequest")
+                || path.contains("/declineChatJoinRequest")
             {
                 capture.lock().expect("telegram capture").push(body.clone());
                 let payload = r#"{"ok":true,"result":{"message_id":99}}"#;
@@ -495,9 +497,17 @@ async fn telegram_group_actions_post_documented_bodies() {
         .set_chat_administrator_custom_title("-1001", 7, "值班")
         .await
         .expect("title");
+    client
+        .approve_chat_join_request("-1001", 7)
+        .await
+        .expect("approve join");
+    client
+        .decline_chat_join_request("-1001", 7)
+        .await
+        .expect("decline join");
 
     let bodies = sent.lock().expect("telegram capture").clone();
-    assert_eq!(bodies.len(), 7);
+    assert_eq!(bodies.len(), 9);
     let bodies: Vec<serde_json::Value> = bodies
         .iter()
         .map(|body| serde_json::from_str(body).expect("group action JSON"))
@@ -525,6 +535,12 @@ async fn telegram_group_actions_post_documented_bodies() {
     assert_eq!(bodies[5]["permissions"]["can_send_messages"], false);
 
     assert_eq!(bodies[6]["custom_title"], "值班");
+
+    assert_eq!(bodies[7]["chat_id"], -1001);
+    assert_eq!(bodies[7]["user_id"], 7);
+
+    assert_eq!(bodies[8]["chat_id"], -1001);
+    assert_eq!(bodies[8]["user_id"], 7);
 
     let error = client
         .set_chat_administrator_custom_title("-1001", 7, "12345678901234567")

@@ -129,8 +129,10 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
                 "group:recall",
                 "group:set_whole_ban",
                 "group:set_title",
+                "group:approve_join",
+                "group:reject_join",
             ],
-            "文本与图片/文件出站；long-poll 失败按 1/2/4…30s 退避；入站图片/文件结构化 file_id 元数据。",
+            "文本与图片/文件出站；long-poll 失败按 1/2/4…30s 退避；入站图片/文件结构化 file_id 元数据；入群审批走 approveChatJoinRequest / declineChatJoinRequest。",
         ),
         native(
             "discord",
@@ -256,7 +258,7 @@ mod tests {
         };
         assert_eq!(count("onebot11"), 8, "OneBot 应登记 8 个群管动作");
         assert_eq!(count("qq_official"), 6, "QQ 官方应登记 6 个群管动作");
-        assert_eq!(count("telegram"), 6, "Telegram 应登记 6 个群管动作");
+        assert_eq!(count("telegram"), 8, "Telegram 应登记 8 个群管动作");
         assert_eq!(count("discord"), 4, "Discord 应登记 4 个群管动作");
         assert_eq!(count("feishu"), 4, "飞书应登记 4 个群管动作");
         for id in ["local", "webhook", "wecom", "dingtalk", "custom"] {

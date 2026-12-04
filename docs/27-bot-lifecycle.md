@@ -1167,3 +1167,14 @@ B 阶段先挑一个不依赖登录态、不要求音频、也不下载字节的
 - **入群审批**：契约新增 `GroupActionKind::ApproveJoin` / `RejectJoin`（序列化 `approve_join` / `reject_join`）。`QqSender` 调 `POST /v2/groups/{group_openid}/approval_join_request/{member_openid}`，`op=approve|decline`；`reject_join` 的 `text` 作为可选 `reject_reason`（≤128 字节），空串不发。`GroupAdmin` 端口、`QqAdapter::group_action`、`platform_catalog`（QQ 6 个群管标签）和 `hbot.d.ts` 的 action 联合类型同步。
 - **边界**：`add_to_member_blacklist` 没有进共用契约，保持平台默认 `false`；入群申请列表、自动审批策略、群黑名单、频道管理仍未接。QQ 频道图片/富媒体/入站附件/入群审批都只在进程内假平台或夹具上验证过请求形状，真实频道和真实入群申请 E2E 未做；真实 token 探针只覆盖 `getAppAccessToken`。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,648 passed / 0 failed / 31 ignored；全量 clippy、fmt check、`gen --check`（162 + 3 个文件）、`deps`（19 crate / 60 边，0 violation）通过。Web `tsc --noEmit` 通过；ESLint 0 error、6 个既有 hook warning。
+
+### 17.42 Telegram 入群审批（2026-12-04）
+
+17.41 只接了 QQ 官方的入群审批；Telegram 侧此前只归一化 `chat_join_request`，能力目录也登记为“未接”。这一轮把同一组契约动作接到 Telegram Bot API。
+
+- **客户端**：`TelegramClient` 新增 `approve_chat_join_request` / `decline_chat_join_request`，分别调用 `approveChatJoinRequest` / `declineChatJoinRequest`，body 只有 `chat_id` + `user_id`。
+- **运行时**：`TelegramAdapter::group_action` 的 `ApproveJoin` / `RejectJoin` 从 `Unsupported` 改为真实调用；`user` 必须是 Telegram 数字用户 ID。`reject_join` 带非空 `text` 时明确 `Invalid`，因为平台没有拒绝理由字段，不静默丢弃。
+- **能力目录**：Telegram 群管标签从 6 个扩到 8 个，补 `group:approve_join` / `group:reject_join`；Web mock state 同步。
+- **测试**：`platforms_http::telegram_group_actions_post_documented_bodies` 扩到 9 个请求，新增通过/拒绝两个 body 断言。
+- **文档**：`docs/07` 平台矩阵、`docs/28` 群管统计、`docs/bot-platform-docs/platforms/telegram.md`、`crates/hbot-adapters/README.md` 同步。
+- **边界**：真实 Telegram 群入群申请 E2E 未做；需要群开启“加入请求”且机器人是管理员。`reject_join` 的拒绝理由平台不支持。

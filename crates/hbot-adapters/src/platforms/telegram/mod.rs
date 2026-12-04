@@ -332,6 +332,38 @@ impl TelegramClient {
         Ok(())
     }
 
+    /// 群管：通过一条入群申请。
+    ///
+    /// Telegram 的 `approveChatJoinRequest` 只认 `chat_id` + `user_id`，没有理由字段；
+    /// 调用前要求机器人是群管理员且群开启了“加入请求”。
+    pub async fn approve_chat_join_request(
+        &self,
+        chat_id: &str,
+        user_id: i64,
+    ) -> Result<(), AdapterError> {
+        let body = json!({
+            "chat_id": chat_id_value(chat_id),
+            "user_id": user_id,
+        });
+        self.call_api("approveChatJoinRequest", &body).await?;
+        Ok(())
+    }
+
+    /// 群管：拒绝一条入群申请。Telegram 没有拒绝理由字段，理由由适配器层拒绝，
+    /// 不在这里静默丢弃。
+    pub async fn decline_chat_join_request(
+        &self,
+        chat_id: &str,
+        user_id: i64,
+    ) -> Result<(), AdapterError> {
+        let body = json!({
+            "chat_id": chat_id_value(chat_id),
+            "user_id": user_id,
+        });
+        self.call_api("declineChatJoinRequest", &body).await?;
+        Ok(())
+    }
+
     /// 调一个 Bot API 方法，并检查 Telegram 的 `ok` 字段。
     async fn call_api(&self, method: &str, body: &Value) -> Result<Value, AdapterError> {
         let url = format!(
