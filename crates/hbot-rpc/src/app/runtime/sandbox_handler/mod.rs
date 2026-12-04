@@ -207,7 +207,7 @@ pub struct SandboxHandler {
     /// `capabilities.group` 的改动会在热重载后生效。
     group: Option<Arc<dyn hbot_core::GroupActionSink>>,
     /// 入群申请查询端口（`None` = 未装配，`ctx.group.listJoinRequests` 报 `HBOT_GROUP_UNAVAILABLE`）。
-    group_requests: Option<Arc<dyn hbot_core::GroupJoinRequestSink>>,
+    group_requests: Option<Arc<dyn hbot_core::GroupQuerySink>>,
     /// 功能包命令限流窗口（进程内，按 bot 实例）。
     ///
     /// 只统计**已启用功能包声明的命令**；普通聊天不经过这里。窗口是滑动一分钟，

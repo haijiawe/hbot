@@ -63,7 +63,8 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use hbot_core::MessageKeyboard;
 use hbot_core::domain::ConversationKind;
 use hbot_core::{
-    AttachmentKind, AttachmentRef, GroupJoinRequest, GroupJoinRequestPage, GroupJoinReviewQa,
+    AttachmentKind, AttachmentRef, GroupBlacklistPage, GroupBlacklistUser, GroupJoinRequest,
+    GroupJoinRequestPage, GroupJoinReviewQa,
 };
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -524,6 +525,36 @@ impl QqSender {
         }
         let response = self.api.get_api_json(&path).await?;
         parse_join_request_page(&response)
+    }
+
+    /// 群管：拉取一页群黑名单。
+    ///
+    /// 官方端点 `GET /v2/groups/{group_openid}/member_blacklist`，query 是
+    /// `cursor` / `limit`（默认 20，最大 100）。`next_cursor` 为空串表示末页。
+    /// 该接口目前是平台内邀能力，未获白名单时平台返回 `11253`。
+    pub async fn list_group_blacklist(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupBlacklistPage, AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group blacklist query requires a group_openid",
+            ));
+        }
+        if !(1..=100).contains(&limit) {
+            return Err(AdapterError::protocol(
+                "qq group blacklist query limit must be in 1..=100",
+            ));
+        }
+        let mut path = format!("/v2/groups/{group_openid}/member_blacklist?limit={limit}");
+        if let Some(cursor) = cursor.map(str::trim).filter(|cursor| !cursor.is_empty()) {
+            path.push_str("&cursor=");
+            path.push_str(&percent_encode(cursor));
+        }
+        let response = self.api.get_api_json(&path).await?;
+        parse_blacklist_page(&response)
     }
 
     /// 群管：通过一条入群申请。
@@ -1049,11 +1080,44 @@ fn parse_join_request(item: &Value) -> Result<GroupJoinRequest, AdapterError> {
     })
 }
 
+/// 解析群黑名单响应；缺 `users` 数组或用户 ID 时明确报协议错误。
+fn parse_blacklist_page(response: &Value) -> Result<GroupBlacklistPage, AdapterError> {
+    let users = response
+        .get("users")
+        .and_then(Value::as_array)
+        .ok_or_else(|| AdapterError::protocol("qq group blacklist response is missing `users`"))?;
+    let users = users
+        .iter()
+        .map(parse_blacklist_user)
+        .collect::<Result<Vec<_>, _>>()?;
+    let next_cursor = response
+        .get("next_cursor")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Ok(GroupBlacklistPage { users, next_cursor })
+}
+
+fn parse_blacklist_user(item: &Value) -> Result<GroupBlacklistUser, AdapterError> {
+    Ok(GroupBlacklistUser {
+        user: required_blacklist_str(item, "member_openid")?,
+        username: optional_join_request_str(item, "username").unwrap_or_default(),
+        union_id: optional_join_request_str(item, "union_openid"),
+        banned_at: optional_join_request_str(item, "banned_at").unwrap_or_default(),
+        bot: item.get("bot").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+fn required_blacklist_str(item: &Value, key: &str) -> Result<String, AdapterError> {
+    optional_join_request_str(item, key).ok_or_else(|| {
+        AdapterError::protocol(format!("qq group blacklist user is missing `{key}`"))
+    })
+}
+
 fn required_join_request_str(item: &Value, key: &str) -> Result<String, AdapterError> {
     optional_join_request_str(item, key)
         .ok_or_else(|| AdapterError::protocol(format!("qq join request is missing `{key}`")))
 }
-
 fn optional_join_request_str(item: &Value, key: &str) -> Option<String> {
     item.get(key)
         .and_then(Value::as_str)

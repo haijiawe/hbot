@@ -29,7 +29,8 @@ use hbot_adapters::SystemClock;
 use hbot_adapters::qq::QqConfig;
 use hbot_bot::{BotAdapter, ConversationRef, OutboundEnvelope};
 use hbot_core::bot_action::{
-    GroupActionKind, GroupActionRequest, GroupJoinRequest, GroupJoinRequestPage,
+    GroupActionKind, GroupActionRequest, GroupBlacklistPage, GroupBlacklistUser, GroupJoinRequest,
+    GroupJoinRequestPage,
 };
 use hbot_core::{BotId, ConversationId, ConversationKind, HbotError, OutboundId, ProjectId};
 use hbot_rpc::AppState;
@@ -1080,6 +1081,28 @@ impl GroupAdmin for FakeGroup {
         })
     }
 
+    async fn list_group_blacklist(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupBlacklistPage, AdapterError> {
+        self.calls.lock().expect("群管记录锁").push(format!(
+            "list_blacklist:{group_openid}:{}:{limit}",
+            cursor.unwrap_or("")
+        ));
+        Ok(GroupBlacklistPage {
+            users: vec![GroupBlacklistUser {
+                user: "BLOCKED-1".into(),
+                username: "被拉黑成员".into(),
+                union_id: Some("UNION-1".into()),
+                banned_at: "2026-12-04T11:00:00+08:00".into(),
+                bot: false,
+            }],
+            next_cursor: "CURSOR-2".into(),
+        })
+    }
+
     async fn add_group_blacklist(
         &self,
         group_openid: &str,
@@ -1201,6 +1224,19 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
     assert_eq!(
         fake.calls.lock().expect("群管记录锁").last().cloned(),
         Some("list_join:GROUP-OPENID:CURSOR-1:20".to_owned())
+    );
+
+    // 群黑名单查询也走同一个 GroupAdmin 端口。
+    let blacklist = adapter
+        .list_blacklist("GROUP-OPENID", Some("CURSOR-1"), 100)
+        .await
+        .expect("list_blacklist 应该映射成功");
+    assert_eq!(blacklist.users.len(), 1);
+    assert_eq!(blacklist.users[0].user, "BLOCKED-1");
+    assert_eq!(blacklist.next_cursor, "CURSOR-2");
+    assert_eq!(
+        fake.calls.lock().expect("群管记录锁").last().cloned(),
+        Some("list_blacklist:GROUP-OPENID:CURSOR-1:100".to_owned())
     );
 
     // QQ 没有这些动作对应的官方接口：必须是 Unsupported，不是 Failed/成功。

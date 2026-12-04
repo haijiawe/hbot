@@ -85,6 +85,18 @@ impl BotHandle {
             .await
     }
 
+    /// 拉取一页群黑名单。
+    pub async fn list_blacklist(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<hbot_core::GroupBlacklistPage, hbot_core::GroupQueryError> {
+        self.supervisor
+            .list_blacklist(conversation, cursor, limit)
+            .await
+    }
+
     /// 取回底层 supervisor（需要直接调高级 API 时用）。
     pub fn supervisor(&self) -> &Arc<Supervisor> {
         &self.supervisor

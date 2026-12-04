@@ -408,6 +408,27 @@ async fn handle_http(mut stream: TcpStream, state: Arc<State>, gateway_url: Stri
                 "next_cursor": "CURSOR-2"
             }),
         ),
+        ("GET", path) if path.ends_with("/member_blacklist") => (
+            200,
+            json!({
+                "users": [
+                    {
+                        "union_openid": "UNION-1",
+                        "member_openid": "BLOCKED-1",
+                        "username": "被拉黑成员一",
+                        "banned_at": "2026-12-04T11:00:00+08:00",
+                        "bot": false
+                    },
+                    {
+                        "member_openid": "BLOCKED-2",
+                        "username": "被拉黑成员二",
+                        "banned_at": "2026-12-04T11:05:00+08:00",
+                        "bot": true
+                    }
+                ],
+                "next_cursor": "CURSOR-2"
+            }),
+        ),
         ("POST", path) if path.starts_with("/v2/") || path.starts_with("/channels/") => {
             let call = state.api_calls.fetch_add(1, Ordering::SeqCst) + 1;
             if state.options.always_401 || state.options.fail_401_at == Some(call) {

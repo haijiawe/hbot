@@ -8,8 +8,9 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use hbot_core::{
-    GroupActionError, GroupActionKind, GroupActionRequest, GroupActionSink, GroupJoinRequestPage,
-    GroupJoinRequestSink, GroupQueryError, validate_group_action, validate_join_request_query,
+    GroupActionError, GroupActionKind, GroupActionRequest, GroupActionSink, GroupBlacklistPage,
+    GroupJoinRequestPage, GroupQueryError, GroupQuerySink, validate_group_action,
+    validate_group_blacklist_query, validate_join_request_query,
 };
 
 /// 一个 Bot 项目的群管动作面。
@@ -23,7 +24,7 @@ use hbot_core::{
 pub struct GroupSlot {
     declared: Mutex<BTreeSet<GroupActionKind>>,
     sink: Mutex<Option<Arc<dyn GroupActionSink>>>,
-    query_sink: Mutex<Option<Arc<dyn GroupJoinRequestSink>>>,
+    query_sink: Mutex<Option<Arc<dyn GroupQuerySink>>>,
 }
 
 impl std::fmt::Debug for GroupSlot {
@@ -42,7 +43,7 @@ impl GroupSlot {
     pub fn new(
         declared: Vec<GroupActionKind>,
         sink: Option<Arc<dyn GroupActionSink>>,
-        query_sink: Option<Arc<dyn GroupJoinRequestSink>>,
+        query_sink: Option<Arc<dyn GroupQuerySink>>,
     ) -> Self {
         Self {
             declared: Mutex::new(declared.into_iter().collect()),
@@ -56,7 +57,7 @@ impl GroupSlot {
         &self,
         declared: Vec<GroupActionKind>,
         sink: Option<Arc<dyn GroupActionSink>>,
-        query_sink: Option<Arc<dyn GroupJoinRequestSink>>,
+        query_sink: Option<Arc<dyn GroupQuerySink>>,
     ) {
         *lock(&self.declared) = declared.into_iter().collect();
         *lock(&self.sink) = sink;
@@ -135,6 +136,39 @@ impl GroupSlot {
             })?;
         sink.list_join_requests(conversation, cursor, limit).await
     }
+
+    /// 拉取一页群黑名单。
+    ///
+    /// 只有声明了 `add_blacklist` 或 `remove_blacklist` 的项目才能查：黑名单里
+    /// 是平台侧处罚对象，不能因为项目“有群管”就默认看到整份名单。
+    pub async fn list_blacklist(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<GroupBlacklistPage, GroupQueryError> {
+        let declared = lock(&self.declared).clone();
+        if declared.is_empty() {
+            return Err(GroupQueryError::NotDeclared);
+        }
+        if !declared.contains(&GroupActionKind::AddBlacklist)
+            && !declared.contains(&GroupActionKind::RemoveBlacklist)
+        {
+            return Err(GroupQueryError::Denied {
+                reason:
+                    "查询群黑名单需要先在 capabilities.group 声明 `add_blacklist` 或 `remove_blacklist`"
+                        .into(),
+            });
+        }
+        let limit = validate_group_blacklist_query(conversation, cursor, limit)?;
+        let sink = lock(&self.query_sink)
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "宿主没有装配群黑名单查询出口（当前平台适配器不支持，或运行在无头模式）"
+                    .into(),
+            })?;
+        sink.list_blacklist(conversation, cursor, limit).await
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -146,7 +180,10 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hbot_core::{GroupActionFuture, GroupJoinRequest, GroupJoinRequestFuture};
+    use hbot_core::{
+        GroupActionFuture, GroupBlacklistFuture, GroupBlacklistUser, GroupJoinRequest,
+        GroupJoinRequestFuture,
+    };
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -167,9 +204,10 @@ mod tests {
     #[derive(Default)]
     struct RecordingQuerySink {
         seen: Mutex<Vec<(String, Option<String>, u32)>>,
+        seen_blacklist: Mutex<Vec<(String, Option<String>, u32)>>,
     }
 
-    impl GroupJoinRequestSink for RecordingQuerySink {
+    impl GroupQuerySink for RecordingQuerySink {
         fn list_join_requests<'a>(
             &'a self,
             conversation: &'a str,
@@ -194,6 +232,30 @@ mod tests {
                         verify_message: None,
                         risk_tips: None,
                         review_qa: Vec::new(),
+                    }],
+                    next_cursor: String::new(),
+                })
+            })
+        }
+
+        fn list_blacklist<'a>(
+            &'a self,
+            conversation: &'a str,
+            cursor: Option<&'a str>,
+            limit: u32,
+        ) -> GroupBlacklistFuture<'a> {
+            self.seen_blacklist
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((conversation.to_owned(), cursor.map(str::to_owned), limit));
+            Box::pin(async {
+                Ok(GroupBlacklistPage {
+                    users: vec![GroupBlacklistUser {
+                        user: "42".into(),
+                        username: String::new(),
+                        union_id: None,
+                        banned_at: String::new(),
+                        bot: false,
                     }],
                     next_cursor: String::new(),
                 })
@@ -240,6 +302,55 @@ mod tests {
             *seen,
             vec![("g1".to_owned(), Some("CURSOR-1".to_owned()), 20)]
         );
+    }
+
+    #[tokio::test]
+    async fn blacklist_query_requires_a_blacklist_action() {
+        let slot = GroupSlot::new(vec![GroupActionKind::ApproveJoin], None, None);
+        assert!(matches!(
+            slot.list_blacklist("g1", None, None).await,
+            Err(GroupQueryError::Denied { .. })
+        ));
+        let empty = GroupSlot::new(Vec::new(), None, None);
+        assert_eq!(
+            empty.list_blacklist("g1", None, None).await,
+            Err(GroupQueryError::NotDeclared)
+        );
+    }
+
+    #[tokio::test]
+    async fn blacklist_query_reaches_sink_with_default_limit() {
+        let sink = Arc::new(RecordingQuerySink::default());
+        let slot = GroupSlot::new(
+            vec![GroupActionKind::RemoveBlacklist],
+            None,
+            Some(sink.clone()),
+        );
+        let page = slot
+            .list_blacklist("g1", Some("CURSOR-1"), None)
+            .await
+            .expect("查询应当成功");
+        assert_eq!(page.users.len(), 1);
+        assert!(sink.seen.lock().unwrap().is_empty());
+        assert_eq!(
+            *sink.seen_blacklist.lock().unwrap(),
+            vec![("g1".to_owned(), Some("CURSOR-1".to_owned()), 20)]
+        );
+    }
+
+    #[tokio::test]
+    async fn blacklist_query_validates_before_touching_sink() {
+        let sink = Arc::new(RecordingQuerySink::default());
+        let slot = GroupSlot::new(
+            vec![GroupActionKind::AddBlacklist],
+            None,
+            Some(sink.clone()),
+        );
+        assert!(matches!(
+            slot.list_blacklist("g1", None, Some(101)).await,
+            Err(GroupQueryError::Invalid { .. })
+        ));
+        assert!(sink.seen_blacklist.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

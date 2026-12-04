@@ -821,6 +821,38 @@ declare module 'hbot' {
     limit?: number;
   }
 
+  /** 群黑名单里的一个成员。 */
+  export interface GroupBlacklistUser {
+    /** 平台成员 ID（QQ 官方是 `member_openid`）。 */
+    readonly user: string;
+    /** 展示名；平台没给时为空串。 */
+    readonly username: string;
+    /** 跨应用统一 ID；平台没给时省略。 */
+    readonly unionId?: string;
+    /** 被拉黑时间（平台原样字符串，通常是 RFC3339）。 */
+    readonly bannedAt: string;
+    /** 该成员本身是不是机器人。 */
+    readonly bot: boolean;
+  }
+
+  /** 群黑名单的一页。 */
+  export interface GroupBlacklistPage {
+    /** 本页成员。 */
+    readonly users: ReadonlyArray<GroupBlacklistUser>;
+    /** 下一页游标；空串表示已经到末页。 */
+    readonly nextCursor: string;
+  }
+
+  /** `ctx.group.listBlacklist` 的参数。 */
+  export interface GroupBlacklistQuery {
+    /** 目标群号（平台侧 `group_id`），**必填**。 */
+    conversationId: string;
+    /** 分页游标；首页省略。 */
+    cursor?: string;
+    /** 单页数量，1..100，默认 20（QQ 官方上限）。 */
+    limit?: number;
+  }
+
   /** 群管能力面（C6）。目标必须显式给，不继承当前消息的会话。 */
   export interface GroupApi {
     /** 执行一个群管动作；成功 resolve `undefined`，失败 reject（`HBOT_GROUP_*`）。 */
@@ -845,6 +877,11 @@ declare module 'hbot' {
      * 平台没有列表接口时 reject `HBOT_GROUP_UNSUPPORTED`，不会返回空列表。
      */
     listJoinRequests(options: GroupJoinRequestQuery): Promise<GroupJoinRequestPage>;
+    /**
+     * 拉取一页群黑名单；需要项目声明 `add_blacklist` 或 `remove_blacklist`。
+     * 平台没有查询接口时 reject `HBOT_GROUP_UNSUPPORTED`，不会返回空列表。
+     */
+    listBlacklist(options: GroupBlacklistQuery): Promise<GroupBlacklistPage>;
   }
 
   /** 一个功能包的元数据（`src/features/<id>/feature.json`）。 */

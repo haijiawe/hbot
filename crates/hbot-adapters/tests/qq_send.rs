@@ -853,6 +853,53 @@ async fn join_request_list_pages_and_maps_verify_info() {
 }
 
 #[tokio::test]
+async fn group_blacklist_list_pages_and_parses_users() {
+    let platform = FakePlatform::start(Options::default()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let page = sender
+        .list_group_blacklist(support::GROUP_OPENID, None, 100)
+        .await
+        .expect("group blacklist query must succeed");
+    assert_eq!(page.users.len(), 2);
+    assert_eq!(page.next_cursor, "CURSOR-2");
+    let first = &page.users[0];
+    assert_eq!(first.user, "BLOCKED-1");
+    assert_eq!(first.username, "被拉黑成员一");
+    assert_eq!(first.union_id.as_deref(), Some("UNION-1"));
+    assert_eq!(first.banned_at, "2026-12-04T11:00:00+08:00");
+    assert!(!first.bot);
+    assert_eq!(page.users[1].user, "BLOCKED-2");
+    assert!(page.users[1].union_id.is_none());
+    assert!(page.users[1].bot);
+
+    sender
+        .list_group_blacklist(support::GROUP_OPENID, Some("CURSOR-2"), 20)
+        .await
+        .expect("cursored blacklist page must succeed");
+    let requests = platform.send_requests().await;
+    let paths: Vec<&str> = requests
+        .iter()
+        .filter(|request| request.method == "GET")
+        .map(|request| request.path.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            format!(
+                "/v2/groups/{}/member_blacklist?limit=100",
+                support::GROUP_OPENID
+            ),
+            format!(
+                "/v2/groups/{}/member_blacklist?limit=20&cursor=CURSOR-2",
+                support::GROUP_OPENID
+            ),
+        ]
+    );
+    client.stop().await;
+}
+
+#[tokio::test]
 async fn group_blacklist_reports_partial_failure_instead_of_success() {
     let platform = FakePlatform::start(Options::default().blacklist_fail()).await;
     let (client, sender) = sender_for(&platform).await;

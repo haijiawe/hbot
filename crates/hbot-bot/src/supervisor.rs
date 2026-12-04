@@ -420,6 +420,25 @@ impl Supervisor {
             .await
     }
 
+    /// 拉取一页群黑名单；只在运行中放行。
+    pub async fn list_blacklist(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<hbot_core::GroupBlacklistPage, hbot_core::GroupQueryError> {
+        let status = self.status();
+        if !matches!(status, BotStatus::Running | BotStatus::Degraded) {
+            return Err(hbot_core::GroupQueryError::Unavailable {
+                reason: format!("bot 当前状态是 {status:?}，群黑名单查询只在运行中可用"),
+            });
+        }
+        self.deps
+            .adapter
+            .list_blacklist(conversation, cursor, limit)
+            .await
+    }
+
     /// 所有会话的未完成消息数（UI 显示用）。
     pub fn queue_depth(&self) -> usize {
         self.lock_inner()

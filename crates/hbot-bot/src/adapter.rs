@@ -10,7 +10,7 @@
 
 use async_trait::async_trait;
 use hbot_core::{
-    AttachmentRef, BotId, ConversationId, GroupActionError, GroupActionRequest,
+    AttachmentRef, BotId, ConversationId, GroupActionError, GroupActionRequest, GroupBlacklistPage,
     GroupJoinRequestPage, GroupQueryError, HbotError, MessageKeyboard, OutboundId,
 };
 use tokio::sync::mpsc;
@@ -234,6 +234,21 @@ pub trait BotAdapter: Send + Sync + 'static {
     ) -> Result<GroupJoinRequestPage, GroupQueryError> {
         Err(GroupQueryError::Unsupported {
             reason: format!("{} 适配器没有实现入群申请查询", self.id()),
+        })
+    }
+
+    /// 拉取一页群黑名单。
+    ///
+    /// 与入群申请列表同样的规则：平台没有查询接口时必须明确失败，不能返回空列表
+    /// 让调用方误以为“没有黑名单成员”。
+    async fn list_blacklist(
+        &self,
+        _conversation: &str,
+        _cursor: Option<&str>,
+        _limit: u32,
+    ) -> Result<GroupBlacklistPage, GroupQueryError> {
+        Err(GroupQueryError::Unsupported {
+            reason: format!("{} 适配器没有实现群黑名单查询", self.id()),
         })
     }
 }

@@ -1090,13 +1090,15 @@ export const files = {
 };
 
 /**
- * 群管（C6）。`group.perform(action, options)` / `group.listJoinRequests(options)`。
+ * 群管（C6）。`group.perform(action, options)` / `group.listJoinRequests(options)` /
+ * `group.listBlacklist(options)`。
  *
  * 目标必须显式给 `options.conversationId`（平台侧群号）：群管不会继承当前消息的
  * 会话，避免一段 handler “顺手”把动作打到别的群。每个动作还要在
  * `capabilities.group` 白名单里列过；没列过报 `HBOT_GROUP_DENIED`，宿主没装平台
  * 动作出口报 `HBOT_GROUP_UNAVAILABLE`。`listJoinRequests` 同样要给出目标群，
- * 且项目必须声明 `approve_join` 或 `reject_join`。
+ * 且项目必须声明 `approve_join` 或 `reject_join`；`listBlacklist` 要求声明
+ * `add_blacklist` 或 `remove_blacklist`。
  */
 export const group = {
   perform(action, options) {
@@ -1104,6 +1106,9 @@ export const group = {
   },
   listJoinRequests(options) {
     return host.group.listJoinRequests(options);
+  },
+  listBlacklist(options) {
+    return host.group.listBlacklist(options);
   },
 };
 

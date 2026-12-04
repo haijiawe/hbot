@@ -15,7 +15,7 @@ use rquickjs::{Array, Ctx, Exception, Function, Object, Value};
 
 use crate::error::CodeError;
 use crate::group::GroupSlot;
-use hbot_core::{GroupActionKind, GroupActionRequest, GroupJoinRequestPage};
+use hbot_core::{GroupActionKind, GroupActionRequest, GroupBlacklistPage, GroupJoinRequestPage};
 
 /// 装 `__hbot.group = { perform }`。
 pub(crate) fn install<'js>(
@@ -53,7 +53,7 @@ pub(crate) fn install<'js>(
     let list = Function::new(
         ctx.clone(),
         Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
-            let prepared = parse_list_query(options.0.as_ref());
+            let prepared = parse_page_query(options.0.as_ref(), "ctx.group.listJoinRequests");
             let slot = Arc::clone(&list_slot);
             async move {
                 let query = match prepared {
@@ -73,35 +73,60 @@ pub(crate) fn install<'js>(
     object
         .set("listJoinRequests", list)
         .map_err(super::js_error)?;
+
+    let blacklist_slot = Arc::clone(slot);
+    let blacklist = Function::new(
+        ctx.clone(),
+        Async(move |handle: Ctx<'js>, options: Opt<Value<'js>>| {
+            let prepared = parse_page_query(options.0.as_ref(), "ctx.group.listBlacklist");
+            let slot = Arc::clone(&blacklist_slot);
+            async move {
+                let query = match prepared {
+                    Ok(query) => query,
+                    Err(message) => return BlacklistReply(Err(message)).into_js(&handle),
+                };
+                let result = slot
+                    .list_blacklist(&query.conversation, query.cursor.as_deref(), query.limit)
+                    .await
+                    .map_err(|error| error.to_string());
+                BlacklistReply(result).into_js(&handle)
+            }
+        }),
+    )
+    .and_then(|function| function.with_name("listBlacklist"))
+    .map_err(super::js_error)?;
+    object
+        .set("listBlacklist", blacklist)
+        .map_err(super::js_error)?;
     Ok(object)
 }
 
 #[derive(Debug)]
-struct JoinRequestQuery {
+struct PageQuery {
     conversation: String,
     cursor: Option<String>,
     limit: Option<u32>,
 }
 
-fn parse_list_query(options: Option<&Value<'_>>) -> Result<JoinRequestQuery, String> {
+fn parse_page_query(options: Option<&Value<'_>>, what: &str) -> Result<PageQuery, String> {
     let Some(options) = options else {
-        return Err(invalid("ctx.group.listJoinRequests 缺少 options"));
+        return Err(invalid(format!("{what} 缺少 options")));
     };
     if options.is_undefined() || options.is_null() {
-        return Err(invalid("ctx.group.listJoinRequests 缺少 options"));
+        return Err(invalid(format!("{what} 缺少 options")));
     }
     let Some(object) = options.as_object() else {
-        return Err(invalid("ctx.group.listJoinRequests 的 options 必须是对象"));
+        return Err(invalid(format!("{what} 的 options 必须是对象")));
     };
     for key in object.keys::<String>() {
         let key = key.map_err(|error| invalid(format!("读取 options 字段失败：{error}")))?;
         if !matches!(key.as_str(), "conversationId" | "cursor" | "limit") {
             return Err(invalid(format!(
-                "ctx.group.listJoinRequests 不认识 options.{key}；可用字段：conversationId / cursor / limit"
+                "{what} 不认识 options.{key}；可用字段：conversationId / cursor / limit"
             )));
         }
     }
-    Ok(JoinRequestQuery {
+    Ok(PageQuery {
         conversation: get_required_string(object, "conversationId")?,
         cursor: get_optional_string(object, "cursor")?,
         limit: get_optional_u32(object, "limit")?,
@@ -292,17 +317,49 @@ impl<'js> JoinRequestsReply {
     }
 }
 
+/// 一次群黑名单查询的结果：成功是 `{ users, nextCursor }`，失败是 rejection。
+struct BlacklistReply(Result<GroupBlacklistPage, String>);
+
+impl<'js> BlacklistReply {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let page = match self.0 {
+            Ok(page) => page,
+            Err(message) => return Err(Exception::throw_message(ctx, &message)),
+        };
+        let out = Object::new(ctx.clone())?;
+        let users = Array::new(ctx.clone())?;
+        for (index, user) in page.users.iter().enumerate() {
+            let item = Object::new(ctx.clone())?;
+            item.set("user", user.user.as_str())?;
+            item.set("username", user.username.as_str())?;
+            if let Some(union_id) = &user.union_id {
+                item.set("unionId", union_id.as_str())?;
+            }
+            item.set("bannedAt", user.banned_at.as_str())?;
+            item.set("bot", user.bot)?;
+            users.set(index, item)?;
+        }
+        out.set("users", users)?;
+        out.set("nextCursor", page.next_cursor.as_str())?;
+        Ok(out.into_value())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rquickjs::{Context, Runtime};
 
-    fn parse(source: &str) -> Result<JoinRequestQuery, String> {
+    fn parse(source: &str) -> Result<PageQuery, String> {
+        parse_with(source, "ctx.group.listJoinRequests")
+    }
+
+    fn parse_with(source: &str, what: &str) -> Result<PageQuery, String> {
         let runtime = Runtime::new().expect("runtime");
         let context = Context::full(&runtime).expect("context");
         context.with(|ctx| {
             let value: Value = ctx.eval(source).expect("fixture evaluates");
-            parse_list_query(Some(&value))
+            parse_page_query(Some(&value), what)
         })
     }
 
@@ -331,5 +388,16 @@ mod tests {
                 .expect_err("limit 类型必须拒绝")
                 .contains("options.limit")
         );
+    }
+
+    #[test]
+    fn blacklist_query_reports_its_own_entry_point() {
+        let error = parse_with(
+            "({ conversationId: 'g1', page: 2 })",
+            "ctx.group.listBlacklist",
+        )
+        .expect_err("未知字段必须拒绝");
+        assert!(error.contains("ctx.group.listBlacklist"));
+        assert!(error.contains("options.page"));
     }
 }

@@ -627,7 +627,7 @@ impl Sandbox {
         &self,
         declared: Vec<hbot_core::GroupActionKind>,
         sink: Option<Arc<dyn hbot_core::GroupActionSink>>,
-        query_sink: Option<Arc<dyn hbot_core::GroupJoinRequestSink>>,
+        query_sink: Option<Arc<dyn hbot_core::GroupQuerySink>>,
     ) {
         self.group.set(declared, sink, query_sink);
     }

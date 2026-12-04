@@ -41,6 +41,15 @@ pub const MAX_GROUP_JOIN_REQUEST_LIMIT: u32 = 50;
 /// 入群申请分页游标的字节上限。
 pub const MAX_GROUP_JOIN_REQUEST_CURSOR_BYTES: usize = 256;
 
+/// 群黑名单列表的默认页大小。
+pub const DEFAULT_GROUP_BLACKLIST_LIMIT: u32 = 20;
+
+/// 群黑名单列表的单页上限（QQ 官方限制）。
+pub const MAX_GROUP_BLACKLIST_LIMIT: u32 = 100;
+
+/// 群黑名单分页游标的字节上限。
+pub const MAX_GROUP_BLACKLIST_CURSOR_BYTES: usize = 256;
+
 /// 群管动作的种类。
 ///
 /// 序列化名就是清单里写的名字（`"mute"` / `"set_card"` …），也是
@@ -279,6 +288,33 @@ pub struct GroupJoinRequestPage {
     pub next_cursor: String,
 }
 
+/// 群黑名单里的一个用户。
+///
+/// 只保留调用方做展示/解禁需要的字段；平台的 `union_openid` 是可选标识，
+/// 不参与本地判定。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GroupBlacklistUser {
+    /// 用户平台 ID（QQ 的 `member_openid`）。
+    pub user: String,
+    /// 用户昵称；平台没给时为空串。
+    pub username: String,
+    /// 平台统一标识；平台没给时不出现。
+    pub union_id: Option<String>,
+    /// 拉黑时间（平台原始 RFC3339 字符串）。
+    pub banned_at: String,
+    /// 是否是机器人账号。
+    pub bot: bool,
+}
+
+/// 一页群黑名单。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GroupBlacklistPage {
+    /// 本页用户。
+    pub users: Vec<GroupBlacklistUser>,
+    /// 下一页游标；空串表示已经到末页。
+    pub next_cursor: String,
+}
+
 /// 群信息查询的错误。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GroupQueryError {
@@ -331,10 +367,10 @@ impl fmt::Display for GroupQueryError {
         write!(f, "{}", self.code())?;
         match self {
             Self::NotDeclared => {
-                write!(f, ": 项目没有声明 capabilities.group，不能查询入群申请")
+                write!(f, ": 项目没有声明 capabilities.group，不能查询群列表")
             }
             Self::Denied { reason } => write!(f, ": {reason}"),
-            Self::Unsupported { reason } => write!(f, ": 平台不支持入群申请查询：{reason}"),
+            Self::Unsupported { reason } => write!(f, ": 平台不支持该群列表查询：{reason}"),
             Self::Invalid { message } | Self::Failed { message } => write!(f, ": {message}"),
             Self::Unavailable { reason } => write!(f, ": {reason}"),
         }
@@ -426,8 +462,15 @@ pub trait GroupActionSink: Send + Sync {
 pub type GroupJoinRequestFuture<'a> =
     Pin<Box<dyn Future<Output = Result<GroupJoinRequestPage, GroupQueryError>> + Send + 'a>>;
 
-/// 宿主实现这个端口，把入群申请列表交给当前 Bot 的适配器。
-pub trait GroupJoinRequestSink: Send + Sync {
+/// 群黑名单查询的异步回调。
+pub type GroupBlacklistFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<GroupBlacklistPage, GroupQueryError>> + Send + 'a>>;
+
+/// 宿主实现这个端口，把群维度的只读列表交给当前 Bot 的适配器。
+///
+/// 查询和群管动作分开：能踢人/审批不等于能读全群黑名单，授权在 `GroupSlot`
+/// 各自按动作白名单判断。
+pub trait GroupQuerySink: Send + Sync {
     /// 拉取一页入群申请。
     fn list_join_requests<'a>(
         &'a self,
@@ -435,6 +478,14 @@ pub trait GroupJoinRequestSink: Send + Sync {
         cursor: Option<&'a str>,
         limit: u32,
     ) -> GroupJoinRequestFuture<'a>;
+
+    /// 拉取一页群黑名单。
+    fn list_blacklist<'a>(
+        &'a self,
+        conversation: &'a str,
+        cursor: Option<&'a str>,
+        limit: u32,
+    ) -> GroupBlacklistFuture<'a>;
 }
 
 /// 校验入群申请列表查询，返回生效的页大小。
@@ -461,6 +512,35 @@ pub fn validate_join_request_query(
     if !(1..=MAX_GROUP_JOIN_REQUEST_LIMIT).contains(&limit) {
         return Err(invalid_query(format!(
             "limit 必须在 1..={MAX_GROUP_JOIN_REQUEST_LIMIT} 之间"
+        )));
+    }
+    Ok(limit)
+}
+
+/// 校验群黑名单查询，返回生效的页大小。
+pub fn validate_group_blacklist_query(
+    conversation: &str,
+    cursor: Option<&str>,
+    limit: Option<u32>,
+) -> Result<u32, GroupQueryError> {
+    if conversation.trim().is_empty() {
+        return Err(invalid_query("conversation 不能为空"));
+    }
+    if conversation.len() > crate::bot_egress::MAX_CONVERSATION_ID_BYTES {
+        return Err(invalid_query("conversation 太长"));
+    }
+    if let Some(cursor) = cursor {
+        if cursor.trim().is_empty() {
+            return Err(invalid_query("cursor 不能是空白字符串；首页请传 undefined"));
+        }
+        if cursor.len() > MAX_GROUP_BLACKLIST_CURSOR_BYTES {
+            return Err(invalid_query("cursor 太长"));
+        }
+    }
+    let limit = limit.unwrap_or(DEFAULT_GROUP_BLACKLIST_LIMIT);
+    if !(1..=MAX_GROUP_BLACKLIST_LIMIT).contains(&limit) {
+        return Err(invalid_query(format!(
+            "limit 必须在 1..={MAX_GROUP_BLACKLIST_LIMIT} 之间"
         )));
     }
     Ok(limit)
@@ -753,6 +833,22 @@ mod tests {
         assert!(validate_join_request_query("g1", None, Some(51)).is_err());
         assert!(validate_join_request_query("g1", Some("   "), None).is_err());
         assert!(validate_join_request_query("", None, None).is_err());
+    }
+
+    #[test]
+    fn blacklist_query_defaults_and_bounds() {
+        assert_eq!(
+            validate_group_blacklist_query("g1", None, None),
+            Ok(DEFAULT_GROUP_BLACKLIST_LIMIT)
+        );
+        assert_eq!(
+            validate_group_blacklist_query("g1", Some("c1"), Some(100)),
+            Ok(100)
+        );
+        assert!(validate_group_blacklist_query("g1", None, Some(0)).is_err());
+        assert!(validate_group_blacklist_query("g1", None, Some(101)).is_err());
+        assert!(validate_group_blacklist_query("g1", Some("   "), None).is_err());
+        assert!(validate_group_blacklist_query("", None, None).is_err());
     }
 
     #[test]

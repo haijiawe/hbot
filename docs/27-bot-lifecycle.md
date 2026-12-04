@@ -1248,6 +1248,19 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **JS / 类型**：`ctx.group.listJoinRequests({ conversationId, cursor?, limit? })` 返回 `{ requests, nextCursor }`；未知字段、缺 `conversationId`、类型错误都在桥层拒绝。`hbot.d.ts` 新增 `GroupJoinRequest` / `GroupJoinRequestPage` / `GroupJoinRequestQuery` 与 `GroupApi.listJoinRequests`。
 - **跨平台边界**：Telegram 的审批只认 chat + user，收到 `requestId` 会本地 `Invalid`，不静默忽略；OneBot 没有列表接口，仍是 `Unsupported`；Discord / 飞书 / 企业微信同样是明确的 `Unsupported`。
 - **测试**：`hbot-core` 加入群查询默认值与边界；`hbot-code` 加 `GroupSlot` 的声明 / 白名单 / 参数闸与 JS 参数解析（未知字段、缺字段、类型错误）；`qq_send` 新增列表分页与 `verify_info` 映射、断言 `join_request_id` 进入审批请求体；`qq_runtime` 的假群管端口实现列表查询并断言 `requestId` 透传；`hbot-rpc` 单测覆盖 Telegram 拒绝 `requestId`。
-- **边界**：真实 QQ 群入群申请列表与精确审批 E2E 未做；平台要求机器人为群管理员，30 QPM 的列表配额也不在适配器内做自动翻页/退避。自动审批策略（`join_approval_strategy` CRUD / execute）与群黑名单查询仍未接。
+- **边界**：真实 QQ 群入群申请列表与精确审批 E2E 未做；平台要求机器人为群管理员，30 QPM 的列表配额也不在适配器内做自动翻页/退避。自动审批策略（`join_approval_strategy` CRUD / execute）仍未接；群黑名单查询已在 17.49 接上。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,658 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
+
+### 17.49 QQ 群黑名单查询与统一查询端口（2026-12-04）
+
+17.47 只接入了黑名单增删；项目想知道“现在名单里到底有谁”只能靠平台后台。QQ 官方有 `GET /v2/groups/{group_openid}/member_blacklist`，本次补上分页查询。为避免每加一个只读列表就再布一套端口，把原来的 `GroupJoinRequestSink` 提升为通用的 `GroupQuerySink`，同时提供入群申请与黑名单两个方法。
+
+- **契约**：`hbot-core` 新增 `GroupBlacklistUser` / `GroupBlacklistPage` / `GroupBlacklistFuture` 与 `validate_group_blacklist_query`（默认 20、1..=100、游标 ≤256 字节；上限与入群申请的 50 不同）。`GroupJoinRequestSink` 重命名为 `GroupQuerySink`，新增 `list_blacklist`；错误仍复用 `GroupQueryError` / `HBOT_GROUP_*`。
+- **宿主闸门**：`GroupSlot::list_blacklist` 要求项目声明 `add_blacklist` 或 `remove_blacklist`：空声明 `NotDeclared`；两个动作都没声明 `Denied`；参数非法 `Invalid`；没装查询端口 `Unavailable`。能查黑名单不等于能踢人/禁言，仍按动作白名单分开判。
+- **QQ 客户端**：`QqSender::list_group_blacklist` 调 `GET /v2/groups/{group_openid}/member_blacklist?limit=...&cursor=...`；解析 `users[]` 的 `member_openid` / `username` / `union_openid` / `banned_at` / `bot` 与 `next_cursor`，缺 `users` 或缺 `member_openid` 直接报协议错误。`limit` 在本地先限制 1..=100。
+- **接线**：`BotAdapter` 默认 `Unsupported`；`Supervisor` 只在 `Running` / `Degraded` 放行；`BotHandle` 透传；`LateGroupSink` 改实现 `GroupQuerySink` 并同时实现两个列表方法；`SandboxCapabilities` / `SandboxHandler` / `compile` / `start` 的类型同步改名；`QqAdapter::list_blacklist` 经 `GroupAdmin::list_group_blacklist` 映射，错误统一 `query_failed`。
+- **JS / 类型**：`ctx.group.listBlacklist({ conversationId, cursor?, limit? })` 返回 `{ users, nextCursor }`，成员字段是 `user` / `username` / `unionId?` / `bannedAt` / `bot`；未知字段、缺 `conversationId`、类型错误在桥层拒绝。`hbot.d.ts` 新增 `GroupBlacklistUser` / `GroupBlacklistPage` / `GroupBlacklistQuery` 与 `GroupApi.listBlacklist`。
+- **测试**：`hbot-core` 加黑名单查询默认值与边界；`hbot-code` 加 `GroupSlot` 的声明 / 白名单 / 参数闸（`limit=101` 必须本地拒绝）与查询端口记录；`qq_send` 新增两页 `GET member_blacklist` 断言路径、`limit` / `cursor` 与用户字段映射；`qq_runtime` 的假群管端口实现黑名单查询并断言 `list_blacklist` 透传；`hbot-rpc` 晚绑定端口在未绑定时对两个列表都报 `Unavailable`。
+- **边界**：真实 QQ 群黑名单查询 E2E 未做；该接口目前是平台内邀能力，未获白名单会返回 `11253`，适配器原样转成 `HBOT_GROUP_FAILED`。只做单页查询，不自动翻页、不落库；自动审批策略（`join_approval_strategy` CRUD / execute）仍未接。
+- **闸门**：`cargo test --workspace --tests` 131 个 target，2,664 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
 

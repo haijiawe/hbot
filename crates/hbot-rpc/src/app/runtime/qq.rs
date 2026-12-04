@@ -63,7 +63,8 @@ use hbot_adapters::qq::{
 use hbot_bot::supervisor::ADAPTER_EVENT_CAPACITY;
 use hbot_bot::{AdapterSubscription, BotAdapter, ConversationRef, OutboundEnvelope, PlatformEvent};
 use hbot_core::bot_action::{
-    GroupActionError, GroupActionKind, GroupActionRequest, GroupJoinRequestPage, GroupQueryError,
+    GroupActionError, GroupActionKind, GroupActionRequest, GroupBlacklistPage,
+    GroupJoinRequestPage, GroupQueryError,
 };
 use hbot_core::{AttachmentKind, ConversationKind, HbotError, MessageKeyboard};
 use hbot_store::Bot;
@@ -424,6 +425,14 @@ pub trait GroupAdmin: Send + Sync + 'static {
         limit: u32,
     ) -> Result<GroupJoinRequestPage, AdapterError>;
 
+    /// 拉取一页群黑名单。
+    async fn list_group_blacklist(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupBlacklistPage, AdapterError>;
+
     /// 把一个成员加入群黑名单。
     async fn add_group_blacklist(
         &self,
@@ -509,6 +518,15 @@ impl GroupAdmin for QqSender {
         limit: u32,
     ) -> Result<GroupJoinRequestPage, AdapterError> {
         QqSender::list_join_requests(self, group_openid, cursor, limit).await
+    }
+
+    async fn list_group_blacklist(
+        &self,
+        group_openid: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupBlacklistPage, AdapterError> {
+        QqSender::list_group_blacklist(self, group_openid, cursor, limit).await
     }
 
     async fn add_group_blacklist(
@@ -915,6 +933,23 @@ impl BotAdapter for QqAdapter {
             })?;
         group
             .list_join_requests(conversation, cursor, limit)
+            .await
+            .map_err(query_failed)
+    }
+
+    async fn list_blacklist(
+        &self,
+        conversation: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<GroupBlacklistPage, GroupQueryError> {
+        let group = lock(&self.group)
+            .clone()
+            .ok_or_else(|| GroupQueryError::Unavailable {
+                reason: "qq 官方适配器尚未订阅，群黑名单查询没有绑定".to_owned(),
+            })?;
+        group
+            .list_group_blacklist(conversation, cursor, limit)
             .await
             .map_err(query_failed)
     }
