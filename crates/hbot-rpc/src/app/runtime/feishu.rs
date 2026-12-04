@@ -193,6 +193,12 @@ impl BotAdapter for FeishuAdapter {
                     reason: "飞书入群申请审批尚未接；当前只归一化成员加入事件".to_owned(),
                 })
             }
+            GroupActionKind::AddBlacklist | GroupActionKind::RemoveBlacklist => {
+                Err(GroupActionError::Unsupported {
+                    action: request.action,
+                    reason: "飞书群组 API 没有成员黑名单动作".to_owned(),
+                })
+            }
         }
     }
 }

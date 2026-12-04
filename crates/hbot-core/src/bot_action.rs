@@ -59,6 +59,10 @@ pub enum GroupActionKind {
     ApproveJoin,
     /// 拒绝一条入群申请；`text` 可带拒绝理由。
     RejectJoin,
+    /// 把成员加入群黑名单（QQ 官方群黑名单）。
+    AddBlacklist,
+    /// 把成员移出群黑名单。
+    RemoveBlacklist,
 }
 
 impl GroupActionKind {
@@ -76,6 +80,8 @@ impl GroupActionKind {
             Self::SetTitle => "set_title",
             Self::ApproveJoin => "approve_join",
             Self::RejectJoin => "reject_join",
+            Self::AddBlacklist => "add_blacklist",
+            Self::RemoveBlacklist => "remove_blacklist",
         }
     }
 
@@ -93,6 +99,8 @@ impl GroupActionKind {
             "set_title" => Some(Self::SetTitle),
             "approve_join" => Some(Self::ApproveJoin),
             "reject_join" => Some(Self::RejectJoin),
+            "add_blacklist" => Some(Self::AddBlacklist),
+            "remove_blacklist" => Some(Self::RemoveBlacklist),
             _ => None,
         }
     }
@@ -454,6 +462,14 @@ pub fn validate_group_action(request: &GroupActionRequest) -> Result<(), GroupAc
             reject_duration(request)?;
             reject_enabled(request)?;
         }
+        GroupActionKind::AddBlacklist | GroupActionKind::RemoveBlacklist => {
+            require_user(request)?;
+            reject_message_id(request)?;
+            reject_request_id(request)?;
+            reject_text(request)?;
+            reject_duration(request)?;
+            reject_enabled(request)?;
+        }
     }
 
     Ok(())
@@ -544,6 +560,8 @@ mod tests {
             GroupActionKind::SetTitle,
             GroupActionKind::ApproveJoin,
             GroupActionKind::RejectJoin,
+            GroupActionKind::AddBlacklist,
+            GroupActionKind::RemoveBlacklist,
         ] {
             assert_eq!(GroupActionKind::parse(action.as_str()), Some(action));
         }
@@ -577,6 +595,27 @@ mod tests {
             .with_user("42")
             .with_enabled(true);
         assert!(validate_group_action(&whole_ban).is_err());
+
+        let add_blacklist =
+            GroupActionRequest::new("g1", GroupActionKind::AddBlacklist).with_user("member-openid");
+        assert!(validate_group_action(&add_blacklist).is_ok());
+
+        let remove_blacklist = GroupActionRequest::new("g1", GroupActionKind::RemoveBlacklist)
+            .with_user("member-openid");
+        assert!(validate_group_action(&remove_blacklist).is_ok());
+
+        let blacklist_without_user = GroupActionRequest::new("g1", GroupActionKind::AddBlacklist);
+        assert!(validate_group_action(&blacklist_without_user).is_err());
+
+        let blacklist_with_text = GroupActionRequest::new("g1", GroupActionKind::AddBlacklist)
+            .with_user("member-openid")
+            .with_text("why");
+        assert!(validate_group_action(&blacklist_with_text).is_err());
+
+        let blacklist_with_block = GroupActionRequest::new("g1", GroupActionKind::AddBlacklist)
+            .with_user("member-openid")
+            .with_add_to_member_blacklist(true);
+        assert!(validate_group_action(&blacklist_with_block).is_err());
     }
 
     #[test]

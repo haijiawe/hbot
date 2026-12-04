@@ -1222,6 +1222,18 @@ Discord 的 `set_card` 此前在适配器里明确 `Unsupported`，但平台有�
 - **QQ 客户端**：`QqSender::reject_join_request(..., block)` 在 `block=true` 时给请求体加 `"add_to_member_blacklist": true`；`false` 时不加，避免把“拒绝”升级成“拉黑”。
 - **运行时**：`QqAdapter::group_action` 把契约字段传给 `GroupAdmin` 端口；OneBot 与 Telegram 的 `reject_join` 收到 `true` 会本地 `Invalid`，不静默忽略，因为两者的拒绝接口没有黑名单参数。飞书 / Discord / 企业微信仍是明确的 `Unsupported`。
 - **测试**：`hbot-core` 的入群审批测试补“reject 可带拉黑、approve 带拉黑被拒、kick 带拉黑被拒”；`qq_send` 断言拒绝并拉黑的 body 同时含 `reject_reason` 与 `add_to_member_blacklist`；`qq_runtime` 的假群管端口记录 `block` 并断言映射。
-- **边界**：真实 QQ 群“拒绝并拉黑”E2E 未做；平台要求机器人是群管理员，且拉黑是群级黑名单，不会同步到其它群。独立的群黑名单查询/操作（`GET/POST /v2/groups/{group_openid}/member_blacklist`）仍未接；本字段只覆盖审批请求体里的原子拉黑。`join_request_id` 仍未接，因为 `GROUP_JOIN_REQUEST` 事件没有该字段，不能拿申请人 openid 冒充。
+- **边界**：真实 QQ 群“拒绝并拉黑”E2E 未做；平台要求机器人是群管理员，且拉黑是群级黑名单，不会同步到其它群。独立的群黑名单操作在 17.47 接入；本字段只覆盖审批请求体里的原子拉黑。`join_request_id` 仍未接，因为 `GROUP_JOIN_REQUEST` 事件没有该字段，不能拿申请人 openid 冒充。
 - **闸门**：`cargo test --workspace --tests` 131 个 target，2,649 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
+
+### 17.47 QQ 独立群黑名单动作（2026-12-04）
+
+17.46 只覆盖了“拒绝入群时顺带拉黑”的原子字段；已经进群的人要拉黑/解除，得走平台独立的群黑名单接口。本次把它接进 C7。
+
+- **契约**：`GroupActionKind` 增加 `AddBlacklist` / `RemoveBlacklist`，稳定名 `add_blacklist` / `remove_blacklist`；两者都要求 `user`，拒绝 `message_id` / `request_id` / `text` / `duration_seconds` / `enabled`；`add_to_member_blacklist` 对这两个动作也本地 `Invalid`，避免和审批语义混用。
+- **QQ 客户端**：`QqSender::add_group_blacklist` / `remove_group_blacklist` 共用 `change_group_blacklist(group, member, op)`，`POST /v2/groups/{group_openid}/member_blacklist`，body 只带 `{"op":"add"|"del","member_openids":[member]}`；响应里的 `fail_openids` 非空时返回 `AdapterError::protocol`，不把部分失败当成功。
+- **运行时**：`GroupAdmin` 端口与 `QqAdapter::group_action` 映射两个新动作；OneBot / Telegram / Discord / 飞书显式 `Unsupported`，不用禁言或封禁冒充群黑名单。
+- **目录与类型**：`platform_catalog` 的 QQ 标签从 6 个扩到 8 个；`hbot-code` 的未知动作提示与 `hbot.d.ts` 的 action 联合类型同步；Web mock 的 QQ 能力标签同步。
+- **测试**：`qq_send` 的群管用例扩到 9 条请求，断言 `member_blacklist` 的 add/del body；新增 `fail_openids` 非空必须报错的用例；`qq_runtime` 的假群管端口记录两个新动作并断言映射。
+- **边界**：群黑名单是平台内邀能力，未获白名单会返回 `11253`；目标在群中时平台不允许加入黑名单，runtime 目前不做“是否在群”的本地预检，由平台报错。真实白名单账号 E2E 未做。
+- **闸门**：`cargo test --workspace --tests` 131 个 target，2,650 passed / 0 failed / 31 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run -p xtask -- gen --check`（162 + 3 个文件）、`cargo run -p xtask -- deps`（19 crate / 60 边，0 violation）通过；Web `tsc --noEmit` 通过，ESLint 0 error / 6 个既有 hook warning。
 

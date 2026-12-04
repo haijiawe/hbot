@@ -55,8 +55,10 @@ pub fn catalog() -> Vec<PlatformCatalogEntry> {
                 "group:recall",
                 "group:approve_join",
                 "group:reject_join",
+                "group:add_blacklist",
+                "group:remove_blacklist",
             ],
-            "QQ 官方机器人 WS 网关；openid 与 OneBot 的群号/QQ 号是两套命名空间，不能互相认。",
+            "QQ 官方机器人 WS 网关；openid 与 OneBot 的群号/QQ 号是两套命名空间，不能互相认。群黑名单接口目前是平台内邀能力，未获白名单会返回 11253。",
         ),
         native(
             "local",
@@ -267,7 +269,7 @@ mod tests {
                 .count()
         };
         assert_eq!(count("onebot11"), 10, "OneBot 应登记 10 个群管动作");
-        assert_eq!(count("qq_official"), 6, "QQ 官方应登记 6 个群管动作");
+        assert_eq!(count("qq_official"), 8, "QQ 官方应登记 8 个群管动作");
         assert_eq!(count("telegram"), 8, "Telegram 应登记 8 个群管动作");
         assert_eq!(count("discord"), 5, "Discord 应登记 5 个群管动作");
         assert_eq!(count("feishu"), 4, "飞书应登记 4 个群管动作");

@@ -411,6 +411,20 @@ pub trait GroupAdmin: Send + Sync + 'static {
         reason: Option<&str>,
         block: bool,
     ) -> Result<(), AdapterError>;
+
+    /// 把一个成员加入群黑名单。
+    async fn add_group_blacklist(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError>;
+
+    /// 把一个成员移出群黑名单。
+    async fn remove_group_blacklist(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError>;
 }
 
 #[async_trait]
@@ -464,6 +478,22 @@ impl GroupAdmin for QqSender {
         block: bool,
     ) -> Result<(), AdapterError> {
         QqSender::reject_join_request(self, group_openid, member_openid, reason, block).await
+    }
+
+    async fn add_group_blacklist(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        QqSender::add_group_blacklist(self, group_openid, member_openid).await
+    }
+
+    async fn remove_group_blacklist(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        QqSender::remove_group_blacklist(self, group_openid, member_openid).await
     }
 }
 
@@ -816,6 +846,22 @@ impl BotAdapter for QqAdapter {
                     )
                     .await
                     .map_err(group_failed)
+            }
+            GroupActionKind::AddBlacklist | GroupActionKind::RemoveBlacklist => {
+                let user = request
+                    .user
+                    .as_deref()
+                    .ok_or_else(|| GroupActionError::Invalid {
+                        message: format!("{} 需要 user（成员 openid）", request.action),
+                    })?;
+                let result = if request.action == GroupActionKind::AddBlacklist {
+                    group.add_group_blacklist(&request.conversation, user).await
+                } else {
+                    group
+                        .remove_group_blacklist(&request.conversation, user)
+                        .await
+                };
+                result.map_err(group_failed)
             }
         }
     }

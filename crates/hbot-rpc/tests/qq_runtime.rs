@@ -1046,6 +1046,30 @@ impl GroupAdmin for FakeGroup {
         ));
         Ok(())
     }
+
+    async fn add_group_blacklist(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        self.calls
+            .lock()
+            .expect("群管记录锁")
+            .push(format!("add_blacklist:{group_openid}:{member_openid}"));
+        Ok(())
+    }
+
+    async fn remove_group_blacklist(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        self.calls
+            .lock()
+            .expect("群管记录锁")
+            .push(format!("remove_blacklist:{group_openid}:{member_openid}"));
+        Ok(())
+    }
 }
 
 #[tokio::test]
@@ -1102,6 +1126,20 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
         )
         .await
         .expect("reject_join 应该映射成功");
+    adapter
+        .group_action(
+            &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::AddBlacklist)
+                .with_user("MEMBER-3"),
+        )
+        .await
+        .expect("add_blacklist 应该映射成功");
+    adapter
+        .group_action(
+            &GroupActionRequest::new("GROUP-OPENID", GroupActionKind::RemoveBlacklist)
+                .with_user("MEMBER-4"),
+        )
+        .await
+        .expect("remove_blacklist 应该映射成功");
 
     assert_eq!(
         fake.calls.lock().expect("群管记录锁").clone(),
@@ -1112,6 +1150,8 @@ async fn qq_group_actions_map_to_openids_and_refuse_unsupported_kinds() {
             "recall:GROUP-OPENID:MSG-1".to_owned(),
             "approve_join:GROUP-OPENID:APPLICANT-1".to_owned(),
             "reject_join:GROUP-OPENID:APPLICANT-2:广告账号:true".to_owned(),
+            "add_blacklist:GROUP-OPENID:MEMBER-3".to_owned(),
+            "remove_blacklist:GROUP-OPENID:MEMBER-4".to_owned(),
         ]
     );
 

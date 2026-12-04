@@ -754,8 +754,10 @@ export function mockPlatformCatalog() {
         'group:recall',
         'group:approve_join',
         'group:reject_join',
+        'group:add_blacklist',
+        'group:remove_blacklist',
       ],
-      note: '演示适配器：openid 与 OneBot 的群号是两套命名空间。',
+      note: '演示适配器：openid 与 OneBot 的群号是两套命名空间；群黑名单接口是平台内邀能力。',
     },
     {
       id: 'local',

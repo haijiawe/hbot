@@ -62,6 +62,8 @@ pub struct Options {
     pub fail_401_at: Option<usize>,
     /// 所有 `/v2/...` 请求都回 401（用来断言「不无限重试」）。
     pub always_401: bool,
+    /// 群黑名单接口返回 `fail_openids`（用来断言不把部分失败当成功）。
+    pub blacklist_fail: bool,
 }
 
 impl Default for Options {
@@ -70,6 +72,7 @@ impl Default for Options {
             tokens: vec![TOKEN_ONE.to_owned()],
             fail_401_at: None,
             always_401: false,
+            blacklist_fail: false,
         }
     }
 }
@@ -90,6 +93,12 @@ impl Options {
     /// 让所有发送请求都回 401。
     pub fn always_401(mut self) -> Self {
         self.always_401 = true;
+        self
+    }
+
+    /// 让群黑名单接口回 `fail_openids`。
+    pub fn blacklist_fail(mut self) -> Self {
+        self.blacklist_fail = true;
         self
     }
 }
@@ -370,6 +379,8 @@ async fn handle_http(mut stream: TcpStream, state: Arc<State>, gateway_url: Stri
             let call = state.api_calls.fetch_add(1, Ordering::SeqCst) + 1;
             if state.options.always_401 || state.options.fail_401_at == Some(call) {
                 (401, json!({"code": 40001, "message": "invalid token"}))
+            } else if path.ends_with("/member_blacklist") && state.options.blacklist_fail {
+                (200, json!({"fail_openids": ["FAILED-OPENID"]}))
             } else if path.ends_with("/files") {
                 (200, json!({"file_info": "FILE-INFO", "ttl": 0}))
             } else {

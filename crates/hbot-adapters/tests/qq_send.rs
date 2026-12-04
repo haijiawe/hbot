@@ -677,9 +677,17 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
         .reject_join_request(support::GROUP_OPENID, "APPLICANT-3", None, false)
         .await
         .expect("reject join without a reason must succeed");
+    sender
+        .add_group_blacklist(support::GROUP_OPENID, "APPLICANT-4")
+        .await
+        .expect("add group blacklist must succeed");
+    sender
+        .remove_group_blacklist(support::GROUP_OPENID, "APPLICANT-5")
+        .await
+        .expect("remove group blacklist must succeed");
 
     let requests = platform.send_requests().await;
-    assert_eq!(requests.len(), 7);
+    assert_eq!(requests.len(), 9);
 
     assert_eq!(requests[0].method, "POST");
     assert_eq!(
@@ -756,6 +764,48 @@ async fn group_admin_actions_use_documented_qq_wire_shapes() {
         )
     );
     assert_eq!(requests[6].json(), json!({ "op": "decline" }));
+
+    assert_eq!(requests[7].method, "POST");
+    assert_eq!(
+        requests[7].path,
+        format!("/v2/groups/{}/member_blacklist", support::GROUP_OPENID)
+    );
+    assert_eq!(
+        requests[7].json(),
+        json!({ "op": "add", "member_openids": ["APPLICANT-4"] })
+    );
+
+    assert_eq!(requests[8].method, "POST");
+    assert_eq!(
+        requests[8].path,
+        format!("/v2/groups/{}/member_blacklist", support::GROUP_OPENID)
+    );
+    assert_eq!(
+        requests[8].json(),
+        json!({ "op": "del", "member_openids": ["APPLICANT-5"] })
+    );
+
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn group_blacklist_reports_partial_failure_instead_of_success() {
+    let platform = FakePlatform::start(Options::default().blacklist_fail()).await;
+    let (client, sender) = sender_for(&platform).await;
+
+    let error = sender
+        .add_group_blacklist(support::GROUP_OPENID, "FAILED-OPENID")
+        .await
+        .expect_err("fail_openids 非空必须报错");
+    match error {
+        hbot_adapters::error::AdapterError::Protocol { message } => {
+            assert!(
+                message.contains("blacklist add failed for 1 member(s)"),
+                "错误信息应说明动作与失败人数：{message}"
+            );
+        }
+        other => panic!("期望 protocol 错误，实际 {other:?}"),
+    }
 
     client.stop().await;
 }

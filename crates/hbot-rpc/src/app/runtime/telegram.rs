@@ -231,6 +231,12 @@ impl BotAdapter for TelegramAdapter {
                     .await
                     .map_err(telegram_failed)
             }
+            GroupActionKind::AddBlacklist | GroupActionKind::RemoveBlacklist => {
+                Err(GroupActionError::Unsupported {
+                    action: request.action,
+                    reason: "Telegram Bot API 没有群黑名单动作；不要用封禁冒充".to_owned(),
+                })
+            }
         }
     }
 }

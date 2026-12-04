@@ -560,6 +560,74 @@ impl QqSender {
         Ok(())
     }
 
+    /// 群管：把一个成员加入群黑名单。
+    ///
+    /// 官方端点 `POST /v2/groups/{group_openid}/member_blacklist`，请求体
+    /// `{"op":"add","member_openids":["..."]}`。平台要求目标不在群中；接口目前
+    /// 是内邀能力，未获白名单时平台返回 `11253`，这里原样映射为失败。
+    pub async fn add_group_blacklist(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        self.change_group_blacklist(group_openid, member_openid, "add")
+            .await
+    }
+
+    /// 群管：把一个成员移出群黑名单。
+    ///
+    /// 与 [`Self::add_group_blacklist`] 同一个端点，`op=del`。
+    pub async fn remove_group_blacklist(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+    ) -> Result<(), AdapterError> {
+        self.change_group_blacklist(group_openid, member_openid, "del")
+            .await
+    }
+
+    async fn change_group_blacklist(
+        &self,
+        group_openid: &str,
+        member_openid: &str,
+        op: &str,
+    ) -> Result<(), AdapterError> {
+        if group_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group blacklist requires a group_openid",
+            ));
+        }
+        if member_openid.trim().is_empty() {
+            return Err(AdapterError::protocol(
+                "qq group blacklist requires a member_openid",
+            ));
+        }
+        let body = serde_json::json!({
+            "op": op,
+            "member_openids": [member_openid],
+        });
+        let response = self
+            .api
+            .post_json(
+                &format!("/v2/groups/{group_openid}/member_blacklist"),
+                &body,
+            )
+            .await?;
+        // 平台可能以 200 返回 `fail_openids`：不能把部分失败当成功，否则调用方
+        // 会以为成员已经拉黑/移出。只报告数量，不把 openid 列表反复写进日志。
+        if let Some(failed) = response
+            .get("fail_openids")
+            .and_then(|value| value.as_array())
+            && !failed.is_empty()
+        {
+            return Err(AdapterError::protocol(format!(
+                "qq group blacklist {op} failed for {} member(s)",
+                failed.len()
+            )));
+        }
+        Ok(())
+    }
+
     /// 群聊富媒体：先上传到 `/v2/groups/{group_openid}/files`，再用
     /// `msg_type=7` 发送 `media.file_info`。
     ///

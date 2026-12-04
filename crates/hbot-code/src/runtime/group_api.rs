@@ -62,7 +62,7 @@ fn parse_request(
     let raw_action = text_of(action, "ctx.group.perform 的 action")?;
     let action = GroupActionKind::parse(&raw_action).ok_or_else(|| {
         invalid(format!(
-            "未知群管动作 {raw_action:?}；可用：mute / unmute / kick / recall / set_card / set_admin / set_whole_ban / set_title / approve_join / reject_join"
+            "未知群管动作 {raw_action:?}；可用：mute / unmute / kick / recall / set_card / set_admin / set_whole_ban / set_title / approve_join / reject_join / add_blacklist / remove_blacklist"
         ))
     })?;
 

@@ -759,7 +759,7 @@ declare module 'hbot' {
   export interface GroupActionOptions {
     /** 目标群号（平台侧 `group_id`），**必填**。 */
     conversationId: string;
-    /** 目标成员 ID；mute / unmute / kick / set_card / set_admin / set_title / approve_join / reject_join 需要。 */
+    /** 目标成员 ID；mute / unmute / kick / set_card / set_admin / set_title / approve_join / reject_join / add_blacklist / remove_blacklist 需要。 */
     user?: string;
     /** 平台消息 ID；recall 需要。 */
     messageId?: string;
@@ -791,7 +791,9 @@ declare module 'hbot' {
         | 'set_whole_ban'
         | 'set_title'
         | 'approve_join'
-        | 'reject_join',
+        | 'reject_join'
+        | 'add_blacklist'
+        | 'remove_blacklist',
       options: GroupActionOptions,
     ): Promise<void>;
   }

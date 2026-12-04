@@ -264,7 +264,7 @@ item：
 
 ## 9. 群、频道、用户管理
 
-完整端点见 `references/qq-docs/API-INDEX.md`；这里只列能力面，避免把“适配器没实现”误写成“平台没有”。HBot 适配器当前已接群禁言/解禁、踢人、撤回、入群申请审批（`approve_join` / `reject_join`，拒绝可带理由并拉黑）；列表查询、自动审批策略、独立群黑名单管理、频道管理等仍是平台有、适配器未接。
+完整端点见 `references/qq-docs/API-INDEX.md`；这里只列能力面，避免把“适配器没实现”误写成“平台没有”。HBot 适配器当前已接群禁言/解禁、踢人、撤回、入群申请审批（`approve_join` / `reject_join`，拒绝可带理由并拉黑）与独立群黑名单增删（`add_blacklist` / `remove_blacklist`）；申请列表查询、自动审批策略、群黑名单查询、频道管理等仍是平台有、适配器未接。
 
 | 能力组 | 代表端点 |
 |---|---|
@@ -303,9 +303,9 @@ item：
 - `platforms/qq/auth.rs`：token 单飞 + 缓存 + 提前续期；`expires_in` 按剩余时间算。
 - `platforms/qq/client.rs`：`GET /gateway` 拿 wss；Hello → Identify → 心跳；READY/RESUMED 分流。
 - `platforms/qq/normalize.rs`：归一化单聊/群聊/频道 @ 文本消息、`d.attachments` 与群成员事件；`attachments` 映射 image/audio/file，语音优先 `voice_wav_url`。
-- `platforms/qq/send.rs`：实现群/单聊文本被动回复、主动消息、频道文本消息（`/channels/{channel_id}/messages`）、频道图片（multipart `file_image`），群/单聊富媒体上传 + `msg_type=7` 发送，以及入群审批（`POST /v2/groups/{group_openid}/approval_join_request/{member_openid}`，`op=approve/decline`，拒绝可带 `reject_reason` 与 `add_to_member_blacklist`）；群/单聊附件走二进制直传，5 MiB 上限。频道音频/普通文件、频道键盘、附件+键盘组合明确报错，不静默丢弃。
+- `platforms/qq/send.rs`：实现群/单聊文本被动回复、主动消息、频道文本消息（`/channels/{channel_id}/messages`）、频道图片（multipart `file_image`），群/单聊富媒体上传 + `msg_type=7` 发送，入群审批（`POST /v2/groups/{group_openid}/approval_join_request/{member_openid}`，`op=approve/decline`，拒绝可带 `reject_reason` 与 `add_to_member_blacklist`），以及独立群黑名单增删（`POST /v2/groups/{group_openid}/member_blacklist`，`op=add/del`，单成员；`fail_openids` 非空报错）；群/单聊附件走二进制直传，5 MiB 上限。频道音频/普通文件、频道键盘、附件+键盘组合明确报错，不静默丢弃。
 - 面板/菜单不在适配器里，属于开放平台管理 API；用 `api.bot.qq.com` 单独调用。
-- 平台能力面远大于适配器：入群申请列表、自动审批策略、独立的群黑名单管理、频道管理等已有官方 API，但 HBot 还没有对应实现。写 Skill/文档时必须分开说“平台有”和“HBot 已接”。
+- 平台能力面远大于适配器：入群申请列表、自动审批策略、群黑名单查询、频道管理等已有官方 API，但 HBot 还没有对应实现。群黑名单增删已接，但该接口目前是平台内邀能力，未获白名单会返回 `11253`。写 Skill/文档时必须分开说“平台有”和“HBot 已接”。
 
 ## 12. 验收清单
 

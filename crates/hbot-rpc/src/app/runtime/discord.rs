@@ -196,9 +196,12 @@ impl BotAdapter for DiscordAdapter {
             }
             GroupActionKind::SetAdmin
             | GroupActionKind::SetWholeBan
-            | GroupActionKind::SetTitle => Err(GroupActionError::Unsupported {
+            | GroupActionKind::SetTitle
+            | GroupActionKind::AddBlacklist
+            | GroupActionKind::RemoveBlacklist => Err(GroupActionError::Unsupported {
                 action: request.action,
-                reason: "Discord 适配器没有映射该群管动作（管理员/全员禁言/头衔）".to_owned(),
+                reason: "Discord 适配器没有映射该群管动作（管理员/全员禁言/头衔/黑名单）"
+                    .to_owned(),
             }),
             GroupActionKind::ApproveJoin | GroupActionKind::RejectJoin => {
                 Err(GroupActionError::Unsupported {

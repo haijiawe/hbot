@@ -392,6 +392,13 @@ impl BotAdapter for OneBotAdapter {
                     .set_group_add_request(flag, sub_type, approve, reason)
                     .await
             }
+            GroupActionKind::AddBlacklist | GroupActionKind::RemoveBlacklist => {
+                return Err(GroupActionError::Unsupported {
+                    action: request.action,
+                    reason: "OneBot 11 没有标准化的群黑名单 action，不能用禁言或踢人冒充"
+                        .to_owned(),
+                });
+            }
         };
         match result {
             Ok(_) => {
